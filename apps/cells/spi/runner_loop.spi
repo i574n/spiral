@@ -185,5 +185,8 @@
     | WCallerGone => erlang_term::atom "caller_gone"
     | WExit reason => erlang_term::tuple [ erlang_term::atom "exit"; reason ]
 
+:~ loop_of (caller : erlang_process::pid) (p : ewport) (os_pid : i32) (capture : string) (s : i64) (t : i32) (m : i32) : outcome =
+    loop (init_state p (erlang_watch::trap_and_monitor caller) (erlang_term::of os_pid) (? capture = "" ?> erlang_term::atom "nil" |: erlang_term::of capture) s t m)
+
 :~ run_loop (caller : erlang_process::pid) (p : ewport) (o : trm) (cap : trm) (s : i64) (t : i32) (m : i32) : trm =
     outcome_term (loop (init_state p (erlang_watch::trap_and_monitor caller) o cap s t m))

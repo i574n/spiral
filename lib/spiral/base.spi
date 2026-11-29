@@ -418,6 +418,15 @@
     pair 1i32 2i32
     |> _assert_eq (1, 2)
 
+///> gleam
+///> cuda
+///> rust
+///> typescript
+:# from_pair_3 =
+    (1i32, 2i32)
+    ||> flip pair
+    |> _assert_eq (2, 1)
+
 := new_pair_rust \* a b. (a : a) (b : b) : pair a b =
     := a, b = ~~ (a, b)
     $'(!a, !b)' : pair a b
@@ -476,15 +485,6 @@
     (3i32, 2i32)
     ||> \ a b => a - b
     |> _assert_eq 1
-
-///> gleam
-///> cuda
-///> rust
-///> typescript
-:# from_pair_3 =
-    (1i32, 2i32)
-    ||> flip pair
-    |> _assert_eq (2, 1)
 
 :! infer = $'_'
 
@@ -781,6 +781,17 @@
     try (\ () => n) (\ _ => None)
     |> _assert_eq (Some 5i32)
 
+///> gleam
+///> cuda
+///> rust
+///> typescript
+:# try_2 =
+    try
+        \ () => ;[ 0i32 ] |> am'::index 0i32 |> sm'::format
+        \ ex => $'!ex ' |> sm'::format_exception |> Some
+    |> optionm::value
+    |> _assert_eq "0"
+
 := index_error_text () : string =
     run_target \|
         | Gleam => \ () => null ()
@@ -801,17 +812,6 @@
         \ ex => $'!ex ' |> sm'::format_exception |> Some
     |> optionm::value
     |> _assert_eq (index_error_text ())
-
-///> gleam
-///> cuda
-///> rust
-///> typescript
-:# try_2 =
-    try
-        \ () => ;[ 0i32 ] |> am'::index 0i32 |> sm'::format
-        \ ex => $'!ex ' |> sm'::format_exception |> Some
-    |> optionm::value
-    |> _assert_eq "0"
 
 := try_unit_fsharp_python () : bool =
     backend_switch {
@@ -925,6 +925,18 @@
         | Lua => \ () => try_unit_lua fn ex_fn
         | _ => \ () => try_unit_other fn ex_fn
 
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
+:# try_unit_rescues_a_failure_on_gleam =
+    := hits = mut 0i32
+    try_unit (\ () => failwith "boom") \ _ => hits <- *hits + 1i32
+    *hits |> _assert_eq 1i32
+
+///> lua
+:# try_unit_rescues_a_failure_on_lua =
+    := hits = mut 0i32
+    try_unit (\ () => failwith "boom") \ _ => hits <- *hits + 1i32
+    *hits |> _assert_eq 1i32
+
 := try_unit' \* t. (ex_fn : (() -> exn) -> ()) (fn : () -> ()) : t =
     try_unit fn ex_fn
 
@@ -1025,22 +1037,10 @@
 :? (~:>) r : \* t. t -> r
 
 ///> gleam -d exception=">= 2.0.0 and < 3.0.0"
-:# try_unit_rescues_a_failure_on_gleam =
-    := hits = mut 0i32
-    try_unit (\ () => failwith "boom") \ _ => hits <- *hits + 1i32
-    *hits |> _assert_eq 1i32
-
-///> gleam -d exception=">= 2.0.0 and < 3.0.0"
 :# try_finally_cleans_up_on_gleam =
     := cleaned = mut 0i32
     try_finally (\ () => ()) \ () => cleaned <- *cleaned + 1i32
     *cleaned |> _assert_eq 1i32
-
-///> lua
-:# try_unit_rescues_a_failure_on_lua =
-    := hits = mut 0i32
-    try_unit (\ () => failwith "boom") \ _ => hits <- *hits + 1i32
-    *hits |> _assert_eq 1i32
 
 ///> lua
 :# try_finally_cleans_up_on_lua =

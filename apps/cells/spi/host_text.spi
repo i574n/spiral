@@ -28,16 +28,17 @@
 
 := python_patched (python : string) : string = sm'::concat_list "\n" (entry_patched (sm'::split_list "\n" python) [])
 
-:~ ^ mem_available_from (s : string) (at : i32) : i32 =
-    := k = text::find_from s "MemAvailable:" at
-    := b = k + 13i32
+:~ kb_at (s : string) (b : i32) : i32 =
     := d = blanks_end s b
     := e = digits_end s d
-    ? k < 0i32
-    ?> -1i32
-    |? d > b && e > d && text::starts_at s e " kB"
+    ? d > b && e > d && text::starts_at s e " kB"
     ?> erlang_term::apply "erlang" "binary_to_integer" [ erlang_term::of (text::slice_len s d (e - d)) ] |> erlang_term::cast
-    |: mem_available_from s (k + 1i32)
+    |: -1i32
+
+:~ ^ mem_available_from (s : string) (at : i32) : i32 =
+    := k = text::find_from s "MemAvailable:" at
+    := kb = ? k >= 0i32 ?> kb_at s (k + 13i32) |: -1i32
+    ? k < 0i32 ?> -1i32 |? kb >= 0i32 ?> kb |: mem_available_from s (k + 1i32)
 
 := mem_available_kb (meminfo : string) : i32 = mem_available_from meminfo 0i32
 
@@ -58,13 +59,15 @@
         := e = digits_end s d
         ? text::starts_at s k "--timeout" && d > b && e > d ?> text::slice_len s d (e - d) |: timeout_on_line s from stop (k - 1i32)
 
+:~ timeout_at (s : string) (q : i32) : string =
+    := stop = line_end s (q + 4i32)
+    ? text::starts_at s q "///-" ?> timeout_on_line s (q + 4i32) stop (stop - 9i32) |: ""
+
 :~ ^ timeout_from (s : string) (p : i32) : string =
     ? p > len s
     ?> ""
     |:
-        := q = blanks_end s p
-        := stop = line_end s (q + 4i32)
-        := found = ? text::starts_at s q "///-" ?> timeout_on_line s (q + 4i32) stop (stop - 9i32) |: ""
+        := found = timeout_at s (blanks_end s p)
         := next = line_end s p
         ? found <> "" ?> found |? next >= len s ?> "" |: timeout_from s (next + 1i32)
 

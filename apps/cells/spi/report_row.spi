@@ -41,7 +41,7 @@
 :~ messaged (state : string) : bool = state = "failed" || state = "unsupported" || state = "timed_out"
 
 :~ with_message (state : string) (verdict : term) (row : term) : term =
-    ? messaged state && erlang_term::is_tuple verdict ?> put "message" (str (verdict_text::first_line (text (at 2i32 verdict)))) row |: row
+    ? messaged state && erlang_term::is_tuple verdict ?> put "message" (str (verdict_text::headline (text (at 2i32 verdict)))) row |: row
 
 :~ errored (status : term) : bool = erlang_term::is_tuple status && is "error" (at 1i32 status)
 

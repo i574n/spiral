@@ -79,58 +79,45 @@
         := k = take_token src j
         flags_from src k (Flag (text::slice_len src j (k - j), acc))
 
-:~ ^ read_flags
-    (xs : flags) (packages : nb) (test : i32) (is_real : i32) (timeout : string)
-    : nb * i32 * i32 * string
-    =
-    ?= xs ?|
-    | NoFlag => packages, test, is_real, timeout
-    | Flag ("--package", Flag (path, rest)) =>
-        ? text::starts_with path "--"
-        ?> read_flags rest packages test is_real timeout
-        |: read_flags rest (add_nb packages path) test is_real timeout
-    | Flag ("--package", rest) => read_flags rest packages test is_real timeout
-    | Flag ("--ignore", rest) => read_flags rest packages 3i32 is_real timeout
-    | Flag ("--test", Flag ("static", rest)) =>
-        read_flags rest packages (? test = 3i32 ?> 3i32 |: 2i32) is_real timeout
-    | Flag ("--test", rest) => read_flags rest packages (? test >= 2i32 ?> test |: 1i32) is_real timeout
-    | Flag ("--real", rest) => read_flags rest packages test 1i32 timeout
-    | Flag ("--timeout", Flag (ms, rest)) =>
-        := n = text::parse_i32 ms
-        := timeout2 = ? n > 0i32 ?> ms |: timeout
-        read_flags rest packages test is_real timeout2
-    | Flag (_, rest) => read_flags rest packages test is_real timeout
+:== cell_head = { packages : nb; test : i32; is_real : i32; timeout : string }
 
-:~ ^ scan_lines
-    (src : string) (i : i32) (packages : nb) (test : i32) (is_real : i32) (timeout : string) (body : nb) (opens : nb)
-    : nb * i32 * i32 * string * string * nb
-    =
+:~ head_start () : cell_head = { packages = NoNb; test = 0i32; is_real = 0i32; timeout = "" }
+
+:~ package_added (h : cell_head) (path : string) : nb = ? text::starts_with path "--" ?> h::packages |: add_nb h::packages path
+
+:~ static_test (h : cell_head) : i32 = ? h::test = 3i32 ?> 3i32 |: 2i32
+
+:~ plain_test (h : cell_head) : i32 = ? h::test >= 2i32 ?> h::test |: 1i32
+
+:~ timeout_or (h : cell_head) (ms : string) : string = ? text::parse_i32 ms > 0i32 ?> ms |: h::timeout
+
+:~ ^ read_flags (xs : flags) (h : cell_head) : cell_head =
+    ?= xs ?|
+    | NoFlag => h
+    | Flag ("--package", Flag (path, rest)) => read_flags rest { h with packages = package_added h path }
+    | Flag ("--ignore", rest) => read_flags rest { h with test = 3i32 }
+    | Flag ("--test", Flag ("static", rest)) => read_flags rest { h with test = static_test h }
+    | Flag ("--test", rest) => read_flags rest { h with test = plain_test h }
+    | Flag ("--real", rest) => read_flags rest { h with is_real = 1i32 }
+    | Flag ("--timeout", Flag (ms, rest)) => read_flags rest { h with timeout = timeout_or h ms }
+    | Flag (_, rest) => read_flags rest h
+
+:~ dash_flags (trimmed : string) (h : cell_head) : cell_head =
+    ? text::starts_with trimmed "///- " ?> read_flags (flags_from (text::drop trimmed (text::length "///- ")) 0i32 NoFlag) h |: h
+
+:~ opened (trimmed : string) (opens : nb) : nb =
+    ? text::starts_with trimmed "open " || text::starts_with trimmed ":< " ?> Nb (trimmed, opens) |: opens
+
+:~ ^ scan_lines (src : string) (i : i32) (h : cell_head) (body : nb) (opens : nb) : cell_head * string * nb =
     ?= text::next_line src i ?|
-    | LineDone =>
-        := joined_body = text::trim_trailing_newlines (join_nb (rev_nb body NoNb))
-        packages, test, is_real, timeout, joined_body, rev_nb opens NoNb
+    | LineDone => h, text::trim_trailing_newlines (join_nb (rev_nb body NoNb)), rev_nb opens NoNb
     | LineGot (line, next) =>
         := trimmed = text::trim line
         ? text::starts_with trimmed "///"
-        ?>
-            ? text::starts_with trimmed "///- "
-            ?>
-                := packages2, test2, is_real2, timeout2 =
-                    read_flags
-                        (flags_from (text::drop trimmed (text::length "///- ")) 0i32 NoFlag)
-                        packages
-                        test
-                        is_real
-                        timeout
-                scan_lines src next packages2 test2 is_real2 timeout2 body opens
-            |: scan_lines src next packages test is_real timeout body opens
-        |:
-            := opens2 =
-                ? text::starts_with trimmed "open " || text::starts_with trimmed ":< " ?> Nb (trimmed, opens) |: opens
-            scan_lines src next packages test is_real timeout (Nb (line, body)) opens2
+        ?> scan_lines src next (dash_flags trimmed h) body opens
+        |: scan_lines src next h (Nb (line, body)) (opened trimmed opens)
 
-:~ scan (src : string) : nb * i32 * i32 * string * string * nb =
-    scan_lines (text::replace src "\r\n" "\n") 0i32 NoNb 0i32 0i32 "" NoNb NoNb
+:~ scan (src : string) : cell_head * string * nb = scan_lines (text::replace src "\r\n" "\n") 0i32 (head_start ()) NoNb NoNb
 
 :~ ^ merge (xs : nb) (more : nb) : nb =
     ?= more ?|
@@ -280,58 +267,49 @@
     ?= xs ?|
     | NoSource => !-
     | Source (kind, source, rest) =>
-        := _, test, _, _, _, _ = scan source
-        (kind = "spiral" && test <> 0i32) || any_test rest
+        := h, _, _ = scan source
+        (kind = "spiral" && h::test <> 0i32) || any_test rest
 
-:~ ^ walk
-    (scope : plan_scope) (has_tests : bool) (xs : sources) (index : i32) (packages : nb) (opens : nb)
-    (defs : nb) (reals : nb) (budget : file_budget) (acc : steps)
-    : steps
-    =
+:== walk_state = { packages : nb; opens : nb; defs : nb; reals : nb; budget : file_budget }
+
+:~ walk_start (packages : nb) : walk_state = { packages; opens = NoNb; defs = NoNb; reals = NoNb; budget = BudgetUnseen }
+
+:~ cell_body (h : cell_head) (source : string) (body : string) : string =
+    ? h::test = 1i32 ?> scoped_test_body (names_status_target source 0i32) body |: body
+
+:~ cell_code (w : walk_state) (h : cell_head) (skip : bool) (source : string) (body : string) : string * string =
+    ? skip ?> "", ""
+    |? h::is_real = 1i32 ?> real_program w::packages w::reals body
+    |: program w::packages w::opens w::defs (cell_body h source body), join_nb w::reals
+
+:~ cell_step (scope : plan_scope) (index : i32) (w : walk_state) (h : cell_head) (skip : bool) (source : string) (body : string) (acc : steps) : steps =
+    := code, real_code = cell_code w h skip source body
+    ? planned scope h::test ?> Step (index, step_budget w::budget h::test h::timeout, code, real_code, acc) |: acc
+
+:~ kept_state (w : walk_state) (h : cell_head) (kept : bool) (body : string) : walk_state =
+    ? not kept ?> w
+    |? h::is_real = 1i32 ?> { w with reals = snoc w::reals body }
+    |: { w with defs = snoc w::defs body }
+
+:~ merged_state (w : walk_state) (h : cell_head) : walk_state =
+    { w with packages = merge w::packages h::packages; budget = budget_after w::budget h::timeout }
+
+:~ walked (scope : plan_scope) (has_tests : bool) (index : i32) (w : walk_state) (source : string) (acc : steps) : walk_state * steps =
+    := h, body, _ = scan source
+    := skip = h::test = 0i32 && cell::entry_skipped has_tests body
+    := w2 = merged_state w h
+    ? h::test = 3i32
+    ?> w2, acc
+    |:
+        := kept = h::test <> 1i32 && not skip && text::trim body <> ""
+        kept_state w2 h kept body, cell_step scope index w2 h skip source body acc
+
+:~ ^ walk (scope : plan_scope) (has_tests : bool) (xs : sources) (index : i32) (w : walk_state) (acc : steps) : steps =
     ?= xs ?|
     | NoSource => acc
     | Source (kind, source, rest) =>
-        ? kind <> "spiral"
-        ?> walk scope has_tests rest (index + 1i32) packages opens defs reals budget acc
-        |:
-            := cell_packages, test, is_real, timeout, body, cell_opens = scan source
-            := skip = ? test = 0i32 && cell::entry_skipped has_tests body ?> 1i32 |: 0i32
-            := packages2 = merge packages cell_packages
-            := budget2 = budget_after budget timeout
-            ? test = 3i32
-            ?> walk scope has_tests rest (index + 1i32) packages2 opens defs reals budget2 acc
-            |:
-                := code, real_code =
-                    ? skip = 1i32
-                    ?> "", ""
-                    |? is_real = 1i32
-                    ?> real_program packages2 reals body
-                    |:
-                        program packages2 opens defs (
-                            ? test = 1i32
-                            ?> scoped_test_body (names_status_target source 0i32) body
-                            |: body
-                        ),
-                        join_nb reals
-                := timeout_text = step_budget budget2 test timeout
-                := step = ? planned scope test ?> Step (index, timeout_text, code, real_code, acc) |: acc
-                := kept = test <> 1i32 && skip = 0i32 && text::trim body <> ""
-                ? is_real = 1i32 ?>
-                    walk scope has_tests rest
-                        (index + 1i32)
-                        packages2
-                        opens
-                        defs
-                        ? kept
-                        ?> snoc reals body
-                        |: reals
-                        budget2
-                        step
-                |? test = 1i32
-                ?> walk scope has_tests rest (index + 1i32) packages2 opens defs reals budget2 step
-                |? kept
-                ?> walk scope has_tests rest (index + 1i32) packages2 opens (snoc defs body) reals budget2 step
-                |: walk scope has_tests rest (index + 1i32) packages2 opens defs reals budget2 step
+        := w2, acc2 = ? kind <> "spiral" ?> w, acc |: walked scope has_tests index w source acc
+        walk scope has_tests rest (index + 1i32) w2 acc2
 
 :~ ^ rev_steps (xs : steps) (acc : steps) : steps =
     ?= xs ?|
@@ -356,17 +334,60 @@
 :# steps_join_once_in_order_with_byte_lengths =
     emit_steps (Step (0i32, "1s", "ab", "", Step (2i32, "-", "xyz", "r", NoStep))) |> _assert_eq "0\n1s\n2\nab0\n2\n-\n3\nxyz1\nr"
 
-:~ plan_in (scope : plan_scope) (src : string) : string =
+///> gleam
+:# a_cell_head_folds_every_flag_and_a_kept_cell_lands_in_reals_or_defs =
+    := h = read_flags (flags_from "--package a --package --x --ignore --test static --real --timeout 0 --timeout 90" 0i32 NoFlag) (head_start ())
+    (h::packages, h::test, h::is_real, h::timeout) |> _assert_eq (Nb ("a", NoNb), 3i32, 1i32, "90")
+    := plain = read_flags (flags_from "--test --test static --package" 0i32 NoFlag) (head_start ())
+    (plain::test, plain::packages) |> _assert_eq (2i32, NoNb)
+    := as_real = kept_state (walk_start NoNb) h !+ "r"
+    := as_def = kept_state (walk_start NoNb) (head_start ()) !+ "d"
+    := dropped = kept_state (walk_start NoNb) h !- "r"
+    (as_real::reals, as_real::defs, as_def::defs, dropped::reals) |> _assert_eq (Nb ("r", NoNb), NoNb, Nb ("d", NoNb), NoNb)
+
+:~ found_in (scope : plan_scope) (src : string) : steps =
     ?= text::next_line (text::replace src "\r\n" "\n") 0i32 ?|
-    | LineDone => "0\n"
+    | LineDone => NoStep
     | LineGot (lib, next) =>
         := packages = ? lib = "-" || lib = "" ?> NoNb |: Nb (lib, NoNb)
         := sources = load_sources (text::drop src next)
-        := found =
-            rev_steps
-                (walk scope (any_test sources) sources 0i32 packages NoNb NoNb NoNb BudgetUnseen NoStep)
-                NoStep
-        text::show_i32 (count_steps found) ++ "\n" ++ emit_steps found
+        rev_steps (walk scope (any_test sources) sources 0i32 (walk_start packages) NoStep) NoStep
+
+:~ plan_in (scope : plan_scope) (src : string) : string =
+    := found = found_in scope src
+    text::show_i32 (count_steps found) ++ "\n" ++ emit_steps found
+
+:~ step_timeout (raw : string) : option i32 =
+    := n = text::parse_i32 raw
+    ? n > 0i32 ?> Some n |: None
+
+:~ ^ typed_steps (xs : steps) (acc : list cells_model::plan_step) : list cells_model::plan_step =
+    ?= xs ?|
+    | NoStep => listm::rev acc
+    | Step (index, timeout, code, real_code, rest) => typed_steps rest ({ index = index; timeout_ms = step_timeout timeout; program = code; real_code = real_code } :: acc)
+
+:~ typed_plan (scope : plan_scope) (src : string) : list cells_model::plan_step = typed_steps (found_in scope src) []
+
+:~ typed_timeout_text (o : option i32) : string = ?= o ?| Some n => text::show_i32 n | None => "-"
+
+:~ ^ retyped (xs : list cells_model::plan_step) (acc : steps) : steps =
+    ?= xs ?|
+    | [] => rev_steps acc NoStep
+    | p :: rest => retyped rest (Step (p::index, typed_timeout_text p::timeout_ms, p::program, p::real_code, acc))
+
+:~ typed_wire (scope : plan_scope) (src : string) : string =
+    := found = retyped (typed_plan scope src) NoStep
+    text::show_i32 (count_steps found) ++ "\n" ++ emit_steps found
+
+:~ one_cell_notebook () : string = "-\n2\nspiral\n4\n1i32markdown\n2\n# "
+
+:~ typed_plan_size () : i32 = listm::length (typed_plan EveryCell (one_cell_notebook ()))
+
+:~ typed_wire_agrees () : bool = typed_wire EveryCell (one_cell_notebook ()) = plan_in EveryCell (one_cell_notebook ())
+
+///> gleam
+:# the_typed_plan_carries_the_same_steps_as_the_wire_plan =
+    (typed_plan_size (), typed_wire_agrees (), step_timeout "90", step_timeout "-", step_timeout "0") |> _assert_eq (1i32, !+, Some 90i32, None, None)
 
 :~ plan (src : string) : string = plan_in EveryCell src
 
@@ -383,8 +404,6 @@
 :~ phase_of (phases : string) (key : string) : i32 =
     := v = word_after ("\n" ++ phases) ("\n" ++ key ++ "=")
     ? v = "" ?> 0i32 |: text::parse_i32 v
-
-:~ phase_text (phases : string) (key : string) : string = text::show_i32 (phase_of phases key)
 
 :~ phase_header () : string = "test\tbackend\tqueue_ms\tmount_ms\tcompile_ms\tbuild_ms\trun_ms\ttarget_ms\thost\tslot_wait_ms\tcode_memo_hit_ms\tcompare_ms"
 

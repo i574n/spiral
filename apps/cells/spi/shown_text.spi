@@ -80,16 +80,26 @@
 
 :~ integer_of (value : erlang_term::term) : string = erlang_term::apply "erlang" "integer_to_binary" [ value ] |> erlang_term::cast
 
+:~ frac_end_at (s : string) (k : i32) : i32 = ? byte s k = 46i32 && digit (byte s (k + 1i32)) ?> digits_end s (k + 1i32) |: k
+
+:~ frac_text (s : string) (k : i32) (frac_end : i32) : string = ? frac_end > k ?> text::slice_len s (k + 1i32) (frac_end - k - 1i32) |: "0"
+
+:~ exp_start (s : string) (frac_end : i32) : i32 = ? sign (byte s (frac_end + 1i32)) ?> frac_end + 2i32 |: frac_end + 1i32
+
+:~ has_exponent (s : string) (frac_end : i32) (q : i32) : bool = (byte s frac_end = 101i32 || byte s frac_end = 69i32) && digit (byte s q)
+
+:~ exponent_of (s : string) (frac_end : i32) : string * string =
+    := q = exp_start s frac_end
+    := has_exp = has_exponent s frac_end q
+    := exp_sign = ? has_exp && byte s (frac_end + 1i32) = 45i32 ?> "-" |: ""
+    ((? has_exp ?> "e" ++ exp_sign ++ text::slice_len s q (digits_end s q - q) |: ""), exp_sign)
+
 :~ float_shape (s : string) : string * string =
     := d = ? sign (byte s 0i32) ?> 1i32 |: 0i32
     := k = digits_end s d
-    := frac_end = ? byte s k = 46i32 && digit (byte s (k + 1i32)) ?> digits_end s (k + 1i32) |: k
-    := frac = ? frac_end > k ?> text::slice_len s (k + 1i32) (frac_end - k - 1i32) |: "0"
-    := q = ? sign (byte s (frac_end + 1i32)) ?> frac_end + 2i32 |: frac_end + 1i32
-    := has_exp = (byte s frac_end = 101i32 || byte s frac_end = 69i32) && digit (byte s q)
-    := exp_sign = ? has_exp && byte s (frac_end + 1i32) = 45i32 ?> "-" |: ""
-    := exponent = ? has_exp ?> "e" ++ exp_sign ++ text::slice_len s q (digits_end s q - q) |: ""
-    text::take s k ++ "." ++ frac ++ exponent, exp_sign
+    := frac_end = frac_end_at s k
+    := exponent, exp_sign = exponent_of s frac_end
+    (text::take s k ++ "." ++ frac_text s k frac_end ++ exponent, exp_sign)
 
 :~ float_options () : erlang_term::term =
     erlang_term::list_term [ erlang_term::tuple [ erlang_term::atom "decimals"; erlang_term::of 6i32 ]; erlang_term::atom "compact" ]
@@ -99,22 +109,28 @@
     ?> integer_of (erlang_term::apply "erlang" "trunc" [ value ])
     |: erlang_term::apply "erlang" "float_to_binary" [ value; float_options () ] |> erlang_term::cast
 
+:~ shown_float (shape : string) : option string =
+    := value = erlang_term::element_at 1i32 (erlang_term::apply "string" "to_float" [ erlang_term::charlist shape ])
+    := is_float : bool = erlang_term::apply "erlang" "is_float" [ value ] |> erlang_term::cast
+    ? is_float ?> Some (float_text value) |: None
+
+:~ signed_zero (digits : string) : string = ? byte digits 0i32 = 45i32 ?> "-0.0" |: "0.0"
+
 :~ same_float (number : string) (digits : string) : string =
     := shape, exp_sign = float_shape digits
-    := parsed = erlang_term::apply "string" "to_float" [ erlang_term::charlist shape ]
-    := value = erlang_term::element_at 1i32 parsed
-    := is_float : bool = erlang_term::apply "erlang" "is_float" [ value ] |> erlang_term::cast
-    ? is_float
-    ?> float_text value
-    |? exp_sign = "-"
-    ?> (? byte digits 0i32 = 45i32 ?> "-0.0" |: "0.0")
-    |: number
+    ?= shown_float shape ?|
+    | Some shown => shown
+    | None => ? exp_sign = "-" ?> signed_zero digits |: number
+
+:~ big_integer (digits : string) : option string =
+    := n = erlang_term::apply "erlang" "binary_to_integer" [ erlang_term::of digits ]
+    ? beyond_limit n ?> Some (integer_of n) |: None
 
 := same_number (number : string) : string =
     := digits = strip_letters number
-    ? integer_text digits && beyond_limit (erlang_term::apply "erlang" "binary_to_integer" [ erlang_term::of digits ])
-    ?> integer_of (erlang_term::apply "erlang" "binary_to_integer" [ erlang_term::of digits ])
-    |: same_float number digits
+    ?= (? integer_text digits ?> big_integer digits |: None) ?|
+    | Some shown => shown
+    | None => same_float number digits
 
 :~ ^ numbers_from (s : string) (i : i32) (start : i32) (acc : string) : string =
     ? i >= len s
@@ -195,3 +211,44 @@
     shown_line "+" |> _assert_eq "+"
     shown_line "e5" |> _assert_eq "e5"
     shown_line "1e5e5" |> _assert_eq "1e5e5"
+
+:~ shown_of (stdout : string) : string = shown_text (canonical::shown_lines stdout)
+
+:~ same_shown (a : string) (b : string) : bool = shown_of a = shown_of b
+
+///> gleam
+:# matrix_wrappers_and_number_formats_compare_equal =
+    := fsharp = "__assert_eq { expected = +1.570796 }\n"
+    (same_shown "String(\"__assert_eq { expected = 1.5707963267949 }\")\n" fsharp, same_shown fsharp "__assert_eq { expected = 1.570796 }\n0\n")
+    |> _assert_eq (!+, !+)
+    same_shown "__assert_eq { expected = 1.6 }" fsharp |> _assert_eq !-
+
+///> gleam
+:# traces_warnings_and_blank_output_show_only_the_value =
+    := esc = unicode::char_of 27i32
+    := traced = "22:18:21 1w common.retry_fn / { retry = 0 }\nat FSI_1.closure1(x)\n" ++ esc ++ "[90mvalue" ++ esc ++ "[0m\n"
+    (shown_of "\n", shown_of traced, shown_of "c:\\x\\main.fsx(436,54): warning FS3884: This expression is a function value.\nvalue")
+    |> _assert_eq ("", "value", "value")
+
+///> gleam
+:# quoted_numbers_ranges_and_trailing_dots_compare_like_their_numbers =
+    (same_shown "__assert_eq' { expected = \"0.0-1.0\" }" "__assert_eq' { expected = 0.0-1.0 }", sm'::contains "...67" (shown_of "__assert_eq { expected = 12...67 }"))
+    |> _assert_eq (!+, !+)
+    (same_shown "__assert_eq { expected = 12...67 }" "__assert_eq { expected = 12..67 }", same_shown "1." "1.0") |> _assert_eq (!-, !+)
+
+///> gleam
+:# union_payloads_and_unit_suffixes_compare_through_shown =
+    (same_shown "US0_Some(v0=1)" "US1_Some 2", same_shown "US0_Some(v0=1)" "Us0Some(1)", same_shown "{ expected = 3un }" "{ expected = 3.0 }")
+    |> _assert_eq (!-, !+, !+)
+    (same_shown "{ expected = Some  }" "{ expected = Some }", same_shown "{ expected = 3un }" "{ expected = 4 }") |> _assert_eq (!+, !-)
+
+///> gleam
+:# integers_beyond_two_to_the_53_compare_exactly =
+    (same_shown "9007199254740993" "9007199254740992", shown_of "{ a = 9007199254740993 }", same_shown "18446744073709551615UL" "18446744073709551615")
+    |> _assert_eq (!-, "{ a = 9007199254740993 }", !+)
+    (shown_of "-9223372036854775808L", same_shown "9007199254740994.0" "9007199254740994", same_shown "3" "3.0")
+    |> _assert_eq ("-9223372036854775808", !+, !+)
+
+///> gleam
+:# float_arrays_compare_in_one_canonical_form_through_shown =
+    same_shown "__assert_eq { expected = [|0.0; 2.0|] }" "__assert_eq { expected = [0. 2.] }" |> _assert_eq !+

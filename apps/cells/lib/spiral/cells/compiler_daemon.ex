@@ -2,7 +2,7 @@ defmodule Spiral.Cells.CompilerDaemon do
   use GenServer
   require Logger
 
-  alias Spiral.Cells.{Domain, Runner}
+  alias Spiral.Cells.Domain
 
   @default_port 13905
   @version "1"
@@ -65,11 +65,8 @@ defmodule Spiral.Cells.CompilerDaemon do
     end
   end
 
-  @build_slots 12
-  @build_stride 8
-
   @doc """
-  The default port for the compiler at `dll`: #{@default_port} plus #{@build_stride} times a slot (0..#{@build_slots - 1})
+  The default port for the compiler at `dll`: #{@default_port} plus a stride times a slot
   hashed from the DLL's path, its stamp (dll_stamp: the DLL and its sibling SpiralCompilerCore.dll) and this Cells
   checkout's root, so a reinstall, a core-only swap, a second compiler build or another checkout (a node mirror) gets
   its own daemon instead of meeting another's on a shared port. A missing DLL maps to the base port.
@@ -78,7 +75,7 @@ defmodule Spiral.Cells.CompilerDaemon do
   def build_port(dll, cells_root \\ Path.expand("../../..", __DIR__)) do
     case dll_stamp(dll) do
       {mtime, stamp} ->
-        @default_port + @build_stride * :erlang.phash2({Path.expand(dll), stamp, mtime, Path.expand(cells_root)}, @build_slots)
+        Domain.build_port_of(:erlang.phash2({Path.expand(dll), stamp, mtime, Path.expand(cells_root)}, Domain.build_slots()))
 
       nil ->
         @default_port
@@ -128,7 +125,7 @@ defmodule Spiral.Cells.CompilerDaemon do
   def dll_tag(dll), do: Spiral.Cells.Domain.dll_tag(dll)
 
   @doc false
-  def slot_port(first, n), do: Spiral.Cells.Domain.slot_of(first, n, @default_port, @build_stride, @build_slots)
+  def slot_port(first, n), do: Domain.slot_port(first, n)
 
   defp owner, do: Spiral.Cells.Domain.owner_text(System.get_env("SPIRAL_CELLS_DAEMON_OWNER") || "unrecorded")
 
@@ -581,7 +578,7 @@ defmodule Spiral.Cells.CompilerDaemon do
         {:ok, %{state | compiler: compiler}}
 
       {:error, reason} ->
-        if os_pid, do: Runner.kill_tree(os_pid)
+        if os_pid, do: Domain.runner_kill(os_pid)
         if Port.info(port), do: Port.close(port)
         {:error, reason, take_log(state)}
     end
@@ -658,7 +655,7 @@ defmodule Spiral.Cells.CompilerDaemon do
 
   defp stop_compiler(%{compiler: compiler} = state) do
     Spiral.Cells.Domain.kill_pidfile(compiler.socket <> ".pid")
-    if compiler.os_pid, do: Runner.kill_tree(compiler.os_pid)
+    if compiler.os_pid, do: Domain.runner_kill(compiler.os_pid)
     close_port(compiler.port)
     File.rm(compiler.socket)
     File.rm(compiler.socket <> ".pid")

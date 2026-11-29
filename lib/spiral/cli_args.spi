@@ -7,6 +7,12 @@
 
 := has_switch (name : string) (args : list string) : bool = cli_flags::has_switch name args
 
+///> rust
+///> gleam
+:# a_missing_switch_is_false_and_flags_need_values =
+    := ~args = [ "--source"; "x"; "--target" ]
+    (has_switch "dry" args, flag_value "source" args, flag_value "target" args) |> _assert_eq (!-, Some "x", None)
+
 := required_text (name : string) (args : list string) : string = cli_flags::required_text name args
 
 := required_i32 (name : string) (args : list string) : i32 = cli_flags::required_i32 name args
@@ -14,12 +20,6 @@
 := flag_values (name : string) (args : list string) : list string = cli_flags::flag_values name args
 
 := operands \* r. (args : list string) : r = ~> cli_args_real::operands_real `r args
-
-///> rust
-///> gleam
-:# a_missing_switch_is_false_and_flags_need_values =
-    := ~args = [ "--source"; "x"; "--target" ]
-    (has_switch "dry" args, flag_value "source" args, flag_value "target" args) |> _assert_eq (!-, Some "x", None)
 
 :== cli_args_test_rename = { source : string; target : string; times : i32; dry : bool }
 

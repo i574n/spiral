@@ -28,7 +28,7 @@
 
 := hid (n : net) : i32 = n::m::c::hidden
 
-:= hs (n : net) : i32 = transformer::head_size n::m::c
+:= hs (n : net) : i32 = transformer::head_width n::m::c
 
 := kvd (n : net) : i32 = transformer::kv_dim n::m::c
 
@@ -350,6 +350,12 @@
     for_each (steps n) (\ t => final_back n g xl dxf dxl t)
     dxl
 
+:= dlast_from (n : net) (g : floats) (xl : floats) (from : i32) : floats =
+    := xf, dxf, dxl = final_rows n xl, zeros (length xl), zeros (length xl)
+    for_each (steps n) (\ t => ? t >= from ?> logit_back n g xf dxf t |: ())
+    for_each (steps n) (\ t => final_back n g xl dxf dxl t)
+    dxl
+
 := stash_of (n : net) : floats = zeros (n::m::c::layers * steps n * dim n)
 
 := backward (n : net) (g : floats) (stash : floats) (xl : floats) : () =
@@ -360,6 +366,13 @@
     := xl = forward_from n stash (embedded n) 0
     := loss = loss_from n (final_rows n xl) 0 0.0f32
     backward n g stash xl
+    g, loss
+
+:= gradients_from (n : net) (from : i32) : floats * f32 =
+    := g, stash = zeros (length n::m::w), stash_of n
+    := xl = forward_from n stash (embedded n) 0
+    := loss = loss_from n (final_rows n xl) from 0.0f32
+    embed_back n g (back_from n g stash (dlast_from n g xl from) (n::m::c::layers - 1))
     g, loss
 
 :~ ^ sumsq_from (g : floats) (s : transformer::slab) (i : i32) (acc : f32) : f32 =
@@ -437,7 +450,7 @@
     | [] => ()
 
 := body_floats (m : transformer::model) : i32 =
-    ? shared_of m ?> length m::w + m::c::seq * transformer::head_size m::c |: length m::w
+    ? shared_of m ?> length m::w + m::c::seq * transformer::head_width m::c |: length m::w
 
 := fp32_bytes (m : transformer::model) (w : floats) : array u8 =
     := o : array u8 = create (28 + 4 * body_floats m)
@@ -496,6 +509,9 @@
 := window_grads (m : transformer::model) (ws : array (array i32)) : array (floats * f32) =
     parallel::map_index (length ws) (\ i => gradients { m = m; tokens = index ws i })
 
+:= window_grads_from (m : transformer::model) (ws : array (array i32)) (from : i32) : array (floats * f32) =
+    parallel::map_index (length ws) (\ i => gradients_from { m = m; tokens = index ws i } from)
+
 := add_part (b : batch) (part : floats * f32) (tokens : i32) : batch =
     := g, loss = part
     f32_kernels::add_into b::g g (length g) 0
@@ -503,6 +519,18 @@
 
 :~ ^ sum_from (b : batch) (parts : array (floats * f32)) (ws : array (array i32)) (i : i32) : batch =
     ? i >= length parts ?> b |: sum_from (add_part b (index parts i) (length (index ws i) - 1)) parts ws (i + 1)
+
+:~ ^ sum_masked (b : batch) (parts : array (floats * f32)) (ws : array (array i32)) (from : i32) (i : i32) : batch =
+    ? i >= length parts
+    ?> b
+    |: sum_masked (add_part b (index parts i) (length (index ws i) - 1 - from)) parts ws from (i + 1)
+
+:= mean_batch_from (m : transformer::model) (windows : list (array i32)) (from : i32) : batch =
+    := ws = array_of windows
+    := b = sum_masked { g = zeros (length m::w); loss = 0.0f32; count = 0 } (window_grads_from m ws from) ws from 0
+    := k = 1.0f32 / conv b::count
+    f32_optim::scale_from b::g k 0
+    { b ?| loss = b::loss * k }
 
 := summed (m : transformer::model) (windows : list (array i32)) : batch =
     := ws = array_of windows
@@ -514,28 +542,41 @@
     f32_optim::scale_from b::g k 0
     { b ?| loss = b::loss * k }
 
+:! !! iteration = i32
+
+:= iteration_count ((iteration n) : iteration) : i32 = n
+
+:= iteration_at (n : i32) : iteration = iteration n
+
+:= next_iteration ((iteration n) : iteration) : iteration = iteration (n + 1)
+
 :== trainer =
     {
         m : transformer::model
         o : f32_optim::adamw
         s : f32_optim::moments
         sched : f32_optim::schedule
-        it : i32
+        it : iteration
     }
 
 := adam_of (t : trainer) (g : floats) : f32_optim::moments =
-    f32_optim::adamw_spans t::o (f32_optim::rate t::sched t::it) t::m::w g t::s (spans_of t::m)
+    f32_optim::adamw_spans t::o (f32_optim::rate t::sched (iteration_count t::it)) t::m::w g t::s (spans_of t::m)
 
 := train_step (t : trainer) (windows : list (array i32)) : trainer * f32 * f32 =
     := b = mean_batch t::m windows
     := norm = f32_optim::clip_norm b::g 1.0f32
-    { t ?| s = adam_of t b::g; it = t::it + 1 }, b::loss, norm
+    { t ?| s = adam_of t b::g; it = next_iteration t::it }, b::loss, norm
+
+:= train_step_from (t : trainer) (windows : list (array i32)) (from : i32) : trainer * f32 * f32 =
+    := b = mean_batch_from t::m windows from
+    := norm = f32_optim::clip_norm b::g 1.0f32
+    { t ?| s = adam_of t b::g; it = next_iteration t::it }, b::loss, norm
 
 := llama2c_adamw () : f32_optim::adamw =
     { lr = 0.001f32; beta1 = 0.9f32; beta2 = 0.99f32; eps = 0.00000001f32; decay = 0.01f32 }
 
 := trainer_of (m : transformer::model) (sched : f32_optim::schedule) : trainer =
-    { m = m; o = llama2c_adamw (); s = f32_optim::zero_moments (length m::w); sched = sched; it = 0 }
+    { m = m; o = llama2c_adamw (); s = f32_optim::zero_moments (length m::w); sched = sched; it = iteration_at 0 }
 
 := text_windows () : list (array i32) =
     [
@@ -575,20 +616,46 @@
     for_each len (\ i => set x i (u16_at data (start + i)))
     x
 
+:! !! sampler_seed = u64
+
+:= sampler_seed_at (s : u64) : sampler_seed = sampler_seed s
+
+:= sampler_seed_value ((sampler_seed s) : sampler_seed) : u64 = s
+
 := start_of (data : array u8) (len : i32) (seed : u64) : i32 = conv (seed % conv (length data / 2 - len))
 
 := next_window (data : array u8) (len : i32) (seed : u64) : array i32 * u64 =
     := next = xorshift seed
     window_at data (start_of data len next) len, next
 
+:= start_in (data : array u8) (len : i32) (align : bool) (seed : u64) : i32 =
+    ? align ?> (conv (seed % conv (length data / 2 / len)) : i32) * len |: start_of data len seed
+
+:= next_window_in (data : array u8) (len : i32) (align : bool) (seed : u64) : array i32 * u64 =
+    := next = xorshift seed
+    window_at data (start_in data len align next) len, next
+
 :== window_list = list (array i32)
 
-:~ ^ windows_from (data : array u8) (len : i32) (count : i32) (seed : u64) (acc : window_list) : window_list * u64 =
+:~ ^ windows_from
+    (data : array u8) (len : i32) (count : i32) (seed : sampler_seed) (acc : window_list)
+    : window_list * sampler_seed
+    =
     ? count <= 0
     ?> acc, seed
     |:
-        := w, next = next_window data len seed
-        windows_from data len (count - 1) next (w :: acc)
+        := w, next = next_window data len (sampler_seed_value seed)
+        windows_from data len (count - 1) (sampler_seed next) (w :: acc)
+
+:~ ^ windows_in
+    (data : array u8) (len : i32) (align : bool) (count : i32) (seed : sampler_seed) (acc : window_list)
+    : window_list * sampler_seed
+    =
+    ? count <= 0
+    ?> acc, seed
+    |:
+        := w, next = next_window_in data len align (sampler_seed_value seed)
+        windows_in data len align (count - 1) (sampler_seed next) (w :: acc)
 
 := put_u16 (o : array u8) (k : i32) (v : i32) : () =
     set o (2 * k) (conv (v % 256))
@@ -614,9 +681,9 @@
     (index w 0, index w 1, index w 2, index w 3) |> _assert_eq (0, 258, 65535, 3)
 
 := sampled_starts () : i32 * i32 * u64 =
-    := ws, seed = windows_from (ramp_bytes 1003) 3 2 88172645463325252u64 []
+    := ws, seed = windows_from (ramp_bytes 1003) 3 2 (sampler_seed 88172645463325252u64) []
     ?= ws ?|
-    | a :: b :: [] => index a 0, index b 0, seed
+    | a :: b :: [] => index a 0, index b 0, sampler_seed_value seed
     | _ => -1, -1, 0u64
 
 ///> c
@@ -628,3 +695,28 @@
 ///> rust
 :# stories260k_gradients_match_pytorch_autograd =
     gradient_checks (fixed_net ()) |> _assert_eq (!+, !+, !+)
+
+///> c
+///> rust
+:# a_loss_mask_from_zero_is_bit_identical_and_a_late_mask_keeps_only_the_last_position =
+    := n = fixed_net ()
+    := g0, l0 = gradients n
+    := gz, lz = gradients_from n 0
+    := last = steps n - 1
+    := gl, ll = gradients_from n last
+    := only_last = loss_from n (final_rows n (forward_from n (stash_of n) (embedded n) 0)) last 0.0f32
+    (same_weights g0 gz, l0 = lz, ll = only_last, same_weights g0 gl, ll < l0) |> _assert_eq (!+, !+, !+, !-, !+)
+
+///> c
+///> rust
+:# aligned_windows_start_at_multiples_of_their_length_and_unaligned_ones_match_the_old_sampler =
+    := data : array u8 = create 200
+    for_each 200 (\ i => set data i (conv (? i % 2 = 0 ?> i / 2 |: 0)))
+    := old, s1 = windows_from data 5 4 (sampler_seed 12345u64) []
+    := same, s2 = windows_in data 5 !- 4 (sampler_seed 12345u64) []
+    := n_old : i32 = listm::length old
+    := n_same : i32 = listm::length same
+    := ok_old = sampler_seed_value s1 = sampler_seed_value s2 && n_old = n_same
+    := aligned, _ = windows_in data 5 !+ 6 (sampler_seed 99u64) []
+    := all_aligned = aligned |> listm::fold (\ (acc : bool) (w : array i32) => acc && index w 0 % 5 = 0) !+
+    (ok_old, all_aligned) |> _assert_eq (!+, !+)

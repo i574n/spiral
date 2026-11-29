@@ -23,7 +23,7 @@
     := r = apply "string" "to_integer" [ erlang_term::of s ]
     erlang_term::is_tuple r && equal (nth 2i32 r) (erlang_term::of "") && is_int (nth 1i32 r)
 
-///> gleam
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
 :# only_a_whole_integer_reads_as_a_pid =
     (digits_only "1234", digits_only "12x", digits_only "", digits_only "abc") |> _assert_eq (!+, !-, !-, !-)
 
@@ -72,9 +72,11 @@
     nth 2i32 (apply "erl_eval" "exprs" [ parsed source; bound names ])
 
 :~ guarded (body : erlang_term::term) (cleanup : erlang_term::term) : erlang_term::term =
-    evaluated "try F() after C(nil) end." [ ("F", body); ("C", cleanup) ]
+    := out = mut (atom "nil")
+    try_finally (\ () => out <- erlang_term::call_host body []) (\ () => erlang_term::call_host cleanup [ atom "nil" ] |> ignore)
+    *out
 
-:~ nullary (f : erlang_term::term) : erlang_term::term = evaluated "fun() -> F(nil) end." [ ("F", f) ]
+:~ nullary (f : erlang_term::term) : erlang_term::term = erlang_term::zero_arity_fun (\ () => erlang_term::call_host f [ atom "nil" ])
 
 :~ probe_key () : erlang_term::term = atom "file_lock_guarded_probe"
 
@@ -82,11 +84,11 @@
 
 :~ ran_body () : erlang_term::term = nullary (erlang_term::of (\ () => atom "ran"))
 
-///> gleam
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
 :# guarded_returns_the_body_value =
     equal (guarded (ran_body ()) (probe_cleanup ())) (atom "ran") |> _assert_eq !+
 
-///> gleam
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
 :# guarded_runs_the_cleanup_in_this_process =
     guarded (ran_body ()) (probe_cleanup ()) |> ignore
     equal (apply "erlang" "get" [ probe_key () ]) (atom "cleaned") |> _assert_eq !+
@@ -143,28 +145,28 @@
     ? holder <> "" ?> erlang_file::file_written path holder |> ignore |: ()
     path
 
-///> gleam
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
 :# a_free_lock_runs_the_body_while_held =
     := path = test_lock "free.lock" ""
     equal (locked path (\ () => erlang_term::of (erlang_file::regular_file path)) 1000i64) (erlang_term::of !+) |> _assert_eq !+
 
-///> gleam
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
 :# a_free_lock_is_gone_afterwards =
     := path = test_lock "after.lock" ""
     locked path (\ () => atom "ran") 1000i64 |> ignore
     erlang_file::regular_file path |> _assert_eq !-
 
-///> gleam
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
 :# a_lock_held_by_this_os_process_times_out =
     equal (locked (test_lock "mine.lock" (os_pid ())) (\ () => atom "ran") 0i64) (error_of (atom "lock_timeout")) |> _assert_eq !+
 
-///> gleam
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
 :# a_timed_out_lock_keeps_the_holder_file =
     := path = test_lock "kept.lock" (os_pid ())
     locked path (\ () => atom "ran") 0i64 |> ignore
     erlang_file::regular_file path |> _assert_eq !+
 
-///> gleam
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
 :# a_lock_left_by_a_dead_pid_is_taken_over =
     := path = test_lock "dead.lock" "999999999"
     (equal (locked path (\ () => atom "ran") 5000i64) (atom "ran"), erlang_file::regular_file path) |> _assert_eq (!+, !-)

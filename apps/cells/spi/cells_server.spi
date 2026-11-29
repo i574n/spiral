@@ -1,0 +1,255 @@
+///- --package .
+:< erlang_term
+:< erlang_tcp
+:# cells_server static =
+    :< testing
+
+:== cells_request = { args : list string; cwd : string; vars : list (string * string) }
+
+:| cells_status =
+    | Passed
+    | FailedWith : string
+
+:== cells_reply = { status : cells_status; lines : list string }
+
+:| served =
+    | Served : cells_reply
+    | Unavailable
+
+:= request_bytes (r : cells_request) : string =
+    := env = map_of (listm::map (\ (name : string), (value : string) => tuple [ of name; of value ]) r::vars)
+    external_bytes (map_of [ pair "args" (list_term (listm::map of r::args)); pair "cwd" (of r::cwd); pair "env" env ])
+
+:= request_of_bytes (bytes : string) : cells_request =
+    := t = of_external bytes
+    := entry = \ (e : term) => binary_text (element_at 1i32 e), binary_text (element_at 2i32 e)
+    {
+        args = listm::map binary_text (items_of (field_or "args" t (list_term [])))
+        cwd = binary_text (field_or "cwd" t (of ""))
+        vars = listm::map entry (map_items (field_or "env" t (map_of [])))
+    }
+
+:= reply_bytes_of (r : cells_reply) : string =
+    := status = ?= r::status ?| Passed => atom "ok" | FailedWith m => tuple [ atom "error"; of m ]
+    external_bytes (tuple [ status; list_term (listm::map of r::lines) ])
+
+:= reply_of_bytes (bytes : string) : cells_reply =
+    := t = of_external bytes
+    := s = element_at 1i32 t
+    := failed = ? has_tag "error" s ?> binary_text (element_at 2i32 s) |: inspect s
+    := status = ? is_atom "ok" s ?> Passed |: FailedWith failed
+    { status = status; lines = listm::map binary_text (items_of (element_at 2i32 t)) }
+
+:= failed_reply (message : string) : cells_reply = { status = FailedWith message; lines = [] }
+
+:= forwarded_entry (e : string * string) : bool =
+    := name, _value = e
+    daemon::forwarded name
+
+:= kept_env (entries : list (string * string)) : list (string * string) =
+    listm::foldBack
+        \ (e : string * string) (acc : list (string * string)) => ? forwarded_entry e ?> e :: acc |: acc
+        entries
+        []
+
+:~ current_request (args : list string) : cells_request =
+    { args = args; cwd = erlang_file::current_dir (); vars = kept_env (erlang_file::environment_pairs ()) }
+
+:~ served_over (s : erlang_tcp::socket) (r : cells_request) : served =
+    := got =
+        ?= erlang_tcp::send_frame s (request_bytes r) ?|
+        | Ok _ => erlang_tcp::receive_frame s Forever
+        | Error f => Error f
+    erlang_tcp::close s
+    ?= got ?| Ok bytes => Served (reply_of_bytes bytes) | Error _ => Unavailable
+
+:~ served_at (port : i32) (r : cells_request) : served =
+    ?= erlang_tcp::connect_frames_local port 500i32 ?| Ok s => served_over s r | Error _ => Unavailable
+
+:~ user_name () : string =
+    := u = toolchain::beam_env "USERNAME"
+    := v = ? u = "" ?> toolchain::beam_env "USER" |: u
+    ? v = "" ?> "user" |: v
+
+:~ set_or (name : string) (acc : string) : string =
+    := v = toolchain::beam_env name
+    ? v <> "" ?> v |: acc
+
+:~ first_set (names : list string) (fallback : string) : string =
+    listm::foldBack set_or names fallback
+
+:~ tmp_root () : string = first_set [ "TMPDIR"; "TEMP"; "TMP" ] "/tmp"
+
+:~ bin_cache () : string =
+    := own = toolchain::beam_env "SPIRAL_BIN_CACHE_DIR"
+    := appdata = toolchain::beam_env "LOCALAPPDATA"
+    ? own <> ""
+    ?> own
+    |? appdata <> ""
+    ?> erlang_file::joined_path appdata "spiral-bin"
+    |: erlang_file::joined_path (tmp_root ()) "spiral-bin"
+
+:~ info_path () : string =
+    erlang_file::joined_path (erlang_file::joined_path (bin_cache ()) "cells-server") (user_name () ^^ ".term")
+
+:~ info_port_of (bytes : string) (stamp : () -> string) : option i32 =
+    := info = of_external bytes
+    ? binary_text (field_or "stamp" info (of "")) = stamp () ?> Some (cast (field_or "port" info (of 0i32))) |: None
+
+:~ info_port (path : string) (stamp : () -> string) : option i32 =
+    ? erlang_file::regular_file path ?> info_port_of (erlang_file::file_text path) stamp |: None
+
+:~ try_served (args : list string) (stamp : () -> string) : served =
+    := port = ? toolchain::beam_env "SPIRAL_CELLS_SERVER" = "0" ?> None |: info_port (info_path ()) stamp
+    ?= port ?| Some p => served_at p (current_request args) | None => Unavailable
+
+:~ entry_name (e : string * string) : string =
+    := name, _value = e
+    name
+
+:~ entry_set (e : string * string) : () =
+    := name, value = e
+    erlang_file::put_environment name value
+
+:~ swapped_env (gone : list (string * string)) (wanted : list (string * string)) : () =
+    listm::iter (\ (e : string * string) => erlang_file::drop_environment (entry_name e)) gone
+    listm::iter entry_set wanted
+
+:~ rescued (run : () -> served) : served =
+    := t = try_term \ () =>
+        ?= run () ?|
+        | Served v => of (reply_bytes_of v)
+        | Unavailable => of (reply_bytes_of (failed_reply "cells server: no reply"))
+    ? has_tag "ok" t
+    ?> Served (reply_of_bytes (binary_text (element_at 2i32 t)))
+    |: Served (failed_reply ("cells server: " ^^ inspect (element_at 2i32 t)))
+
+:~ in_request (r : cells_request) (execute : list string -> served) : served =
+    := cwd = erlang_file::current_dir ()
+    := before = kept_env (erlang_file::environment_pairs ())
+    swapped_env before r::vars
+    := out = mut Unavailable
+    try_finally
+        (\ () =>
+            erlang_file::set_current_dir r::cwd |> ignore
+            out <- rescued (\ () => execute r::args)
+        )
+        (\ () =>
+            erlang_file::set_current_dir cwd |> ignore
+            swapped_env r::vars before
+        )
+    *out
+
+:~ reply_bytes (s : served) : string =
+    ?= s ?|
+    | Served r => reply_bytes_of r
+    | Unavailable => reply_bytes_of (failed_reply "cells server receive failed")
+
+:~ answered (s : erlang_tcp::socket) (execute : list string -> served) : () =
+    := reply =
+        ?= erlang_tcp::receive_frame s Forever ?|
+        | Ok bytes => in_request (request_of_bytes bytes) execute
+        | Error _ => Unavailable
+    erlang_tcp::send_frame s (reply_bytes reply) |> ignore
+    erlang_tcp::close s
+
+:~ ^ accepting (l : erlang_tcp::listener) (execute : list string -> served) : () =
+    ?= erlang_tcp::accept l Forever ?|
+    | Ok s =>
+        answered s execute
+        accepting l execute
+    | Error _ => ()
+
+:~ info_bytes (port : i32) (stamp : string) : string =
+    external_bytes (
+        map_of [ pair "port" (of port); pair "os_pid" (of (erlang_file::os_process_id ())); pair "stamp" (of stamp) ]
+    )
+
+:~ listening_line (port : string) : string = "cells server on 127.0.0.1:" ^^ port ^^ "\n"
+
+:~ serve_on (l : erlang_tcp::listener) (stamp : string) (execute : list string -> served) : () =
+    := port = erlang_tcp::listener_port l
+    := path = info_path ()
+    erlang_file::make_dir_all (erlang_file::dir_name path) |> ignore
+    erlang_file::file_written path (info_bytes port stamp) |> ignore
+    erlang_file::put_text (listening_line (integer_text (of port)))
+    accepting l execute
+
+:~ serve (stamp : string) (execute : list string -> served) : () =
+    ?= erlang_tcp::listen_frames_local () ?|
+    | Ok l => serve_on l stamp execute
+    | Error _ => failwith "cells server: could not listen on 127.0.0.1"
+
+:= sample () : cells_request =
+    { args = [ "--path"; "a b.spi"; "" ]; cwd = "C:/x/y"; vars = [ ("PATH", "p;q"); ("SPIRAL_A", "1\n2") ] }
+
+///> gleam
+:# a_request_survives_the_wire_codec_typed =
+    request_of_bytes (request_bytes (sample ())) |> _assert_eq (sample ())
+
+///> gleam
+:# a_request_arrives_typed_over_a_frame_socket =
+    := l = erlang_tcp::listen_frames_local () |> erlang_tcp::sure
+    := client = erlang_tcp::connect_frames_local (erlang_tcp::listener_port l) 2000i32 |> erlang_tcp::sure
+    := server = erlang_tcp::accept l (WithinMs 2000i32) |> erlang_tcp::sure
+    erlang_tcp::send_frame client (request_bytes (sample ())) |> erlang_tcp::sure
+    := got = erlang_tcp::receive_frame server (WithinMs 2000i32) |> erlang_tcp::sure
+    erlang_tcp::released l [ client; server ]
+    request_of_bytes got |> _assert_eq (sample ())
+
+///> gleam
+:# only_forwarded_variables_travel_and_a_dead_port_is_unavailable =
+    := kept = kept_env [ ("PATH", "p"); ("HOME", "h"); ("SPIRAL_X", "1"); ("Path", "w") ]
+    := l = erlang_tcp::listen_frames_local () |> erlang_tcp::sure
+    := port = erlang_tcp::listener_port l
+    erlang_tcp::stop_listening l
+    := dead = ?= served_at port (sample ()) ?| Served _ => !+ | Unavailable => !-
+    (kept, dead) |> _assert_eq ([ ("PATH", "p"); ("SPIRAL_X", "1"); ("Path", "w") ], !-)
+
+///> gleam
+:# the_info_file_names_the_user_and_a_stale_stamp_is_refused =
+    := dir = erlang_file::joined_path (tmp_root ()) "cells-server-info-test"
+    := path = erlang_file::joined_path dir "u.term"
+    erlang_file::make_dir_all dir |> ignore
+    erlang_file::file_written path (external_bytes (map_of [ pair "port" (of 41000i32); pair "stamp" (of "s1") ]))
+    |> ignore
+    := fresh = info_port path (\ () => "s1")
+    := stale = info_port path (\ () => "s2")
+    (sm'::ends_with ".term" (info_path ()), fresh, stale, info_port (path ^^ ".absent") (\ () => "s1"))
+    |> _assert_eq (!+, Some 41000i32, None, None)
+
+///> gleam
+:# a_reply_survives_its_codec_typed =
+    := ok = { status = Passed; lines = [ "a"; ""; "b\nc" ] }
+    := bad = { status = FailedWith "no --path"; lines = [] }
+    (reply_of_bytes (reply_bytes_of ok), reply_of_bytes (reply_bytes_of bad)) |> _assert_eq (ok, bad)
+
+:~ echo_request (args : list string) : served =
+    := probe = toolchain::beam_env "SPIRAL_CELLS_ECHO_PROBE"
+    Served { status = Passed; lines = listm::append [ probe; erlang_file::current_dir () ] args }
+
+:~ failing_request (args : list string) : served = failwith "boom"
+
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
+:# a_spiral_server_runs_a_request_in_its_env_and_cwd_then_restores_both =
+    := l = erlang_tcp::listen_frames_local () |> erlang_tcp::sure
+    := port = erlang_tcp::listener_port l
+    := here = erlang_file::current_dir ()
+    := there = erlang_file::dir_name here
+    erlang_process::spawn_unlinked (\ () => accepting l echo_request) |> ignore
+    := r = { args = [ "--path"; "x.spi" ]; cwd = there; vars = [ ("SPIRAL_CELLS_ECHO_PROBE", "1\n2") ] }
+    := got = ?= served_at port r ?| Served v => v::lines | Unavailable => []
+    := after = (toolchain::beam_env "SPIRAL_CELLS_ECHO_PROBE", erlang_file::current_dir () = here)
+    erlang_tcp::stop_listening l
+    (got, after) |> _assert_eq ([ "1\n2"; there; "--path"; "x.spi" ], ("", !+))
+
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
+:# a_raising_request_comes_back_as_an_error_reply_and_the_server_lives =
+    := l = erlang_tcp::listen_frames_local () |> erlang_tcp::sure
+    := port = erlang_tcp::listener_port l
+    erlang_process::spawn_unlinked (\ () => accepting l failing_request) |> ignore
+    := r = { args = []; cwd = erlang_file::current_dir (); vars = [] }
+    := first = ?= served_at port r ?| Served v => v::status <> Passed | Unavailable => !-
+    := second = ?= served_at port r ?| Served _ => !+ | Unavailable => !-
+    erlang_tcp::stop_listening l
+    (first, second) |> _assert_eq (!+, !+)

@@ -30,7 +30,7 @@
         { file = "spi/daemon_pool.spi"; sha256 = "4a54516093bffe361a3bee97576ab2e498d6b436b319fc63aeb9a479266846e5" }
         { file = "spi/directives.spi"; sha256 = "0d9428fafdb8e66f633382f2c7eb2714dd028fa712db45d77db10a442edde0b8" }
         { file = "spi/display_value.spi"; sha256 = "e3d04bb4b9bed42e2d7a2ca5d5de9db1da8fdc9f03cbfe0cbd32e859678ff1e5" }
-        { file = "spi/document.spi"; sha256 = "42e3e6e31feae04d1ce05225d87afc33cc980ecc38730927634840702aaeb873" }
+        { file = "spi/notebook_document.spi"; sha256 = "bbb1fae4aaf49bc9c7a404fd8aaa5eaa48ea20043c460607316956380aaaf35c" }
         { file = "spi/error_terms.spi"; sha256 = "4368e96062ccb39ce09fcb7c7deb1f3a55cff6b2b0db748d9615aedc93f45ee6" }
         { file = "spi/file_lock.spi"; sha256 = "be01eb6fe01726cacb014f1e2b83820b95981a28e0491705070f865fb1bece96" }
         { file = "spi/fs_probe.spi"; sha256 = "bd872997868fa8d18a798f29dbbc75637a06e0d5f57591567055ab73280e893c" }

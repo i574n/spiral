@@ -1,0 +1,82 @@
+:< sm'_operators
+
+:== outcome = { code : i32; output : string }
+
+:~ run_cli (cli : string) (root : string) (args : list string) (level : string) (with_stderr : bool) : outcome =
+    := c = process::captured_in root [ "SPIRAL_JSON", "1"; "TRACE_LEVEL", level ] cli args with_stderr
+    { code = c::code; output = c::stdout }
+
+:~ field_text (key : string) (j : json_tree::json) : string =
+    ?= json_tree::field key j ?|
+    | Some (json_tree::JStr s) => s
+    | _ => ""
+
+:~ command_result (stdout : string) : option json_tree::json =
+    ?= json_tree::parse stdout ?|
+    | Some envelope =>
+        ?= json_tree::field "command_result" envelope ?|
+        | Some (json_tree::JStr inner) => json_tree::parse inner
+        | _ => None
+    | None => None
+
+:~ check (name : string) (ok : bool) (detail : string) : i32 =
+    console::write_line ((? ok ?> "PASS " |: "FAIL ") ++# name ++# (? ok ?> "" |: " | " ++# detail))
+    ? ok ?> 0i32 |: 1i32
+
+:~ write_child (dir : string) (name : string) (source : string) : string =
+    file_system::create_dir dir |> ignore
+    := path = dir ++# "/" ++# name
+    file_system::write_all_text path source
+    path
+
+:~ python_success (cli : string) (root : string) (dir : string) (level : string) : i32 =
+    := script = write_child dir "child with spaces.py" "print(\"child output: \\\"quoted\\\"\")\n"
+    := r = run_cli cli root [ "cuda"; "--py-path"; script ] level false
+    := ok =
+        ?= command_result r::output ?|
+        | Some payload => r::code = 0i32 && field_text "extension" payload = "py" && sm'::contains "child output: \"quoted\"" (field_text "output" payload) && field_text "code" payload <> ""
+        | None => !-
+    check ("python success is one json document at " ++# level) ok (sm'::format r::code ++# " " ++# r::output)
+
+:~ python_failure (cli : string) (root : string) (dir : string) (name : string) (source : string) (needle : string) : i32 =
+    := script = write_child dir "child with spaces.py" source
+    := r = run_cli cli root [ "cuda"; "--py-path"; script ] "Info" true
+    check name (r::code <> 0i32 && sm'::contains needle r::output && not (sm'::contains "\"command_result\"" r::output) && not (sm'::contains "Invalid JSON" r::output)) (sm'::format r::code ++# " " ++# r::output)
+
+:~ rust_failure (cli : string) (root : string) (dir : string) : i32 =
+    := source = write_child dir "main.rs" "fn main() { let _x: i32 = \"rust-protocol-failure\"; }\n"
+    := r = run_cli cli root [ "rust"; "--rs-path"; source ] "Info" true
+    check "rust build failure keeps the cargo diagnostic" (r::code = 1i32 && sm'::contains "spiral.process_rust / error" r::output && sm'::contains "rust-protocol-failure" r::output && not (sm'::contains "\"extension\"" r::output)) (sm'::format r::code ++# " " ++# r::output)
+
+:~ lua_output (cli : string) (root : string) (dir : string) : i32 =
+    := source_text = "print(\"lua-print\", 1)\nio.write(\"lua-\", \"write\")\nreturn 6 * 7\n"
+    := script = write_child dir "main with spaces.lua" source_text
+    := r = run_cli cli root [ "lua"; "--lua-path"; script ] "Info" false
+    := ok =
+        ?= command_result r::output ?|
+        | Some payload => r::code = 0i32 && field_text "extension" payload = "lua" && field_text "code" payload = source_text && field_text "output" payload = "lua-print\t1\nlua-write"
+        | None => !-
+    check "lua print and write are the output" ok (sm'::format r::code ++# " " ++# r::output)
+
+:~ lua_failure (cli : string) (root : string) (dir : string) : i32 =
+    := script = write_child dir "main with spaces.lua" "error(\"lua-protocol-failure\")\n"
+    := r = run_cli cli root [ "lua"; "--lua-path"; script ] "Info" true
+    check "lua runtime error is a failure with its message" (r::code <> 0i32 && sm'::contains "lua-protocol-failure" r::output && not (sm'::contains "\"command_result\"" r::output)) (sm'::format r::code ++# " " ++# r::output)
+
+:= main () : i32 =
+    ?= env::command_line_arguments () ?|
+    | cli :: root :: work :: _ =>
+        := levels = [ "Verbose"; "Debug"; "Info"; "Warning"; "Critical" ]
+        := ok_runs = levels |> listm::map (\ (level : string) => python_success cli root (work ++# "/json ü py " ++# level) level)
+        := fails =
+            [ python_failure cli root (work ++# "/json ü exc") "python exception keeps its diagnostic" "raise RuntimeError(\"protocol-child-failure\")\n" "protocol-child-failure"
+              python_failure cli root (work ++# "/json ü cuda") "cuda driver failure is not success" "raise RuntimeError(\"cupy_backends.cuda.api.runtime.CUDARuntimeError: cudaErrorInsufficientDriver\")\n" "cudaErrorInsufficientDriver"
+              rust_failure cli root (work ++# "/json rust")
+              lua_output cli root (work ++# "/json ü lua")
+              lua_failure cli root (work ++# "/json ü lua err") ]
+        := failed = listm::fold (\ (n : i32) (x : i32) => n + x) 0i32 (listm::append ok_runs fails)
+        console::write_line ("json protocol: failed " ++# sm'::format failed ++# " of " ++# sm'::format (listm::length (listm::append ok_runs fails) : i32))
+        failed
+    | _ =>
+        console::write_line "usage: main <spiral cli> <repo root> <work dir>"
+        2i32

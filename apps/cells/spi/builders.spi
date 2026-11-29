@@ -27,6 +27,7 @@
     | ForZig
     | ForLean
     | ForWgsl
+    | ForWasm
 
 :| field =
     | FContract
@@ -85,6 +86,8 @@
     ?> Some ForLean
     |? name = "wgsl"
     ?> Some ForWgsl
+    |? name = "wasm"
+    ?> Some ForWasm
     |: None
 
 :~ tool_name (t : tool) : string =
@@ -102,9 +105,10 @@
     | ForZig => "zig"
     | ForLean => "lean"
     | ForWgsl => "wgsl"
+    | ForWasm => "wasm"
 
 :~ expected () : string =
-    "rust, fsharp, typescript, python, cuda, cpp, gleam, lua, c, pascal, delphi, zig, lean, or wgsl"
+    "rust, fsharp, typescript, python, cuda, cpp, gleam, lua, c, pascal, delphi, zig, lean, wgsl, or wasm"
 
 :~ deps_long (name : string) : option flag_kind = ? name = "deps" ?> Some TakesDeps |: None
 
@@ -244,30 +248,43 @@
 
 :~ is_quote (g : string) : bool = g = "\"" || g = "'"
 
-:~ ^ tokens_from (s : string) (current : string) (q : option string) (acc : list string) : result (list string) string =
+:== lexing = { current : string; q : option string; acc : list string }
+
+:~ pushed_acc (x : lexing) : list string = ? x::current = "" ?> x::acc |: x::current :: x::acc
+
+:~ lex_done (x : lexing) : result (list string) string =
+    ?= x::q ?|
+    | Some _ => Error "unterminated quote in builder arguments"
+    | None => Ok (listm::rev (pushed_acc x))
+
+:~ grown_by (x : lexing) (t : string) : lexing = { x ?| current = x::current ++ t }
+
+:~ plain_lex (x : lexing) (g : string) (rest : string) : lexing * string =
+    ? g = " " || g = "\t" ?> { current = ""; q = None; acc = pushed_acc x }, rest
+    |? g = "\\" && is_quote (first_grapheme rest) ?> grown_by x (first_grapheme rest), rest_graphemes rest
+    |? is_quote g ?> { x ?| q = Some g }, rest
+    |: grown_by x g, rest
+
+:~ quoted_lex (x : lexing) (open_q : string) (g : string) (rest : string) : lexing * string =
+    ? g = "\\" && first_grapheme rest = open_q ?> grown_by x open_q, rest_graphemes rest
+    |? g = open_q ?> { x ?| q = None }, rest
+    |: grown_by x g, rest
+
+:~ lex_step (x : lexing) (s : string) : lexing * string =
     := g = first_grapheme s
     := rest = rest_graphemes s
-    := pushed = ? current = "" ?> acc |: current :: acc
-    ? s = "" ?>
-        ?= q ?|
-        | Some _ => Error "unterminated quote in builder arguments"
-        | None => Ok (listm::rev pushed)
+    ?= x::q ?|
+    | None => plain_lex x g rest
+    | Some open_q => quoted_lex x open_q g rest
+
+:~ ^ lex_walk (s : string) (x : lexing) : result (list string) string =
+    ? s = "" ?> lex_done x
     |:
-        ?= q ?|
-        | None =>
-            ? g = " " || g = "\t"
-            ?> tokens_from rest "" None pushed
-            |? g = "\\" && is_quote (first_grapheme rest)
-            ?> tokens_from (rest_graphemes rest) (current ++ first_grapheme rest) None acc
-            |? is_quote g
-            ?> tokens_from rest current (Some g) acc
-            |: tokens_from rest (current ++ g) None acc
-        | Some open_q =>
-            ? g = "\\" && first_grapheme rest = open_q
-            ?> tokens_from (rest_graphemes rest) (current ++ open_q) q acc
-            |? g = open_q
-            ?> tokens_from rest current None acc
-            |: tokens_from rest (current ++ g) q acc
+        := x2, s2 = lex_step x s
+        lex_walk s2 x2
+
+:~ tokens_from (s : string) (current : string) (q : option string) (acc : list string) : result (list string) string =
+    lex_walk s { current = current; q = q; acc = acc }
 
 :~ ends_with (s : string) (p : string) : bool =
     text::length s >= text::length p && text::starts_at s (text::length s - text::length p) p
@@ -655,6 +672,7 @@
     | ForCuda => listm::append (listm::append [ "cuda"; "--py-path"; path ] (option_arg "--env" b::values::env)) (dep_args b::deps)
     | ForGleam => listm::append (listm::append [ "gleam"; "--gleam-path"; path ] (option_arg "--target" b::values::target)) (dep_args b::deps)
     | ForLua => [ "lua"; "--lua-path"; path ]
+    | ForWasm => [ "wasm"; "--wat-path"; path ]
     | _ => [ "cpp"; "--cpp-path"; path ]
 
 :~ erlang_gleam (target : option string) : bool = target = None || target = Some "erlang"
@@ -702,8 +720,8 @@
 
 ///> gleam
 :# builders_route_to_their_runner_or_a_spiral_argv =
-    := routes = listm::map (\ raw => route_wire raw "m") [ "fsharp"; "python"; "python -d numpy"; "ts"; "c"; "pascal"; "gleam"; "zig"; "lean"; "wgsl"; "lua" ]
-    routes |> _assert_eq [ "fsi"; "python"; "spiral\ncuda\n--py-path\nm\n--deps\nnumpy"; "bun"; "cc"; "dcc"; "gleam"; "zig"; "lean"; "wgsl"; "spiral\nlua\n--lua-path\nm" ]
+    := routes = listm::map (\ raw => route_wire raw "m") [ "fsharp"; "python"; "python -d numpy"; "ts"; "c"; "pascal"; "gleam"; "zig"; "lean"; "wgsl"; "lua"; "wasm" ]
+    routes |> _assert_eq [ "fsi"; "python"; "spiral\ncuda\n--py-path\nm\n--deps\nnumpy"; "bun"; "cc"; "dcc"; "gleam"; "zig"; "lean"; "wgsl"; "spiral\nlua\n--lua-path\nm"; "spiral\nwasm\n--wat-path\nm" ]
     route_wire "gleam -t javascript" "m.gleam" |> _assert_eq "spiral\ngleam\n--gleam-path\nm.gleam\n--target\njavascript"
 
 ///> gleam

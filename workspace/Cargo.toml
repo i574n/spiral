@@ -6,7 +6,7 @@ members = [
     "../apps/plot",
     "../apps/spiral",
     "../apps/wasm",
-    "../lib/spiral/near/wallet",
+    "../apps/near_wallet",
 ]
 
 [workspace.package]

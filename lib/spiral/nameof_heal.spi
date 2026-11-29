@@ -50,6 +50,14 @@
     := fields = sm'::split "\t" row |> array
     ? am'::length fields < 4i32 ?> None |: token_in source_lines fields
 
+///> rust
+:# token_columns_count_characters_not_bytes =
+    := text =
+        ?= token_of ;[ "é = ab" ] "0\t4\t6\tvariable" ?|
+        | Some (token t) => t::text
+        | None => ""
+    text |> _assert_eq "ab"
+
 := normalized (s : string) : string =
     sm'::to_lower s |> sm'::replace "_" "" |> sm'::replace "-" ""
 
@@ -271,11 +279,3 @@
     ?= heal_findings () ?|
     | _ :: (finding b) :: [] => (b::first_line, b::arms) |> _assert_eq (13i32, 3i32)
     | _ => _assert_eq 0i32 1i32
-
-///> rust
-:# token_columns_count_characters_not_bytes =
-    := text =
-        ?= token_of ;[ "é = ab" ] "0\t4\t6\tvariable" ?|
-        | Some (token t) => t::text
-        | None => ""
-    text |> _assert_eq "ab"

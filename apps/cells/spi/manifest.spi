@@ -74,27 +74,37 @@
     := inner = trim_trailing_all (trim_leading_all (text::trim collected) "[") "]"
     non_empty (listm::map unquoted (sm'::split_list "," inner))
 
+:~ block_tail (body : list string) (tail_lines : list string) : list string * list string =
+    ?= tail_lines ?|
+    | [] => body, []
+    | last :: remaining =>
+        := before = before_quotes last
+        (? text::trim before <> "" ?> indented before :: body |: body), remaining
+
+:~ block_lines (key : string) (first : string) (rest : list string) (acc : list string) : list string * list string =
+    := opened = (key ++ ":") :: acc
+    := head = ? text::trim first <> "" ?> indented first :: opened |: opened
+    := body, tail_lines = block_body rest head
+    block_tail body tail_lines
+
+:~ list_lines (key : string) (value : string) (rest : list string) (acc : list string) : list string * list string =
+    := collected, remaining = collect value rest
+    listm::fold (\ xs item => indented item :: xs) ((key ++ ":") :: acc) (list_items collected), remaining
+
+:~ converted_line (line : string) (rest : list string) (acc : list string) : list string * list string =
+    ?= line_of line ?|
+    | Blank => "" :: acc, rest
+    | Raw raw => raw :: acc, rest
+    | Scalar (key, value) => (key ++ ": " ++ unquoted value) :: acc, rest
+    | Block (key, first) => block_lines key first rest acc
+    | ListStart (key, value) => list_lines key value rest acc
+
 :~ ^ convert (lines : list string) (acc : list string) : list string =
     ?= lines ?|
     | [] => acc
     | line :: rest =>
-        ?= line_of line ?|
-        | Blank => convert rest ("" :: acc)
-        | Raw raw => convert rest (raw :: acc)
-        | Scalar (key, value) => convert rest ((key ++ ": " ++ unquoted value) :: acc)
-        | Block (key, first) =>
-            := opened = (key ++ ":") :: acc
-            := head = ? text::trim first <> "" ?> indented first :: opened |: opened
-            := body, tail_lines = block_body rest head
-            ?= tail_lines ?|
-            | [] => body
-            | last :: remaining =>
-                := before = before_quotes last
-                convert remaining (? text::trim before <> "" ?> indented before :: body |: body)
-        | ListStart (key, value) =>
-            := collected, remaining = collect value rest
-            := items = list_items collected
-            convert remaining (listm::fold (\ xs item => indented item :: xs) ((key ++ ":") :: acc) items)
+        := acc2, remaining = converted_line line rest acc
+        convert remaining acc2
 
 :~ from_toml (text_in : string) : string =
     := lines = sm'::split_list "\n" (text::replace text_in "\r\n" "\n")

@@ -11,14 +11,14 @@ defmodule Mix.Tasks.Spiral.New do
       [path] ->
         name = opts[:name] || path |> Path.expand() |> Path.basename()
 
-        case Spiral.Cells.NewProject.create(path, name) do
+        case Spiral.Cells.Domain.new_project_create(path, name) do
           {:ok, files} ->
             Enum.each(files, &IO.puts("spiral.new / #{Path.join(path, &1)}"))
-            IO.puts("spiral.new / gate: pwsh #{Path.join([path, "scripts", "gate.ps1"])}")
-            IO.puts("spiral.new / epic: #{Spiral.Cells.NewProject.epic_command(name)}")
+            IO.puts("spiral.new / gate: cd #{path}; rig run scripts/cells.spi -- gate")
+            IO.puts("spiral.new / epic: #{Spiral.Cells.Domain.new_project_epic(name)}")
 
           {:error, refusal} ->
-            Mix.raise("spiral.new / " <> Spiral.Cells.NewProject.refusal_text(refusal))
+            Mix.raise("spiral.new / " <> Spiral.Cells.Domain.new_project_refusal_text(refusal))
         end
 
       _ ->

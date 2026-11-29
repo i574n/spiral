@@ -47,7 +47,9 @@
 
 :~ found (name : string) (opts : term) : string = toolchain::tool_path_wire name (override opts name) (cells_root ())
 
-:~ tool (name : string) (opts : term) : term = path_or_nil (found name opts)
+:~ tool (name : string) (opts : term) : term =
+    := key = opt_key name
+    ? erlang_term::has_option opts key && is_nil (raw_opt opts (atom key)) ?> atom "nil" |: path_or_nil (found name opts)
 
 :~ tab () : term = apply "erlang" "list_to_binary" [ list_term [ of 9i32 ] ]
 

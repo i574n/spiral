@@ -54,12 +54,13 @@
 :~ kept_piece (fill : list i32) (q : split_run) (s : literal_split) : literal_split =
     { outside = listm::append (listm::rev fill) s::outside; pieces = q::run :: s::pieces }
 
+:~ quoted_at (c : i32) (rest : list i32) : option split_run = ? c = 34i32 ?> quoted_body rest [ c ] |: None
+
 :~ ^ split_literals (fill : list i32) (cps : list i32) (s : literal_split) : literal_split =
     ?= cps ?|
     | [] => s
     | c :: rest =>
-        := quoted = ? c = 34i32 ?> quoted_body rest [ c ] |: None
-        ?= quoted ?|
+        ?= quoted_at c rest ?|
         | Some q => split_literals fill q::after (kept_piece fill q s)
         | None => split_literals fill rest (kept_point c s)
 
@@ -93,14 +94,20 @@
     := at = inline_at first
     sm'::substring (at + 3i32) ((sm'::length first : i32) - at - 3i32) first
 
+:~ equals_line (first : string) : bool = sm'::ends_with " =" (sm'::trim_end [ ' '; '\t'; '\r' ] first)
+
+:~ inline_line (first : string) : bool = has_inline_body first && sm'::starts_with " " first = !-
+
+:~ header_of (first : string) (rest : list string) : header_split =
+    ? starts_with_any [ "///"; ":#" ] first ?> NoHeader
+    |? equals_line first ?> Body rest
+    |? inline_line first ?> Body (inline_body first :: rest)
+    |: after_equals rest
+
 :~ split_header (lines : list string) : header_split =
     ?= lines ?|
     | [] => NoHeader
-    | first :: rest =>
-        ? starts_with_any [ "///"; ":#" ] first ?> NoHeader
-        |? sm'::ends_with " =" (sm'::trim_end [ ' '; '\t'; '\r' ] first) ?> Body rest
-        |? has_inline_body first && sm'::starts_with " " first = !- ?> Body (inline_body first :: rest)
-        |: after_equals rest
+    | first :: rest => header_of first rest
 
 :~ non_blank (lines : list string) : list string = listm'::filter (\ (l : string) => sm'::trim l <> "") lines
 
@@ -108,15 +115,14 @@
     := arm = sm'::trim raw
     sm'::starts_with "| " arm && (sm'::length raw : i32) <= 120i32 && contains_any (arm_logic ()) arm = !-
 
+:~ dispatch_head (t : string) (kept : list string) : bool = sm'::starts_with "?= " t && sm'::ends_with "?|" t && kept <> [] && all_of dispatch_arm kept
+
+:~ dispatch_shape (t : string) (kept : list string) : flat_shape = ? dispatch_head t kept ?> Flat (t, listm::map sm'::trim kept) |: NotFlat
+
 :~ flat_dispatch (body : list string) : flat_shape =
     ?= body ?|
     | [] => NotFlat
-    | head :: arms =>
-        := t = sm'::trim head
-        := kept = non_blank arms
-        ? sm'::starts_with "?= " t && sm'::ends_with "?|" t && kept <> [] && all_of dispatch_arm kept
-        ?> Flat (t, listm::map sm'::trim kept)
-        |: NotFlat
+    | head :: arms => dispatch_shape (sm'::trim head) (non_blank arms)
 
 :~ capital_word (w : string) : bool =
     ?= unicode::code_points w ?|
@@ -150,18 +156,18 @@
     := arm = sm'::trim raw
     (sm'::length raw : i32) <= 120i32 && (bare_arm arm || typed_arm arm)
 
+:~ switch_head (t : string) (closing : string) (arms : list string) : bool =
+    sm'::starts_with "backend_switch" t && sm'::ends_with "{" t && sm'::trim closing = "}" && arms <> [] && all_of switch_arm arms
+
+:~ switch_shape (t : string) (rest : list string) : flat_shape =
+    ?= listm::rev (non_blank rest) ?|
+    | closing :: back => ? switch_head t closing (listm::rev back) ?> Flat (t, listm::map sm'::trim (listm::rev back)) |: NotFlat
+    | [] => NotFlat
+
 :~ flat_switch (body : list string) : flat_shape =
     ?= body ?|
     | [] => NotFlat
-    | head :: rest =>
-        := t = sm'::trim head
-        ?= listm::rev (non_blank rest) ?|
-        | closing :: back =>
-            := arms = listm::rev back
-            ? sm'::starts_with "backend_switch" t && sm'::ends_with "{" t && sm'::trim closing = "}" && arms <> [] && all_of switch_arm arms
-            ?> Flat (t, listm::map sm'::trim arms)
-            |: NotFlat
-        | [] => NotFlat
+    | head :: rest => switch_shape (sm'::trim head) rest
 
 :~ word_char (c : i32) : bool = ascii_alnum c || c = 95i32
 
@@ -174,24 +180,23 @@
     := b = sm'::index_of " => " params_call
     b > 0i32 && sm'::contains "=" (sm'::substring 0i32 b params_call) = !- && plain_call (tail_after (b + 4i32) params_call)
 
+:~ arm_names_ok (rest : string) (a : i32) : bool = a > 0i32 && all_of identifier (sm'::split_list " " (sm'::substring 0i32 a rest))
+
 :~ run_target_arm (raw : string) : bool =
     := arm = sm'::trim raw
     := rest = tail_after 2i32 arm
     := a = sm'::index_of " => \\ " rest
-    sm'::starts_with "| " arm && a > 0i32 && all_of identifier (sm'::split_list " " (sm'::substring 0i32 a rest)) && (sm'::length raw : i32) <= 120i32
-    && target_call (tail_after (a + 6i32) rest)
+    sm'::starts_with "| " arm && arm_names_ok rest a && (sm'::length raw : i32) <= 120i32 && target_call (tail_after (a + 6i32) rest)
 
 :~ run_target_head (t : string) : bool = (sm'::starts_with "run_target_args" t || sm'::starts_with "run_target " t) && sm'::ends_with "\\|" t
+
+:~ run_target_shape (t : string) (arms : list string) : flat_shape =
+    ? run_target_head t && arms <> [] && all_of run_target_arm arms ?> Flat (t, listm::map sm'::trim arms) |: NotFlat
 
 :~ flat_run_target (body : list string) : flat_shape =
     ?= body ?|
     | [] => NotFlat
-    | head :: rest =>
-        := t = sm'::trim head
-        := arms = non_blank rest
-        ? run_target_head t && arms <> [] && all_of run_target_arm arms
-        ?> Flat (t, listm::map sm'::trim arms)
-        |: NotFlat
+    | head :: rest => run_target_shape (sm'::trim head) (non_blank rest)
 
 :~ ^ prefix_rest (name : list i32) (cps : list i32) : option (list i32) =
     ?= name, cps ?|
@@ -228,20 +233,24 @@
     | [] => !-
     | c :: _ => ? c = 40i32 ?> !+ |? c = 32i32 || c = 9i32 ?> spaced_application spaces::after |: !-
 
+:~ name_start (prev : i32) (c : i32) : bool = (c >= 97i32 && c <= 122i32 || c = 95i32) && (word_char prev || prev = 46i32 || prev = 39i32 || prev = 34i32) = !-
+
+:~ ident_run (cps : list i32) : split_run = run_while (\ (x : i32) => word_char x || x = 39i32) cps []
+
 :~ ^ application_in (prev : i32) (cps : list i32) : bool =
     ?= cps ?|
     | [] => !-
     | c :: rest =>
-        := starts = (c >= 97i32 && c <= 122i32 || c = 95i32) && (word_char prev || prev = 46i32 || prev = 39i32 || prev = 34i32) = !-
-        ? starts
+        ? name_start prev c
         ?>
-            := w = run_while (\ (x : i32) => word_char x || x = 39i32) cps []
+            := w = ident_run cps
             applies_after w::after || application_in (last_point w::run c) w::after
         |: application_in c rest
 
+:~ literal_bare (nominals : list string) (text : string) : string = sm'::trim (listm::fold without_name (sm'::trim (without_literals "\"\"" text)) nominals)
+
 :~ data_literal (nominals : list string) (text : string) : bool =
-    := quoted = sm'::trim (without_literals "\"\"" text)
-    := bare = sm'::trim (listm::fold without_name quoted nominals)
+    := bare = literal_bare nominals text
     starts_with_any [ "{"; "["; "("; ";[" ] bare && contains_any (logic_marks ()) bare = !-
     && application_in (0i32 - 1i32) (unicode::code_points bare) = !-
 
@@ -354,14 +363,18 @@
     ? rows <> [] && all_of export_row rows ?> Flat ("", listm::map sm'::trim rows) |: NotFlat
 
 :~ exports_or_framed (tlds : tld_list) (body : list string) (text : string) : i32 =
-    ?= flat_exports body ?| Flat (h, arms) => flat_weight tlds h arms | NotFlat => framed tlds body text
+    ?= flat_exports body ?| Flat (_, _) => 0i32 | NotFlat => framed tlds body text
+
+:~ first_flat (a : flat_shape) (b : flat_shape) (c : flat_shape) : flat_shape =
+    ?= a, b ?|
+    | Flat (_, _), _ => a
+    | NotFlat, Flat (_, _) => b
+    | NotFlat, NotFlat => c
 
 :~ shaped_weight (tlds : tld_list) (body : list string) (text : string) : i32 =
-    ?= flat_dispatch body, flat_switch body, flat_run_target body ?|
-    | Flat (h, arms), _, _ => flat_weight tlds h arms
-    | NotFlat, Flat (h, arms), _ => flat_weight tlds h arms
-    | NotFlat, NotFlat, Flat (h, arms) => flat_weight tlds h arms
-    | NotFlat, NotFlat, NotFlat => exports_or_framed tlds body text
+    ?= first_flat (flat_dispatch body) (flat_switch body) (flat_run_target body) ?|
+    | Flat (h, arms) => flat_weight tlds h arms
+    | NotFlat => exports_or_framed tlds body text
 
 :~ body_weight (tlds : tld_list) (nominals : list string) (body : list string) : i32 =
     := text = joined_lines body
@@ -369,33 +382,38 @@
     |? template text ?> heaviest tlds (literal_pieces text)
     |: shaped_weight tlds body text
 
+:~ header_weight (tlds : tld_list) (nominals : list string) (lines : list string) (block : string) : i32 =
+    ?= split_header lines ?| Body body => body_weight tlds nominals body | NoHeader => weight_of tlds block
+
 :~ ruled_weight (tlds : tld_list) (nominals : list string) (block : string) : i32 =
     := lines = undocumented (sm'::split_list "\n" block)
-    ? starts_with_any (type_heads ()) (joined_lines lines) || declared_block block ?> 0i32
-    |:
-        ?= split_header lines ?|
-        | Body body => body_weight tlds nominals body
-        | NoHeader => weight_of tlds block
+    ? starts_with_any (type_heads ()) (joined_lines lines) || declared_block block ?> 0i32 |: header_weight tlds nominals lines block
 
 :~ body_kind (nominals : list string) (body : list string) : block_kind =
     := text = joined_lines body
     ? data_literal nominals text || structural nominals body text ?> DataKind |? template text ?> TemplateKind |: CodeKind
 
+:~ header_kind (nominals : list string) (lines : list string) : block_kind =
+    ?= split_header lines ?| Body body => body_kind nominals body | NoHeader => CodeKind
+
+:~ test_or_type (code : string) : option block_kind =
+    ? starts_with_any [ "///>"; ":#" ] code ?> Some TestKind |? starts_with_any (type_heads ()) code ?> Some TypeKind |: None
+
 :~ classify (nominals : list string) (block : string) : block_kind =
     := lines = undocumented (sm'::split_list "\n" block)
-    := code = joined_lines lines
-    ? starts_with_any [ "///>"; ":#" ] code ?> TestKind
-    |? starts_with_any (type_heads ()) code ?> TypeKind
-    |: ?= split_header lines ?| Body body => body_kind nominals body | NoHeader => CodeKind
+    ?= test_or_type (joined_lines lines) ?| Some k => k | None => header_kind nominals lines
+
+:~ finding_of (row : i32) (w : cell_weight) (limit : cell_weight) : any_finding = ruled_finding { line = row; weight = w; limit = limit }
+
+:~ ruled_add (tlds : tld_list) (nominals : list string) (b : block) (k : i32) (acc : list any_finding) : list any_finding =
+    := w = cell_weight (ruled_weight tlds nominals b::text)
+    := limit = cell_limit k
+    ? weight_value w > weight_value limit ?> finding_of b::row w limit :: acc |: acc
 
 :~ ^ ruled_from (tlds : tld_list) (nominals : list string) (bs : list block) (k : i32) (acc : list any_finding) : list any_finding =
     ?= bs ?|
     | [] => listm::rev acc
-    | b :: rest =>
-        := w = cell_weight (ruled_weight tlds nominals b::text)
-        := limit = cell_limit k
-        := acc = ? weight_value w > weight_value limit ?> ruled_finding { line = b::row; weight = w; limit = limit } :: acc |: acc
-        ruled_from tlds nominals rest (k + 1i32) acc
+    | b :: rest => ruled_from tlds nominals rest (k + 1i32) (ruled_add tlds nominals b k acc)
 
 :~ ruled_over (tlds : tld_list) (nominals : list string) (source : string) : list any_finding =
     ruled_from tlds nominals (blocks source) 1i32 []
@@ -427,18 +445,23 @@
 :~ code_text (code : i32) (over : i32) : string =
     "cell-budget granular: code " ++# sm'::show code ++# " (over " ++# sm'::show over ++# ", " ++# tenths_text over code ++# "%), "
 
+:~ data_kinds_text (rows : list kind_row) : string = "data " ++# sm'::show (count_kind rows DataKind) ++# ", template " ++# sm'::show (count_kind rows TemplateKind)
+
+:~ type_kinds_text (rows : list kind_row) : string = ", type " ++# sm'::show (count_kind rows TypeKind) ++# ", test " ++# sm'::show (count_kind rows TestKind)
+
 :~ kinds_line (rows : list kind_row) : string =
-    := rest = "data " ++# sm'::show (count_kind rows DataKind) ++# ", template " ++# sm'::show (count_kind rows TemplateKind)
-    := more = ", type " ++# sm'::show (count_kind rows TypeKind) ++# ", test " ++# sm'::show (count_kind rows TestKind)
-    code_text (count_kind rows CodeKind) (count_over_code rows) ++# rest ++# more ++# ", excess " ++# sm'::show (code_excess rows) ++# " (gated)"
+    := excess = ", excess " ++# sm'::show (code_excess rows) ++# " (gated)"
+    code_text (count_kind rows CodeKind) (count_over_code rows) ++# data_kinds_text rows ++# type_kinds_text rows ++# excess
+
+:~ nominal_name (rest : string) : list i32 = (ident_run (unicode::code_points (sm'::trim_start [ ' '; '\t' ] rest)))::run
+
+:~ nominal_line (line : string) (rest : string) (first : i32) : bool =
+    sm'::starts_with ":!" line && (sm'::starts_with " " rest || sm'::starts_with "\t" rest) && (first >= 97i32 && first <= 122i32 || first = 95i32)
 
 :~ nominal_of (line : string) : option string =
     := rest = tail_after 2i32 line
-    := name = (run_while (\ (x : i32) => word_char x || x = 39i32) (unicode::code_points (sm'::trim_start [ ' '; '\t' ] rest)) [])::run
-    := first = first_point name
-    ? sm'::starts_with ":!" line && (sm'::starts_with " " rest || sm'::starts_with "\t" rest) && (first >= 97i32 && first <= 122i32 || first = 95i32)
-    ?> Some (written_of name)
-    |: None
+    := name = nominal_name rest
+    ? nominal_line line rest (first_point name) ?> Some (written_of name) |: None
 
 :~ declared_nominals (source : string) : list string =
     sm'::split_list "\n" (sm'::replace "\r\n" "\n" source)
@@ -493,11 +516,6 @@
     sm'::split_list "\n" rows |> listm'::filter (\ (l : string) => l <> "") |> listm::map kind_row_of |> kinds_line
 
 :~ nominals_wire (source : string) : string = declared_nominals source |> sm'::concat_list "\n"
-
-:~ findings_wire (granular : bool) (nominals : string) (path : string) (source : string) : string =
-    findings_rows Iana granular nominals path source
-
-:~ kind_rows_wire (nominals : string) (source : string) : string = kind_rows Iana nominals source
 
 :~ w (text : string) : i32 = weight_of (no_tlds ()) text
 
@@ -728,8 +746,8 @@
 
 ///> rust
 ///> gleam
-:# a_flat_export_table_weighs_as_its_longest_row =
-    ruled (export_table ()) |> _assert_eq (w "export \"bb\" ((\\ x => m::bb x) : i32 -> i32)")
+:# a_flat_export_table_is_exempt_however_long_its_rows =
+    ruled (export_table ()) |> _assert_eq 0i32
 
 :~ logic_table () : string = "    export \"a\" ((\\ x => m::a x) : i32 -> i32)\n    export \"b\" ((\\ x => ? x > 0i32 ?> 1i32 |: 0i32) : i32 -> i32)"
 

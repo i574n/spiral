@@ -1,0 +1,18 @@
+:< sm'_operators
+:< rust_operators
+:< unsupported
+
+:# file_system_zig static =
+    :< testing
+
+:= io () : () = global "var spiral_io_threaded: std.Io.Threaded = .init_single_threaded;"
+
+:= read_bytes (path : string) : array u8 =
+    io ()
+    $'(std.Io.Dir.cwd().readFileAlloc(spiral_io_threaded.io(), !path, spiral_gpa, .unlimited) catch \
+        \@panic("file_system.read_bytes failed"))' : array u8
+
+:= write_bytes (path : string) (b : array u8) : () =
+    io ()
+    $'std.Io.Dir.cwd().writeFile(spiral_io_threaded.io(), .{ .sub_path = !path, .data = !b }) catch \
+        \@panic("file_system.write_bytes failed")' : ()

@@ -53,14 +53,16 @@
     | x :: rest => rev_onto rest (x :: acc)
     | [] => acc
 
-:~ ^ rule_for (rules : list (name * term)) (c : string) : option term =
+:~ last_of (xs : list term) (k : i32) : list term = drop xs ((listm::length xs : i32) - k)
+
+:~ ^ rule_for (rules : list (name * i32 * term)) (c : string) : option (i32 * term) =
     ?= rules ?|
-    | ((name r), rhs) :: rest => ? r = c ?> Some rhs |: rule_for rest c
+    | ((name r), k, rhs) :: rest => ? r = c ?> Some (k, rhs) |: rule_for rest c
     | [] => None
 
-:~ rule_rhs (rules : list (name * term)) : term =
+:~ rule_rhs (rules : list (name * i32 * term)) : term =
     ?= rules ?|
-    | (_, rhs) :: _ => rhs
+    | (_, _, rhs) :: _ => rhs
     | [] => Sort Zero
 
 :~ ^ beta_all (t : term) (args : list term) : term =
@@ -124,9 +126,9 @@
     | Some (fps, fty) => ? ends_in_prop fty ?> Some fps |: None
     | None => None
 
-:~ single_rule (rules : list (name * term)) : option string =
+:~ single_rule (rules : list (name * i32 * term)) : option string =
     ?= rules ?|
-    | ((name c), _) :: rest =>
+    | ((name c), _, _) :: rest =>
         ?= rest ?|
         | [] => Some c
         | _ => None
@@ -143,7 +145,7 @@
     ? is_pi conclusion ?> None |: Some (drop cargs np)
 
 :~ k_major
-    (env : list decl) (n : string) (us : list level) (np : i32) (ni : i32) (rules : list (name * term)) (front : i32)
+    (env : list decl) (n : string) (us : list level) (np : i32) (ni : i32) (rules : list (name * i32 * term)) (front : i32)
     (args : list term)
     : option (list term)
     =
@@ -210,9 +212,9 @@
     ?= r ?|
     | Some v => Some (Whnf (v, listm::rev (Delta n :: trace)))
     | None => None
-:~ ^ rule_name_at (rules : list (name * term)) (k : i32) : option name =
+:~ ^ rule_name_at (rules : list (name * i32 * term)) (k : i32) : option name =
     ?= rules ?|
-    | (c, _) :: rest => ? k <= 0i32 ?> Some c |: rule_name_at rest (k - 1i32)
+    | (c, _, _) :: rest => ? k <= 0i32 ?> Some c |: rule_name_at rest (k - 1i32)
     | [] => None
 
 :~ ^ digits_from (cs : list char) (acc : u64) : option u64 =
@@ -344,7 +346,7 @@
 :~ literal_step (k : u64) (zero : name) (succ : name) : term =
     ? k = 0u64 ?> Const (zero, []) |: App (Const (succ, []), NatLit (k - 1u64))
 
-:~ literal_ctor (n : string) (rules : list (name * term)) (m : term) : term =
+:~ literal_ctor (n : string) (rules : list (name * i32 * term)) (m : term) : term =
     ?= m ?|
     | BigNat s =>
         ?= rule_name_at rules 1i32 ?|
@@ -373,7 +375,7 @@
     | Some (_, cty) => Some (pi_count cty - np)
     | None => None
 
-:~ structure_fields (env : list decl) (n : string) (np : i32) (ni : i32) (rules : list (name * term)) : option i32 =
+:~ structure_fields (env : list decl) (n : string) (np : i32) (ni : i32) (rules : list (name * i32 * term)) : option i32 =
     ?= single_rule rules, axiom_of env (family_of_recursor n) ?|
     | Some c, Some (_, fty) => ? ni > 0i32 || ends_in_prop fty ?> None |: ctor_fields env c np
     | _ => None
@@ -514,7 +516,7 @@
             | None => Whnf (t, listm::rev trace)
 :& :~ iota
     (env : list decl) (t : term) (n : string) (rec_ps : list name) (us : list level) (np : i32) (ni : i32)
-    (rules : list (name * term)) (front : i32) (args : list term) (fuel : i32) (trace : list step)
+    (rules : list (name * i32 * term)) (front : i32) (args : list term) (fuel : i32) (trace : list step)
     : whnf_result
     =
    ?= nth args (front + ni) ?|
@@ -529,8 +531,8 @@
             ?= c_head ?|
             | Const ((name c), _) =>
                 ?= rule_for rules c ?|
-                | Some rhs =>
-                    := reduct = beta_all (instantiate_levels rhs rec_ps us) (joined (take args front) (drop cargs np))
+                | Some (k, rhs) =>
+                    := reduct = beta_all (instantiate_levels rhs rec_ps us) (joined (take args front) (last_of cargs k))
                     := rest = drop args (front + ni + 1i32)
                     ? left <= 0i32
                     ?> OutOfFuel (t, listm::rev so_far)
@@ -539,7 +541,7 @@
             | _ => k_iota env t n rec_ps us np ni rules front args left so_far trace
 :& :~ k_iota
     (env : list decl) (t : term) (n : string) (rec_ps : list name) (us : list level) (np : i32) (ni : i32)
-    (rules : list (name * term)) (front : i32) (args : list term) (left : i32) (so_far : list step) (trace : list step)
+    (rules : list (name * i32 * term)) (front : i32) (args : list term) (left : i32) (so_far : list step) (trace : list step)
     : whnf_result
     =
     ?= k_major env n us np ni rules front args ?|
@@ -551,7 +553,7 @@
     | _ => struct_iota env t n rec_ps us np ni rules front args left so_far trace
 :& :~ struct_iota
     (env : list decl) (t : term) (n : string) (rec_ps : list name) (us : list level) (np : i32) (ni : i32)
-    (rules : list (name * term)) (front : i32) (args : list term) (left : i32) (so_far : list step) (trace : list step)
+    (rules : list (name * i32 * term)) (front : i32) (args : list term) (left : i32) (so_far : list step) (trace : list step)
     : whnf_result
     =
     ?= structure_fields env n np ni rules, nth args (front + ni) ?|

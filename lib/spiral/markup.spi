@@ -45,26 +45,6 @@
 
 :~ escape (s : string) : markup = Markup (escape_from s 0i32 0i32 "")
 
-:~ attribute ((name, value) : string * string) : string = " " ++# name ++# "=\"" ++# markup_text (escape value) ++# "\""
-
-:~ ^ attributes (attrs : list (string * string)) : string =
-    ?= attrs ?|
-    | a :: rest => attribute a ++# attributes rest
-    | [] => ""
-
-:~ element (tag : string) (attrs : list (string * string)) (body : markup) : markup =
-    Markup ("<" ++# tag ++# attributes attrs ++# ">" ++# markup_text body ++# "</" ++# tag ++# ">")
-
-:~ row_of (tag : string) (cells : list markup) : markup = element "tr" [] (concat (listm::map (element tag []) cells))
-
-:~ ^ table (header : list markup) (rows : list (list markup)) : markup =
-    element "table" [] (joined (row_of "th" header) (concat (listm::map (row_of "td") rows)))
-
-:~ document (title : string) (head : markup) (body : markup) : markup =
-    := doctype = "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><title>"
-    := opening = doctype ++# markup_text (escape title) ++# "</title>"
-    Markup (opening ++# markup_text head ++# "</head><body>" ++# markup_text body ++# "</body></html>\n")
-
 ///> rust
 ///> gleam
 :# escape_turns_the_four_specials_into_entities =
@@ -75,6 +55,35 @@
 :# escape_keeps_plain_and_non_ascii_text =
     escape "봉쥬르 é plain" |> markup_text |> _assert_eq "봉쥬르 é plain"
 
+:~ attribute ((name, value) : string * string) : string = " " ++# name ++# "=\"" ++# markup_text (escape value) ++# "\""
+
+:~ ^ attributes (attrs : list (string * string)) : string =
+    ?= attrs ?|
+    | a :: rest => attribute a ++# attributes rest
+    | [] => ""
+
+:~ raw_attribute ((name, value) : string * markup) : string = " " ++# name ++# "=\"" ++# markup_text value ++# "\""
+
+:~ ^ raw_attributes (attrs : list (string * markup)) : string =
+    ?= attrs ?|
+    | a :: rest => raw_attribute a ++# raw_attributes rest
+    | [] => ""
+
+:~ element_with (tag : string) (attrs : list (string * markup)) (body : markup) : markup =
+    Markup ("<" ++# tag ++# raw_attributes attrs ++# ">" ++# markup_text body ++# "</" ++# tag ++# ">")
+
+///> rust
+///> gleam
+:# an_element_with_markup_values_keeps_a_raw_class =
+    element_with "span" [ ("class", trusted "tok-x<y") ] (escape "a&b")
+    |> markup_text
+    |> _assert_eq "<span class=\"tok-x<y\">a&amp;b</span>"
+
+:~ escaped_attribute ((name, value) : string * string) : string * markup = name, escape value
+
+:~ element (tag : string) (attrs : list (string * string)) (body : markup) : markup =
+    element_with tag (listm::map escaped_attribute attrs) body
+
 ///> rust
 ///> gleam
 :# an_element_escapes_its_attribute_values_but_not_its_markup_body =
@@ -82,11 +91,21 @@
     |> markup_text
     |> _assert_eq "<a href=\"x&quot;y\"><b>t</b></a>"
 
+:~ row_of (tag : string) (cells : list markup) : markup = element "tr" [] (concat (listm::map (element tag []) cells))
+
+:~ ^ table (header : list markup) (rows : list (list markup)) : markup =
+    element "table" [] (joined (row_of "th" header) (concat (listm::map (row_of "td") rows)))
+
 ///> rust
 ///> gleam
 :# a_table_is_a_header_row_then_data_rows =
     := got = table [ escape "h" ] [ [ escape "<v>" ]; [ escape "w" ] ] |> markup_text
     got |> _assert_eq "<table><tr><th>h</th></tr><tr><td>&lt;v&gt;</td></tr><tr><td>w</td></tr></table>"
+
+:~ document (title : string) (head : markup) (body : markup) : markup =
+    := doctype = "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><title>"
+    := opening = doctype ++# markup_text (escape title) ++# "</title>"
+    Markup (opening ++# markup_text head ++# "</head><body>" ++# markup_text body ++# "</body></html>\n")
 
 ///> rust
 ///> gleam
@@ -94,3 +113,63 @@
     := got = document "a<b" (trusted "<style></style>") (trusted "<p>x</p>") |> markup_text
     := want = "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><title>a&lt;b</title>"
     got |> _assert_eq (want ++# "<style></style></head><body><p>x</p></body></html>\n")
+
+:== page_head = { lang : string; title : string; style : string; head : markup }
+
+:== page_shape = { charset : string; lines : bool; main : bool }
+
+:~ compact_shape () : page_shape = { charset = "utf-8"; lines = false; main = false }
+
+:~ lines_shape () : page_shape = { charset = "UTF-8"; lines = true; main = true }
+
+:~ separator (s : page_shape) : string = ? s::lines ?> "\n" |: ""
+
+:~ keep_if (keep : bool) (parts : list string) : list string = ? keep ?> parts |: []
+
+:~ page_open (s : page_shape) (p : page_head) : markup =
+    := doctype = ? s::lines ?> "<!DOCTYPE html>" |: "<!DOCTYPE html>\n"
+    := viewport = "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+    := html = "<html lang=\"" ++# markup_text (escape p::lang) ++# "\">"
+    := charset = "<meta charset=\"" ++# s::charset ++# "\">"
+    := title = "<title>" ++# markup_text (escape p::title) ++# "</title>"
+    := opening = [ doctype; html; "<head>"; charset; viewport; title ]
+    := styled = keep_if (p::style <> "") [ "<style>"; p::style; "</style>" ]
+    := head = keep_if (markup_text p::head <> "") [ markup_text p::head ]
+    := body = listm::concat [ [ "</head>"; "<body>" ]; (keep_if s::main [ "<main>" ]); (keep_if s::lines [ "" ]) ]
+    Markup (sm'::concat_list (separator s) (listm::concat [ opening; styled; head; body ]))
+
+:~ page_close (s : page_shape) : markup =
+    := closing = listm::concat [ (keep_if s::main [ "</main>" ]); [ "</body>"; "</html>" ] ]
+    Markup (separator s ++# sm'::concat_list (separator s) closing ++# "\n")
+
+:~ page_shaped (s : page_shape) (p : page_head) (body : markup) : markup = concat [ page_open s p; body; page_close s ]
+
+///> rust
+///> gleam
+:# a_lines_page_opens_on_its_own_lines_and_closes_after_main =
+    := p = { lang = "en"; title = "a<b"; style = "p{}"; head = trusted "" }
+    := got = page_shaped (lines_shape ()) p (trusted "<p>x</p>") |> markup_text
+    := head = "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"UTF-8\">\n"
+    := view = "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>a&lt;b</title>\n"
+    := rest = "<style>\np{}\n</style>\n</head>\n<body>\n<main>\n<p>x</p>\n</main>\n</body>\n</html>\n"
+    got |> _assert_eq (head ++# view ++# rest)
+
+:~ page (p : page_head) (body : markup) : markup = page_shaped (compact_shape ()) p body
+
+///> rust
+///> gleam
+:# a_page_carries_lang_viewport_escaped_title_and_style =
+    := got = page { lang = "en"; title = "a<b"; style = "p{}"; head = trusted "" } (trusted "<p>x</p>") |> markup_text
+    := want = "<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">"
+    := view = "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>a&lt;b</title>"
+    got |> _assert_eq (want ++# view ++# "<style>p{}</style></head><body><p>x</p></body></html>\n")
+
+///> rust
+///> gleam
+:# the_compact_page_is_the_open_body_and_close_joined =
+    := p = { lang = "pt"; title = "t"; style = ""; head = trusted "<link>" }
+    := whole = page p (trusted "b") |> markup_text
+    := parts = markup_text (page_open (compact_shape ()) p) ++# "b" ++# markup_text (page_close (compact_shape ()))
+    := want = "<!DOCTYPE html>\n<html lang=\"pt\"><head><meta charset=\"utf-8\">"
+    := view = "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>t</title>"
+    (whole = parts, whole) |> _assert_eq (true, want ++# view ++# "<link></head><body>b</body></html>\n")

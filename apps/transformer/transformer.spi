@@ -29,7 +29,7 @@
 
 := shared_classifier (b : bytes) : bool = i32_at b 20 > 0
 
-:= head_size (c : config) : i32 = c::dim / c::heads
+:= head_width (c : config) : i32 = c::dim / c::heads
 
 := kv_dim (c : config) : i32 = c::dim * c::kv_heads / c::heads
 
@@ -64,7 +64,7 @@
     { rms = rms; w1 = w1; w2 = w2; w3 = after w2 per }
 
 := classifier (c : config) (shared : bool) (embed : slab) (final : slab) : slab =
-    ? shared ?> embed |: after (after final (c::seq * head_size c)) (c::vocab * c::dim)
+    ? shared ?> embed |: after (after final (c::seq * head_width c)) (c::vocab * c::dim)
 
 := layout_with (c : config) (shared : bool) (e : slab) (a : attention_w) : layout =
     := f = ffn_of c a::wo
@@ -268,7 +268,7 @@
 := model_at (path : string) : model =
     ? u32_at (file_system::read_prefix path 4) 0 = q8_magic () ?> model_q8_at path |: fp32_model_at path
 
-:= group_size (c : config) : i32 =
+:= group_width (c : config) : i32 =
     :~ ^ halve (g : i32) : i32 = ? c::dim % g = 0 ?> g |: halve (g / 2)
     halve 64
 
@@ -309,7 +309,7 @@
     ? l::cls::at = l::embed::at ?> shared |: l::cls :: shared
 
 := q8_of (m : model) : q8 =
-    := gs = group_size m::c
+    := gs = group_width m::c
     := n = weight_count m::l
     := q : array i8 = create n
     := s : floats = create (n / gs)
@@ -366,7 +366,7 @@
         cur + 4 * n
     norm_parts m::c m::l |> listm::fold put 256
 
-:= q8_file_size (m : model) (gs : i32) : i32 =
+:= q8_file_byte_count (m : model) (gs : i32) : i32 =
     := norms = 256 + 4 * (2 * m::c::layers * m::c::dim + m::c::dim)
     tensors m::c m::l |> listm::fold (\ s (_, per, layers) => s + layers * (per + 4 * (per / gs))) norms
 
@@ -375,7 +375,7 @@
     tensors m::c m::l |> listm::fold write (norms_from o m) |> ignore
 
 := q8_file_bytes (m : model) (w : q8) : bytes =
-    := o : bytes = create (q8_file_size m w::gs)
+    := o : bytes = create (q8_file_byte_count m w::gs)
     header_v2 o m::c (m::l::cls::at = m::l::embed::at) w::gs
     write_tensors o m w
     o
@@ -469,7 +469,7 @@
     set v (i + 1) (v0 * fci + v1 * fcr)
 
 := rope_angle (c : config) (pos : i32) (i : i32) : f32 =
-    := hs = head_size c
+    := hs = head_width c
     conv pos * (1.0f32 / (10000.0f32 ** (conv (i % hs) / conv hs)))
 
 := rope_pair (c : config) (b : buffers) (i : i32) (angle : f32) : () =
@@ -483,10 +483,10 @@
 
 := cache_row (c : config) (layer : i32) (t : i32) : i32 = (layer * c::seq + t) * kv_dim c
 
-:= kv_head (c : config) (h : i32) : i32 = h / (c::heads / c::kv_heads) * head_size c
+:= kv_head (c : config) (h : i32) : i32 = h / (c::heads / c::kv_heads) * head_width c
 
 := score_at (c : config) (b : buffers) (s : caches) (layer : i32) (h : i32) (t : i32) : f32 =
-    := hs = head_size c
+    := hs = head_width c
     dot s::keys (cache_row c layer t + kv_head c h) b::q (h * hs) hs 0 0.0f32 / sqrt (conv hs)
 
 :~ ^ scores_from (c : config) (b : buffers) (s : caches) (layer : i32) (h : i32) (pos : i32) (t : i32) : () =
@@ -495,7 +495,7 @@
         scores_from c b s layer h pos (t + 1)
 
 := mix_at (c : config) (b : buffers) (s : caches) (layer : i32) (h : i32) (t : i32) : () =
-    := hs = head_size c
+    := hs = head_width c
     axpy b::xb (h * hs) (index s::att (h * c::seq + t)) s::values (cache_row c layer t + kv_head c h) hs 0
 
 :~ ^ mix_from (c : config) (b : buffers) (s : caches) (layer : i32) (h : i32) (pos : i32) (t : i32) : () =
@@ -506,7 +506,7 @@
 := attend_head (c : config) (b : buffers) (s : caches) (layer : i32) (pos : i32) (h : i32) : () =
     scores_from c b s layer h pos 0
     softmax s::att (h * c::seq) (pos + 1)
-    zero_from b::xb (h * head_size c) (head_size c) 0
+    zero_from b::xb (h * head_width c) (head_width c) 0
     mix_from c b s layer h pos 0
 
 := attend_heads (c : config) (b : buffers) (s : caches) (layer : i32) (pos : i32) : () =

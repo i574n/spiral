@@ -1,0 +1,100 @@
+///- --package .
+:# runner static =
+    :< testing
+
+:== run_spec = {
+        exe : string
+        args : list string
+        env : list (string * option string)
+        cwd : option string
+        timeout_ms : i32
+        max_output : i32
+        on_start : i32 -> ()
+    }
+
+:| run_end =
+    | Finished : runner_loop::outcome
+    | NotFoundExe : string
+    | OpenRaised : string
+    | WatcherDown
+
+:| launched =
+    | Launched : erlang_port::port * string
+    | LaunchMissing : string
+    | LaunchRaised : string
+
+:~ capture_name () : string =
+    erlang_file::joined_path (source_blocks::temp_root ()) ("spiral-cells-run-" ^^ erlang_file::os_process_id () ^^ "-" ^^ erlang_file::unique_number () ^^ ".out")
+
+:~ launch_of (path : string) (args : list string) (capture : string) : erlang_port::launch =
+    ? capture = "" ?> erlang_port::Executable (path, args) |: erlang_port::CommandLine (runner_edges::captured_command_line path args capture)
+
+:~ launched_of (o : erlang_port::opened) (capture : string) : launched =
+    ?= o ?| erlang_port::Opened p => Launched (p, capture) | erlang_port::OpenFailed why => LaunchRaised why
+
+:~ launch_at (path : string) (spec : run_spec) : launched =
+    := file = capture_name ()
+    := capture = ? runner_edges::capture_ok path file spec::args ?> file |: ""
+    launched_of (erlang_port::open_launch (launch_of path spec::args capture) { env = spec::env; cwd = spec::cwd }) capture
+
+:~ launch (spec : run_spec) : launched =
+    := path = runner_edges::resolve_executable spec::exe
+    ? path = "" ?> LaunchMissing spec::exe |: launch_at path spec
+
+:~ started (caller : erlang_process::pid) (spec : run_spec) (p : erlang_port::port) (capture : string) : run_end =
+    := os_pid = erlang_port::os_pid p
+    spec::on_start os_pid
+    Finished (runner_loop::loop_of caller p os_pid capture (runner_loop::now_ms ()) spec::timeout_ms spec::max_output)
+
+:~ watched (caller : erlang_process::pid) (spec : run_spec) : run_end =
+    ?= launch spec ?|
+    | LaunchMissing exe => NotFoundExe exe
+    | LaunchRaised why => OpenRaised why
+    | Launched (p, capture) => started caller spec p capture
+
+:~ run (spec : run_spec) : run_end =
+    := caller = erlang_process::self ()
+    := done = erlang_process::new_subject ()
+    := watcher = erlang_process::spawn_unlinked (\ () => erlang_process::send done (watched caller spec))
+    := watch = erlang_process::monitor watcher
+    := choices = erlang_process::new_selector () |> erlang_process::select_subject done |> erlang_process::select_specific_monitor watch (\ _d => WatcherDown)
+    := got = erlang_process::selector_receive_forever choices
+    erlang_process::demonitor watch
+    got
+
+:~ end_kind (e : run_end) : string =
+    ?= e ?| Finished _ => "finished" | NotFoundExe _ => "not_found" | OpenRaised _ => "open_raised" | WatcherDown => "watcher_down"
+
+:~ end_text (e : run_end) : string = ?= e ?| NotFoundExe exe => exe | OpenRaised why => why | _ => ""
+
+:~ end_outcome (e : run_end) : runner_loop::outcome = ?= e ?| Finished o => o | _ => runner_loop::WCallerGone
+
+:| ran_result =
+    | RanExit : i32 * string
+    | RanTimeout : string
+    | RanFailed : string
+
+:~ ran_of_outcome (o : runner_loop::outcome) : ran_result =
+    ?= o ?|
+    | runner_loop::WReply r =>
+        ? erlang_term::has_tag "ok" r
+        ?> RanExit (erlang_term::cast (erlang_term::field_or "exit_status" (erlang_term::element_at 2i32 r) (erlang_term::of 0i32)), erlang_term::binary_text (erlang_term::field_or "output" (erlang_term::element_at 2i32 r) (erlang_term::of "")))
+        |? erlang_term::has_tag "timeout" (erlang_term::element_at 2i32 r)
+        ?> RanTimeout (erlang_term::binary_text (erlang_term::field_or "output" (erlang_term::element_at 2i32 (erlang_term::element_at 2i32 r)) (erlang_term::of "")))
+        |: RanFailed (erlang_term::inspect (erlang_term::element_at 2i32 r))
+    | runner_loop::WCallerGone => RanFailed "caller_gone"
+    | runner_loop::WExit why => RanFailed (erlang_term::inspect why)
+
+:~ ran_of (e : run_end) : ran_result =
+    ?= e ?|
+    | Finished o => ran_of_outcome o
+    | NotFoundExe exe => RanFailed ("executable_not_found " ^^ exe)
+    | OpenRaised why => RanFailed why
+    | WatcherDown => RanFailed "watcher_down"
+
+:~ not_found_exe (e : run_end) : string = ?= e ?| NotFoundExe exe => exe | _ => ""
+
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
+:# a_missing_executable_ends_as_not_found_without_a_watcher_crash =
+    := spec = { exe = "spiral_no_such_runner_exe"; args = []; env = []; cwd = None; timeout_ms = 5000i32; max_output = 1024i32; on_start = \ (_p : i32) => () }
+    not_found_exe (run spec) |> _assert_eq "spiral_no_such_runner_exe"

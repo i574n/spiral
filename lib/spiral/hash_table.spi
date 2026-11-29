@@ -1,0 +1,150 @@
+:# hash_table static =
+    :< testing
+
+:== key_ops k = { hash : k -> i32; equal : k -> k -> bool }
+
+:== table k v = { ops : key_ops k; keys : array k; values : array v; states : array u8; count : array i32 }
+
+:= empty_slot () : u8 = 0u8
+
+:= full_slot () : u8 = 1u8
+
+:= dropped_slot () : u8 = 2u8
+
+:~ ^ cleared_from (states : array u8) (i : i32) : () =
+    ? i < length states ?>
+        set states i (empty_slot ())
+        cleared_from states (i + 1i32)
+
+:= with_capacity \* k v. (ops : key_ops k) (capacity : i32) : table k v =
+    := slots = ? capacity < 8i32 ?> 8i32 |: capacity
+    := states : array u8 = create slots
+    cleared_from states 0i32
+    := count : array i32 = create 1i32
+    set count 0i32 0i32
+    := keys : array k = create slots
+    := values : array v = create slots
+    { ops = ops; keys = keys; values = values; states = states; count = count }
+
+:= empty \* k v. (ops : key_ops k) : table k v = with_capacity ops 8i32
+
+:= size \* k v. (t : table k v) : i32 = index t::count 0i32
+
+:= capacity \* k v. (t : table k v) : i32 = length t::states
+
+:= hash_of \* k. (ops : key_ops k) (key : k) : i32 = ops::hash key
+
+:= equal_keys \* k. (ops : key_ops k) (a : k) (b : k) : bool = ops::equal a b
+
+:= home \* k v. (t : table k v) (key : k) : i32 =
+    := h = hash_of t::ops key % capacity t
+    ? h < 0i32 ?> h + capacity t |: h
+
+:~ ^ slot_of \* k v. (t : table k v) (key : k) (at : i32) (tries : i32) : i32 =
+    := state = index t::states at
+    ? tries >= capacity t || state = empty_slot () ?> 0i32 - 1i32
+    |? state = full_slot () && equal_keys t::ops (index t::keys at) key ?> at
+    |: slot_of t key ((at + 1i32) % capacity t) (tries + 1i32)
+
+:= find_slot \* k v. (t : table k v) (key : k) : i32 = slot_of t key (home t key) 0i32
+
+:= find \* k v. (t : table k v) (key : k) : option v =
+    := at = find_slot t key
+    ? at < 0i32 ?> None |: Some (index t::values at)
+
+:= contains \* k v. (t : table k v) (key : k) : bool = find_slot t key >= 0i32
+
+:~ ^ free_from \* k v. (t : table k v) (at : i32) : i32 =
+    ? index t::states at = full_slot () ?> free_from t ((at + 1i32) % capacity t) |: at
+
+:= placed \* k v. (t : table k v) (key : k) (value : v) : () =
+    := at = free_from t (home t key)
+    set t::keys at key
+    set t::values at value
+    set t::states at (full_slot ())
+    set t::count 0i32 (size t + 1i32)
+
+:~ ^ moved_from \* k v. (old : table k v) (fresh : table k v) (i : i32) : () =
+    ? i < capacity old ?>
+        ? index old::states i = full_slot () ?> placed fresh (index old::keys i) (index old::values i)
+        moved_from old fresh (i + 1i32)
+
+:= grown \* k v. (t : table k v) : table k v =
+    := fresh = with_capacity t::ops (capacity t * 2i32)
+    moved_from t fresh 0i32
+    fresh
+
+:= updated \* k v. (t : table k v) (at : i32) (value : v) : table k v =
+    set t::values at value
+    t
+
+:= added \* k v. (t : table k v) (key : k) (value : v) : table k v =
+    := room = ? (size t + 1i32) * 4i32 > capacity t * 3i32 ?> grown t |: t
+    placed room key value
+    room
+
+:= insert \* k v. (key : k) (value : v) (t : table k v) : table k v =
+    := at = find_slot t key
+    ? at >= 0i32 ?> updated t at value |: added t key value
+
+:= dropped \* k v. (t : table k v) (at : i32) : bool =
+    set t::states at (dropped_slot ())
+    set t::count 0i32 (size t - 1i32)
+    !+
+
+:= remove \* k v. (key : k) (t : table k v) : bool =
+    := at = find_slot t key
+    ? at < 0i32 ?> !- |: dropped t at
+
+:= byte_of (s : string) (i : i32) : i64 = convert::i64 (sm'::convert_to_utf32 (sm'::index i s))
+
+:~ ^ rolling_from (s : string) (n : i32) (i : i32) (h : i64) : i64 =
+    ? i >= n ?> h |: rolling_from s n (i + 1i32) ((h * 1000003i64 + byte_of s i + 1i64) % 2147483647i64)
+
+:= hash_string (s : string) : i32 = convert::i32 (rolling_from s (sm'::length s) 0i32 0i64)
+
+:= same_string (a : string) (b : string) : bool = a = b
+
+:= string_ops () : key_ops string = { hash = hash_string; equal = same_string }
+
+:= hash_i32 (x : i32) : i32 = (x % 1000003i32) * 31i32 + x / 1000003i32
+
+:= same_i32 (a : i32) (b : i32) : bool = a = b
+
+:= i32_ops () : key_ops i32 = { hash = hash_i32; equal = same_i32 }
+
+:~ ^ filled (t : table i32 i32) (i : i32) (n : i32) : table i32 i32 =
+    ? i >= n ?> t |: filled (insert i (i * 2i32) t) (i + 1i32) n
+
+:= found_as (t : table i32 i32) (key : i32) (want : i32) : bool =
+    ?= find t key ?|
+    | Some got => got = want
+    | None => !-
+
+:~ ^ all_found (t : table i32 i32) (i : i32) (n : i32) : bool =
+    ? i >= n ?> !+ |: found_as t i (i * 2i32) && all_found t (i + 1i32) n
+
+:~ scaled (n : i32) : i32 * bool =
+    := t = filled (empty (i32_ops ())) 0i32 n
+    size t, all_found t 0i32 n
+
+///> rust
+///> gleam
+///> wasm
+:# inserted_values_come_back_and_a_missing_key_is_none =
+    := t = empty (string_ops ()) |> insert "a" 1i32 |> insert "b" 2i32 |> insert "a" 3i32
+    (size t, find t "a", find t "b", find t "c") |> _assert_eq (2i32, Some 3i32, Some 2i32, None)
+
+///> rust
+///> gleam
+///> wasm
+:# a_removed_key_is_gone_but_keys_past_it_are_still_found =
+    := t = empty (i32_ops ()) |> insert 1i32 10i32 |> insert 9i32 90i32 |> insert 17i32 170i32
+    := gone = remove 9i32 t
+    (gone, find t 9i32, find t 17i32, size t, remove 9i32 t) |> _assert_eq (!+, None, Some 170i32, 2i32, !-)
+
+///> rust
+///> gleam
+///> wasm
+:# n_2n_and_4n_inserts_all_come_back =
+    (scaled 1000i32, scaled 2000i32, scaled 4000i32) |> _assert_eq ((1000i32, !+), (2000i32, !+), (4000i32, !+))

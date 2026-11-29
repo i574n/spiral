@@ -65,15 +65,14 @@
 
 :~ dep_line (name : string) (version : string) : string = name ++ " = " ++ builders::inspect version
 
+:~ extra_dep (acc : list string) (d : gleam_dep) : list string = ? is_default d::name ?> acc |: dep_line d::name (cleaned d::version) :: acc
+
+:~ manifest_head (main : string) (target : string) : list string = [ "name = " ++ builders::inspect main; "target = " ++ builders::inspect target; ""; "[dependencies]" ]
+
 :~ manifest (main : string) (target : string) (deps : list gleam_dep) : string =
     := fixed = listm::map (\ (n, v) => dep_line n v) (default_deps ())
-    := extra =
-        listm::fold
-            \ acc (d : gleam_dep) => ? is_default d::name ?> acc |: dep_line d::name (cleaned d::version) :: acc
-            []
-            deps
-    := head = [ "name = " ++ builders::inspect main; "target = " ++ builders::inspect target; ""; "[dependencies]" ]
-    sm'::concat_list "\n" (listm::append head (listm::append fixed (listm::rev extra))) ++ "\n"
+    := extra = listm::fold extra_dep [] deps
+    sm'::concat_list "\n" (listm::append (manifest_head main target) (listm::append fixed (listm::rev extra))) ++ "\n"
 
 :~ ^ fields_from (s : string) (i : i32) (acc : list string) : list string =
     := colon = text::find_from s ":" i
@@ -94,22 +93,26 @@
     := n = text::find_from s "\n" i
     ? n < 0i32 ?> -1i32 |: n + 1i32
 
+:~ quoted_value_at (s : string) (i : i32) (prefix : string) : option string =
+    := start = i + text::length prefix
+    := q = ? text::starts_at s i prefix ?> text::find_from s "\"" start |: -1i32
+    ? q > start ?> Some (text::slice_len s start (q - start)) |: None
+
 :~ ^ quoted_value_from (s : string) (i : i32) (prefix : string) : option string =
     ? i < 0i32 || i > text::length s
     ?> None
-    |:
-        := start = i + text::length prefix
-        := q = ? text::starts_at s i prefix ?> text::find_from s "\"" start |: -1i32
-        ? q > start ?> Some (text::slice_len s start (q - start)) |: quoted_value_from s (next_line s i) prefix
+    |: ?= quoted_value_at s i prefix ?| Some v => Some v | None => quoted_value_from s (next_line s i) prefix
+
+:~ rest_of_line (s : string) (start : i32) : string =
+    := n = text::find_from s "\n" start
+    := stop = ? n < 0i32 ?> text::length s |: n
+    text::slice_len s start (stop - start)
 
 :~ ^ line_value_from (s : string) (i : i32) (prefix : string) : option string =
     ? i < 0i32 || i > text::length s
     ?> None
-    |? text::starts_at s i prefix ?>
-        := start = i + text::length prefix
-        := n = text::find_from s "\n" start
-        := stop = ? n < 0i32 ?> text::length s |: n
-        Some (text::slice_len s start (stop - start))
+    |? text::starts_at s i prefix
+    ?> Some (rest_of_line s (i + text::length prefix))
     |: line_value_from s (next_line s i) prefix
 
 :~ option_text (o : option string) : string = ?= o ?| Some v => v | None => ""
@@ -123,6 +126,11 @@
     ?= fields_from wire 0i32 [] ?|
     | main :: target :: rest => manifest main target (deps_of rest [])
     | _ => ""
+
+///> gleam
+:# a_gleam_warning_block_with_a_hint_is_not_program_output =
+    strip_warnings "warning: Unused function argument\n   ┌─ C:\\x\\gleam\\src\\main.gleam:88:17\n   │\n88 │ pub fn closure0(capt: Nil) -> fn(Int) -> Us0 {\n   │                 ^^^^ This argument is never used\n\nHint: You can ignore it with an underscore: `_capt`.\n\n__assert_eq { expected = 2 }\n"
+    |> _assert_eq "__assert_eq { expected = 2 }\n"
 
 ///> gleam
 :# gleam_warnings_drop_and_manifests_list_every_dependency =

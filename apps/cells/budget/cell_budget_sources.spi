@@ -8,9 +8,9 @@
 
 := stamp_table () : list (string * string) =
     [
-        ("apps/cells/spi/cell_budget.spi", "c2887404a47b7b686ac349fb85cbdead65b7c3c0c3989954cd3a5e5c69ab7290");
-        ("apps/cells/spi/cell_budget_ruled.spi", "54b22ad763c186cbe30067d3b32e0c281f3334d8fb78acfcba355161c563f44d");
-        ("apps/cells/budget/cell_budget_cli.spi", "b297208d63dab2350bd3a8463a98d286faaf59035e479c6b0dd9172b31fd983d")
+        ("apps/cells/spi/cell_budget.spi", "440a7eb5793093c10ad88100a052c43ec988dc3ac5a6db0e2ab93d2fa9ba1106");
+        ("apps/cells/spi/cell_budget_ruled.spi", "b53c7f8ad92a8ab1106f89af224bb98ae120b3c6f037e9e47b7a8e163ebf2f76");
+        ("apps/cells/budget/cell_budget_cli.spi", "f7a64886fc2d9f568c19a571d1dc2b8c5a6b9a202fe9c0b777cf79a0bd81dd4f")
     ]
 
 := stamps () : list source_stamp =

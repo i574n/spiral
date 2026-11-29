@@ -113,7 +113,7 @@
     x |> am'::from_vec_base
 
 := par_map \* t u. (fn : t -> u) (ar : into_iter t) : into_iter u =
-    := n : i32 = $'(!ar.borrow().len() as i32)'
+    := n : i32 = $'(!ar.sa_len() as i32)'
     :~ ^ loop (i : i32) (acc : am'::vec u) : am'::vec u =
         ? i < n ?> loop (i + 1) (acc |> am'::vec_push (fn (am'::index_base i ar))) |: acc
     loop 0 (am'::new_vec []) |> am'::from_vec_base
@@ -320,6 +320,11 @@
         | Rust => \ () => run_synchronously_rust a
         | _ => \ () => null ()
 
+///> rust
+:# run_synchronously_drives_a_future_to_its_value =
+    := ~n = 41i32
+    new_future_move (\ () => n + 1i32) |> async_of_future |> run_synchronously |> _assert_eq 42i32
+
 := catch_rust \* t. (a : async t) : async (resultm::result' t exn) =
     := future = a |> future_of_async
     future |> rust::to_mut
@@ -348,6 +353,13 @@
         | Rust => \ () =>
             new_future_move (\ () => threading::sleep ms) |> async_of_future
         | _ => \ () => null ()
+
+///> rust
+:# sleep_then_ignore_completes =
+    := ~ms = 1i32
+    := ~n = 3i32
+    sleep ms |> ignore |> run_synchronously
+    n |> _assert_eq 3i32
 
 := do (a : async ()) : () =
     backend_switch {
@@ -385,18 +397,6 @@
     run_target \|
         | Fsharp => \ () => $'!task.AsTask' ()
         | _ => \ () => null ()
-
-///> rust
-:# run_synchronously_drives_a_future_to_its_value =
-    := ~n = 41i32
-    new_future_move (\ () => n + 1i32) |> async_of_future |> run_synchronously |> _assert_eq 42i32
-
-///> rust
-:# sleep_then_ignore_completes =
-    := ~ms = 1i32
-    := ~n = 3i32
-    sleep ms |> ignore |> run_synchronously
-    n |> _assert_eq 3i32
 
 := async_outcome (r : resultm::result' i32 exn) : string =
     ?= r |> resultm::unbox ?|

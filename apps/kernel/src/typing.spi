@@ -27,6 +27,11 @@
     | NotAStructure : string
     | PropProjection : string
     | NestedTooFewParams : string
+    | DuplicateLevelParam : string * string
+    | TooManyParams : string
+    | NotAProposition : string
+    | PropFieldNeedsData : string
+    | PartialInSafe : string
     | TooDeep
 
 :| private inferred =
@@ -82,6 +87,21 @@
         | None => refused
     | _ => refused
 
+:~ field_telescope (env : list decl) (s : name) (ty : term) : option term =
+    := head, args = spine ty []
+    ?= head ?|
+    | Const ((name h), us) =>
+        ? h = name_text s
+        ?>
+            ?= structure_ctor env (name_text s) ?|
+            | Some (c, np) =>
+                ?= find_decl env c ?|
+                | Some d => Some (skip_applied (instantiate_levels (decl_type d) (decl_params d) us) (take args np))
+                | None => None
+            | None => None
+        |: None
+    | _ => None
+
 :~ ^ infer (env : list decl) (ctx : list (string * term)) (t : term) : inferred =
     ?= t ?|
     | Sort l => Typed (Sort (Succ l))
@@ -123,15 +143,38 @@
         ?= infer env ctx x ?|
         | Typed tx =>
             ?= whnf env tx (fuel ()) ?|
-            | Whnf (ty, _) => prop_guard env ctx s ty (field_type env s i x ty)
+            | Whnf (ty, _) => prop_guard env ctx s i x ty (field_type env s i x ty)
             | OutOfFuel _ => Rejected TooDeep
         | other => other
-:& :~ prop_guard (env : list decl) (ctx : list (string * term)) (s : name) (ty : term) (r : inferred) : inferred =
+:& :~ prop_guard
+    (env : list decl) (ctx : list (string * term)) (s : name) (i : i32) (x : term) (ty : term) (r : inferred)
+    : inferred
+    =
     ?= r ?|
     | Typed f =>
         := from_prop = sorted_prop (sort_of env ctx ty)
-        ? from_prop && not (sorted_prop (sort_of env ctx f)) ?> Rejected (PropProjection (name_text s)) |: r
+        := needs_data =
+            ?= field_telescope env s ty ?|
+            | Some t => data_before env ctx t s x 0i32 i
+            | None => !-
+        ? from_prop && not (sorted_prop (sort_of env ctx f))
+        ?> Rejected (PropProjection (name_text s))
+        |? from_prop && needs_data
+        ?> Rejected (PropFieldNeedsData (name_text s))
+        |: r
     | other => other
+:& :~ data_before
+    (env : list decl) (ctx : list (string * term)) (t : term) (s : name) (x : term) (k : i32) (i : i32)
+    : bool
+    =
+    ?= t ?|
+    | Pi (_, _, dom, body) =>
+        ? k >= i
+        ?> !-
+        |? sorted_prop (sort_of env ctx dom) = false && loose_range body > 0i32
+        ?> !+
+        |: data_before env ctx (instantiate body (Proj (s, k, x))) s x (k + 1i32) i
+    | _ => !-
 :& :~ sort_of (env : list decl) (ctx : list (string * term)) (t : term) : sorted =
     ?= infer env ctx t ?|
     | Rejected why => NotSort why
@@ -179,14 +222,30 @@
             | Typed _ => Admitted (d :: env)
             | Rejected why => Refused why
 
+:~ ^ repeated_level (ps : list name) : option string =
+    ?= ps ?|
+    | p :: rest => ? declares rest (name_text p) ?> Some (name_text p) |: repeated_level rest
+    | [] => None
+
 :~ admit (env : list decl) (d : decl) : admitted =
     := n = decl_name d
     ?= find_decl env n ?|
     | Some _ => Refused (AlreadyDeclared n)
     | None =>
-        ?= stray_in_decl d ?|
-        | Some u => Refused (UndeclaredLevel u)
-        | None => admit_typed env d
+        ?= repeated_level (decl_params d) ?|
+        | Some p => Refused (DuplicateLevelParam (p, n))
+        | None =>
+            ?= stray_in_decl d ?|
+            | Some u => Refused (UndeclaredLevel u)
+            | None => admit_typed env d
+
+:~ admit_theorem (env : list decl) (d : decl) : admitted =
+    ?= d ?|
+    | Def (n, _, ty, _) =>
+        ?= sort_of env [] ty ?|
+        | IsSort l => ? is_zero_level l ?> admit env d |: Refused (NotAProposition (name_text n))
+        | NotSort why => Refused why
+    | _ => admit env d
 
 :~ ^ admit_all (env : list decl) (ds : list decl) : admitted =
     ?= ds ?|
@@ -218,6 +277,11 @@
         | NotAStructure s => "not a structure projection: " ++# s
         | PropProjection s => "a proposition projects only proofs: " ++# s
         | NestedTooFewParams c => "a nested container needs at least the family's parameters: " ++# c
+        | DuplicateLevelParam (p, n) => "duplicate universe parameter " ++# p ++# " in " ++# n
+        | TooManyParams n => n ++# " declares more parameters than its type binds"
+        | NotAProposition n => "a theorem's type must be a proposition: " ++# n
+        | PropFieldNeedsData s => "a proposition's field depends on its data fields: " ++# s
+        | PartialInSafe n => "a safe declaration uses a partial or unsafe one: " ++# n
         | TooDeep => "too deep"
 
 :~ admitted_text (a : admitted) : string =
@@ -398,3 +462,20 @@
 :# a_full_application_keeps_its_result =
     := one_level = Pi (name "a", Default, Sort Zero, Sort Zero)
     (refused_for_p one_level, refused_for_p (FVar (name "p")), refused_for_p (Sort Zero)) |> _assert_eq (!+, !+, !-)
+
+///> rust
+:# a_theorem_must_have_a_proposition_as_its_type =
+    := prop_itself = Def (name "bad", [], Sort Zero, Pi (name "x", Default, Sort Zero, BVar 0i32))
+    := implies = Pi (name "p", Default, Sort Zero, Pi (name "h", Default, BVar 0i32, BVar 1i32))
+    := proof = Lam (name "p", Default, Sort Zero, Lam (name "h", Default, BVar 0i32, BVar 0i32))
+    := genuine = Def (name "self_implies", [], implies, proof)
+    (admitted_text (admit_theorem [] prop_itself), admitted_text (admit_theorem [] genuine))
+    |> _assert_eq ("a theorem's type must be a proposition: bad", "admitted 1")
+
+///> rust
+:# a_declaration_with_a_repeated_universe_parameter_is_refused =
+    := u = name "u"
+    := twice = Def (name "twice_def", [ u; u ], Sort (Succ (Param u)), Sort (Param u))
+    := once = Def (name "once_def", [ u ], Sort (Succ (Param u)), Sort (Param u))
+    (admitted_text (admit [] twice), admitted_text (admit [] once))
+    |> _assert_eq ("duplicate universe parameter u in twice_def", "admitted 1")

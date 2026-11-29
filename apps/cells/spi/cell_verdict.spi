@@ -1,0 +1,143 @@
+///- --package .
+:# cell_verdict static =
+    :< testing
+
+:~ finished_verdict (x : cells_model::run_result) (f : cells_model::finished_run) : cells_model::verdict =
+    := tx = x::text
+    ? f::exit_status = 0i32 ?> cells_model::PassedRun cells_model::Fresh
+    |: cells_model::FailedRun (verdict_text::exited_text (text::show_i32 f::exit_status) tx::stdout)
+
+:~ ran_verdict (x : cells_model::run_result) : cells_model::verdict =
+    ?= x::status ?|
+    | cells_model::NotFinished => cells_model::PassedRun cells_model::Fresh
+    | cells_model::Finished f => finished_verdict x f
+
+:~ tool_missing (p : cells_model::process_failure) : bool = p::reason = Some "tool_missing"
+
+:~ failed_verdict (e : cells_model::cells_error) : cells_model::verdict =
+    ?= e ?|
+    | cells_model::ProcessFailed p => ? tool_missing p ?> cells_model::UnsupportedRun (verdict_text::tool_absent_text p::message) |: cells_model::FailedRun p::message
+    | cells_model::TimedOut t => cells_model::TimedOutRun (verdict_text::timed_out_text t::message)
+    | cells_model::SpiralFailed s => cells_model::FailedRun s::message
+
+:~ verdict_of (r : cells_model::run_reply) : cells_model::verdict =
+    ?= r ?|
+    | cells_model::RunOk x => ran_verdict x
+    | cells_model::RunFailed e => failed_verdict e
+
+:~ passed_cleanly (r : cells_model::run_reply) : bool =
+    ?= verdict_of r ?|
+    | cells_model::PassedRun _ => true
+    | _ => false
+
+:~ built_of (r : cells_model::run_reply) : cells_model::verdict = ? passed_cleanly r ?> cells_model::BuiltRun |: verdict_of r
+
+:== expected_error = { code : string; substring : string; head : string }
+
+:~ expectation_of (source : string) : option expected_error =
+    := raw = notebook::fails_expectation source
+    := t = text::find_from raw "\t" 0i32
+    ? t < 0i32 ?> None |: Some { code = text::take raw t; substring = text::drop raw (t + 1i32); head = notebook::body_head source }
+
+:~ floor_of (x : expected_error) (s : cells_model::spiral_failure) : i32 =
+    ?= s::details ?|
+    | Some program => ? x::head = "" ?> -1i32 |: notebook::body_floor program x::head
+    | None => -1i32
+
+:~ label_of (x : expected_error) : string = verdict_text::expected_label x::code x::substring
+
+:~ compile_verdict (x : expected_error) (s : cells_model::spiral_failure) : cells_model::verdict =
+    := floor = floor_of x s
+    := v = notebook::compile_error_verdict s::message x::code x::substring floor
+    ? v = "early" ?> cells_model::FailedRun (verdict_text::cet_early (label_of x) floor s::message)
+    |? v = "ok" ?> cells_model::PassedRun cells_model::Fresh
+    |? v = "nocode" ?> cells_model::FailedRun (verdict_text::cet_nocode x::substring x::code s::message)
+    |: cells_model::FailedRun (verdict_text::cet_other (label_of x) s::message)
+
+:~ expected_failed (x : expected_error) (e : cells_model::cells_error) : cells_model::verdict =
+    ?= e ?|
+    | cells_model::SpiralFailed s => compile_verdict x s
+    | cells_model::ProcessFailed p => ? tool_missing p ?> cells_model::UnsupportedRun (verdict_text::tool_absent_text p::message) |: cells_model::FailedRun (verdict_text::compile_failed_text x::code x::substring p::message)
+    | cells_model::TimedOut t => cells_model::FailedRun (verdict_text::compile_failed_text x::code x::substring t::message)
+
+:~ expected_verdict (x : expected_error) (r : cells_model::run_reply) : cells_model::verdict =
+    ?= r ?|
+    | cells_model::RunOk _ => cells_model::FailedRun (verdict_text::compile_compiled_text x::code x::substring)
+    | cells_model::RunFailed e => expected_failed x e
+
+:~ no_agree_text () : string = "no_agree needs a reason: write `test name no_agree \"why the targets differ\" =` (cell: `///- --test --no-agree \"why\"`)"
+
+:~ judged (source : string) (r : cells_model::run_reply) : cells_model::verdict =
+    ? notebook::directive_flag source "--build-only" ?> built_of r
+    |: ?= expectation_of source ?| Some x => expected_verdict x r | None => verdict_of r
+
+:~ status_name (s : cells_model::verdict_status) : string =
+    listm::fold (\ (acc : string) (row : cells_model::verdict_status * string) => ?= row ?| (k, name) => ? k = s ?> name |: acc) "" (cells_model::status_names ())
+
+:~ sample_verdict (w : model_wire::wire_read cells_model::run_reply) : cells_model::verdict =
+    ?= w ?|
+    | model_wire::Read r => verdict_of r
+    | model_wire::Unmodeled why => cells_model::NotRunYet why
+
+:~ sample_status (w : model_wire::wire_read cells_model::run_reply) : string = status_name (cells_model::status_of (sample_verdict w))
+
+:~ failed_text (v : cells_model::verdict) : string =
+    ?= v ?|
+    | cells_model::FailedRun text => text
+    | cells_model::TimedOutRun text => text
+    | cells_model::UnsupportedRun text => text
+    | _ => ""
+
+:~ timeout_is_void () : bool = sm'::starts_with "timed out, a VOID result" (failed_text (sample_verdict (model_wire::sample_timeout_reply ())))
+
+:~ ok_with (code : i32) (stdout : string) : cells_model::run_reply =
+    := e = cells_model::empty_result ()
+    cells_model::RunOk { e with text = { stdout = stdout; source = ""; log = "" }; status = cells_model::Finished { exit_status = code; duration_ms = 1i32; value = None } }
+
+:~ missing_tool () : cells_model::run_reply =
+    cells_model::RunFailed (cells_model::ProcessFailed { message = "zig was not found"; exit_status = None; output = ""; reason = Some "tool_missing" })
+
+///> gleam
+:# captured_replies_get_the_verdict_the_elixir_pipeline_gives =
+    listm::map sample_status (model_wire::sample_replies ()) |> _assert_eq [ "passed"; "passed"; "passed"; "failed"; "timed_out" ]
+
+///> gleam
+:# a_timeout_is_void_text_and_a_spiral_error_keeps_its_message =
+    := texts = listm::map (\ (w : model_wire::wire_read cells_model::run_reply) => failed_text (sample_verdict w)) (model_wire::sample_replies ())
+    (listm::length texts, timeout_is_void ()) |> _assert_eq (5i32, !+)
+
+///> gleam
+:# a_nonzero_exit_fails_with_its_code_and_stdout =
+    failed_text (verdict_of (ok_with 3i32 "boom")) |> _assert_eq "cell exited 3\nboom"
+
+///> gleam
+:# a_missing_tool_is_unsupported_and_build_only_success_is_built =
+    (status_name (cells_model::status_of (verdict_of (missing_tool ()))), status_name (cells_model::status_of (built_of (ok_with 0i32 ""))), status_name (cells_model::status_of (built_of (ok_with 2i32 "")))) |> _assert_eq ("unsupported", "built", "failed")
+
+:~ spiral_failed (message : string) : cells_model::run_reply =
+    cells_model::RunFailed (cells_model::SpiralFailed { message = message; details = None; partial = None })
+
+:~ expect (code : string) (substring : string) : expected_error = { code = code; substring = substring; head = "" }
+
+:~ judged_status (source : string) (r : cells_model::run_reply) : string = status_name (cells_model::status_of (judged source r))
+
+:~ expected_status (x : expected_error) (r : cells_model::run_reply) : string = status_name (cells_model::status_of (expected_verdict x r))
+
+:~ fails_source () : string = "///> rust\n///- --test --fails EJP0040 \"Unification failure\"\n:# t =\n    1i32\n"
+
+:~ parsed_expectation () : option (string * string) =
+    ?= expectation_of (fails_source ()) ?|
+    | Some x => Some (x::code, x::substring)
+    | None => None
+
+///> gleam
+:# a_fails_clause_reads_into_a_typed_expectation =
+    (parsed_expectation (), expectation_of "1i32") |> _assert_eq (Some ("EJP0040", "Unification failure"), None)
+
+///> gleam
+:# expected_compile_errors_pass_or_fail_by_the_same_rules =
+    (expected_status (expect "" "mismatch") (spiral_failed "type mismatch here"), expected_status (expect "ETY0040" "Unbound variable") (spiral_failed "Unbound variable foo"), expected_status (expect "" "x") (ok_with 0i32 "")) |> _assert_eq ("passed", "failed", "failed")
+
+///> gleam
+:# a_build_only_cell_is_built_and_a_plain_cell_is_judged_normally =
+    (judged_status "///- --build-only\n1i32" (ok_with 0i32 ""), judged_status "1i32" (ok_with 0i32 "")) |> _assert_eq ("built", "passed")

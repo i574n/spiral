@@ -11,4 +11,7 @@ output = "cell_budget_cli.rs"
 name = "cell-budget"
 path = "cell_budget_cli.rs"
 
+[dependencies]
+sha2 = "0.10"
+
 [workspace]

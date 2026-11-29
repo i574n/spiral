@@ -44,8 +44,8 @@ foreach ($item in $args) {
 $gateWindow = $null
 $windowKit = $null
 if ($fixed -contains '--gate' -and $env:SPIRAL_CELLS_GATE_WINDOW -ne '0') {
-    $windowKit = Join-Path ($env:LOCALAPPDATA ?? $env:XDG_CACHE_HOME ?? (Join-Path $HOME '.cache')) "kit/bin/kit$(if ($IsWindows) { '.exe' })"
-    if (-not (Test-Path -LiteralPath $windowKit)) { $windowKit = (Get-Command kit -CommandType Application -ErrorAction Ignore | Select-Object -First 1).Source }
+    $windowKit = @($env:RIG_EXE) + @('rig', 'kit' | ForEach-Object { Join-Path ($env:LOCALAPPDATA ?? $env:XDG_CACHE_HOME ?? (Join-Path $HOME '.cache')) "rig/bin/$_$(if ($IsWindows) { '.exe' })" }) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
+    if (-not $windowKit) { $windowKit = (Get-Command rig, kit -CommandType Application -ErrorAction Ignore | Select-Object -First 1).Source }
     if ($windowKit) {
         $gated = @(for ($i = 0; $i -lt $fixed.Count - 1; $i++) { if ($fixed[$i] -eq '--path') { [IO.Path]::GetFileName($fixed[$i + 1]) } }) -join ','
         $waitMin = if ($env:SPIRAL_CELLS_GATE_WAIT_MIN -match '^\d+$') { $env:SPIRAL_CELLS_GATE_WAIT_MIN } else { '30' }
@@ -137,6 +137,9 @@ $toolchain = & {
         Write-Host "run_notebook.ps1 / no .NET 11 SDK: scripts/install-dotnet.ps1"
         & (Join-Path $bundleScripts "install-dotnet.ps1") | Out-Host
         $dotnet = Resolve-SpiralDotnet
+    }
+    if ($env:SPIRAL_COMPILER_DLL -and -not (Test-Path -LiteralPath $env:SPIRAL_COMPILER_DLL)) {
+        throw "run_notebook.ps1 / SPIRAL_COMPILER_DLL pins $env:SPIRAL_COMPILER_DLL, which does not exist; not building the shared compiler in its place (restore the pinned copy or unset the variable)"
     }
     $dll = if ($env:SPIRAL_COMPILER_DLL) { $env:SPIRAL_COMPILER_DLL } else { Get-SpiralCompilerDll "single-flight" }
     if (-not (Test-Path -LiteralPath $dll)) {

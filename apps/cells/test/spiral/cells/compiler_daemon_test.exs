@@ -33,18 +33,6 @@ defmodule Spiral.Cells.CompilerDaemonTest do
     next = CompilerDaemon.slot_port(first, 1)
     assert next == 13905 + 8 * 4
     assert CompilerDaemon.slot_port(13905 + 8 * 11, 1) == 13905
-
-    other_build = fn port -> if port == first, do: {:dll, "111-222"}, else: :down end
-    assert CompilerClient.pick_slot(first, "333-444", 0, other_build) == next
-
-    same_build = fn _ -> {:dll, "333-444"} end
-    assert CompilerClient.pick_slot(first, "333-444", 0, same_build) == first
-
-    legacy = fn _ -> :legacy end
-    assert CompilerClient.pick_slot(first, "333-444", 0, legacy) == first
-
-    all_taken = fn _ -> {:dll, "111-222"} end
-    assert CompilerClient.pick_slot(first, "333-444", 0, all_taken) == first
   end
 
   test "the warm-port file key ignores slash direction, case and a trailing slash, so run_notebook.ps1 can compute it" do
@@ -116,35 +104,6 @@ defmodule Spiral.Cells.CompilerDaemonTest do
     end
   end
 
-  test "the Windows daemon starts through cmd with its own output files" do
-    assert CompilerClient.daemon_command_line(
-             ~S"C:\e\elixir.bat",
-             ~S"C:\r\k.log",
-             ~S"C:\r\k.err.log",
-             nil
-           ) ==
-             ~S{/d /c ""C:\e\elixir.bat" -S mix spiral.compiler_daemon 1>"C:\r\k.log" 2>"C:\r\k.err.log""}
-  end
-
-  test "the Windows daemon starts under the user shell through SPIRAL_CELLS_SHELL_LAUNCHER, the installed kit by default, or hidden with none" do
-    previous = System.get_env("SPIRAL_CELLS_SHELL_LAUNCHER")
-
-    try do
-      System.put_env("SPIRAL_CELLS_SHELL_LAUNCHER", ~S"C:\k\kit.exe")
-      assert CompilerClient.shell_launcher() == ~S"C:\k\kit.exe"
-      System.delete_env("SPIRAL_CELLS_SHELL_LAUNCHER")
-      assert CompilerClient.shell_launcher() == CompilerClient.default_shell_launcher()
-      default = CompilerClient.default_shell_launcher()
-      assert default == nil or (File.regular?(default) and Path.basename(default) in ["rig.exe", "kit.exe"])
-      System.put_env("SPIRAL_CELLS_SHELL_LAUNCHER", "none")
-      assert CompilerClient.shell_launcher() == nil
-    after
-      if previous,
-        do: System.put_env("SPIRAL_CELLS_SHELL_LAUNCHER", previous),
-        else: System.delete_env("SPIRAL_CELLS_SHELL_LAUNCHER")
-    end
-  end
-
   test "a relaunch rotates the daemon log even while the retiring daemon still holds it open" do
     dir = Spiral.Cells.TestHelpers.tmp_dir!("log_rotation")
     log = Path.join(dir, "kino-1.log")
@@ -152,14 +111,11 @@ defmodule Spiral.Cells.CompilerDaemonTest do
     {:ok, held} = File.open(log, [:append])
     spawn(fn -> Process.sleep(600); File.close(held) end)
 
-    assert CompilerClient.keep_previous(log, System.monotonic_time(:millisecond) + 10_000) == :ok
+    assert CompilerClient.keep_previous(log) == true
     assert File.read!(Path.join(dir, "kino-1.prev.log")) == "old daemon\n"
     refute File.exists?(log)
   end
   test "a compiled Cells starts the daemon straight from its ebin directories, so it never waits for mix's build lock" do
-    assert CompilerClient.daemon_command_line(~S"C:\e\elixir.bat", ~S"C:\r\k.log", ~S"C:\r\k.err.log", "C:/k/_build/dev/lib/*/ebin") ==
-             ~S{/d /c ""C:\e\elixir.bat" -pa "C:/k/_build/dev/lib/*/ebin" -e Spiral.Cells.CompilerDaemon.serve_app() 1>"C:\r\k.log" 2>"C:\r\k.err.log""}
-
     assert CompilerClient.compiled_ebins() =~ ~r{/lib/\*/ebin$}
   end
 

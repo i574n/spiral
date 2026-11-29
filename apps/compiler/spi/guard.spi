@@ -1,0 +1,114 @@
+///- --package .
+:< sm'_operators
+
+:# guard static =
+    :< testing
+
+:| agreement =
+    | SameParse
+    | ParseDiffers : i32
+    | OriginalHasErrors
+
+:~ ^ shapes_from (texts : list string) (bs : list blocks::block) (acc : list (i32 * string)) : list (i32 * string) =
+    ?= bs ?|
+    | [] => listm::rev acc
+    | b :: rest =>
+        := n = (listm::length b::lines : i32)
+        shapes_from (shape::drop_n n texts) rest ((b::offset, shape::block_text (shape::take_n n texts []) b) :: acc)
+
+:~ block_shapes (text : string) : list (i32 * string) =
+    := clean = sm'::replace "\r" "\n" (sm'::replace "\r\n" "\n" text)
+    shapes_from (sm'::split_list "\n" clean) (blocks::block_all (blocks::file_lines clean)) []
+
+:~ is_error_shape (s : string) : bool = sm'::starts_with "error (" s || sm'::starts_with "test error (" s
+
+:~ parsed_blocks (text : string) : list (i32 * string) = listm'::filter (\ ((_, s) : i32 * string) => s <> "error") (block_shapes text)
+
+:~ ^ first_diff (left : list (i32 * string)) (right : list (i32 * string)) : option i32 =
+    ?= left, right ?|
+    | ((at, a) :: ls), ((_, b) :: rs) => ? a <> b && is_error_shape a = !- ?> Some at |: first_diff ls rs
+    | _ => None
+
+:~ offset_at (n : i32) (xs : list (i32 * string)) : i32 = fst (shape::nth_or n xs (0, ""))
+
+:~ compare_parses (before : string) (after : string) : agreement =
+    := left = parsed_blocks before
+    := right = parsed_blocks after
+    := left_errors = listm::fold (\ (any : bool) ((_, s) : i32 * string) => any || is_error_shape s) !- left
+    := ln = (listm::length left : i32)
+    := rn = (listm::length right : i32)
+    ?= first_diff left right ?|
+    | Some at ?& left_errors = !- || ln = rn => ParseDiffers (at + 1)
+    | _ ?& ln <> rn && left_errors => OriginalHasErrors
+    | Some at => ParseDiffers (at + 1)
+    | None ?& ln < rn => ParseDiffers (offset_at ln right + 1)
+    | None ?& ln > rn => ParseDiffers (offset_at rn left + 1)
+    | None => SameParse
+
+:~ agreement_text (a : agreement) : string =
+    ?= a ?|
+    | SameParse => "same"
+    | ParseDiffers n => "differs:" ++# sm'::format n
+    | OriginalHasErrors => "errors"
+
+:~ conversion_text (c : convert::line_conversion) : string =
+    ?= c ?|
+    | convert::Unchanged => "="
+    | convert::Converted t => "C:" ++# lexed::escaped t
+    | convert::Rejected t => "R:" ++# lexed::escaped t
+
+:~ text_after (l : lexed::line) (c : convert::line_conversion) : string =
+    ?= c ?|
+    | convert::Converted t => t
+    | _ => lexed::render l
+
+:~ counted (c : convert::line_conversion) : i32 =
+    ?= c ?|
+    | convert::Converted _ => 1
+    | _ => 0
+
+:~ overflow_text (o : option (i32 * string)) : string =
+    ?= o ?|
+    | Some (w, name) => sm'::format w ++# ":" ++# name
+    | None => "-"
+
+:== walked = { rows : list string; original : list string; symbols : list string; words : list string; symbols_n : i32; words_n : i32 }
+
+:~ ^ walk (t : width::tables) (index : i32) (lines : list lexed::line) (a : walked) : walked =
+    ?= lines ?|
+    | [] => a
+    | l :: rest =>
+        := s = convert::convert_line convert::Symbols l
+        := w = convert::convert_line convert::Words l
+        := o = overflow_text (check::overflow t l)
+        := st = conversion_text s
+        := wt = conversion_text w
+        := rows = ? o = "-" && st = "=" && wt = "=" ?> a::rows |: (sm'::format index ++# "\t" ++# sm'::format l::number ++# "\t" ++# o ++# "\t" ++# st ++# "\t" ++# wt) :: a::rows
+        walk t index rest { rows = rows; original = lexed::render l :: a::original; symbols = text_after l s :: a::symbols; words = text_after l w :: a::words; symbols_n = a::symbols_n + counted s; words_n = a::words_n + counted w }
+
+:~ joined (reversed : list string) : string = sm'::concat_list "\n" (listm::rev reversed) ++# "\n"
+
+:~ verdict (n : i32) (original : string) (converted : list string) : string =
+    ? n = 0 ?> "same" |: agreement_text (compare_parses original (joined converted))
+
+:~ file_rows (t : width::tables) (index : i32) (text : string) (rows : list string) : list string =
+    := a = walk t index (lexed::lex_text text) { rows = rows; original = []; symbols = []; words = []; symbols_n = 0; words_n = 0 }
+    := original = joined a::original
+    (sm'::format index ++# "\tP\t" ++# verdict a::symbols_n original a::symbols ++# "\t" ++# verdict a::words_n original a::words) :: a::rows
+
+:~ ^ dump_from (t : width::tables) (files : list string) (index : i32) (rows : list string) : list string =
+    ?= files ?|
+    | [] => rows
+    | f :: rest => dump_from t rest (index + 1) (file_rows t index (file_system::read_all_text f) rows)
+
+:~ dump (list_path : string) (out_path : string) : i32 =
+    := files = file_system::read_all_text list_path |> sm'::replace "\r\n" "\n" |> sm'::split_list "\n" |> listm'::filter (\ (x : string) => x <> "")
+    := rows = dump_from (width::load_tables ()) files 0 []
+    file_system::write_all_text out_path (sm'::concat_list "\n" (listm::rev rows) ++# "\n")
+    (listm::length rows : i32)
+
+///> rust
+:# a_respelled_definition_parses_the_same_and_a_dropped_block_differs =
+    [ agreement_text (compare_parses "inl f x = x\n" ":= f x = x\n"); agreement_text (compare_parses "inl f x = x\ninl g y = y\n" "inl f x = x\n") ]
+    |> sm'::concat_list ","
+    |> _assert_eq "same,differs:2"

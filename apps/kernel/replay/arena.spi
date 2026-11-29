@@ -1,0 +1,40 @@
+///- --package .
+:# arena static =
+    :< testing
+
+:< sm'_operators
+
+:= body_lines (text : string) : list string =
+    := xs = text |> sm'::lines
+    ?= replay::listed_lines xs 0i32 (length xs) ?|
+    | _ :: body => replay::nonempty body
+    | [] => []
+
+:= counts_of (text : string) : replay::replay_counts =
+    := fresh = { accepted = 0i32; refused = 0i32; skipped = 0i32; first = [] }
+    replay::replayed [] (export::items_of (body_lines text)) fresh
+
+:= verdict_of (t : replay::replay_counts) : string =
+    ? t::skipped > 0i32 ?> "DECLINE" |? t::refused > 0i32 ?> "REJECT" |: "ACCEPT"
+
+:= first_reason (t : replay::replay_counts) : string =
+    ?= listm::rev t::first ?|
+    | line :: _ => line
+    | [] => ""
+
+:= line_of (t : replay::replay_counts) : string =
+    := counts = sm'::obj_to_string (t::accepted, t::refused, t::skipped)
+    verdict_of t ++# " " ++# counts ++# " " ++# first_reason t
+
+:= main () : i32 =
+    console::write_line (line_of (counts_of (console::read_to_end ())))
+    0i32
+
+///> rust
+:# a_refusal_rejects_a_skip_declines_and_a_clean_run_accepts =
+    (
+        verdict_of { accepted = 3i32; refused = 0i32; skipped = 0i32; first = [] },
+        verdict_of { accepted = 3i32; refused = 1i32; skipped = 0i32; first = [ "decl x: Mismatch" ] },
+        verdict_of { accepted = 3i32; refused = 1i32; skipped = 2i32; first = [] }
+    )
+    |> _assert_eq ("ACCEPT", "REJECT", "DECLINE")

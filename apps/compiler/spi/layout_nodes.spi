@@ -1,0 +1,315 @@
+///- --package .
+:< sm'_operators
+
+:# layout_nodes static =
+    :< testing
+
+:| ^ node =
+    | Leaf : lexed::lexeme
+    | Group : lexed::lexeme * list node * lexed::lexeme
+
+:| quote_kind =
+    | StringQuote
+    | MacroQuote
+
+:| lexeme_class =
+    | OpensGroup
+    | ClosesGroup
+    | OpensQuote : quote_kind
+    | Plain
+
+:~ nonempty (xs : list node) : bool =
+    ?= xs ?|
+    | [] => !-
+    | _ => !+
+
+:~ first_lexeme (n : node) : lexed::lexeme =
+    ?= n ?|
+    | Leaf l => l
+    | Group (opening, _, _) => opening
+
+:~ is_string_open (l : lexed::lexeme) : bool =
+    ?= l::token ?|
+    | tokens::TokStringOpen => !+
+    | _ => !-
+
+:~ is_string_group (n : node) : bool =
+    ?= n ?|
+    | Group (opening, _, _) => is_string_open opening
+    | Leaf _ => !-
+
+:~ is_operator (name : string) (l : lexed::lexeme) : bool =
+    ?= l::token ?|
+    | tokens::TokOperator (n, _) => n = name
+    | _ => !-
+
+:~ is_concat_operator (n : node) : bool =
+    ?= n ?|
+    | Leaf l => not l::inside_macro && is_operator "^^" l
+    | Group _ => !-
+
+:~ glued_inner (inner : list node) : list node =
+    ?= inner ?|
+    | [] => inner
+    | first :: tail =>
+        ?= first ?|
+        | Leaf l => Leaf { l ?| before = lexed::Whitespace 0i32 } :: tail
+        | Group _ => inner
+
+:~ merged_pair (first : node) (second : node) : node =
+    ?= first ?|
+    | Leaf _ => first
+    | Group (opening, inner, _) =>
+        ?= second ?|
+        | Group (_, next_inner, next_closing) =>
+            Group (opening, listm::append inner (glued_inner next_inner), next_closing)
+        | Leaf _ => first
+
+:~ concat_triple (first : node) (op : node) (second : node) : bool =
+    is_string_group first && is_concat_operator op && is_string_group second
+
+:~ ^ merge_concatenations (nodes : list node) : list node =
+    ?= nodes ?|
+    | first :: op :: second :: rest ?& concat_triple first op second =>
+        merge_concatenations (merged_pair first second :: rest)
+    | n :: rest => n :: merge_concatenations rest
+    | [] => []
+
+:~ class_of (l : lexed::lexeme) : lexeme_class =
+    ?= l::token ?|
+    | tokens::TokParenthesis (_, tokens::Open) ?& not l::inside_macro => OpensGroup
+    | tokens::TokParenthesis (_, tokens::Close) ?& not l::inside_macro => ClosesGroup
+    | tokens::TokStringOpen => OpensQuote StringQuote
+    | tokens::TokMacroOpen => OpensQuote MacroQuote
+    | _ => Plain
+
+:~ opens_kind (k : quote_kind) (l : lexed::lexeme) : bool =
+    ?= k ?|
+    | StringQuote => (?= l::token ?| tokens::TokStringOpen => !+ | _ => !-)
+    | MacroQuote => (?= l::token ?| tokens::TokMacroOpen => !+ | _ => !-)
+
+:~ closes_kind (k : quote_kind) (l : lexed::lexeme) : bool =
+    ?= k ?|
+    | StringQuote => (?= l::token ?| tokens::TokStringClose => !+ | _ => !-)
+    | MacroQuote => (?= l::token ?| tokens::TokMacroClose => !+ | _ => !-)
+
+:~ ^ collect_quoted
+    (k : quote_kind) (rest : list lexed::lexeme) (depth : i32) (taken : list lexed::lexeme)
+    : list lexed::lexeme * option lexed::lexeme * list lexed::lexeme
+    =
+    ?= rest ?|
+    | [] => listm::rev taken, None, []
+    | next :: tail ?& opens_kind k next => collect_quoted k tail (depth + 1i32) (next :: taken)
+    | next :: tail ?& closes_kind k next && depth = 0i32 => listm::rev taken, Some next, tail
+    | next :: tail ?& closes_kind k next => collect_quoted k tail (depth - 1i32) (next :: taken)
+    | next :: tail => collect_quoted k tail depth (next :: taken)
+
+:~ leaf_of (l : lexed::lexeme) : node = Leaf l
+
+:~ ^ nodes_of (lexemes : list lexed::lexeme) : list node * list lexed::lexeme =
+    ?= lexemes ?|
+    | [] => [], []
+    | l :: rest =>
+        ?= class_of l ?|
+        | ClosesGroup => [], lexemes
+        | OpensGroup =>
+            := inner, after_inner = nodes_of rest
+            ?= after_inner ?|
+            | [] => [ Leaf l ], []
+            | closing :: after_closing =>
+                := siblings, remaining = nodes_of after_closing
+                Group (l, inner, closing) :: siblings, remaining
+        | OpensQuote k =>
+            := inside, closing, after = collect_quoted k rest 0i32 []
+            ?= closing ?|
+            | Some c =>
+                := siblings, remaining = nodes_of after
+                Group (l, listm::map leaf_of inside, c) :: siblings, remaining
+            | None =>
+                := siblings, remaining = nodes_of rest
+                Leaf l :: siblings, remaining
+        | Plain =>
+            := siblings, remaining = nodes_of rest
+            Leaf l :: siblings, remaining
+
+:~ gap_before (l : lexed::lexeme) : string =
+    ?= l::before ?|
+    | lexed::Whitespace n ?& n = 0i32 => ""
+    | lexed::Whitespace _ => " "
+    | lexed::Embedded text ?& sm'::length (sm'::trim (sm'::replace "(* *)" "" text)) = 0i32 => " "
+    | lexed::Embedded text => text
+
+:~ is_keyword (l : lexed::lexeme) : bool =
+    ?= l::token ?|
+    | tokens::TokKeyword _ => !+
+    | _ => !-
+
+:~ is_keyword_leaf (n : node) : bool =
+    ?= n ?|
+    | Leaf l => not l::inside_macro && is_keyword l
+    | Group _ => !-
+
+:~ is_comma_leaf (n : node) : bool =
+    ?= n ?|
+    | Leaf l => not l::inside_macro && is_operator "," l
+    | Group _ => !-
+
+:~ ^ comma_before_keyword (nodes : list node) : bool =
+    ?= nodes ?|
+    | [] => !-
+    | n :: _ ?& is_keyword_leaf n => !-
+    | n :: rest => is_comma_leaf n || comma_before_keyword rest
+
+:~ is_round_open (l : lexed::lexeme) : bool =
+    ?= l::token ?|
+    | tokens::TokParenthesis (tokens::Round, tokens::Open) => !+
+    | _ => !-
+
+:~ is_arrow_leaf (n : node) : bool =
+    ?= n ?|
+    | Group _ => !-
+    | Leaf l =>
+        ?= l::token ?|
+        | tokens::TokOperator (name, _) ?& name = "=>" => not l::inside_macro
+        | tokens::TokKeyword (tokens::SpecThen) => not l::inside_macro
+        | tokens::TokKeyword (tokens::SpecElse) => not l::inside_macro
+        | tokens::TokKeyword (tokens::SpecIn) => not l::inside_macro
+        | _ => !-
+
+:~ is_fat_arrow (n : node) : bool =
+    ?= n ?|
+    | Leaf l => is_operator "=>" l
+    | Group _ => !-
+
+:~ starts_with_binder (inner : list node) : bool =
+    ?= inner ?|
+    | [] => !-
+    | first :: _ =>
+        ?= first ?|
+        | Group _ => !-
+        | Leaf l =>
+            ?= l::token ?|
+            | tokens::TokKeyword (tokens::SpecInl) => !+
+            | tokens::TokKeyword (tokens::SpecLet) => !+
+            | tokens::TokKeyword (tokens::SpecOpen) => !+
+            | _ => !-
+
+:~ starts_with_keyword (inner : list node) : bool =
+    ?= inner ?|
+    | [] => !-
+    | first :: _ =>
+        ?= first ?|
+        | Leaf l => is_keyword l
+        | Group _ => !-
+
+:~ is_in_or_dot (n : node) : bool =
+    ?= n ?|
+    | Group _ => !-
+    | Leaf l =>
+        := in_keyword = ?= l::token ?| tokens::TokKeyword (tokens::SpecIn) => !+ | _ => !-
+        not l::inside_macro && (in_keyword || is_operator "." l)
+
+:~ unwrapped_inner (arrow : node) (g : node) : option (list node) =
+    ?= g ?|
+    | Leaf _ => None
+    | Group (opening, inner, _) =>
+        := shaped = is_arrow_leaf arrow && is_round_open opening && nonempty inner
+        := plain = not (starts_with_binder inner) && not (listm'::exists' is_in_or_dot inner)
+        := allowed = is_fat_arrow arrow || not (comma_before_keyword inner) || starts_with_keyword inner
+        ? shaped && plain && allowed ?> Some inner |: None
+
+:~ with_gap (inner : list node) : list node =
+    ?= inner ?|
+    | [] => []
+    | first :: tail =>
+        ?= first ?|
+        | Leaf l => Leaf { l ?| before = lexed::Whitespace 1i32 } :: tail
+        | Group (opening, i, c) => Group ({ opening ?| before = lexed::Whitespace 1i32 }, i, c) :: tail
+
+:~ ^ after_arrow (rest : list node) : list node =
+    ?= rest ?|
+    | [] => []
+    | [ arrow; g ] =>
+        ?= unwrapped_inner arrow g ?|
+        | Some inner => arrow :: with_gap inner
+        | None => [ arrow; g ]
+    | n :: tail => n :: after_arrow tail
+
+:~ single_round_child (opening : lexed::lexeme) (inner : list node) : option (list node * lexed::lexeme) =
+    ?= inner ?|
+    | [ only ] =>
+        ?= only ?|
+        | Group (inner_opening, nested, inner_closing) =>
+            := rounds = is_round_open opening && is_round_open inner_opening
+            ? rounds && nonempty nested ?> Some (nested, inner_closing) |: None
+        | Leaf _ => None
+    | _ => None
+
+:~ ^ simplified (nodes : list node) (acc : list node) : list node =
+    ?= nodes ?|
+    | [] => after_arrow (listm::rev acc)
+    | n :: rest =>
+        ?= n ?|
+        | Leaf _ => simplified rest (n :: acc)
+        | Group (opening, inner, closing) =>
+            ?= single_round_child opening inner ?|
+            | Some (nested, inner_closing) =>
+                simplified rest (Group (opening, simplified nested [], inner_closing) :: acc)
+            | None => simplified rest (Group (opening, simplified inner [], closing) :: acc)
+
+:~ simplify (nodes : list node) : list node = simplified nodes []
+
+:~ lexeme_text (l : lexed::lexeme) : string = gap_before l ++# l::text
+
+:~ group_text (o : lexed::lexeme) (inner : string) (c : lexed::lexeme) : string =
+    "[" ++# lexeme_text o ++# "|" ++# inner ++# "|" ++# lexeme_text c ++# "]"
+
+:~ ^ nodes_text (ns : list node) (acc : list string) : string =
+    ?= ns ?|
+    | [] => sm'::concat_list "," (listm::rev acc)
+    | n :: rest =>
+        ?= n ?|
+        | Leaf l => nodes_text rest (lexeme_text l :: acc)
+        | Group (o, inner, c) => nodes_text rest (group_text o (nodes_text inner []) c :: acc)
+
+:~ bool_word (b : bool) : string = ? b ?> "True" |: "False"
+
+:~ first_text (ns : list node) : string =
+    ?= ns ?|
+    | [] => "-"
+    | n :: _ =>
+        := l = first_lexeme n
+        l::text
+
+:~ line_rows (rel : string) (number : i32) (lexemes : list lexed::lexeme) : list string =
+    := raw, left = nodes_of lexemes
+    := key = rel ++# "\t" ++# sm'::format number ++# "\t"
+    := gaps = sm'::concat_list "," (listm::map gap_before lexemes)
+    := a = key ++# "raw\t" ++# nodes_text raw [] ++# "|left=" ++# sm'::format (listm::length left : i32)
+    := b = key ++# "merged\t" ++# nodes_text (merge_concatenations raw) []
+    := c = key ++# "simplified\t" ++# nodes_text (simplify raw) []
+    := d = key ++# "gaps\t" ++# gaps
+    := e = key ++# "comma\t" ++# bool_word (comma_before_keyword raw)
+    := g = key ++# "first\t" ++# first_text raw
+    [ a; b; c; d; e; g ]
+
+:~ ^ file_rows (rel : string) (lines : list lexed::line) (acc : list string) : list string =
+    ?= lines ?|
+    | [] => acc
+    | line :: rest =>
+        ?= line::shape ?|
+        | lexed::Code (_, lexemes, _) => file_rows rel rest (listm::append (line_rows rel line::number lexemes) acc)
+        | _ => file_rows rel rest acc
+
+:~ ^ layout_rows_from (root : string) (files : list string) (acc : list string) : list string =
+    ?= files ?|
+    | [] => acc
+    | rel :: rest =>
+        := lines = lexed::lex_text (file_system::read_all_text (root ++# "/" ++# rel))
+        layout_rows_from root rest (file_rows rel lines acc)
+
+:~ dump_layout_nodes (root : string) (list_path : string) (out_path : string) : i32 =
+    := lines = file_system::read_all_text list_path |> sm'::replace "\r\n" "\n" |> sm'::split_list "\n"
+    := rows = layout_rows_from root (lines |> listm'::filter (\ (x : string) => x <> "")) []
+    file_system::write_all_text out_path (sm'::concat_list "\n" rows ++# "\n")
+    (listm::length rows : i32)

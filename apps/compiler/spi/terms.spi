@@ -8,9 +8,9 @@
 
 :~ top_env () : term_env = { top_down = !+; operator_floor = None; continuation_column = None; default_int = ast::Int32T; default_float = ast::Float64T; upstream = !- }
 
-:~ lowest_binding () : i32 = -1000000i32
+:~ lowest_binding () : i32 = -1000000
 
-:~ annot_flags (e : term_env) : parse_types::type_flags = { allow_wildcard = e::top_down; allow_typecase_metavars = !-; allow_term = e::top_down = !- }
+:~ annot_flags (e : term_env) : parse_types::type_flags = { allow_wildcard = e::top_down; allow_typecase_metavars = !-; allow_term = e::top_down = !-; term_p = None }
 
 :~ floor_or_col (floor : option i32) (c : cursor::cursor) : i32 =
     := at = parse_types::col c
@@ -112,11 +112,11 @@
         |: cursor::map_p (\ (l : tokens::literal) => ast::RawLit (r, l)) (bottom_up_number e r x) after
     | cursor::Failed (er, at) => cursor::Failed (er, at)
 
-:~ type_expr (c : cursor::cursor) : cursor::step ast::raw_texpr =
+:~ type_expr (term_p : option (cursor::cursor -> cursor::step ast::raw_expr)) (c : cursor::cursor) : cursor::step ast::raw_texpr =
     := var = cursor::map_p (\ ((r, x) : ast::named) => ast::RawTVar (r, x)) parse_types::read_small_var
     := value = cursor::map_p (\ ((r, x) : ast::range * tokens::literal) => ast::RawTLit (r, x)) parse_types::read_value
     := text = cursor::map_p (\ ((a, s, b) : ast::range * string * ast::range) => ast::RawTLit (ast::joined a b, tokens::LitString s)) parse_types::read_string
-    := inner = cursor::rounds_p (parse_types::root_type { allow_wildcard = !-; allow_typecase_metavars = !-; allow_term = !+ })
+    := inner = cursor::rounds_p (parse_types::root_type { allow_wildcard = !-; allow_typecase_metavars = !-; allow_term = !+; term_p = term_p })
     cursor::alt_p var (cursor::alt_p value (cursor::alt_p text inner)) c
 
 :~ join_point (is_let : bool) (name : option string) (x : ast::raw_expr) : ast::raw_expr =
@@ -233,7 +233,7 @@
             := name = " or " ++# sm'::format k
             := (parameter, argument) = parameters r (distinct_from (bound_vars p) [])
             := join_fn = ast::RawFun (r, [ (parameter, ast::RawJoinPoint (r, None, body, None)) ])
-            := (more, all) = lift_clauses r (k + 1i32) rest ((name, join_fn) :: joins)
+            := (more, all) = lift_clauses r (k + 1) rest ((name, join_fn) :: joins)
             (p, ast::RawApply (r, ast::rawv (r, name), argument)) :: more, all
         |:
             := (more, all) = lift_clauses r k rest joins
@@ -245,7 +245,7 @@
     | (name, join_fn) :: rest => ast::RawMatch (r, join_fn, [ (ast::PatVar (r, name), wrap_joins r rest inner) ])
 
 :~ lift (r : ast::range) (scrutinee : ast::raw_expr) (cs : list clause) : ast::raw_expr =
-    := (lowered, joins) = lift_clauses r 0i32 cs []
+    := (lowered, joins) = lift_clauses r 0 cs []
     wrap_joins r joins (ast::RawMatch (r, scrutinee, lowered))
 
 :~ ^ fold_funs (pats : list ast::pattern) (body : ast::raw_expr) : ast::raw_expr =
@@ -551,10 +551,12 @@
     |:
         := clauses = \ (c : cursor::cursor) =>
             := bar = parse_types::bar (parse_types::col c)
-            := pattern = cursor::bind_p (parse_types::root_type { allow_wildcard = !+; allow_typecase_metavars = !+; allow_term = !- }) typecase_validate
+            := pattern = cursor::bind_p (parse_types::root_type { allow_wildcard = !+; allow_typecase_metavars = !+; allow_term = !-; term_p = None }) typecase_validate
             cursor::right_p (parse_types::optional_p bar) (cursor::sep_by1_p (cursor::pair_p pattern (cursor::right_p (cursor::skip_op "=>") (root_term e))) bar) c
-        := scrutinee = cursor::left_p (cursor::right_p (cursor::skip_keyword tokens::SpecTypecase) (parse_types::root_type { allow_wildcard = !-; allow_typecase_metavars = !-; allow_term = !+ })) (cursor::skip_keyword tokens::SpecWith)
+        := scrutinee = cursor::left_p (cursor::right_p (cursor::skip_keyword tokens::SpecTypecase) (parse_types::root_type (with_terms e { allow_wildcard = !-; allow_typecase_metavars = !-; allow_term = !+; term_p = None }))) (cursor::skip_keyword tokens::SpecWith)
         cursor::map_p (\ ((r, (a, b)) : ast::range * (ast::raw_texpr * list (ast::raw_texpr * ast::raw_expr))) => ast::RawTypecase (r, a, b)) (cursor::ranged_p (cursor::pair_p scrutinee clauses)) c
+
+:& :~ with_terms (e : term_env) (f : parse_types::type_flags) : parse_types::type_flags = { f ?| term_p = Some (root_term { e ?| top_down = !- }) }
 
 :& :~ macro_form (e : term_env) (c : cursor::cursor) : cursor::step ast::raw_expr =
     := within = \ (kind : tokens::macro_kind) (p : cursor::cursor -> cursor::step ast::raw_macro) => cursor::left_p (cursor::right_p (cursor::skip_macro_expression kind tokens::Open) p) (cursor::skip_macro_expression kind tokens::Close)
@@ -567,7 +569,7 @@
     cursor::bind_p cursor::skip_macro_open (\ (a : ast::range) => cursor::bind_p body (\ (l : list ast::raw_macro) => cursor::map_p (\ (b : ast::range) => ast::RawMacro (ast::joined a b, l)) cursor::skip_macro_close)) c
 
 :& :~ record_form (e : term_env) (c : cursor::cursor) : cursor::step ast::raw_expr =
-    := field_value = \ (column : i32) => root_term { e ?| operator_floor = Some (column + 1i32) }
+    := field_value = \ (column : i32) => root_term { e ?| operator_floor = Some (column + 1) }
     := create = \ (column : i32) => cursor::right_p (cursor::skip_op "=") (field_value column)
     := modify = \ (column : i32) => cursor::right_p (cursor::skip_op "#=") (field_value column)
     := var = cursor::ranged_p parse_types::record_var
@@ -593,7 +595,7 @@
     := withouts = cursor::alt_p (cursor::right_p (cursor::skip_keyword tokens::SpecWithout) (cursor::many_p without_body)) (pure_p [])
     := parts = cursor::pair_p record_base (cursor::pair_p (cursor::many_p accessor) (cursor::pair_p withs withouts))
     := record_with = cursor::map_p (\ ((r, (x, (xs, (ws, wos)))) : ast::range * (ast::raw_expr * (list ast::raw_expr * (list ast::raw_record_with * list ast::raw_record_without)))) => r, x :: xs, ws, wos) (cursor::ranged_p (cursor::curlies_p parts))
-    cursor::bind_p (cursor::alt_p (cursor::restore_p 3i32 record_create) record_with) record_validate c
+    cursor::bind_p (cursor::alt_p (cursor::restore_p 3 record_create) record_with) record_validate c
 
 :& :~ expressions (e : term_env) (c : cursor::cursor) : cursor::step ast::raw_expr =
     := next = root_term e
@@ -621,7 +623,7 @@
     cursor::map_p guarded (cursor::pair_p patterns::root_pattern guard) c
 
 :& :~ annotated (e : term_env) (sep : string) (c : cursor::cursor) : cursor::step ast::raw_expr =
-    := ty = cursor::opt_p (cursor::right_p (cursor::skip_op ":") (parse_types::root_type (annot_flags e)))
+    := ty = cursor::opt_p (cursor::right_p (cursor::skip_op ":") (parse_types::root_type (with_terms e (annot_flags e))))
     := body = cursor::pair_p (cursor::skip_op sep) (cursor::opt_p (root_term e))
     := build = \ ((a, (r, b)) : option ast::raw_texpr * (ast::range * option ast::raw_expr)) =>
         := x = ?= b ?| | Some x => x | None => ast::RawMissingBody r
@@ -695,7 +697,7 @@
     cursor::map_p concat_lists (cursor::many_p (parse_types::indented i (\ a b => a = b) (cursor::sep_by1_p (operators e) (cursor::skip_op ";")))) c
 
 :& :~ inbuilt_op (e : term_env) (c : cursor::cursor) : cursor::step ast::raw_expr =
-    := tuple_binding = ?= ops::inbuilt_operators "," ?| | Some (p, _) => p | None => 0i32
+    := tuple_binding = ?= ops::inbuilt_operators "," ?| | Some (p, _) => p | None => 0
     := argument = operator_chain { e ?| top_down = !- } tuple_binding
     ?= cursor::ranged_p (cursor::pair_p cursor::read_big_var (cursor::rounds_p (cursor::sep_by_p argument (cursor::skip_op ",")))) c ?|
     | cursor::Took ((r, ((ra, a), b)), after) =>
@@ -710,8 +712,8 @@
         ? e::top_down ?> cursor::map_p (\ ((_, xs) : ast::range * list ast::raw_expr) => ast::RawApply (o, ast::RawV (o, "array", !+), ast::RawArray (o, xs))) (cursor::ranged_p (cursor::squares_p (sequence_body e))) c
         |: cursor::Failed ([ (o, ast::ArrayLiteralsNotAllowedInBottomUp) ], c)
     := bottom_up_only = \ (p : cursor::cursor -> cursor::step ast::raw_expr) (c : cursor::cursor) => ? e::top_down ?> cursor::Failed ([], c) |: p c
-    := typed = cursor::map_p (\ ((r, x) : ast::range * ast::raw_texpr) => ast::RawType (r, x)) (cursor::ranged_p type_expr)
-    := type_to_var = \ (o : ast::range) => cursor::map_p (\ ((r, x) : ast::range * ast::raw_texpr) => ast::RawOp (ast::joined o r, ops::TypeToVar, [ ast::RawType (r, x) ])) (cursor::ranged_p type_expr)
+    := typed = cursor::map_p (\ ((r, x) : ast::range * ast::raw_texpr) => ast::RawType (r, x)) (cursor::ranged_p (type_expr (Some (root_term { e ?| top_down = !- }))))
+    := type_to_var = \ (o : ast::range) => cursor::map_p (\ ((r, x) : ast::range * ast::raw_texpr) => ast::RawOp (ast::joined o r, ops::TypeToVar, [ ast::RawType (r, x) ])) (cursor::ranged_p (type_expr (Some (root_term { e ?| top_down = !- }))))
     := after = \ ((o, a) : ast::named) =>
         ? a = ";" ?> array o
         |? a = "!!!!" ?> inbuilt_op e
@@ -730,7 +732,7 @@
 
 :& :~ operators (e : term_env) (c : cursor::cursor) : cursor::step ast::raw_expr =
     := i = parse_types::col c
-    := annotation = cursor::opt_p (parse_types::indented i (\ a b => a <= b) (cursor::right_p (cursor::skip_op ":") (parse_types::root_type (annot_flags e))))
+    := annotation = cursor::opt_p (parse_types::indented i (\ a b => a <= b) (cursor::right_p (cursor::skip_op ":") (parse_types::root_type (with_terms e (annot_flags e)))))
     := annotate = \ ((a, b) : ast::raw_expr * option ast::raw_texpr) => ?= b ?| | Some t => ast::RawAnnot (ast::joined (ast::range_of_expr a) (ast::range_of_texpr t), a, t) | None => a
     cursor::map_p annotate (cursor::pair_p (operator_chain e (lowest_binding ())) annotation) c
 
@@ -744,7 +746,7 @@
     ?= parse_types::indented i (\ a b => a <= b) read_operator c ?|
     | cursor::Took ((prec, assoc, parsed), next) =>
         ? rbp < prec ?>
-            := right_binding = ?= assoc ?| | ops::AssocRight => prec - 1i32 | _ => prec
+            := right_binding = ?= assoc ?| | ops::AssocRight => prec - 1 | _ => prec
             ?= tdop e i right_binding next ?|
             | cursor::Took (right, after) => chain_loop e i rbp (apply_operator parsed left right) after
             | cursor::Failed (er, at) => cursor::Failed (er, at)
@@ -820,7 +822,7 @@
 
 :~ shown_with (e : term_env) (c : cursor::cursor) : string =
     ?= root_term e c ?|
-    | cursor::Took (x, next) => ? (listm::length next::rest : i32) = 0i32 ?> expr_text x |: expr_text x ++# " +rest"
+    | cursor::Took (x, next) => ? (listm::length next::rest : i32) = 0 ?> expr_text x |: expr_text x ++# " +rest"
     | cursor::Failed (er, _) => "fail " ++# sm'::format (listm::length er : i32)
 
 :~ shown_cursor (c : cursor::cursor) : string = shown_with (top_env ()) c
@@ -839,7 +841,7 @@
     := e = top_env ()
     shown_with { e ?| top_down = !- } (cursor::line_cursor text)
 
-:~ shown_lines (xs : list string) : string = shown_cursor (cursor::of_lines 0i32 (listm::map (\ (x : string) => (tokens::tokenize_line (tokens::lex_state_init ()) x)::tokens) xs))
+:~ shown_lines (xs : list string) : string = shown_cursor (cursor::of_lines 0 (listm::map (\ (x : string) => (tokens::tokenize_line (tokens::lex_state_init ()) x)::tokens) xs))
 
 ///> rust
 ///> fsharp

@@ -6,11 +6,14 @@
 
 :~ ^ digits_to (s : string) (i : i32) : i32 = ? i < text::length s && text::digit_val (text::index s i) >= 0i32 ?> digits_to s (i + 1i32) |: i
 
-:~ ^ fs_error_from (s : string) (at : i32) : bool =
-    := k = text::find_from s "(" at
+:~ fs_error_code (s : string) (k : i32) : i32 * i32 =
     := a = ? k >= 0i32 ?> digits_to s (k + 1i32) |: -1i32
     := b = ? a > k + 1i32 && text::starts_at s a "," ?> digits_to s (a + 1i32) |: -1i32
-    := c = ? b > a + 1i32 && text::starts_at s b "): error FS" ?> digits_to s (b + 11i32) |: -1i32
+    (b, ? b > a + 1i32 && text::starts_at s b "): error FS" ?> digits_to s (b + 11i32) |: -1i32)
+
+:~ ^ fs_error_from (s : string) (at : i32) : bool =
+    := k = text::find_from s "(" at
+    := b, c = fs_error_code s k
     ? k < 0i32 ?> !- |? c > b + 11i32 ?> !+ |: fs_error_from s (k + 1i32)
 
 :~ blank (c : char) : bool = c = ' ' || c = '\t' || c = '\r' || c = '\n'
@@ -29,16 +32,21 @@
     := hit = i < stop && (text::byte_at s i = 47i32 || text::byte_at s i = 92i32) && text::starts_at s (i + 1i32) target
     ? i >= stop ?> -1i32 |? hit ?> i + 1i32 + text::length target |: ending_from s target (i + 1i32) stop
 
-:~ ^ relabel_from (s : string) (label : string) (at : i32) (acc : string) : string =
-    := k = text::find_from s " in " at
+:~ label_end (s : string) (label : string) (k : i32) : i32 =
     := nl = ? k >= 0i32 ?> text::find_from s "\n" (k + 4i32) |: -1i32
     := stop = ? nl < 0i32 ?> text::length s |: nl
-    := e = ? k >= 0i32 ?> ending_from s (label ++ ":line ") (k + 4i32) stop |: -1i32
-    ? k < 0i32
-    ?> acc ++ text::drop s at
-    |? e >= 0i32
-    ?> relabel_from s label e (acc ++ text::slice_len s at (k - at) ++ " in " ++ label ++ ":line ")
-    |: relabel_from s label (k + 1i32) (acc ++ text::slice_len s at (k + 1i32 - at))
+    ? k >= 0i32 ?> ending_from s (label ++ ":line ") (k + 4i32) stop |: -1i32
+
+:~ relabeled (s : string) (label : string) (at : i32) (k : i32) : string = text::slice_len s at (k - at) ++ " in " ++ label ++ ":line "
+
+:~ relabel_step (s : string) (label : string) (at : i32) (k : i32) : i32 * string =
+    := e = label_end s label k
+    ? e >= 0i32 ?> (e, relabeled s label at k) |? k >= 0i32 ?> (k + 1i32, text::slice_len s at (k + 1i32 - at)) |: (text::length s, text::drop s at)
+
+:~ ^ relabel_from (s : string) (label : string) (at : i32) (acc : string) : string =
+    := k = text::find_from s " in " at
+    := next, piece = relabel_step s label at k
+    ? k < 0i32 ?> acc ++ piece |: relabel_from s label next (acc ++ piece)
 
 :~ relabel (s : string) (label : string) : string = relabel_from s label 0i32 ""
 

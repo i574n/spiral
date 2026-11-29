@@ -18,6 +18,13 @@
             |: split more (taken + 1i32) (x :: chunk) acc
     ? size < 1i32 ?> [] |: split items 0i32 [] []
 
+///> zig
+:# chunks_empty =
+    ([] : list i32)
+    |> chunks 4i32
+    |> listm::length
+    |> _assert_eq 0i32
+
 := in_index_order \* u. (count : i32) (finished : list (i32 * list u)) : list u =
     :~ ^ find (index : i32) (rest : list (i32 * list u)) : list u =
         ?= rest ?|
@@ -88,69 +95,12 @@
         | Rust => \ () => map_on_threads fn items
         | _ => \ () => items |> listm::map fn
 
-:= each \* t. (fn : t -> ()) (items : list t) : () =
-    items |> map fn |> ignore
-
-:~ ^ each_index (count : i32) (body : i32 -> ()) (i : i32) : () =
-    ? i < count ?>
-        body i
-        each_index count body (i + 1i32)
-
-:= c_for_index (n : i32) (f : i32 -> ()) : () =
-    global "#define SPIRAL_THREADS 1"
-    $'_Pragma("omp parallel for schedule(static)") for (int32_t i = 0; i < !n; i++){\
-        (!f)->fptr(!f, i); }' : ()
-
-:= for_index (count : i32) (body : i32 -> ()) : () =
-    run_target \|
-        | C => \ () => c_for_index count body
-        | _ => \ () => each_index count body 0i32
-
-:= c_workers () : i32 =
-    global "#ifdef _OPENMP\n#include <omp.h>\nstatic int spiral_workers(void) { return omp_get_max_threads(); }\n#else\nstatic int spiral_workers(void) { return 1; }\n#endif"
-    $'spiral_workers()' : i32
-
-:= workers () : i32 =
-    run_target \|
-        | C => \ () => c_workers ()
-        | Rust => \ () => rust_available_parallelism () |> convert::convert
-        | _ => \ () => 1i32
-
-:= map_index \* a. (count : i32) (fn : i32 -> a) : array a =
-    := out : array a = create count
-    for_index count \ i => set out i (fn i)
-    out
-
 ///> zig
 :# chunks_split_evenly =
     listm::init 10i32 id
     |> chunks 4i32
     |> listm::map listm::length
     |> _assert_eq [ 3i32; 3; 3; 1 ]
-
-///> zig
-:# chunks_empty =
-    ([] : list i32)
-    |> chunks 4i32
-    |> listm::length
-    |> _assert_eq 0i32
-
-///> c
-///> rust
-:# for_index_visits_every_index_once =
-    := s : array i32 = create 100i32
-    for_index 100i32 \ i => set s i (i * i)
-    :~ ^ sum (i : i32) (a : i32) : i32 = ? i >= 100i32 ?> a |: sum (i + 1i32) (a + index s i)
-    sum 0i32 0i32 |> _assert_eq 328350i32
-
-///> c
-///> rust
-:# map_index_puts_each_result_at_its_index =
-    := ~n = 100i32
-    := squares : array i32 = map_index n \ i => i * i
-    := weighted (i : i32) : i32 = index squares i * (i + 1i32)
-    :~ ^ sum (i : i32) (a : i32) : i32 = ? i >= n ?> a |: sum (i + 1i32) (a + weighted i)
-    sum 0i32 0i32 |> _assert_eq 24830850i32
 
 ///> rust
 :# map_workers_have_room_for_deep_recursion =
@@ -180,3 +130,53 @@
     |> map (\ x => "<" ++# x ++# ">")
     |> sm'::concat_list ","
     |> _assert_eq "<a>,<bb>,<ccc>"
+
+:= each \* t. (fn : t -> ()) (items : list t) : () =
+    items |> map fn |> ignore
+
+:~ ^ each_index (count : i32) (body : i32 -> ()) (i : i32) : () =
+    ? i < count ?>
+        body i
+        each_index count body (i + 1i32)
+
+:= c_for_index (n : i32) (f : i32 -> ()) : () =
+    global "#define SPIRAL_THREADS 1"
+    $'_Pragma("omp parallel for schedule(static)") for (int32_t i = 0; i < !n; i++){\
+        (!f)->fptr(!f, i); }' : ()
+
+:= for_index (count : i32) (body : i32 -> ()) : () =
+    run_target \|
+        | C => \ () => c_for_index count body
+        | _ => \ () => each_index count body 0i32
+
+///> c
+///> rust
+:# for_index_visits_every_index_once =
+    := s : array i32 = create 100i32
+    for_index 100i32 \ i => set s i (i * i)
+    :~ ^ sum (i : i32) (a : i32) : i32 = ? i >= 100i32 ?> a |: sum (i + 1i32) (a + index s i)
+    sum 0i32 0i32 |> _assert_eq 328350i32
+
+:= c_workers () : i32 =
+    global "#ifdef _OPENMP\n#include <omp.h>\nstatic int spiral_workers(void) { return omp_get_max_threads(); }\n#else\nstatic int spiral_workers(void) { return 1; }\n#endif"
+    $'spiral_workers()' : i32
+
+:= workers () : i32 =
+    run_target \|
+        | C => \ () => c_workers ()
+        | Rust => \ () => rust_available_parallelism () |> convert::convert
+        | _ => \ () => 1i32
+
+:= map_index \* a. (count : i32) (fn : i32 -> a) : array a =
+    := out : array a = create count
+    for_index count \ i => set out i (fn i)
+    out
+
+///> c
+///> rust
+:# map_index_puts_each_result_at_its_index =
+    := ~n = 100i32
+    := squares : array i32 = map_index n \ i => i * i
+    := weighted (i : i32) : i32 = index squares i * (i + 1i32)
+    :~ ^ sum (i : i32) (a : i32) : i32 = ? i >= n ?> a |: sum (i + 1i32) (a + weighted i)
+    sum 0i32 0i32 |> _assert_eq 24830850i32

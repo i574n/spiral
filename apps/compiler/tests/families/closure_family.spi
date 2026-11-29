@@ -1,12 +1,17 @@
 ///- --package .
+:# closure_family static =
+    :< testing
+
+:< sm'_operators
+
 ///> c
 ///> zig
-test closure_apply_returns_zero =
+:# closure_apply_returns_zero =
     := program () : i32 =
         := f (z : i32) : i32 = z +. 1i32
         := ~g = f
         ? g 6i32 =. 7i32 ?> 0i32 |: 1i32
-    ? program () <> 0i32 ?> failwith "closure_apply"
+    program () |> _assert_eq 0i32
 
 :! closure_array_i32_array = array_base i32
 
@@ -20,7 +25,7 @@ test closure_apply_returns_zero =
 
 ///> c
 ///> zig
-test closure_array_returns_zero =
+:# closure_array_returns_zero =
     := program () : i32 =
         := ~n = 7i32
         := f (z : i32) : closure_array_i32_array =
@@ -30,20 +35,20 @@ test closure_array_returns_zero =
         := ~g = f
         := held = g 1i32
         ? closure_array_get held 0i32 =. 7i32 ?> 0i32 |: 1i32
-    ? program () <> 0i32 ?> failwith "closure_array"
+    program () |> _assert_eq 0i32
 
 ///> c
 ///> zig
-test closure_curry_returns_zero =
+:# closure_curry_returns_zero =
     := program () : i32 =
         := f (z : i32) (w : i32) : i32 = z *. 10i32 +. w
         := ~g = f
         ? g 3i32 4i32 =. 34i32 ?> 0i32 |: 1i32
-    ? program () <> 0i32 ?> failwith "closure_curry"
+    program () |> _assert_eq 0i32
 
 ///> c
 ///> zig
-test closure_depth_returns_zero =
+:# closure_depth_returns_zero =
     := program () : i32 =
         := ~n = 7i32
         := f (z : i32) : i32 -> i32 -> i32 =
@@ -58,11 +63,11 @@ test closure_depth_returns_zero =
         := d = c 0i32
         := ~e = d
         ? e 0i32 =. 7i32 ?> 0i32 |: 1i32
-    ? program () <> 0i32 ?> failwith "closure_depth"
+    program () |> _assert_eq 0i32
 
 ///> c
 ///> zig
-test closure_f32_heap_returns_zero =
+:# closure_f32_heap_returns_zero =
     := program () : i32 =
         := ~x = 1.5f32
         := ~word = "hi"
@@ -76,13 +81,13 @@ test closure_f32_heap_returns_zero =
         := ~g = f
         := held = g 1i32
         := opened = !!!!LayoutIndex(held)
-        := ~(left, right) = opened.value
+        := ~(left, right) = opened::value
         ? left =. 1.5f32 && !!!!EQ(right, "hi") ?> 0i32 |: 1i32
-    ? program () <> 0i32 ?> failwith "closure_f32_heap"
+    program () |> _assert_eq 0i32
 
 ///> c
 ///> zig
-test closure_heap_returns_zero =
+:# closure_heap_returns_zero =
     := program () : i32 =
         := ~n = 7i32
         := box = !!!!LayoutToHeap({ value = n })
@@ -90,12 +95,12 @@ test closure_heap_returns_zero =
         := ~g = f
         := held = g 1i32
         := opened = !!!!LayoutIndex(held)
-        ? opened.value =. 7i32 ?> 0i32 |: 1i32
-    ? program () <> 0i32 ?> failwith "closure_heap"
+        ? opened::value =. 7i32 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
 
 ///> c
 ///> zig
-test closure_heap_heap_returns_zero =
+:# closure_heap_heap_returns_zero =
     := program () : i32 =
         := ~n = 7i32
         := ~word = "hi"
@@ -112,15 +117,15 @@ test closure_heap_heap_returns_zero =
         := ~g = f
         := held = g 1i32
         := opened = !!!!LayoutIndex(held)
-        := ~(cell, count) = opened.value
+        := ~(cell, count) = opened::value
         := inner_opened = !!!!LayoutIndex(cell)
-        := ~(left, right) = inner_opened.value
+        := ~(left, right) = inner_opened::value
         ? left =. 7i32 && !!!!EQ(right, "hi") && count =. 1i32 ?> 0i32 |: 1i32
-    ? program () <> 0i32 ?> failwith "closure_heap_heap"
+    program () |> _assert_eq 0i32
 
 ///> c
 ///> zig
-test closure_heap_heap_heap_returns_zero =
+:# closure_heap_heap_heap_returns_zero =
     := program () : i32 =
         := ~n = 7i32
         := ~word = "hi"
@@ -140,17 +145,17 @@ test closure_heap_heap_heap_returns_zero =
         := ~g = f
         := held = g 1i32
         := opened = !!!!LayoutIndex(held)
-        := ~(mid_held, flag) = opened.value
+        := ~(mid_held, flag) = opened::value
         := mid_opened = !!!!LayoutIndex(mid_held)
-        := ~(inner_held, count) = mid_opened.value
+        := ~(inner_held, count) = mid_opened::value
         := inner_opened = !!!!LayoutIndex(inner_held)
-        := ~(left, right) = inner_opened.value
+        := ~(left, right) = inner_opened::value
         ? left =. 7i32 && !!!!EQ(right, "hi") && count =. 1i32 && flag =. 2i32 ?> 0i32 |: 1i32
-    ? program () <> 0i32 ?> failwith "closure_heap_heap_heap"
+    program () |> _assert_eq 0i32
 
 ///> c
 ///> zig
-test closure_heap_pair_heaps_returns_zero =
+:# closure_heap_pair_heaps_returns_zero =
     := program () : i32 =
         := ~n = 7i32
         := ~word = "hi"
@@ -176,15 +181,15 @@ test closure_heap_pair_heaps_returns_zero =
         := ~g = f
         := held = g 1i32
         := opened = !!!!LayoutIndex(held)
-        := ~(inner_held, flag) = opened.value
+        := ~(inner_held, flag) = opened::value
         := inner_opened = !!!!LayoutIndex(inner_held)
-        := ~(left, right) = inner_opened.value
+        := ~(left, right) = inner_opened::value
         := left_opened = !!!!LayoutIndex(left)
-        := ~(a, b) = left_opened.value
+        := ~(a, b) = left_opened::value
         := right_opened = !!!!LayoutIndex(right)
-        := ~(c, d) = right_opened.value
+        := ~(c, d) = right_opened::value
         ? a =. 7i32 && !!!!EQ(b, "hi") && c =. 4i32 && !!!!EQ(d, "yo") && flag =. 2i32 ?> 0i32 |: 1i32
-    ? program () <> 0i32 ?> failwith "closure_heap_pair_heaps"
+    program () |> _assert_eq 0i32
 
 :| closure_heap_union_heap_pair_heaps_slot =
     | ClosureHeapUnionHeapPairHeapsNone
@@ -196,18 +201,18 @@ test closure_heap_pair_heaps_returns_zero =
     | ClosureHeapUnionHeapPairHeapsNone => 1i32
     | ClosureHeapUnionHeapPairHeapsHeld box =>
         := opened = !!!!LayoutIndex(box)
-        := ~(inner_held, flag) = opened.value
+        := ~(inner_held, flag) = opened::value
         := inner_opened = !!!!LayoutIndex(inner_held)
-        := ~(left, right) = inner_opened.value
+        := ~(left, right) = inner_opened::value
         := left_opened = !!!!LayoutIndex(left)
-        := ~(a, b) = left_opened.value
+        := ~(a, b) = left_opened::value
         := right_opened = !!!!LayoutIndex(right)
-        := ~(c, d) = right_opened.value
+        := ~(c, d) = right_opened::value
         ? a =. 7i32 && !!!!EQ(b, "hi") && c =. 4i32 && !!!!EQ(d, "yo") && flag =. 2i32 ?> 0i32 |: 1i32
 
 ///> c
 ///> zig
-test closure_heap_union_heap_pair_heaps_returns_zero =
+:# closure_heap_union_heap_pair_heaps_returns_zero =
     := program () : i32 =
         := ~n = 7i32
         := ~word = "hi"
@@ -233,5 +238,1028 @@ test closure_heap_union_heap_pair_heaps_returns_zero =
         := ~g = f
         := loaded = g 1i32
         := opened = !!!!LayoutIndex(loaded)
-        closure_heap_union_heap_pair_heaps_score opened.value
-    ? program () <> 0i32 ?> failwith "closure_heap_union_heap_pair_heaps"
+        closure_heap_union_heap_pair_heaps_score opened::value
+    program () |> _assert_eq 0i32
+
+:| closure_heap_union3_both_heap_union_heap_union_heap_pair_heaps_slot =
+    | ClosureHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsNone
+    | ClosureHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsHeld : (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
+
+:| closure_heap_union3_both_heap_union_heap_union_heap_pair_heaps_wrap =
+    | ClosureHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsAbsent
+    | ClosureHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsBox : (heap { value : closure_heap_union3_both_heap_union_heap_union_heap_pair_heaps_slot })
+    | ClosureHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsMark : i32
+
+:~ closure_heap_union3_both_heap_union_heap_union_heap_pair_heaps_score x : i32 =
+    ?= x ?|
+    | ClosureHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsAbsent => 1i32
+    | ClosureHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsMark k => ? k =. 0i32 ?> 1i32 |: 1i32
+    | ClosureHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsBox box =>
+        := opened = !!!!LayoutIndex(box)
+        ?= opened::value ?|
+        | ClosureHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsNone => 1i32
+        | ClosureHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsHeld inner =>
+            := inner_opened = !!!!LayoutIndex(inner)
+            := ~(inner_held, flag) = inner_opened::value
+            := deep_opened = !!!!LayoutIndex(inner_held)
+            := ~(left, right) = deep_opened::value
+            := left_opened = !!!!LayoutIndex(left)
+            := ~(a, b) = left_opened::value
+            := right_opened = !!!!LayoutIndex(right)
+            := ~(c, d) = right_opened::value
+            ? a =. 7i32 && !!!!EQ(b, "hi") && c =. 4i32 && !!!!EQ(d, "yo") && flag =. 2i32 ?> 0i32 |: 1i32
+
+///> c
+///> zig
+:# closure_heap_union3_both_heap_union_heap_union_heap_pair_heaps_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        := ~word = "hi"
+        := left_pair = n, word
+        := left_heap = !!!!LayoutToHeap({ value = left_pair })
+        := ~m = 4i32
+        := ~other = "yo"
+        := right_pair = m, other
+        := right_heap = !!!!LayoutToHeap({ value = right_pair })
+        := pair = left_heap, right_heap
+        := inner = !!!!LayoutToHeap({ value = pair })
+        := ~mark = 2i32
+        := outer_pair = inner, mark
+        := outer = !!!!LayoutToHeap({ value = outer_pair })
+        := ~on = !+
+        := held = ? on ?> ClosureHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsHeld outer |: ClosureHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsNone
+        := box = !!!!LayoutToHeap({ value = held })
+        := ~use_box = !+
+        := wrapped = ? use_box ?> ClosureHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsBox box |: ClosureHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsMark 1i32
+        := ~tag = 3i32
+        := marked = ClosureHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsMark tag
+        := cover_box = !!!!LayoutToHeap({ value = wrapped })
+        := cover_mark = !!!!LayoutToHeap({ value = marked })
+        := f (z : i32) : heap { value : closure_heap_union3_both_heap_union_heap_union_heap_pair_heaps_wrap } =
+            ? z =. 0i32 ?>
+                cover_mark
+            |:
+                cover_box
+        := ~g = f
+        := cell : mut { value : heap { value : closure_heap_union3_both_heap_union_heap_union_heap_pair_heaps_wrap } } = !!!!LayoutToHeapMutable({ value = g 1i32 })
+        := before = !!!!LayoutIndex(cell)
+        := before_heap = before::value
+        := before_opened = !!!!LayoutIndex(before_heap)
+        := before_score = closure_heap_union3_both_heap_union_heap_union_heap_pair_heaps_score before_opened::value
+        cell <- { value = g 0i32 }
+        := after = !!!!LayoutIndex(cell)
+        := after_heap = after::value
+        := after_opened = !!!!LayoutIndex(after_heap)
+        := after_score = closure_heap_union3_both_heap_union_heap_union_heap_pair_heaps_score after_opened::value
+        ? before_score =. 0i32 && after_score =. 1i32 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:| closure_heap_union_heap_union_heap_pair_heaps_slot =
+    | ClosureHeapUnionHeapUnionHeapPairHeapsNone
+    | ClosureHeapUnionHeapUnionHeapPairHeapsHeld : (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
+
+:| closure_heap_union_heap_union_heap_pair_heaps_wrap =
+    | ClosureHeapUnionHeapUnionHeapPairHeapsAbsent
+    | ClosureHeapUnionHeapUnionHeapPairHeapsBox : (heap { value : closure_heap_union_heap_union_heap_pair_heaps_slot })
+
+:~ closure_heap_union_heap_union_heap_pair_heaps_score x : i32 =
+    ?= x ?|
+    | ClosureHeapUnionHeapUnionHeapPairHeapsAbsent => 1i32
+    | ClosureHeapUnionHeapUnionHeapPairHeapsBox box =>
+        := opened = !!!!LayoutIndex(box)
+        ?= opened::value ?|
+        | ClosureHeapUnionHeapUnionHeapPairHeapsNone => 1i32
+        | ClosureHeapUnionHeapUnionHeapPairHeapsHeld inner =>
+            := inner_opened = !!!!LayoutIndex(inner)
+            := ~(inner_held, flag) = inner_opened::value
+            := deep_opened = !!!!LayoutIndex(inner_held)
+            := ~(left, right) = deep_opened::value
+            := left_opened = !!!!LayoutIndex(left)
+            := ~(a, b) = left_opened::value
+            := right_opened = !!!!LayoutIndex(right)
+            := ~(c, d) = right_opened::value
+            ? a =. 7i32 && !!!!EQ(b, "hi") && c =. 4i32 && !!!!EQ(d, "yo") && flag =. 2i32 ?> 0i32 |: 1i32
+
+///> c
+///> zig
+:# closure_heap_union_heap_union_heap_pair_heaps_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        := ~word = "hi"
+        := left_pair = n, word
+        := left_heap = !!!!LayoutToHeap({ value = left_pair })
+        := ~m = 4i32
+        := ~other = "yo"
+        := right_pair = m, other
+        := right_heap = !!!!LayoutToHeap({ value = right_pair })
+        := pair = left_heap, right_heap
+        := inner = !!!!LayoutToHeap({ value = pair })
+        := ~mark = 2i32
+        := outer_pair = inner, mark
+        := outer = !!!!LayoutToHeap({ value = outer_pair })
+        := ~on = !+
+        := held = ? on ?> ClosureHeapUnionHeapUnionHeapPairHeapsHeld outer |: ClosureHeapUnionHeapUnionHeapPairHeapsNone
+        := box = !!!!LayoutToHeap({ value = held })
+        := ~use_box = !+
+        := wrapped = ? use_box ?> ClosureHeapUnionHeapUnionHeapPairHeapsBox box |: ClosureHeapUnionHeapUnionHeapPairHeapsAbsent
+        := cover = !!!!LayoutToHeap({ value = wrapped })
+        := f (z : i32) : heap { value : closure_heap_union_heap_union_heap_pair_heaps_wrap } =
+            ? z =. 0i32 ?>
+                cover
+            |:
+                cover
+        := ~g = f
+        := loaded = g 1i32
+        := opened = !!!!LayoutIndex(loaded)
+        closure_heap_union_heap_union_heap_pair_heaps_score opened::value
+    program () |> _assert_eq 0i32
+
+///> c
+///> zig
+:# closure_mut_returns_zero =
+    := program () : i32 =
+        := cell = !!!!LayoutToHeapMutable({ q = 1i32 })
+        := f (z : i32) : mut { q : i32 } = cell
+        := ~g = f
+        := held = g 1i32
+        held <- { q = 7i32 }
+        := opened = !!!!LayoutIndex(held)
+        ? opened::q =. 7i32 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+///> c
+///> zig
+:# closure_mut_pair_returns_zero =
+    := program () : i32 =
+        := ~n = 3i32
+        := ~word = "no"
+        := pair = n, word
+        := box : mut { value : i32 * string } = !!!!LayoutToHeapMutable({ value = pair })
+        := f (z : i32) : mut { value : i32 * string } =
+            ? z =. 0i32 ?> box |: box
+        := ~g = f
+        := held : mut { value : i32 * string } = g 1i32
+        := ~m = 7i32
+        := ~next = "hi"
+        := replaced = m, next
+        held <- { value = replaced }
+        := opened = !!!!LayoutIndex(held)
+        := ~(left, right) = opened::value
+        ? left =. 7i32 && !!!!EQ(right, "hi") ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+///> c
+///> zig
+:# closure_pair_returns_zero =
+    := program () : i32 =
+        := ~z = 3i32
+        := f (n : i32) : i32 * i32 = n, n +. 1i32
+        := ~g = f
+        := pair = g z
+        := ~(left, right) = pair
+        ? left =. 3i32 && right =. 4i32 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:! closure_pair_array_i32_array = array_base i32
+
+:= closure_pair_array_create (n : i32) : closure_pair_array_i32_array = closure_pair_array_i32_array !!!!ArrayCreate(`i32, n)
+:= closure_pair_array_get (array : closure_pair_array_i32_array) (i : i32) : i32 =
+    ?= array ?|
+    | closure_pair_array_i32_array values => !!!!ArrayIndex(values, i)
+:= closure_pair_array_set (array : closure_pair_array_i32_array) (i : i32) (value : i32) : () =
+    ?= array ?|
+    | closure_pair_array_i32_array values => !!!!ArrayIndexSet(values, i, value)
+
+///> c
+///> zig
+:# closure_pair_array_returns_zero =
+    := program () : i32 =
+        := ~n = 3i32
+        := ~m = 4i32
+        := f (z : i32) : closure_pair_array_i32_array * closure_pair_array_i32_array =
+            := left = closure_pair_array_create 1i32
+            := right = closure_pair_array_create 1i32
+            ? z =. 0i32 ?>
+                closure_pair_array_set left 0i32 0i32
+                closure_pair_array_set right 0i32 0i32
+                left, right
+            |:
+                closure_pair_array_set left 0i32 n
+                closure_pair_array_set right 0i32 m
+                left, right
+        := ~g = f
+        := pair = g 1i32
+        := ~(left, right) = pair
+        ? closure_pair_array_get left 0i32 +. closure_pair_array_get right 0i32 =. 7i32 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+///> c
+///> zig
+:# closure_pair_bool_returns_zero =
+    := program () : i32 =
+        := ~flag = !+
+        := f (n : i32) : bool * bool =
+            ? n =. 0i32 ?>
+                !-, !-
+            |:
+                flag, !+
+        := ~g = f
+        := pair = g 1i32
+        := ~(left, right) = pair
+        ? left && right ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+///> c
+///> zig
+:# closure_pair_cell_returns_zero =
+    := program () : i32 =
+        := ~a = 3i32
+        := ~b = 4i32
+        := cell = !!!!LayoutToHeap({ value = a })
+        := f (n : i32) : heap { value : i32 } * i32 =
+            ? n =. 0i32 ?>
+                cell, 0i32
+            |:
+                cell, b
+        := ~g = f
+        := pair = g 1i32
+        := ~(left, right) = pair
+        := obj = !!!!LayoutIndex(left)
+        ? obj::value +. right =. 7i32 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+///> c
+///> zig
+:# closure_pair_f32_returns_zero =
+    := program () : i32 =
+        := ~x = 1.5f32
+        := ~word = "hi"
+        := f (z : i32) : f32 * string =
+            ? z =. 0i32 ?>
+                0.0f32, "no"
+            |:
+                x, word
+        := ~g = f
+        := pair = g 1i32
+        := ~(left, right) = pair
+        ? left =. 1.5f32 && !!!!EQ(right, "hi") ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+///> c
+///> zig
+:# closure_pair_f64_returns_zero =
+    := program () : i32 =
+        := ~x = 1.5f64
+        := f (n : i32) : f64 * f64 =
+            ? n =. 0i32 ?>
+                0.0f64, 0.0f64
+            |:
+                x, 2.5f64
+        := ~g = f
+        := pair = g 1i32
+        := ~(left, right) = pair
+        ? !!!!EQ(left, 1.5f64) && !!!!EQ(right, 2.5f64) ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+///> c
+///> zig
+:# closure_pair_fun_returns_zero =
+    := program () : i32 =
+        := ~n = 3i32
+        := ~m = 4i32
+        := f (z : i32) : (i32 -> i32) * (i32 -> i32) =
+            := left (x : i32) : i32 =
+                ? z =. 0i32 ?> 0i32 |: x +. n
+            := right (x : i32) : i32 =
+                ? z =. 0i32 ?> 0i32 |: x +. m
+            ? z =. 0i32 ?>
+                right, left
+            |:
+                left, right
+        := ~h = f
+        := pair = h 1i32
+        := ~(a, b) = pair
+        := ~p = a
+        := ~q = b
+        ? p 0i32 +. q 0i32 =. 7i32 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+///> c
+///> zig
+:# closure_pair_heap_returns_zero =
+    := program () : i32 =
+        := ~a = 3i32
+        := ~b = 4i32
+        := left = !!!!LayoutToHeap({ value = a })
+        := right = !!!!LayoutToHeap({ value = b })
+        := f (n : i32) : heap { value : i32 } * heap { value : i32 } =
+            ? n =. 0i32 ?>
+                right, left
+            |:
+                left, right
+        := ~g = f
+        := pair = g 1i32
+        := ~(x, y) = pair
+        := ox = !!!!LayoutIndex(x)
+        := oy = !!!!LayoutIndex(y)
+        ? ox::value +. oy::value =. 7i32 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+///> c
+///> zig
+:# closure_pair_heaps_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        := ~word = "hi"
+        := left_pair = n, word
+        := left_heap = !!!!LayoutToHeap({ value = left_pair })
+        := ~m = 4i32
+        := ~other = "yo"
+        := right_pair = m, other
+        := right_heap = !!!!LayoutToHeap({ value = right_pair })
+        := f (z : i32) : heap { value : i32 * string } * heap { value : i32 * string } =
+            ? z =. 0i32 ?>
+                left_heap, right_heap
+            |:
+                left_heap, right_heap
+        := ~g = f
+        := ~(left, right) = g 1i32
+        := left_opened = !!!!LayoutIndex(left)
+        := ~(a, b) = left_opened::value
+        := right_opened = !!!!LayoutIndex(right)
+        := ~(c, d) = right_opened::value
+        ? a =. 7i32 && !!!!EQ(b, "hi") && c =. 4i32 && !!!!EQ(d, "yo") ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+///> c
+///> zig
+:# closure_pair_i64_returns_zero =
+    := program () : i32 =
+        := ~n = 5000000000i64
+        := ~word = "hi"
+        := f (z : i32) : i64 * string =
+            ? z =. 0i32 ?>
+                0i64, "no"
+            |:
+                n, word
+        := ~g = f
+        := pair = g 1i32
+        := ~(left, right) = pair
+        ? left =. 5000000000i64 && !!!!EQ(right, "hi") ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+///> c
+///> zig
+:# closure_pair_i8_returns_zero =
+    := program () : i32 =
+        := ~x = 100i8
+        := f (n : i32) : i8 * i8 =
+            ? n =. 0i32 ?>
+                0i8, 0i8
+            |:
+                x, 7i8
+        := ~g = f
+        := pair = g 1i32
+        := ~(left, right) = pair
+        ? left =. 100i8 && right =. 7i8 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+///> c
+///> zig
+:# closure_pair_mix_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        := ~word = "hi"
+        := f (z : i32) : i32 * string =
+            ? z =. 0i32 ?>
+                0i32, "no"
+            |:
+                n, word
+        := ~g = f
+        := pair = g 1i32
+        := ~(left, right) = pair
+        ? left =. 7i32 && !!!!EQ(right, "hi") ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:| closure_pair_slot_slot =
+    | ClosurePairSlotNone
+    | ClosurePairSlotSome : i32
+
+///> c
+///> zig
+:# closure_pair_slot_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        := f (z : i32) : closure_pair_slot_slot * i32 =
+            ? z =. 0i32 ?>
+                ClosurePairSlotNone, 0i32
+            |:
+                ClosurePairSlotSome n, n
+        := ~g = f
+        := pair = g 1i32
+        := ~(left, right) = pair
+        ?= left ?|
+        | ClosurePairSlotSome value => ? value =. 7i32 && right =. 7i32 ?> 0i32 |: 1i32
+        | ClosurePairSlotNone => 1i32
+    program () |> _assert_eq 0i32
+
+///> c
+///> zig
+:# closure_pair_text_returns_zero =
+    := program () : i32 =
+        := ~word = "hi"
+        := f (n : i32) : string * string =
+            ? n =. 0i32 ?>
+                "no", "no"
+            |:
+                word, "yo"
+        := ~g = f
+        := pair = g 1i32
+        := ~(left, right) = pair
+        ? !!!!EQ(left, "hi") && !!!!EQ(right, "yo") ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:| closure_pair_union_slot =
+    | ClosurePairUnionNone
+    | ClosurePairUnionSome : i32
+
+///> c
+///> zig
+:# closure_pair_union_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        := f (z : i32) : closure_pair_union_slot * closure_pair_union_slot =
+            ? z =. 0i32 ?>
+                ClosurePairUnionNone, ClosurePairUnionNone
+            |:
+                ClosurePairUnionSome n, ClosurePairUnionNone
+        := ~g = f
+        := pair = g 1i32
+        := ~(left, right) = pair
+        ?= left ?|
+        | ClosurePairUnionSome value =>
+            ?= right ?|
+            | ClosurePairUnionNone => ? value =. 7i32 ?> 0i32 |: 1i32
+            | ClosurePairUnionSome other => 1i32
+        | ClosurePairUnionNone => 1i32
+    program () |> _assert_eq 0i32
+
+:| closure_pair_union_heap_slot =
+    | ClosurePairUnionHeapNone
+    | ClosurePairUnionHeapSome : i32
+
+///> c
+///> zig
+:# closure_pair_union_heap_returns_zero =
+    := program () : i32 =
+        := ~n = 3i32
+        := ~m = 4i32
+        := cell = !!!!LayoutToHeap({ value = m })
+        := f (z : i32) : closure_pair_union_heap_slot * heap { value : i32 } =
+            ? z =. 0i32 ?>
+                ClosurePairUnionHeapNone, cell
+            |:
+                ClosurePairUnionHeapSome n, cell
+        := ~g = f
+        := pair = g 1i32
+        := ~(left, right) = pair
+        ?= left ?|
+        | ClosurePairUnionHeapSome value =>
+            := obj = !!!!LayoutIndex(right)
+            ? value +. obj::value =. 7i32 ?> 0i32 |: 1i32
+        | ClosurePairUnionHeapNone => 1i32
+    program () |> _assert_eq 0i32
+
+///> c
+///> zig
+:# closure_real_returns_zero =
+    := program () : i32 =
+        := ~x = 1.5f64
+        := f (z : i32) : f64 =
+            ? z =. 0i32 ?> 0.0f64 |: x
+        := ~g = f
+        ? !!!!EQ(g 1i32, 1.5f64) ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+///> c
+///> zig
+:# closure_return_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        := f (z : i32) : i32 -> i32 =
+            := g (x : i32) : i32 =
+                ? z =. 0i32 ?> 0i32 |: x +. n
+            g
+        := ~h = f
+        := inner = h 1i32
+        := ~k = inner
+        ? k 0i32 =. 7i32 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+///> c
+///> zig
+:# closure_return_heap_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        := cell = !!!!LayoutToHeap({ value = n })
+        := f (z : i32) : i32 -> i32 =
+            := g (x : i32) : i32 =
+                := obj = !!!!LayoutIndex(cell)
+                ? z =. 0i32 ?> 0i32 |: obj::value
+            g
+        := ~h = f
+        := inner = h 1i32
+        := ~k = inner
+        ? k 0i32 =. 7i32 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+///> c
+///> zig
+:# closure_return_text_returns_zero =
+    := program () : i32 =
+        := ~word = "hi"
+        := f (z : i32) : i32 -> string =
+            := g (x : i32) : string =
+                ? z =. 0i32 ?> "no" |: word
+            g
+        := ~h = f
+        := inner = h 1i32
+        := ~k = inner
+        ? !!!!EQ(k 0i32, "hi") ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+///> c
+///> zig
+:# closure_text_returns_zero =
+    := program () : i32 =
+        := ~word = "hi"
+        := f (z : i32) : string =
+            ? z =. 0i32 ?> "no" |: word
+        := ~g = f
+        ? !!!!EQ(g 1i32, "hi") ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+///> c
+///> zig
+:# closure_text_pair_returns_zero =
+    := program () : i32 =
+        := ~a = "hi"
+        := ~b = "yo"
+        := f (z : i32) : string * string =
+            ? z =. 0i32 ?>
+                "no", "nay"
+            |:
+                a, b
+        := ~g = f
+        := pair = g 1i32
+        := ~(left, right) = pair
+        ? !!!!EQ(left, "hi") && !!!!EQ(right, "yo") ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+///> c
+///> zig
+:# closure_triple_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        := ~word = "hi"
+        := ~flag = !+
+        := f (z : i32) : i32 * string * bool =
+            ? z =. 0i32 ?>
+                0i32, "no", !-
+            |:
+                n, word, flag
+        := ~g = f
+        := trip = g 1i32
+        := ~(left, mid, right) = trip
+        ? left =. 7i32 && !!!!EQ(mid, "hi") && right ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+///> c
+///> zig
+:# closure_triple_heaps_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        := ~word = "hi"
+        := left_pair = n, word
+        := left_heap = !!!!LayoutToHeap({ value = left_pair })
+        := ~m = 4i32
+        := ~other = "yo"
+        := mid_pair = m, other
+        := mid_heap = !!!!LayoutToHeap({ value = mid_pair })
+        := ~k = 9i32
+        := ~tail = "ok"
+        := right_pair = k, tail
+        := right_heap = !!!!LayoutToHeap({ value = right_pair })
+        := f (z : i32) : heap { value : i32 * string } * heap { value : i32 * string } * heap { value : i32 * string } =
+            ? z =. 0i32 ?>
+                left_heap, mid_heap, right_heap
+            |:
+                left_heap, mid_heap, right_heap
+        := ~g = f
+        := ~(left, mid, right) = g 1i32
+        := left_opened = !!!!LayoutIndex(left)
+        := ~(a, b) = left_opened::value
+        := mid_opened = !!!!LayoutIndex(mid)
+        := ~(c, d) = mid_opened::value
+        := right_opened = !!!!LayoutIndex(right)
+        := ~(e, h) = right_opened::value
+        ? a =. 7i32 && !!!!EQ(b, "hi") && c =. 4i32 && !!!!EQ(d, "yo") && e =. 9i32 && !!!!EQ(h, "ok") ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+///> c
+///> zig
+:# closure_u32_flag_returns_zero =
+    := program () : i32 =
+        := ~n = 4000000000u32
+        := ~word = "hi"
+        := ~on = !+
+        := f (z : i32) : u32 * string * bool =
+            ? z =. 0i32 ?>
+                0u32, "no", !-
+            |:
+                n, word, on
+        := ~g = f
+        := trip = g 1i32
+        := ~(left, mid, right) = trip
+        ? left =. 4000000000u32 && !!!!EQ(mid, "hi") && right ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:| closure_union_slot =
+    | ClosureUnionNone
+    | ClosureUnionSome : i32
+
+///> c
+///> zig
+:# closure_union_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        := f (z : i32) : closure_union_slot =
+            ? z =. 0i32 ?> ClosureUnionNone |: ClosureUnionSome n
+        := ~g = f
+        ?= g 1i32 ?|
+        | ClosureUnionSome value => ? value =. 7i32 ?> 0i32 |: 1i32
+        | ClosureUnionNone => 1i32
+    program () |> _assert_eq 0i32
+
+:| closure_union3_all_heap_union_heap_union_heap_pair_heaps_slot =
+    | ClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsNone
+    | ClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsHeld : (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
+
+:| closure_union3_all_heap_union_heap_union_heap_pair_heaps_wrap =
+    | ClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsAbsent
+    | ClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsBox : (heap { value : closure_union3_all_heap_union_heap_union_heap_pair_heaps_slot })
+    | ClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsMark : i32
+
+:~ closure_union3_all_heap_union_heap_union_heap_pair_heaps_score x : i32 =
+    ?= x ?|
+    | ClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsAbsent => 1i32
+    | ClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsMark k => ? k =. 0i32 ?> 1i32 |: 1i32
+    | ClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsBox box =>
+        := opened = !!!!LayoutIndex(box)
+        ?= opened::value ?|
+        | ClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsNone => 1i32
+        | ClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsHeld inner =>
+            := inner_opened = !!!!LayoutIndex(inner)
+            := ~(inner_held, flag) = inner_opened::value
+            := deep_opened = !!!!LayoutIndex(inner_held)
+            := ~(left, right) = deep_opened::value
+            := left_opened = !!!!LayoutIndex(left)
+            := ~(a, b) = left_opened::value
+            := right_opened = !!!!LayoutIndex(right)
+            := ~(c, d) = right_opened::value
+            ? a =. 7i32 && !!!!EQ(b, "hi") && c =. 4i32 && !!!!EQ(d, "yo") && flag =. 2i32 ?> 0i32 |: 1i32
+
+///> c
+///> zig
+:# closure_union3_all_heap_union_heap_union_heap_pair_heaps_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        := ~word = "hi"
+        := left_pair = n, word
+        := left_heap = !!!!LayoutToHeap({ value = left_pair })
+        := ~m = 4i32
+        := ~other = "yo"
+        := right_pair = m, other
+        := right_heap = !!!!LayoutToHeap({ value = right_pair })
+        := pair = left_heap, right_heap
+        := inner = !!!!LayoutToHeap({ value = pair })
+        := ~mark = 2i32
+        := outer_pair = inner, mark
+        := outer = !!!!LayoutToHeap({ value = outer_pair })
+        := ~on = !+
+        := held = ? on ?> ClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsHeld outer |: ClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsNone
+        := box = !!!!LayoutToHeap({ value = held })
+        := ~use_box = !+
+        := wrapped = ? use_box ?> ClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsBox box |: ClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsMark 1i32
+        := ~tag = 3i32
+        := marked = ClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsMark tag
+        := absent = ClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsAbsent
+        := f (z : i32) : closure_union3_all_heap_union_heap_union_heap_pair_heaps_wrap =
+            ? z =. 0i32 ?>
+                absent
+            |? z =. 1i32 ?>
+                wrapped
+            |:
+                marked
+        := ~g = f
+        := box_score = closure_union3_all_heap_union_heap_union_heap_pair_heaps_score (g 1i32)
+        := mark_score = closure_union3_all_heap_union_heap_union_heap_pair_heaps_score (g 2i32)
+        := absent_score = closure_union3_all_heap_union_heap_union_heap_pair_heaps_score (g 0i32)
+        ? box_score =. 0i32 && mark_score =. 1i32 && absent_score =. 1i32 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:| closure_union3_both_heap_union_heap_union_heap_pair_heaps_slot =
+    | ClosureUnion3BothHeapUnionHeapUnionHeapPairHeapsNone
+    | ClosureUnion3BothHeapUnionHeapUnionHeapPairHeapsHeld : (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
+
+:| closure_union3_both_heap_union_heap_union_heap_pair_heaps_wrap =
+    | ClosureUnion3BothHeapUnionHeapUnionHeapPairHeapsAbsent
+    | ClosureUnion3BothHeapUnionHeapUnionHeapPairHeapsBox : (heap { value : closure_union3_both_heap_union_heap_union_heap_pair_heaps_slot })
+    | ClosureUnion3BothHeapUnionHeapUnionHeapPairHeapsMark : i32
+
+:~ closure_union3_both_heap_union_heap_union_heap_pair_heaps_score x : i32 =
+    ?= x ?|
+    | ClosureUnion3BothHeapUnionHeapUnionHeapPairHeapsAbsent => 1i32
+    | ClosureUnion3BothHeapUnionHeapUnionHeapPairHeapsMark k => ? k =. 0i32 ?> 1i32 |: 1i32
+    | ClosureUnion3BothHeapUnionHeapUnionHeapPairHeapsBox box =>
+        := opened = !!!!LayoutIndex(box)
+        ?= opened::value ?|
+        | ClosureUnion3BothHeapUnionHeapUnionHeapPairHeapsNone => 1i32
+        | ClosureUnion3BothHeapUnionHeapUnionHeapPairHeapsHeld inner =>
+            := inner_opened = !!!!LayoutIndex(inner)
+            := ~(inner_held, flag) = inner_opened::value
+            := deep_opened = !!!!LayoutIndex(inner_held)
+            := ~(left, right) = deep_opened::value
+            := left_opened = !!!!LayoutIndex(left)
+            := ~(a, b) = left_opened::value
+            := right_opened = !!!!LayoutIndex(right)
+            := ~(c, d) = right_opened::value
+            ? a =. 7i32 && !!!!EQ(b, "hi") && c =. 4i32 && !!!!EQ(d, "yo") && flag =. 2i32 ?> 0i32 |: 1i32
+
+///> c
+///> zig
+:# closure_union3_both_heap_union_heap_union_heap_pair_heaps_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        := ~word = "hi"
+        := left_pair = n, word
+        := left_heap = !!!!LayoutToHeap({ value = left_pair })
+        := ~m = 4i32
+        := ~other = "yo"
+        := right_pair = m, other
+        := right_heap = !!!!LayoutToHeap({ value = right_pair })
+        := pair = left_heap, right_heap
+        := inner = !!!!LayoutToHeap({ value = pair })
+        := ~mark = 2i32
+        := outer_pair = inner, mark
+        := outer = !!!!LayoutToHeap({ value = outer_pair })
+        := ~on = !+
+        := held = ? on ?> ClosureUnion3BothHeapUnionHeapUnionHeapPairHeapsHeld outer |: ClosureUnion3BothHeapUnionHeapUnionHeapPairHeapsNone
+        := box = !!!!LayoutToHeap({ value = held })
+        := ~use_box = !+
+        := wrapped = ? use_box ?> ClosureUnion3BothHeapUnionHeapUnionHeapPairHeapsBox box |: ClosureUnion3BothHeapUnionHeapUnionHeapPairHeapsMark 1i32
+        := ~tag = 3i32
+        := marked = ClosureUnion3BothHeapUnionHeapUnionHeapPairHeapsMark tag
+        := f (z : i32) : closure_union3_both_heap_union_heap_union_heap_pair_heaps_wrap =
+            ? z =. 0i32 ?>
+                marked
+            |:
+                wrapped
+        := ~g = f
+        := box_score = closure_union3_both_heap_union_heap_union_heap_pair_heaps_score (g 1i32)
+        := mark_score = closure_union3_both_heap_union_heap_union_heap_pair_heaps_score (g 0i32)
+        ? box_score =. 0i32 && mark_score =. 1i32 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:| closure_union_heap_heap_slot =
+    | ClosureUnionHeapHeapNone
+    | ClosureUnionHeapHeapHeld : (heap { value : (heap { value : i32 * string }) * i32 })
+
+:~ closure_union_heap_heap_score x : i32 =
+    ?= x ?|
+    | ClosureUnionHeapHeapNone => 1i32
+    | ClosureUnionHeapHeapHeld box =>
+        := opened = !!!!LayoutIndex(box)
+        := ~(cell, count) = opened::value
+        := inner_opened = !!!!LayoutIndex(cell)
+        := ~(left, right) = inner_opened::value
+        ? left =. 7i32 && !!!!EQ(right, "hi") && count =. 1i32 ?> 0i32 |: 1i32
+
+///> c
+///> zig
+:# closure_union_heap_heap_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        := ~word = "hi"
+        := inner_pair = n, word
+        := inner = !!!!LayoutToHeap({ value = inner_pair })
+        := ~extra = 1i32
+        := outer_pair = inner, extra
+        := outer = !!!!LayoutToHeap({ value = outer_pair })
+        := f (z : i32) : closure_union_heap_heap_slot =
+            ? z =. 0i32 ?>
+                ClosureUnionHeapHeapNone
+            |:
+                ClosureUnionHeapHeapHeld outer
+        := ~g = f
+        closure_union_heap_heap_score (g 1i32)
+    program () |> _assert_eq 0i32
+
+:| closure_union_heap_pair_heaps_slot =
+    | ClosureUnionHeapPairHeapsNone
+    | ClosureUnionHeapPairHeapsHeld : (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
+
+:~ closure_union_heap_pair_heaps_score x : i32 =
+    ?= x ?|
+    | ClosureUnionHeapPairHeapsNone => 1i32
+    | ClosureUnionHeapPairHeapsHeld box =>
+        := opened = !!!!LayoutIndex(box)
+        := ~(inner_held, flag) = opened::value
+        := inner_opened = !!!!LayoutIndex(inner_held)
+        := ~(left, right) = inner_opened::value
+        := left_opened = !!!!LayoutIndex(left)
+        := ~(a, b) = left_opened::value
+        := right_opened = !!!!LayoutIndex(right)
+        := ~(c, d) = right_opened::value
+        ? a =. 7i32 && !!!!EQ(b, "hi") && c =. 4i32 && !!!!EQ(d, "yo") && flag =. 2i32 ?> 0i32 |: 1i32
+
+///> c
+///> zig
+:# closure_union_heap_pair_heaps_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        := ~word = "hi"
+        := left_pair = n, word
+        := left_heap = !!!!LayoutToHeap({ value = left_pair })
+        := ~m = 4i32
+        := ~other = "yo"
+        := right_pair = m, other
+        := right_heap = !!!!LayoutToHeap({ value = right_pair })
+        := pair = left_heap, right_heap
+        := inner = !!!!LayoutToHeap({ value = pair })
+        := ~mark = 2i32
+        := outer_pair = inner, mark
+        := outer = !!!!LayoutToHeap({ value = outer_pair })
+        := f (z : i32) : closure_union_heap_pair_heaps_slot =
+            ? z =. 0i32 ?>
+                ClosureUnionHeapPairHeapsNone
+            |:
+                ClosureUnionHeapPairHeapsHeld outer
+        := ~g = f
+        closure_union_heap_pair_heaps_score (g 1i32)
+    program () |> _assert_eq 0i32
+
+:| closure_union_heap_union_heap_pair_heaps_slot =
+    | ClosureUnionHeapUnionHeapPairHeapsNone
+    | ClosureUnionHeapUnionHeapPairHeapsHeld : (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
+
+:| closure_union_heap_union_heap_pair_heaps_wrap =
+    | ClosureUnionHeapUnionHeapPairHeapsAbsent
+    | ClosureUnionHeapUnionHeapPairHeapsBox : (heap { value : closure_union_heap_union_heap_pair_heaps_slot })
+
+:~ closure_union_heap_union_heap_pair_heaps_score x : i32 =
+    ?= x ?|
+    | ClosureUnionHeapUnionHeapPairHeapsAbsent => 1i32
+    | ClosureUnionHeapUnionHeapPairHeapsBox box =>
+        := opened = !!!!LayoutIndex(box)
+        ?= opened::value ?|
+        | ClosureUnionHeapUnionHeapPairHeapsNone => 1i32
+        | ClosureUnionHeapUnionHeapPairHeapsHeld inner =>
+            := inner_opened = !!!!LayoutIndex(inner)
+            := ~(inner_held, flag) = inner_opened::value
+            := deep_opened = !!!!LayoutIndex(inner_held)
+            := ~(left, right) = deep_opened::value
+            := left_opened = !!!!LayoutIndex(left)
+            := ~(a, b) = left_opened::value
+            := right_opened = !!!!LayoutIndex(right)
+            := ~(c, d) = right_opened::value
+            ? a =. 7i32 && !!!!EQ(b, "hi") && c =. 4i32 && !!!!EQ(d, "yo") && flag =. 2i32 ?> 0i32 |: 1i32
+
+///> c
+///> zig
+:# closure_union_heap_union_heap_pair_heaps_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        := ~word = "hi"
+        := left_pair = n, word
+        := left_heap = !!!!LayoutToHeap({ value = left_pair })
+        := ~m = 4i32
+        := ~other = "yo"
+        := right_pair = m, other
+        := right_heap = !!!!LayoutToHeap({ value = right_pair })
+        := pair = left_heap, right_heap
+        := inner = !!!!LayoutToHeap({ value = pair })
+        := ~mark = 2i32
+        := outer_pair = inner, mark
+        := outer = !!!!LayoutToHeap({ value = outer_pair })
+        := ~on = !+
+        := held = ? on ?> ClosureUnionHeapUnionHeapPairHeapsHeld outer |: ClosureUnionHeapUnionHeapPairHeapsNone
+        := box = !!!!LayoutToHeap({ value = held })
+        := f (z : i32) : closure_union_heap_union_heap_pair_heaps_wrap =
+            ? z =. 0i32 ?>
+                ClosureUnionHeapUnionHeapPairHeapsAbsent
+            |:
+                ClosureUnionHeapUnionHeapPairHeapsBox box
+        := ~g = f
+        closure_union_heap_union_heap_pair_heaps_score (g 1i32)
+    program () |> _assert_eq 0i32
+
+:| closure_union_mix_pair =
+    | ClosureUnionMixOne : i32
+    | ClosureUnionMixBoth : i32 * string
+
+///> c
+///> zig
+:# closure_union_mix_returns_zero =
+    := program () : i32 =
+        := ~n = 3i32
+        := ~word = "hi"
+        := f (z : i32) : closure_union_mix_pair =
+            ? z =. 0i32 ?>
+                ClosureUnionMixOne 0i32
+            |:
+                ClosureUnionMixBoth (n, word)
+        := ~g = f
+        := held = g 1i32
+        ?= held ?|
+        | ClosureUnionMixOne value => 1i32
+        | ClosureUnionMixBoth (left, right) => ? left =. 3i32 && !!!!EQ(right, "hi") ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:| closure_union_pair_heaps_slot =
+    | ClosureUnionPairHeapsNone
+    | ClosureUnionPairHeapsHeld : (heap { value : i32 * string } * heap { value : i32 * string })
+
+:~ closure_union_pair_heaps_score x : i32 =
+    ?= x ?|
+    | ClosureUnionPairHeapsNone => 1i32
+    | ClosureUnionPairHeapsHeld (left, right) =>
+        := left_opened = !!!!LayoutIndex(left)
+        := ~(a, b) = left_opened::value
+        := right_opened = !!!!LayoutIndex(right)
+        := ~(c, d) = right_opened::value
+        ? a =. 7i32 && !!!!EQ(b, "hi") && c =. 4i32 && !!!!EQ(d, "yo") ?> 0i32 |: 1i32
+
+///> c
+///> zig
+:# closure_union_pair_heaps_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        := ~word = "hi"
+        := left_pair = n, word
+        := left_heap = !!!!LayoutToHeap({ value = left_pair })
+        := ~m = 4i32
+        := ~other = "yo"
+        := right_pair = m, other
+        := right_heap = !!!!LayoutToHeap({ value = right_pair })
+        := f (z : i32) : closure_union_pair_heaps_slot =
+            ? z =. 0i32 ?>
+                ClosureUnionPairHeapsNone
+            |:
+                ClosureUnionPairHeapsHeld (left_heap, right_heap)
+        := ~g = f
+        closure_union_pair_heaps_score (g 1i32)
+    program () |> _assert_eq 0i32
+
+:| closure_union_triple_heaps_slot =
+    | ClosureUnionTripleHeapsNone
+    | ClosureUnionTripleHeapsHeld : (heap { value : i32 * string } * heap { value : i32 * string } * heap { value : i32 * string })
+
+:~ closure_union_triple_heaps_score x : i32 =
+    ?= x ?|
+    | ClosureUnionTripleHeapsNone => 1i32
+    | ClosureUnionTripleHeapsHeld (left, mid, right) =>
+        := left_opened = !!!!LayoutIndex(left)
+        := ~(a, b) = left_opened::value
+        := mid_opened = !!!!LayoutIndex(mid)
+        := ~(c, d) = mid_opened::value
+        := right_opened = !!!!LayoutIndex(right)
+        := ~(e, h) = right_opened::value
+        ? a =. 7i32 && !!!!EQ(b, "hi") && c =. 4i32 && !!!!EQ(d, "yo") && e =. 9i32 && !!!!EQ(h, "ok")
+        ?> 0i32
+        |: 1i32
+
+///> c
+///> zig
+:# closure_union_triple_heaps_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        := ~word = "hi"
+        := left_pair = n, word
+        := left_heap = !!!!LayoutToHeap({ value = left_pair })
+        := ~m = 4i32
+        := ~other = "yo"
+        := mid_pair = m, other
+        := mid_heap = !!!!LayoutToHeap({ value = mid_pair })
+        := ~k = 9i32
+        := ~tail = "ok"
+        := right_pair = k, tail
+        := right_heap = !!!!LayoutToHeap({ value = right_pair })
+        := f (z : i32) : closure_union_triple_heaps_slot =
+            ? z =. 0i32 ?>
+                ClosureUnionTripleHeapsNone
+            |:
+                ClosureUnionTripleHeapsHeld (left_heap, mid_heap, right_heap)
+        := ~g = f
+        closure_union_triple_heaps_score (g 1i32)
+    program () |> _assert_eq 0i32

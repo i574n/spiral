@@ -1,0 +1,129 @@
+///- --package .
+:< sm'_operators
+
+:# typed_arena static =
+    :< testing
+
+:! !! idx brand kind phase = i32
+
+:| store el =
+    | Tree : ordered_map::tree i32 el
+    | Flat : array (option el) * array i32
+
+:! !! arena brand kind phase el = i32 * store el
+
+:! !! aligned brand kind source target = ()
+
+:! fresh_brand = ()
+
+:| some_arena kind phase el =
+    | SomeArena : (\? brand. arena brand kind phase el)
+
+:= flat_buffer \* el. (capacity : i32) (keep : i32) (old : array (option el)) : array (option el) =
+    arraym::init capacity (\ (i : i32) => ? i < keep ?> index old i |: None)
+
+:= flat_mark (used : i32) : array i32 = arraym::init 1i32 (\ _ => used)
+
+:= empty_store \* el. () : store el =
+    run_target \|
+        | Gleam _ => \ () => Tree (ordered_map::empty ())
+        | _ => \ () => Flat ((arraym::init 8i32 (\ _ => None) : array (option el)), flat_mark 0i32)
+
+:= empty \* brand kind phase el. () : arena brand kind phase el = arena (0i32, empty_store ())
+
+:= fresh \* kind phase el. () : some_arena kind phase el = SomeArena (\? (empty () : arena fresh_brand kind phase el))
+
+:= push \* brand kind phase el. (value : el) ((arena (next, items)) : arena brand kind phase el) : idx brand kind phase * arena brand kind phase el =
+    ?= items ?|
+    | Tree tree => idx next, arena (next + 1i32, Tree (ordered_map::insert ordered_map::compare_i32 next value tree))
+    | Flat (buffer, mark) =>
+        ? index mark 0i32 = next && next < length buffer
+        ?>
+            set buffer next (Some value)
+            set mark 0i32 (next + 1i32)
+            idx next, arena (next + 1i32, Flat (buffer, mark))
+        |:
+            := capacity = ? next < length buffer ?> length buffer |: length buffer * 2i32
+            := fresh_buffer = flat_buffer capacity next buffer
+            set fresh_buffer next (Some value)
+            idx next, arena (next + 1i32, Flat (fresh_buffer, flat_mark (next + 1i32)))
+
+:= find \* brand kind phase el. ((idx at) : idx brand kind phase) ((arena (next, items)) : arena brand kind phase el) : option el =
+    ?= items ?|
+    | Tree tree => ordered_map::find ordered_map::compare_i32 at tree
+    | Flat (buffer, _) => ? at >= 0i32 && at < next ?> index buffer at |: None
+
+:= count \* brand kind phase el. ((arena (next, _)) : arena brand kind phase el) : i32 = next
+
+:= position \* brand kind phase. ((idx at) : idx brand kind phase) : i32 = at
+
+:= same \* brand kind phase. ((idx a) : idx brand kind phase) ((idx b) : idx brand kind phase) : bool = a = b
+
+:= map_phase \* brand kind source target a b. (f : a -> b) ((arena (next, items)) : arena brand kind source a) : arena brand kind target b * aligned brand kind source target =
+    ?= items ?|
+    | Tree tree =>
+        arena (next, Tree (ordered_map::fold (\ (acc : ordered_map::tree i32 b) (key : i32) (value : a) => ordered_map::insert ordered_map::compare_i32 key (f value) acc) (ordered_map::empty ()) tree)), aligned
+    | Flat (buffer, _) =>
+        := mapped = (arraym::init (length buffer) (\ (i : i32) => ? i < next ?> (?= index buffer i ?| | Some v => Some (f v) | None => None) |: None) : array (option b))
+        arena (next, Flat (mapped, flat_mark next)), aligned
+
+:= carry \* brand kind source target. (_ : aligned brand kind source target) ((idx at) : idx brand kind source) : idx brand kind target = idx at
+
+:! sample_expr_kind = ()
+:! sample_pattern_kind = ()
+:! sample_parsed_phase = ()
+:! sample_typed_phase = ()
+:! sample_test_brand = ()
+
+:~ two_items () : i32 =
+    := first, a1 = push "x" (empty () : arena sample_test_brand sample_expr_kind sample_parsed_phase string)
+    := second, a2 = push "y" a1
+    ?= (find first a2, find second a2) ?|
+    | (Some x), (Some y) => ? x = "x" && y = "y" ?> count a2 |: -1i32
+    | _ => -1i32
+
+///> rust
+///> gleam
+:# pushed_values_come_back_by_their_typed_index =
+    two_items () |> _assert_eq 2i32
+
+:~ phase_moved () : string =
+    := i, a = push 3i32 (empty () : arena sample_test_brand sample_expr_kind sample_parsed_phase i32)
+    := typed, proof = map_phase (\ (n : i32) => sm'::format (n * 2i32)) a
+    ?= find (carry proof i) (typed : arena sample_test_brand sample_expr_kind sample_typed_phase string) ?|
+    | Some text => text
+    | None => "missing"
+
+///> rust
+///> gleam
+:# an_index_moves_phase_only_through_the_alignment_proof =
+    phase_moved () |> _assert_eq "6"
+
+:~ branched () : string =
+    := base = (empty () : arena sample_test_brand sample_expr_kind sample_parsed_phase string)
+    := _, a = push "a" base
+    := left_i, left = push "left" a
+    := right_i, right = push "right" a
+    ?= (find left_i left, find right_i right, count a) ?|
+    | (Some l), (Some r), n => l ++# "," ++# r ++# "," ++# sm'::format n
+    | _ => "missing"
+
+///> rust
+///> gleam
+:# two_pushes_from_one_version_keep_both_values =
+    branched () |> _assert_eq "left,right,1"
+
+:~ ^ fill_pushes (n : i32) (i : i32) (acc : arena sample_test_brand sample_expr_kind sample_parsed_phase i32) : arena sample_test_brand sample_expr_kind sample_parsed_phase i32 =
+    ? i >= n ?> acc |: fill_pushes n (i + 1i32) (snd (push (i * 3i32) acc))
+
+:~ many_pushes () : i32 =
+    := ~n = 10000i32
+    := full = fill_pushes n 0i32 (empty ())
+    ?= find (idx 9999i32) full ?|
+    | Some v => ? count full = n ?> v |: -1i32
+    | None => -1i32
+
+///> rust
+///> gleam
+:# ten_thousand_pushes_keep_every_slot =
+    many_pushes () |> _assert_eq 29997i32

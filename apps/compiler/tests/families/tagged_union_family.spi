@@ -1,4 +1,9 @@
 ///- --package .
+:# tagged_union_family static =
+    :< testing
+
+:< sm'_operators
+
 :| phase =
     | Cold
     | Warm
@@ -14,7 +19,7 @@
 
 ///> c
 ///> zig
-test enum_returns_zero =
+:# enum_returns_zero =
     := program () : i32 =
         := ~selector = 3i32
         := value =
@@ -23,7 +28,7 @@ test enum_returns_zero =
             |? selector =. 2i32 ?> Hot
             |: Done
         phase_score value -. 4i32
-    ? program () <> 0i32 ?> failwith "tagged_union_enum"
+    program () |> _assert_eq 0i32
 
 :| mixed_outcome =
     | MixedHit : i32
@@ -36,12 +41,12 @@ test enum_returns_zero =
 
 ///> c
 ///> zig
-test heterogeneous_returns_zero =
+:# heterogeneous_returns_zero =
     := program () : i32 =
         := ~choose_hit = !-
         := value = ? choose_hit ?> MixedHit 7i32 |: MixedFlag !+
         mixed_score value -. 9i32
-    ? program () <> 0i32 ?> failwith "tagged_union_heterogeneous"
+    program () |> _assert_eq 0i32
 
 :| scalar_outcome =
     | ScalarHit : i32
@@ -54,12 +59,12 @@ test heterogeneous_returns_zero =
 
 ///> c
 ///> zig
-test scalar_returns_zero =
+:# scalar_returns_zero =
     := program () : i32 =
         := ~flag = !+
         := value = ? flag ?> ScalarHit 7i32 |: ScalarMiss 3i32
         scalar_score value -. 7i32
-    ? program () <> 0i32 ?> failwith "tagged_union_scalar"
+    program () |> _assert_eq 0i32
 
 :| three_outcome =
     | ThreeIdle
@@ -74,7 +79,7 @@ test scalar_returns_zero =
 
 ///> c
 ///> zig
-test three_case_returns_zero =
+:# three_case_returns_zero =
     := program () : i32 =
         := ~selector = 2i32
         := value =
@@ -82,4 +87,4 @@ test three_case_returns_zero =
             |? selector =. 1i32 ?> ThreeHit 7i32
             |: ThreeFlag !+
         three_score value -. 11i32
-    ? program () <> 0i32 ?> failwith "tagged_union_three_case"
+    program () |> _assert_eq 0i32

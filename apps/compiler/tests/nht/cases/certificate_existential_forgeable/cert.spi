@@ -1,0 +1,10 @@
+:| positive =
+    | Positive :: (\? t. t * (t -> i32)) -> positive
+
+:= certify (x : i32) : positive = Positive (\? ((? x > 0 ?> x |: 1), \ (v : i32) => v))
+
+:= amount (p : positive) : i32 =
+    ?= p ?|
+    | Positive pair =>
+        := \? t. value, read = pair
+        read value

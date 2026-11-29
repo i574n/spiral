@@ -83,11 +83,11 @@
     | None => None
 
 :~ ^ aux_ctor_bodies
-    (env : list decl) (us : list level) (args : list term) (prefix : string) (rules : list (name * term))
+    (env : list decl) (us : list level) (args : list term) (prefix : string) (rules : list (name * i32 * term))
     : list (name * term)
     =
     ?= rules ?|
-    | (c, _) :: rest =>
+    | (c, _, _) :: rest =>
         := more = aux_ctor_bodies env us args prefix rest
         ?= family_decl_type env (name_text c) ?|
         | Some (cps, cty) =>
@@ -95,9 +95,9 @@
         | None => more
     | [] => []
 
-:~ ^ ctor_pairs (prefix : string) (rules : list (name * term)) : list (string * name) =
+:~ ^ ctor_pairs (prefix : string) (rules : list (name * i32 * term)) : list (string * name) =
     ?= rules ?|
-    | (c, _) :: rest => (prefix ++# "." ++# name_text c, c) :: ctor_pairs prefix rest
+    | (c, _, _) :: rest => (prefix ++# "." ++# name_text c, c) :: ctor_pairs prefix rest
     | [] => []
 
 :~ aux_of (env : list decl) (params : list (name * term)) (owner : string) (k : i32) (o : term) : option aux =
@@ -264,18 +264,6 @@
     | t :: rest => back bs np t :: backs bs np rest
     | [] => []
 
-:~ ^ dummies (gap : i32) (t : term) : term =
-    ? gap <= 0i32
-    ?> t
-    |: Lam (name "_p", Default, Sort Zero, dummies (gap - 1i32) t)
-
-:~ ^ with_gap (rhs : term) (k : i32) (gap : i32) : term =
-    ? k <= 0i32 ?> dummies gap (lift rhs gap) |: under_lam rhs k gap
-:& :~ under_lam (rhs : term) (k : i32) (gap : i32) : term =
-    ?= rhs ?|
-    | Lam (n, b, ty, body) => Lam (n, b, ty, with_gap body (k - 1i32) gap)
-    | _ => rhs
-
 :~ ^ ctor_origin (bs : list aux) (c : string) : option (name * i32) =
     ?= bs ?|
     | (Aux (_, _, _, _, _, inp, cpairs, _, _, _)) :: rest =>
@@ -285,16 +273,16 @@
     | [] => None
 
 :~ ^ back_rules
-    (bs : list aux) (np : i32) (nfront : i32) (rules : list (name * term))
-    : list (name * term)
+    (bs : list aux) (np : i32) (rules : list (name * i32 * term))
+    : list (name * i32 * term)
     =
     ?= rules ?|
-    | (c, rhs) :: rest =>
-        := more = back_rules bs np nfront rest
+    | (c, k, rhs) :: rest =>
+        := more = back_rules bs np rest
         := shown = back bs np rhs
         ?= ctor_origin bs (name_text c) ?|
-        | Some (orig, inp) => (orig, with_gap shown nfront (inp - np)) :: more
-        | None => (c, shown) :: more
+        | Some (orig, _) => (orig, k, shown) :: more
+        | None => (c, k, shown) :: more
     | [] => []
 
 :~ ^ is_aux_decl (bs : list aux) (n : string) : bool =
@@ -315,7 +303,7 @@
     | Axiom (n, ps, ty) => ? is_aux_decl bs (name_text n) ?> None |: Some (Axiom (n, ps, back bs np ty))
     | Recursor (n, rps, ty, rnp, ni, rules, nfront) =>
         := renamed = name (rec_back bs (name_text n))
-        Some (Recursor (renamed, rps, back bs np ty, rnp, ni, back_rules bs np nfront rules, nfront))
+        Some (Recursor (renamed, rps, back bs np ty, rnp, ni, back_rules bs np rules, nfront))
     | _ => Some d
 
 :~ ^ newest (full : list decl) (k : i32) : list decl =

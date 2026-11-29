@@ -11,6 +11,7 @@
     | CrlfInModule : string
     | DuplicateModulePath : string
     | NoModules
+    | BumpTooSmall : string
 
 :== source_file = { path : string; text : string }
 
@@ -64,6 +65,31 @@
     | _, None, Some path => Rejected (DuplicateModulePath path)
     | _, None, None => Accepted { release = release_from identity build requires files; blobs = blobs_of files }
 
+:= bump_between (old : exact_version) (new : exact_version) : option packages_api::bump =
+    ? new::major > old::major ?> Some packages_api::Major
+    |? new::major = old::major && new::minor > old::minor ?> Some packages_api::Minor
+    |? new::major = old::major && new::minor = old::minor && new::patch > old::patch ?> Some packages_api::Patch
+    |: None
+
+:= surface_of_files (files : list source_file) : list packages_api::surface_row =
+    files
+    |> listm::map (\ (f : source_file) => packages_api::api_surface f::text |> listm::map (\ (r : packages_api::surface_row) => { r with key = f::path ++# " " ++# r::key }))
+    |> listm::fold listm::append []
+
+:= bump_name (b : packages_api::bump) : string = ?= b ?| packages_api::Patch => "patch" | packages_api::Minor => "minor" | packages_api::Major => "major"
+
+:= prepare_after
+    (previous : option (exact_version * list source_file)) (identity : release_identity) (build : release_build) (requires : list exact_requirement) (files : list source_file)
+    : outcome prepared prepare_error
+    =
+    ?= previous ?|
+    | None => prepare identity build requires files
+    | Some (old_version, old_files) =>
+        := needed = packages_api::required_bump (surface_of_files old_files) (surface_of_files files)
+        ?= bump_between old_version identity::version ?|
+        | Some given ?& packages_api::bump_allows given needed => prepare identity build requires files
+        | _ => Rejected (BumpTooSmall ("the API change needs at least a " ++# bump_name needed ++# " version bump"))
+
 := index_line (m : release_manifest) : string =
     name_text m::identity::name ++# " " ++# version_text m::identity::version ++# " " ++# id_text (release_digest m)
 
@@ -107,3 +133,20 @@
         | Accepted p => index_line p::release
         | Rejected _ => ""
     line (pdf2md_files ()) |> _assert_eq (line (listm::rev (pdf2md_files ())))
+
+///> rust -d sha2
+:# removing_an_export_under_a_patch_bump_is_refused_and_a_major_bump_passes =
+    := old = [ file_of "a.spi" ":= f (x : i32) : i32 = x\n:= g (x : i32) : i32 = x\n" ]
+    := new = [ file_of "a.spi" ":= f (x : i32) : i32 = x\n" ]
+    := at = \ (v : exact_version) => { identity_of "x" with version = v }
+    := refused = \ (o : outcome prepared prepare_error) => ?= o ?| Rejected (BumpTooSmall _) => !+ | _ => !-
+    (refused (prepare_after (Some (v1 (), old)) (at { major = 1u32; minor = 0u32; patch = 1u32 }) (build_of ()) [] new), refused (prepare_after (Some (v1 (), old)) (at { major = 2u32; minor = 0u32; patch = 0u32 }) (build_of ()) [] new))
+    |> _assert_eq (!+, !-)
+
+///> rust -d sha2
+:# a_body_only_change_passes_as_a_patch =
+    := old = [ file_of "a.spi" ":= f (x : i32) : i32 = x\n" ]
+    := new = [ file_of "a.spi" ":= f (x : i32) : i32 = x + 0\n" ]
+    ?= prepare_after (Some (v1 (), old)) { identity_of "x" with version = { major = 1u32; minor = 0u32; patch = 1u32 } } (build_of ()) [] new ?|
+    | Accepted _ => !+ |> _assert_eq !+
+    | Rejected _ => !- |> _assert_eq !+

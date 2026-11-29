@@ -14,6 +14,7 @@
     {
         Gleam : $'dict.Dict(`k, `v)'
         Rust : $'std::rc::Rc<std::collections::BTreeMap<`k, `v>>'
+        TypeScript : dict_native::ts_map k v
     }
 
 :! dict k v = $'backend_switch `(dict_switch k v)'
@@ -27,6 +28,7 @@
     backend_switch {
         Gleam = \ () => $'dict.new()' : dict k v
         Rust = \ () => (map::new_b_tree_map () : map::b_tree_map k v) |> rust_new_rc
+        TypeScript = \ () => (dict_native::ts_new () : dict k v)
     }
 
 := rust_insert \* k v. (key : k) (value : v) (d : dict k v) : dict k v =
@@ -40,6 +42,7 @@
     backend_switch {
         Gleam = \ () => $'dict.insert(!d, !key, !value)' : dict k v
         Rust = \ () => (rust_insert key value d : dict k v)
+        TypeScript = \ () => (dict_native::ts_with key value d : dict k v)
     }
 
 := rust_remove \* k v. (key : k) (d : dict k v) : dict k v =
@@ -53,6 +56,7 @@
     backend_switch {
         Gleam = \ () => $'dict.delete(!d, !key)' : dict k v
         Rust = \ () => (rust_remove key d : dict k v)
+        TypeScript = \ () => (dict_native::ts_without key d : dict k v)
     }
 
 := has \* k v. (key : k) (d : dict k v) : bool =
@@ -60,6 +64,7 @@
     backend_switch {
         Gleam = \ () => $'dict.has_key(!d, !key)' : bool
         Rust = \ () => $'!d.contains_key(&!key)' : bool
+        TypeScript = \ () => dict_native::ts_has key d
     }
 
 := gleam_find \* k v. (key : k) (d : dict k v) : option v =
@@ -72,7 +77,17 @@
     backend_switch {
         Gleam = \ () => (gleam_find key d : option v)
         Rust = \ () => ($'!d.get(&!key).cloned()' : optionm'::option' v) |> optionm'::unbox
+        TypeScript = \ () => ? dict_native::ts_has key d ?> Some (dict_native::ts_get key d : v) |: None
     }
+
+///> rust
+///> gleam
+///> typescript
+:# an_old_version_survives_an_insert =
+    := ~k = "a"
+    := before = empty () |> insert k 1i32
+    := after = before |> insert k 2i32
+    (find k before, find k after) |> _assert_eq (Some 1i32, Some 2i32)
 
 := present \* k v. (key : k) (d : dict k v) : v =
     ?= find key d ?|
@@ -84,7 +99,17 @@
     backend_switch {
         Gleam = \ () => $'dict.size(!d)' : i32
         Rust = \ () => ($'!d.len()' : convert::unativeint) |> convert::convert : i32
+        TypeScript = \ () => dict_native::ts_size d
     }
+
+///> rust
+///> gleam
+///> typescript
+:# dict_insert_find_remove =
+    := ~k = "a"
+    := d = empty () |> insert k 1i32 |> insert "b" 2i32 |> insert k 3i32
+    (find k d, find "c" d, count d, count (remove k d), has "b" (remove k d))
+    |> _assert_eq (Some 3i32, None, 2i32, 1i32, !+)
 
 := updated \* k v. (key : k) (fallback : v) (g : v -> v) (d : dict k v) : dict k v =
     insert key (g (?= find key d ?| Some x => x | None => fallback)) d
@@ -102,15 +127,49 @@
     ($'!d.keys().cloned().collect::<Vec<_>>()' : am'::vec k)
     |> am'::vec_fold' (\ (acc : list k) (key : k) => (key :: acc)) []
 
+:= ts_keys \* k v. (d : dict k v) : list k =
+    (dict_native::ts_sorted_keys d : listm'::list' k)
+    |> listm'::fold' id []
+
 := keys \* k v. (d : dict k v) : list k =
     dict_types ()
     backend_switch {
         Gleam = \ () => (gleam_keys d : list k)
         Rust = \ () => (rust_keys d : list k)
+        TypeScript = \ () => (ts_keys d : list k)
     }
+
+:= ts_of_list \* k v. (items : list (k * v)) : dict k v =
+    := m = dict_native::ts_new () : dict k v
+    items |> listm::iter (\ (key, value) => dict_native::ts_set_in_place key value m)
+    m
+
+:= of_list \* k v. (items : list (k * v)) : dict k v =
+    dict_types ()
+    backend_switch {
+        Gleam = \ () => listm::fold (\ d (key, value) => insert key value d) (empty ()) items
+        Rust = \ () => listm::fold (\ d (key, value) => insert key value d) (empty ()) items
+        TypeScript = \ () => (ts_of_list items : dict k v)
+    }
+
+///> rust
+///> gleam
+///> typescript
+:# of_list_builds_once_and_the_last_value_wins =
+    := ~k = "a"
+    := d = of_list [ (k, 1i32); ("b", 2i32); (k, 3i32) ]
+    (find k d, find "b" d, count d, keys d) |> _assert_eq (Some 3i32, Some 2i32, 2i32, [ "b"; "a" ])
 
 := fold \* k v a. (f : a -> k -> v -> a) (init : a) (d : dict k v) : a =
     keys d |> listm::rev |> listm::fold (\ acc key => f acc key (present key d)) init
+
+///> rust
+///> gleam
+///> typescript
+:# dict_fold_is_order_free =
+    := ~n = 4i32
+    := d = listm::init n id |> listm::fold (\ d i => insert i (i * 10i32) d) (empty ())
+    fold (\ acc _ v => acc + v) 0i32 d |> _assert_eq 60i32
 
 :! set k = dict k ()
 
@@ -138,21 +197,7 @@
 
 ///> rust
 ///> gleam
-:# dict_insert_find_remove =
-    := ~k = "a"
-    := d = empty () |> insert k 1i32 |> insert "b" 2i32 |> insert k 3i32
-    (find k d, find "c" d, count d, count (remove k d), has "b" (remove k d))
-    |> _assert_eq (Some 3i32, None, 2i32, 1i32, !+)
-
-///> rust
-///> gleam
-:# dict_fold_is_order_free =
-    := ~n = 4i32
-    := d = listm::init n id |> listm::fold (\ d i => insert i (i * 10i32) d) (empty ())
-    fold (\ acc _ v => acc + v) 0i32 d |> _assert_eq 60i32
-
-///> rust
-///> gleam
+///> typescript
 :# set_add_drop =
     := ~k = "x"
     := s = set_empty () |> set_add k |> set_add k |> set_add "y"
@@ -161,11 +206,23 @@
 
 ///> rust
 ///> gleam
-:# an_old_version_survives_an_insert =
+///> typescript
+:# an_old_version_survives_a_remove =
     := ~k = "a"
-    := before = empty () |> insert k 1i32
-    := after = before |> insert k 2i32
-    (find k before, find k after) |> _assert_eq (Some 1i32, Some 2i32)
+    := before = empty () |> insert k 1i32 |> insert "b" 2i32
+    := after = before |> remove k
+    (find k before, find k after, count before, count after) |> _assert_eq (Some 1i32, None, 2i32, 1i32)
+///> rust
+///> gleam
+///> typescript
+:# removing_a_missing_key_changes_nothing =
+    := ~k = "missing"
+    := d = empty () |> insert "a" 1i32
+    := after = d |> remove k
+    (count after, find "a" after, has k after) |> _assert_eq (1i32, Some 1i32, !-)
+///> rust
+///> gleam
+///> typescript
 
 := dictm_first (l : list string) : string =
     ?= l ?|
@@ -179,6 +236,7 @@
 
 ///> rust
 ///> gleam
+///> typescript
 :# keys_are_sorted_past_32_entries =
     := ks = forty_keys ()
     ((listm::length ks : i32), dictm_first ks, dictm_last ks) |> _assert_eq (40i32, "1039", "1000")

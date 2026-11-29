@@ -22,6 +22,12 @@
 
 :~ prime_count (n : u64) : i32 = count_primes_from n 2u64 0i32
 
+///> rust
+///> gleam
+:# primes_factorizations_and_counts_match_the_tables =
+    (prime_count 100u64, prime_count 1000u64, prime_factors 360u64, is_prime 7919u64, is_prime 7917u64)
+    |> _assert_eq (25i32, 168i32, [ 2u64; 2; 2; 3; 3; 5 ], !+, !-)
+
 :~ ^ squarefree_sign (factors : list u64) (previous : u64) (sign : i32) : i32 =
     ?= factors ?|
     | p :: rest => ? p = previous ?> 0i32 |: squarefree_sign rest p (0i32 - sign)
@@ -49,12 +55,6 @@
 :~ mertens (x : u64) : i32 = mertens_from x 1u64 0i32
 
 :~ gap (a : f64) (b : f64) : f64 = ? a > b ?> a - b |: b - a
-
-///> rust
-///> gleam
-:# primes_factorizations_and_counts_match_the_tables =
-    (prime_count 100u64, prime_count 1000u64, prime_factors 360u64, is_prime 7919u64, is_prime 7917u64)
-    |> _assert_eq (25i32, 168i32, [ 2u64; 2; 2; 3; 3; 5 ], !+, !-)
 
 ///> rust
 ///> gleam

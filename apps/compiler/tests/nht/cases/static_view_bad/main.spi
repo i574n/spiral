@@ -1,0 +1,4 @@
+:= main () : i32 =
+    := blocks : list (view::dview view::flow) = [ view::erase (view::el view::DivTag []) ]
+    := page : view::view view::flow = view::el view::ParaTag [ view::dyn_children blocks ]
+    view::size (view::erase_node page)

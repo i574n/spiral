@@ -77,6 +77,12 @@
 
 := parse (text : string) : result (list entry) toml_error = entries 1i32 (sm'::split_list "\n" text) []
 
+///> rust
+///> gleam
+:# an_unreadable_line_and_an_unclosed_block_are_refused =
+    (parse "name = 'x'\nthis is not toml\n", parse "modules = '''\na\n")
+    |> _assert_eq (Error (UnreadableLine (2i32, "this is not toml")), Error (UnclosedBlock "modules"))
+
 :~ ^ lookup (key : string) (es : list entry) : option toml_value =
     ?= es ?|
     | [] => None
@@ -100,9 +106,3 @@
         (text_at "name" es, text_at "version" es, list_at "packages" es, text_at "modules" es, text_at "missing" es)
         |> _assert_eq (Some "pdf2md", Some "1.2.3", Some [ "|core-"; "spiral-" ], Some "pdf2md\npdf_objects", None)
     | Error _ => !- |> _assert_eq !+
-
-///> rust
-///> gleam
-:# an_unreadable_line_and_an_unclosed_block_are_refused =
-    (parse "name = 'x'\nthis is not toml\n", parse "modules = '''\na\n")
-    |> _assert_eq (Error (UnreadableLine (2i32, "this is not toml")), Error (UnclosedBlock "modules"))

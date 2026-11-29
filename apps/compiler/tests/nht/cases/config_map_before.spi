@@ -1,0 +1,6 @@
+:= lookup (key : string) (pairs : list (string * i32)) : i32 =
+    listm::fold (\ found ((k, v) : string * i32) => ? k = key ?> v |: found) 0 pairs
+
+:= main () : i32 =
+    := config = [ "port", dyn 8080; "retries", dyn 3 ]
+    lookup "prot" config + lookup "retries" config

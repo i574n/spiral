@@ -2,9 +2,7 @@ defmodule Spiral.Cells do
   alias Spiral.Cells.{
     CompilerClient,
     Domain,
-    Mounts,
     ProcessError,
-    Runner,
     SpiralError,
     Targets,
     TimeoutError
@@ -76,12 +74,12 @@ defmodule Spiral.Cells do
   @spec eval!(String.t(), keyword()) :: term()
   def eval!(code, opts \\ []) do
     if String.trim(code) == "" do
-      Kino.nothing()
+      renderer().nothing()
     else
       case run(code, opts) do
         {:ok, result} ->
           show(result)
-          if result.value, do: Kino.Text.new(result.value, terminal: true), else: Kino.nothing()
+          if result.value, do: renderer().value(result.value), else: renderer().nothing()
 
         {:error, %SpiralError{result: result} = error} ->
           if result, do: show(result)
@@ -130,14 +128,11 @@ defmodule Spiral.Cells do
       IO.write(if String.ends_with?(stdout, "\n"), do: stdout, else: stdout <> "\n")
     end
 
-    Enum.each(html, &Kino.render(Kino.HTML.new(&1)))
-    Enum.each(displays, &Kino.render(display_kino(&1)))
+    Enum.each(html, &renderer().display(%{mime: "text/html", data: &1}))
+    Enum.each(displays, &renderer().display(&1))
   end
 
-  @doc false
-  def display_kino(%{mime: "text/html", data: data}), do: Kino.HTML.new(data)
-  def display_kino(%{mime: "image/" <> _ = mime, data: data}), do: Kino.Image.new(data, mime)
-  def display_kino(%{data: data}), do: Kino.Text.new(data)
+  defp renderer, do: Application.get_env(:spiral_cells, :renderer, Spiral.Cells.PlainRenderer)
 
   defp cell_builders(opts, prepared) do
     if Keyword.has_key?(opts, :builders), do: opts[:builders], else: prepared.builders
@@ -183,15 +178,6 @@ defmodule Spiral.Cells do
   defp disagreement(chunks, prepared, opts), do: Spiral.Cells.Domain.disagreement(chunks, prepared.print_code, opts[:agree] == true, opts[:reference])
 
   @doc false
-  def shown(chunk), do: Spiral.Cells.Domain.shown_text(chunk.stdout)
-
-  @doc false
-  def canonical_unions(line), do: Spiral.Cells.Domain.canonical_unions(line)
-
-  @doc false
-  def canonical_collections(line), do: Spiral.Cells.Domain.canonical_collections(line)
-
-  @doc false
   def target_output(dir, %{tool: :gleam} = builder) do
     source_dir = Path.join([dir, "gleam", "src"])
     File.mkdir_p!(source_dir)
@@ -210,6 +196,8 @@ defmodule Spiral.Cells do
            timed(:compile_ms, fn ->
              compile(dir, spi, output, backend, host, builder, prepared, opts, timeout, deadline)
            end) do
+      Spiral.Cells.Domain.keep_emitted(output, opts[:test_name] || "")
+
       code_parts =
         [builder.raw, backend, host, text, show_value, prepared.print_code, opts[:build_only], opts[:test_cell], opts[:root]] ++
           List.wrap(Targets.tool_stamp(builder, opts))
@@ -506,7 +494,7 @@ defmodule Spiral.Cells do
     end
 
     if Domain.per_test_compile() and is_binary(opts[:test_name]) and is_binary(source) and
-         String.ends_with?(source, ".spi") and opts[:real] in [nil, ""] and not Spiral.Cells.Domain.static_opens_sibling(File.read!(source), source |> Path.expand() |> Path.dirname() |> Path.join("*.spi") |> Path.wildcard() |> Enum.map_join("\n", &Path.basename(&1, ".spi"))) do
+         String.ends_with?(source, ".spi") and opts[:real] in [nil, ""] and Spiral.Cells.Domain.per_test_eligible(source) do
       req |> Map.merge(%{spi: Path.expand(source), mtime: source_mtime(Path.expand(source), opts)}) |> Map.put(:test, opts[:test_name])
     else
       req
@@ -543,9 +531,9 @@ defmodule Spiral.Cells do
   defp charge_queue, do: Spiral.Cells.Domain.charge_queue()
 
   defp one_shot_compile(spi, output, backend, opts, timeout, deadline) do
-    dotnet = Domain.tool("dotnet", opts)
+    {dotnet, req} = {Domain.tool("dotnet", opts), per_test_request(%{spi: spi}, opts)}
 
-    case Runner.run(dotnet, [Domain.tool("compiler_dll", opts), "--backend", backend, spi, output],
+    case Domain.runner_run(dotnet, [Domain.tool("compiler_dll", opts) | if(is_binary(req[:test]), do: ["--test", req.test], else: [])] ++ ["--backend", backend, req.spi, output],
            timeout: budget(deadline),
            env: compiler_env(opts, dotnet)
          ) do
@@ -573,112 +561,31 @@ defmodule Spiral.Cells do
       :ok -> :ok
       {:error, %TimeoutError{} = error} -> {:error, error}
       {:error, %ProcessError{} = error} -> {:error, error}
-      {:error, output} -> {:error, Spiral.Cells.Domain.process_error("rustc failed\n\n#{output}", nil, nil, nil)}
+      {:error, output} -> {:error, Spiral.Cells.Domain.process_error(Spiral.Cells.Domain.rustc_failed_text(output), nil, nil, nil)}
     end
   end
 
   defp rustc_default(rs, exe, opts, timeout, deadline) do
     with :ok <- require_tool(Domain.tool("rustc", opts), "rustc"),
-         :ok <- ensure_rust_toolchain(Domain.tool("rustc", opts), deadline) do
-      case Runner.run(Domain.tool("rustc", opts), rustc_args(Domain.tool("rustc", opts), rs, exe),
-             timeout: budget(deadline),
-             env: [{"CARGO_MANIFEST_DIR", Path.dirname(rs)}]
-           ) do
-        {:ok, %{exit_status: 0}} -> :ok
-        {:ok, %{output: output}} -> {:error, output}
-        {:error, {:timeout, info}} -> {:error, Targets.timeout_error(info, timeout)}
-        {:error, reason} -> {:error, "could not start rustc: #{inspect(reason)}"}
-      end
+         :ok <- Domain.rust_ensure(Domain.tool("rustc", opts), budget(deadline)) do
+      Domain.rust_compile(Domain.tool("rustc", opts), rs, exe, budget(deadline), timeout)
     end
   end
-
-  @rust_toolchain_file Path.expand("../../../../rust-toolchain.toml", __DIR__)
-  @external_resource @rust_toolchain_file
-  @rust_channel (case Regex.run(~r/^\s*channel\s*=\s*"([^"]+)"/m, File.read!(@rust_toolchain_file)) do
-                   [_, channel] -> channel
-                   _ -> raise "no channel in #{@rust_toolchain_file}"
-                 end)
-  @rust_toolchain "+" <> @rust_channel
 
   @spec rust_channel() :: String.t()
-  def rust_channel, do: @rust_channel
+  def rust_channel, do: Domain.rust_channel()
 
   @spec rustc_args(String.t(), String.t(), String.t()) :: [String.t()]
-  def rustc_args(rustc, rs, exe) do
-    Spiral.Cells.Domain.rustc_args(rustup_proxy?(rustc), @rust_toolchain, exe, rs)
-  end
-
-  defp ensure_rust_toolchain(rustc, deadline) do
-    ready = {__MODULE__, :rust_toolchain_ready}
-    rustup = Path.join(Path.dirname(rustc), "rustup" <> Path.extname(rustc))
-
-    cond do
-      not rustup_proxy?(rustc) or not File.regular?(rustup) ->
-        :ok
-
-      :persistent_term.get(ready, false) ->
-        :ok
-
-      true ->
-        :global.trans({ready, self()}, fn ->
-          if :persistent_term.get(ready, false) do
-            :ok
-          else
-            with :ok <- prepare_rust_toolchain({rustup, []}, budget(deadline)) do
-              :persistent_term.put(ready, true)
-            end
-          end
-        end)
-    end
-  end
+  def rustc_args(rustc, rs, exe), do: Domain.rustc_args(Domain.rust_proxy(rustc), "+" <> rust_channel(), exe, rs)
 
   @doc false
-  @spec prepare_rust_toolchain({String.t(), [String.t()]}, timeout()) :: :ok | {:error, ProcessError.t()}
-  def prepare_rust_toolchain({rustup, prefix}, timeout) do
-    version = String.trim_leading(@rust_toolchain, "+")
-
-    with {:ok, listed} <- rustup_step(rustup, prefix ++ ["toolchain", "list"], timeout, "rustup toolchain list") do
-      if listed |> String.split(["\r\n", "\n"]) |> Enum.any?(&String.starts_with?(&1, version <> "-")) do
-        :ok
-      else
-        install = prefix ++ ["toolchain", "install", version, "--profile", "minimal", "--no-self-update"]
-
-        with {:ok, _output} <- rustup_step(rustup, install, timeout, "rustup toolchain install #{version}"), do: :ok
-      end
-    end
-  end
-
-  defp rustup_step(rustup, args, timeout, label) do
-    case Runner.run(rustup, args, timeout: timeout) do
-      {:ok, %{exit_status: 0, output: output}} ->
-        {:ok, output}
-
-      {:ok, %{exit_status: status, output: output}} ->
-        {:error, Spiral.Cells.Domain.process_error("#{label} failed (exit #{status}); Rust cells need the #{@rust_toolchain} toolchain\n\n#{String.slice(output, -2000, 2000)}", nil, nil, nil)}
-
-      {:error, {:timeout, _info}} ->
-        {:error, Spiral.Cells.Domain.process_error("#{label} did not finish within the cell's time budget", nil, nil, nil)}
-
-      {:error, reason} ->
-        {:error, Spiral.Cells.Domain.process_error("#{label} could not start: #{inspect(reason)}", nil, nil, nil)}
-    end
-  end
-
-  defp rustup_proxy?(rustc) do
-    path = rustc |> Path.expand() |> String.downcase() |> String.replace("\\", "/")
-    String.contains?(path, "/.cargo/bin/") or rustup_beside?(rustc)
-  end
-
-  defp rustup_beside?(rustc) do
-    dir = rustc |> Path.expand() |> Path.dirname()
-    Enum.any?(["rustup", "rustup.exe"], &File.regular?(Path.join(dir, &1)))
-  end
+  def prepare_rust_toolchain({rustup, prefix}, timeout), do: Domain.rust_prepare(rustup, prefix, timeout)
 
   defp execute(exe, opts, timeout, deadline) do
     cwd = opts[:root] || Path.dirname(exe)
 
     case invoke(opts[:execute], %{exe_path: exe, cwd: cwd}, fn ->
-           Runner.run(exe, [], timeout: budget(deadline), cd: cwd)
+           Domain.runner_run(exe, [], timeout: budget(deadline), cd: cwd)
          end) do
       {:ok, ran} ->
         {:ok, ran}
@@ -704,7 +611,7 @@ defmodule Spiral.Cells do
       {"DOTNET_CLI_TELEMETRY_OPTOUT", "1"},
       {"SPIRAL_WORKSPACE_ROOT", Domain.tool("workspace", opts)},
       {"SPIRAL_COMPILER_PACKAGE_DIR", Domain.tool("package_dir", opts)}
-      | Keyword.get(opts, :env, [])
+      | (case Spiral.Cells.Notebook.resolve_lib(opts) do "-" -> []; lib -> [{"SPIRAL_LIB_ROOT", Path.dirname(lib)}] end) ++ Keyword.get(opts, :env, [])
     ]
   end
 
@@ -734,9 +641,6 @@ defmodule Spiral.Cells do
 
   defp clean(output, dir), do: Spiral.Cells.Domain.clean_paths(output, dir |> Path.expand() |> String.replace("\\", "/") |> String.trim_trailing("/"))
 
-  @doc false
-  def notebook_package_text(names, imports, package_dir), do: Spiral.Cells.Domain.notebook_package_text(names, imports, package_dir || "")
-
   defp write_package(dir, names, imports, package_dir, real), do: Spiral.Cells.Domain.write_package(dir, names, imports, package_dir || "", real, @console)
 
   defp mount_packages(_dir, [], _root, _workspace, _patches), do: {:ok, [], [], nil}
@@ -745,16 +649,16 @@ defmodule Spiral.Cells do
     targets =
       Enum.map(paths, fn path ->
         target = resolve_package(path, root, workspace)
-        {target, Mounts.mount_name(target)}
+        {target, Spiral.Cells.Domain.mounts_name(target)}
       end)
 
-    dependencies = Mounts.dependency_closure(targets)
+    dependencies = Spiral.Cells.Domain.mounts_closure_of(targets)
     sibling_names = Enum.map(targets ++ dependencies, &elem(&1, 1))
 
     case mount_entries(targets ++ dependencies, sibling_names, patches) do
       {:ok, entries} ->
-        case Mounts.ensure(entries) do
-          {:ok, package_dir} -> {:ok, Enum.map(targets, &elem(&1, 1)), Mounts.qualified_imports(targets), package_dir}
+        case Spiral.Cells.Domain.mounts_ensure(entries) do
+          {:ok, package_dir} -> {:ok, Enum.map(targets, &elem(&1, 1)), Spiral.Cells.Domain.mounts_imports_of(targets), package_dir}
           {:error, message} -> {:error, Spiral.Cells.Domain.process_error(message, nil, nil, nil)}
         end
 
@@ -810,4 +714,11 @@ end
 
 defmodule Spiral.Cells.ProcessError do
   defexception [:message, :exit_status, :output, :reason]
+end
+
+defmodule Spiral.Cells.PlainRenderer do
+  def nothing, do: nil
+  def value(text), do: text
+  def display(%{mime: "text/" <> _, data: data}), do: IO.puts(data)
+  def display(%{mime: mime}), do: IO.puts("(#{mime} output: install spiral_cells_livebook to render it)")
 end

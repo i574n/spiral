@@ -132,14 +132,16 @@
     := m = listm::length g::run
     (d = 46i32 || d = 95i32) && m >= 1i32 && m <= 2i32 && word_point (first_point g::after) = !-
 
+:~ cashtag_suffix (head : list i32) (d : i32) (more : list i32) (after : list i32) : option split_run =
+    := g = run_while ascii_letter more []
+    ? suffix_fits d g ?> Some { run = listm::append head (d :: g::run); after = g::after }
+    |? word_point d ?> None
+    |: Some { run = head; after = after }
+
 :~ cashtag_end (head : list i32) (after : list i32) : option split_run =
     ?= after ?|
     | [] => Some { run = head; after = [] }
-    | d :: more =>
-        := g = run_while ascii_letter more []
-        ? suffix_fits d g ?> Some { run = listm::append head (d :: g::run); after = g::after }
-        |? word_point d ?> None
-        |: Some { run = head; after = after }
+    | d :: more => cashtag_suffix head d more after
 
 :~ cashtag_body (s : i32) (rest : list i32) : option split_run =
     := r = run_while ascii_letter rest []
@@ -259,39 +261,49 @@
 :~ marked (row : i32) (at : i32) (m : mark) (cps : list i32) : rewrite =
     { mark = m; line = row; column = at + 1i32; text = written_of cps }
 
+:~ mark_step (row : i32) (prev : i32) (at : i32) (c : i32) (rest : list i32) (cps : list i32) (acc : list rewrite) : i32 * i32 * list i32 * list rewrite =
+    ?= first_mark prev cps ?|
+    | Some (m, s) => (last_point s::run c, at + listm::length s::run, s::after, marked row at m s::run :: acc)
+    | None => (c, at + 1i32, rest, acc)
+
 :~ ^ scan_marks (row : i32) (prev : i32) (at : i32) (cps : list i32) (acc : list rewrite) : list rewrite =
     ?= cps ?|
     | [] => acc
     | c :: rest =>
-        ?= first_mark prev cps ?|
-        | Some (m, s) => scan_marks row (last_point s::run c) (at + listm::length s::run) s::after (marked row at m s::run :: acc)
-        | None => scan_marks row c (at + 1i32) rest acc
+        := prev2, at2, cps2, acc2 = mark_step row prev at c rest cps acc
+        scan_marks row prev2 at2 cps2 acc2
 
 :~ link_rewrite (row : i32) ((at, text) : i32 * string) : rewrite = { mark = Autolink; line = row; column = at + 1i32; text = text }
 
+:~ marks_of (row : i32) (cps : list i32) : list rewrite = scan_marks row (0i32 - 1i32) 0i32 cps [] |> listm::rev
+
+:~ links_of (tlds : tld_list) (row : i32) (cps : list i32) : list rewrite = (links_in tlds cps)::found |> listm::rev |> listm::map (link_rewrite row)
+
+:~ by_column (a : rewrite) (b : rewrite) : bool = a::column < b::column
+
 :~ line_rewrites (tlds : tld_list) (row : i32) (line : string) : list rewrite =
     := cps = unicode::code_points line
-    := marks = scan_marks row (0i32 - 1i32) 0i32 cps [] |> listm::rev
-    := links = (links_in tlds cps)::found |> listm::rev |> listm::map (link_rewrite row)
-    list_sort::sorted_by (\ (a : rewrite) (b : rewrite) => a::column < b::column) (listm::append marks links)
+    list_sort::sorted_by by_column (listm::append (marks_of row cps) (links_of tlds row cps))
 
 :~ mark_name (m : mark) : string = sm'::to_lower (reflection::union_to_string m)
+
+:~ autolink_hint () : string = "a renderer shortens what looks like a domain to a " ++# sm'::show (link_weight ()) ++# "-character link"
 
 :~ mark_hint (m : mark) : string =
     ?= m ?|
     | Hashtag => "a renderer turns '#' before a letter into a hashtag link"
     | Mention => "a renderer turns '@' before a name into a mention"
     | Cashtag => "a renderer turns '$' before letters into a cashtag link"
-    | Autolink => "a renderer shortens what looks like a domain to a " ++# sm'::show (link_weight ()) ++# "-character link"
+    | Autolink => autolink_hint ()
 
 :~ budget_hint () : string =
     "a cell holds 280 weighted characters (CJK and emoji weigh 2, links " ++# sm'::show (link_weight ())
-    ++# "), less the cell header; split this definition (gate bar: granular excess <= baseline)"
+    ++# "), less the cell header; split this definition (check bar: granular excess <= baseline)"
 
 :~ ruled_hint () : string =
     "measured with the GRANULAR rules (a one-line-arm match counts its longest arm, the header is excluded, a "
     ++# "literal-only template counts its heaviest piece, type declarations and pure literals weigh 0, declared "
-    ++# ":! nominals count as constructors); split this body (gate bar: granular excess <= baseline)"
+    ++# ":! nominals count as constructors); split this body (check bar: granular excess <= baseline)"
 
 :~ located (path : string) (line : i32) (column : i32) : string = path ++# ":" ++# sm'::show line ++# ":" ++# sm'::show column
 
@@ -439,10 +451,12 @@
 
 :~ over_excess (source : string) : i32 = listm::fold finding_excess 0i32 (over_budget Iana source)
 
-:~ base_twin (spec : string) (shown : string) : string =
+:~ spec_halves (spec : string) : string * string =
     := bar : i32 = sm'::index_of "|" spec
-    := from = ? bar < 0i32 ?> "" |: sm'::substring 0i32 bar spec
-    := to = ? bar < 0i32 ?> "" |: sm'::substring (bar + 1i32) ((sm'::length spec : i32) - bar - 1i32) spec
+    ? bar < 0i32 ?> ("", "") |: (sm'::substring 0i32 bar spec, sm'::substring (bar + 1i32) ((sm'::length spec : i32) - bar - 1i32) spec)
+
+:~ base_twin (spec : string) (shown : string) : string =
+    := from, to = spec_halves spec
     := cut : i32 = sm'::length from
     ? from <> "" && sm'::starts_with from shown ?> to ++# sm'::substring cut ((sm'::length shown : i32) - cut) shown |: ""
 
@@ -455,10 +469,11 @@
     := found = erlang_term::apply "os" "getenv" [ erlang_term::charlist "SPIRAL_CELLS_GRANULAR_BASE"; erlang_term::charlist "" ]
     erlang_term::apply "unicode" "characters_to_binary" [ found ] |> erlang_term::cast
 
+:~ twin_excess (twin : string) : i32 = ? twin <> "" && erlang_file::regular_file twin ?> over_excess (erlang_file::file_text twin) |: 0i32
+
 :~ ratchet_check (shown : string) (source : string) : () =
     := twin = base_twin (granular_base_spec ()) shown
-    := before = ? twin <> "" && erlang_file::regular_file twin ?> over_excess (erlang_file::file_text twin) |: 0i32
-    := grew = ? twin = "" ?> "" |: grew_text shown before (over_excess source)
+    := grew = ? twin = "" ?> "" |: grew_text shown (twin_excess twin) (over_excess source)
     ? grew = "" ?> () |: failwith grew
 
 :~ report_line (shown : string) (f : any_finding) : string = "cell-budget " ++# finding_line shown f
@@ -485,8 +500,6 @@
 
 :~ over_text (shown : string) (source : string) : string =
     over_budget Iana source |> listm::map (report_line shown) |> sm'::concat_list "\n"
-
-:~ over_lines (path : string) : string = over_text (erlang_file::absolute_path path) (erlang_file::file_text path)
 
 ///> rust
 ///> gleam
@@ -586,10 +599,13 @@
 
 :~ dialect_dir () : string = erlang_file::joined_path (erlang_file::test_cache_directory ()) "cell_budget_dialect"
 
-:~ upstream_post () : string =
-    := nested = erlang_file::joined_path (dialect_dir ()) "sub"
+:~ upstream_files (nested : string) : () =
     written_in nested "post.spi" "inl tag = #trending\n"
     written_in (dialect_dir ()) "package.spiproj" "dialect: upstream\npackages: |core-\nmodules:\n    post\n"
+
+:~ upstream_post () : string =
+    := nested = erlang_file::joined_path (dialect_dir ()) "sub"
+    upstream_files nested
     erlang_file::joined_path nested "post.spi"
 
 ///> gleam

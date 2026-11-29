@@ -1,0 +1,193 @@
+///- --package .
+:# fsi_actor static =
+    :< testing
+
+:= (++) (left : string) (right : string) : string = left ^^ right
+
+:== fsi_setup = { launch : erlang_port::launch; opts : erlang_port::launch_opts; token : string }
+
+:== fsi_reply = erlang_process::subject fsi_submission::fsi_outcome
+
+:| fsi_message =
+    | FsiSubmit : string * string * option i32 * fsi_reply
+    | FsiData : string
+    | FsiExit : i32
+    | FsiDeadline : i32
+    | FsiOwnerDown : erlang_process::down
+    | FsiStop
+    | FsiOsPid : erlang_process::subject i32
+    | FsiAlive : erlang_process::subject bool
+
+:== fsi_session = erlang_process::subject fsi_message
+
+:== fsi_pending = { n : i32; label : string; reply : fsi_reply }
+
+:== fsi_state = { port : option erlang_port::port; os_pid : i32; reader_pid : erlang_process::pid; token : string; n : i32; buffer : string; pending : option fsi_pending; first : bool }
+
+:~ ^ reading (p : erlang_port::port) (to : fsi_session) : () =
+    ?= erlang_port::next_event p ?|
+    | erlang_port::Output text =>
+        erlang_process::send to (FsiData text)
+        reading p to
+    | erlang_port::Exited code => erlang_process::send to (FsiExit code)
+    | (erlang_port::Quiet) => reading p to
+
+:~ reader (setup : fsi_setup) (opened_to : erlang_process::subject erlang_port::opened) (to : fsi_session) : () =
+    := opened = erlang_port::open_launch setup::launch setup::opts
+    erlang_process::send opened_to opened
+    ?= opened ?|
+    | erlang_port::Opened p => reading p to
+    | erlang_port::OpenFailed _ => ()
+
+:~ end_marker (token : string) (n : i32) : string = "@@KINO-" ++ token ++ "-END-" ++ text::show_i32 n
+
+:~ replied (s : fsi_state) (outcome : fsi_submission::fsi_outcome) : fsi_state =
+    ?= s::pending ?|
+    | Some pd =>
+        erlang_process::send pd::reply outcome
+        { s ?| pending = None }
+    | None => s
+
+:~ ^ scanned (s : fsi_state) : fsi_state =
+    ?= s::pending ?|
+    | None => s
+    | Some pd =>
+        := marker = end_marker s::token pd::n
+        := at = text::find_from s::buffer marker 0i32
+        ? at < 0i32
+        ?> s
+        |:
+            := segment = text::take s::buffer at
+            := rest = fsi_text::after_marker (text::drop s::buffer (at + text::length marker))
+            scanned (replied { s ?| buffer = rest } (fsi_submission::outcome_of segment s::token pd::label))
+
+:~ cut_now (s : fsi_state) (text : string) : string =
+    ?= s::pending ?|
+    | Some pd => fsi_text::cut_output text pd::label
+    | None => fsi_text::lf text
+
+:~ closed (s : fsi_state) : fsi_state =
+    ?= s::port ?|
+    | Some p =>
+        erlang_port::close p |> ignore
+        runner_edges::kill_tree s::os_pid
+        erlang_process::kill s::reader_pid
+        { s ?| port = None }
+    | None => s
+
+:~ submitted (me : fsi_session) (s : fsi_state) (code : string) (label : string) (timeout : option i32) (reply : fsi_reply) : fsi_state =
+    ?= s::port ?|
+    | None =>
+        erlang_process::send reply (fsi_submission::FsiClosed "the F# session has ended")
+        s
+    | Some p =>
+        := n = s::n + 1i32
+        erlang_port::write p (fsi_submission::payload s::token n s::first label code) |> ignore
+        ?= timeout ?|
+        | Some ms => erlang_process::send_after me ms (FsiDeadline n) |> ignore
+        | None => ()
+        scanned { s ?| n = n; pending = Some { n = n; label = label; reply = reply }; first = !- }
+
+:~ step (me : fsi_session) (s : fsi_state) (m : fsi_message) : option fsi_state =
+    ?= m ?|
+    | FsiSubmit (code, label, timeout, reply) => Some (submitted me s code label timeout reply)
+    | FsiData text => Some (scanned { s ?| buffer = s::buffer ++ text })
+    | FsiExit status =>
+        := output = cut_now s (s::buffer ++ "\n(fsi exited " ++ text::show_i32 status ++ ")")
+        Some (replied { s ?| port = None; buffer = "" } (fsi_submission::FsiClosed output))
+    | FsiDeadline n =>
+        ?= s::pending ?|
+        | Some pd ?& pd::n = n =>
+            := output = cut_now s s::buffer
+            := c = closed s
+            Some (replied { c ?| buffer = "" } (fsi_submission::FsiTimedOut output))
+        | _ => Some s
+    | FsiOwnerDown _ =>
+        closed s |> ignore
+        None
+    | (FsiStop) =>
+        closed s |> ignore
+        None
+    | FsiOsPid reply =>
+        erlang_process::send reply s::os_pid
+        Some s
+    | FsiAlive reply =>
+        := up = ?= s::port ?| Some _ => !+ | None => !-
+        erlang_process::send reply up
+        Some s
+
+:~ ^ serving (me : fsi_session) (inbox : erlang_process::selector fsi_message) (s : fsi_state) : () =
+    ?= step me s (erlang_process::selector_receive_forever inbox) ?|
+    | Some next => serving me inbox next
+    | None => ()
+
+:~ own_session (setup : fsi_setup) (owner : erlang_process::pid) (ready : erlang_process::subject (option fsi_session)) : () =
+    := me : fsi_session = erlang_process::new_subject ()
+    := opened_to : erlang_process::subject erlang_port::opened = erlang_process::new_subject ()
+    := reader_pid = erlang_process::spawn_unlinked (\ () => reader setup opened_to me)
+    ?= erlang_process::receive_forever opened_to ?|
+    | erlang_port::OpenFailed _ => erlang_process::send ready None
+    | erlang_port::Opened p =>
+        erlang_process::monitor owner |> ignore
+        erlang_process::send ready (Some me)
+        := inbox = erlang_process::new_selector () |> erlang_process::select_subject me |> erlang_process::select_monitors (\ d => FsiOwnerDown d)
+        serving me inbox { port = Some p; os_pid = erlang_port::os_pid p; reader_pid = reader_pid; token = setup::token; n = 0i32; buffer = ""; pending = None; first = !+ }
+
+:~ start_session (setup : fsi_setup) : option fsi_session =
+    := owner = erlang_process::self ()
+    := ready : erlang_process::subject (option fsi_session) = erlang_process::new_subject ()
+    erlang_process::spawn_unlinked (\ () => own_session setup owner ready) |> ignore
+    erlang_process::receive_forever ready
+
+:~ answer_wait (timeout : option i32) : i32 = ?= timeout ?| Some ms => ms + 5000i32 | None => 3600000i32
+
+:~ submit (session : fsi_session) (code : string) (label : string) (timeout : option i32) : fsi_submission::fsi_outcome =
+    ?= erlang_process::call_within session (answer_wait timeout) (\ (reply : fsi_reply) => FsiSubmit (code, label, timeout, reply)) |> erlang_process::receipt_value ?|
+    | Some outcome => outcome
+    | None => fsi_submission::FsiClosed "the F# session did not answer"
+
+:~ stop (session : fsi_session) : () = erlang_process::send session FsiStop
+
+:~ os_pid (session : fsi_session) : i32 = erlang_process::call_forever session (\ (reply : erlang_process::subject i32) => FsiOsPid reply)
+
+:~ alive (session : fsi_session) : bool =
+    ?= erlang_process::call_within session 1000i32 (\ (reply : erlang_process::subject bool) => FsiAlive reply) |> erlang_process::receipt_value ?|
+    | Some up => up
+    | None => !-
+
+:~ fake_fsi () : string =
+    "F = fun Loop() -> case io:get_line(\"\") of eof -> halt(0); L -> case string:find(L, \"hang\") of nomatch -> ok; _ -> timer:sleep(5000) end, case string:find(L, \"boom\") of nomatch -> ok; _ -> io:put_chars(\"c.fsx(1,1): error FS0001: boom\\n\") end, case string:prefix(L, \"__cells_end \\\"\") of nomatch -> ok; R -> [Tok, Rest] = string:split(R, \"\\\" \"), [N | _] = string:split(Rest, \" \"), io:put_chars(\"@@KINO-\" ++ Tok ++ \"-END-\" ++ N ++ \"\\n\") end, Loop() end end, F()."
+
+:~ fake_fsi_windows () : string =
+    "$i = [Console]::In; $o = [Console]::Out; while ($null -ne ($l = $i.ReadLine())) { if ($l.Contains('hang')) { Start-Sleep -Seconds 5 }; if ($l.Contains('boom')) { $o.Write(\"c.fsx(1,1): error FS0001: boom`n\") }; if ($l.StartsWith('__cells_end \"')) { $r = $l.Substring(13); $k = $r.IndexOf('\" '); $o.Write('@@KINO-' + $r.Substring(0, $k) + '-END-' + ($r.Substring($k + 2) -split ' ')[0] + \"`n\") }; $o.Flush() }"
+
+:~ fake_launch () : erlang_port::launch =
+    ? toolchain::on_windows ()
+    ?> erlang_port::Executable (erlang_file::find_executable "pwsh", [ "-NoProfile"; "-NonInteractive"; "-Command"; fake_fsi_windows () ])
+    |: erlang_port::Executable (erlang_file::find_executable "erl", [ "-noshell"; "-eval"; fake_fsi () ])
+
+:~ fake_setup () : fsi_setup =
+    { launch = fake_launch (); opts = { env = []; cwd = None }; token = "tk" }
+
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
+:# a_session_answers_each_submission_and_reports_fsi_errors =
+    ?= start_session (fake_setup ()) ?|
+    | Some session =>
+        := first = submit session "prelude" "prelude" (Some 5000i32)
+        := ok = submit session "1 + 1" "a.fsx" (Some 5000i32)
+        := bad = submit session "boom" "b.fsx" (Some 5000i32)
+        stop session
+        (first, ok, bad) |> _assert_eq (fsi_submission::FsiOk ("", None), fsi_submission::FsiOk ("", None), fsi_submission::FsiFailed "c.fsx(1,1): error FS0001: boom")
+    | None => failwith "the fake fsi did not start"
+
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
+:# a_submission_past_its_deadline_times_out_and_ends_the_session =
+    ?= start_session (fake_setup ()) ?|
+    | Some session =>
+        := before = alive session
+        := slow = submit session "hang" "h.fsx" (Some 200i32)
+        := after = submit session "1" "x.fsx" (Some 1000i32)
+        := gone = alive session
+        stop session
+        (before, slow, after, gone) |> _assert_eq (!+, fsi_submission::FsiTimedOut "", fsi_submission::FsiClosed "the F# session has ended", !-)
+    | None => failwith "the fake fsi did not start"

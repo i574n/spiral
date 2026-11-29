@@ -385,6 +385,49 @@
 :~ packages_print (packages : term) (step_program : string) (program : string) (whole : bool) : term =
     list_term (listm::map (package_print packages program whole) (paths_of step_program))
 
+:~ ^ manifest_dir_from (dir : string) (depth : i32) : option string =
+    ?= manifest::manifest_path dir ?|
+    | Some _ => Some dir
+    | None =>
+        := up = erlang_file::dir_name dir
+        ? depth <= 0i32 || up = dir ?> None |: manifest_dir_from up (depth - 1i32)
+
+:~ project_text (dir : string) : string =
+    ?= manifest::manifest_path dir ?|
+    | Some path => ? manifest::ends_with path ".toml" ?> manifest::from_toml (read_or_empty path) |: read_or_empty path
+    | None => ""
+
+:~ links_units (project : string) : bool = memo::section_from project 0i32 "link:" >= 0i32
+
+:~ source_is_module (source : string) : bool =
+    := file = erlang_file::absolute_path source
+    ?= manifest_dir_from (erlang_file::dir_name file) 6i32 ?|
+    | Some dir =>
+        := project = project_text dir
+        not (links_units project) && listm::exists' (\ (m : modinfo) => erlang_file::absolute_path m::file = file) (modules_in dir project)
+    | None => !-
+
+:~ sibling_names (file : string) : string =
+    := spis = erlang_file::matching_paths (erlang_file::joined_path (erlang_file::dir_name file) "*.spi")
+    sm'::concat_list "\n" (listm::map (\ (p : string) => text::replace (erlang_file::base_name p) ".spi" "") spis)
+
+:~ per_test_eligible (source : string) : bool =
+    := file = erlang_file::absolute_path source
+    source_is_module file && not (directives::static_opens_sibling (erlang_file::file_text file) (sibling_names file))
+
+:~ eligibility_fixture () : bool * bool * bool * bool =
+    := dir = erlang_file::joined_path (erlang_file::test_cache_directory ()) "per_test_eligible"
+    erlang_file::remove_tree dir |> ignore
+    erlang_file::make_dir_all dir |> ignore
+    erlang_file::file_written (erlang_file::joined_path dir "package.spiproj") "packages:\n    |core-\nmodules:\n    guide\n" |> ignore
+    erlang_file::file_written (erlang_file::joined_path dir "guide.spi") ":= x = 1i32\n" |> ignore
+    erlang_file::file_written (erlang_file::joined_path dir "guide_cli.spi") ":= y = 2i32\n" |> ignore
+    := linker = erlang_file::joined_path dir "linker"
+    erlang_file::make_dir_all linker |> ignore
+    erlang_file::file_written (erlang_file::joined_path linker "package.spiproj") "packages:\n    |core-\nlink:\n    guide-\nmodules:\n    card\n" |> ignore
+    erlang_file::file_written (erlang_file::joined_path linker "card.spi") ":= z = 3i32\n" |> ignore
+    (per_test_eligible (erlang_file::joined_path dir "guide.spi"), per_test_eligible (erlang_file::joined_path dir "guide_cli.spi"), per_test_eligible (erlang_file::joined_path dir "absent.spi"), per_test_eligible (erlang_file::joined_path linker "card.spi"))
+
 :~ none_dir_program () : string = "///- --package /no/such/dir\n"
 
 :~ no_bounds () : term = erlang_term::apply "maps" "new" []
@@ -398,3 +441,7 @@
 ///> gleam
 :# a_missing_package_prints_missing_and_an_unknown_path_prints_nil =
     shown_prints () |> _assert_eq "[#(\"/no/such/dir\", Missing), #(\"/other\", Nil)]"
+
+///> gleam
+:# a_package_module_is_per_test_eligible_and_test_only_or_linking_files_are_not =
+    eligibility_fixture () |> _assert_eq (!+, !-, !-, !-)

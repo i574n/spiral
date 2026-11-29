@@ -1,0 +1,56 @@
+///- --package .
+:# packages_provenance static =
+    :< testing
+
+:< sm'_operators
+
+:== provenance = { subjects : list string; workflow : string; ref : string; commit : string }
+
+:| provenance_verdict =
+    | Attested
+    | WrongDigest : string
+    | WrongWorkflow : string
+    | Unreadable
+
+:~ path_field (keys : list string) (v : json_tree::json) : option json_tree::json =
+    listm::fold (\ (at : option json_tree::json) (k : string) => ?= at ?| Some x => json_tree::field k x | None => None) (Some v) keys
+
+:~ subject_digest (s : json_tree::json) : option string =
+    ?= path_field [ "digest"; "sha256" ] s ?|
+    | Some (json_tree::JStr h) => Some h
+    | _ => None
+
+:~ statement_of (text : string) : option provenance =
+    ?= json_tree::parse text ?|
+    | None => None
+    | Some st =>
+        := subjects = json_tree::field_array "subject" st |> listm::map subject_digest |> listm'::choose id
+        := workflow = ?= path_field [ "predicate"; "buildDefinition"; "externalParameters"; "workflow" ] st ?| Some w => w | None => json_tree::JNull
+        := deps = ?= path_field [ "predicate"; "buildDefinition" ] st ?| Some b => json_tree::field_array "resolvedDependencies" b | None => []
+        := commit = ?= deps ?| d :: _ => (?= path_field [ "digest"; "gitCommit" ] d ?| Some (json_tree::JStr c) => c | _ => "") | [] => ""
+        Some { subjects = subjects; workflow = json_tree::field_string "path" workflow; ref = json_tree::field_string "ref" workflow; commit = commit }
+
+:~ provenance_verdict_of (blob_digest : string) (declared_workflow : string) (statement_text : string) : provenance_verdict =
+    ?= statement_of statement_text ?|
+    | None => Unreadable
+    | Some p =>
+        ? not (listm'::contains blob_digest p::subjects) ?> WrongDigest (sm'::concat_list "," p::subjects)
+        |? p::workflow <> declared_workflow ?> WrongWorkflow p::workflow
+        |: Attested
+
+:~ fixture (digest : string) (workflow : string) : string =
+    "{\"_type\":\"https://in-toto.io/Statement/v1\",\"subject\":[{\"name\":\"pdf2md.tar\",\"digest\":{\"sha256\":\"" ++# digest
+    ++# "\"}}],\"predicateType\":\"https://slsa.dev/provenance/v1\",\"predicate\":{\"buildDefinition\":{\"externalParameters\":{\"workflow\":{\"path\":\""
+    ++# workflow ++# "\",\"ref\":\"refs/heads/main\"}},\"resolvedDependencies\":[{\"digest\":{\"gitCommit\":\"0ec501fb\"}}]}}}"
+
+///> rust
+:# a_statement_yields_its_subjects_workflow_and_commit =
+    ?= statement_of (fixture "abc123" ".github/workflows/publish.yml") ?|
+    | Some p => (p::subjects, p::workflow, p::ref, p::commit) |> _assert_eq ([ "abc123" ], ".github/workflows/publish.yml", "refs/heads/main", "0ec501fb")
+    | None => !- |> _assert_eq !+
+
+///> rust
+:# verify_accepts_the_attested_blob_and_refuses_another_digest_or_workflow =
+    := wf = ".github/workflows/publish.yml"
+    (provenance_verdict_of "abc123" wf (fixture "abc123" wf), provenance_verdict_of "fff000" wf (fixture "abc123" wf), provenance_verdict_of "abc123" wf (fixture "abc123" ".github/workflows/other.yml"), provenance_verdict_of "abc123" wf "not json")
+    |> _assert_eq (Attested, WrongDigest "abc123", WrongWorkflow ".github/workflows/other.yml", Unreadable)

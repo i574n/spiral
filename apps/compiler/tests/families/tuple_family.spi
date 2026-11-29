@@ -1,18 +1,23 @@
 ///- --package .
+:# tuple_family static =
+    :< testing
+
+:< sm'_operators
+
 := make_pair ~x ~y = x, y
 
 := sum_pair ~(x, y) = x +. y
 
 ///> c
 ///> zig
-test pair_returns_zero =
+:# pair_returns_zero =
     := program () : i32 =
         := ~x = 20i32
         := ~y = 22i32
         := pair = ~~ make_pair x y
         := result = ~~ sum_pair pair
         result -. 42i32
-    ? program () <> 0i32 ?> failwith "tuple_pair"
+    program () |> _assert_eq 0i32
 
 := classify ~x =
     x >= 3.5f32, x, 7i32
@@ -25,12 +30,12 @@ test pair_returns_zero =
 
 ///> c
 ///> zig
-test mixed_returns_zero =
+:# mixed_returns_zero =
     := program () : i32 =
         := ~x = 4.0f32
         := state = ~~ classify x
         ~~ classified_score state
-    ? program () <> 0i32 ?> failwith "tuple_mixed"
+    program () |> _assert_eq 0i32
 
 := make_nested ~x =
     (x, x +. 1i32), (x +. 2i32, x +. 3i32)
@@ -42,9 +47,9 @@ test mixed_returns_zero =
 
 ///> c
 ///> zig
-test nested_returns_zero =
+:# nested_returns_zero =
     := program () : i32 =
         := ~x = 1i32
         := state = ~~ make_nested x
         ~~ nested_score state
-    ? program () <> 0i32 ?> failwith "nested_tuple"
+    program () |> _assert_eq 0i32

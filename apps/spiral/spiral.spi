@@ -259,7 +259,7 @@
     := extension = "rs"
     := code = rs_path |> file_system.read_all_text
 
-    := hash = #?{ extension code runtime } |> crypto.hash_text
+    := hash = #?{ extension code runtime } |> crypto.hash_text |> sm'.slice 0i32 15i32
 
     := workspace_name = "spiral"
     := contract = runtime <> None
@@ -733,7 +733,7 @@
     := new_code_path = gleam_path
     := new_code = new_code_path |> file_system.read_all_text
 
-    := hash = #?{ extension new_code } |> crypto.hash_text
+    := hash = #?{ extension new_code } |> crypto.hash_text |> sm'.slice 0i32 15i32
 
     := workspace_root_external = file_system.get_workspace_root_external ()
     := workspace_root =
@@ -1051,7 +1051,7 @@
     := new_code_path = lua_path
     := new_code = new_code_path |> file_system.read_all_text
 
-    := hash = #?{ extension new_code } |> crypto.hash_text
+    := hash = #?{ extension new_code } |> crypto.hash_text |> sm'.slice 0i32 15i32
 
     := workspace_root_external = file_system.get_workspace_root_external ()
     := workspace_root =

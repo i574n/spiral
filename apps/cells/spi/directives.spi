@@ -100,24 +100,32 @@
 :~ flags_line (s : scan_state) (line : string) : outcome flags =
     merged (tokens_from (text::drop line (text::length "///- ")) 0i32 []) s::flags
 
+:~ dash_line (s : scan_state) (line : string) : outcome scan_state =
+    ? s::seen ?> Ready s
+    |:
+        ?= flags_line s line ?|
+        | Ready f => Ready { s ?| flags = f; seen = !+ }
+        | Refused e => Refused e
+
+:~ backend_step (s : scan_state) (line : string) : outcome scan_state =
+    ?= backend_of (text::drop line (text::length "///> ")) ?|
+    | Ready _ => Ready s
+    | Refused e => Refused e
+
+:~ scan_line_step (s : scan_state) (line : string) : outcome scan_state =
+    ? text::starts_with line "////" ?> Ready s
+    |? text::starts_with line "///- " ?> dash_line s line
+    |? text::starts_with line "///> " ?> backend_step s line
+    |? text::starts_with line "///" ?> Refused (UnknownDirective line)
+    |: Ready (kept_line s line)
+
 :~ ^ scanned (src : string) (i : i32) (s : scan_state) : outcome prepared =
     ?= text::next_line src i ?|
     | LineDone => finished s
     | LineGot (line, next) =>
-        ? text::starts_with line "////" ?> scanned src next s
-        |? text::starts_with line "///- " ?>
-            ? s::seen
-            ?> scanned src next s
-            |:
-                ?= flags_line s line ?|
-                | Ready f => scanned src next { s ?| flags = f; seen = !+ }
-                | Refused e => Refused e
-        |? text::starts_with line "///> " ?>
-            ?= backend_of (text::drop line (text::length "///> ")) ?|
-            | Ready _ => scanned src next s
-            | Refused e => Refused e
-        |? text::starts_with line "///" ?> Refused (UnknownDirective line)
-        |: scanned src next (kept_line s line)
+        ?= scan_line_step s line ?|
+        | Ready s2 => scanned src next s2
+        | Refused e => Refused e
 
 :~ flag_text (b : bool) : string = ? b ?> "1" |: "0"
 
@@ -186,30 +194,45 @@
     |? nl < 0i32 ?> text::drop lines at
     |: text::slice_len lines at (nl - at)
 
-:~ ^ canon_walk (s : string) (collect : bool) (resolved : string) (i : i32) (flags : bool) (first : bool) (after : bool) (k : i32) (acc : string) : string =
-    := n = text::length s
-    ? i >= n ?> acc
-    |? flags ?>
-        := j = flag_start s i
-        ? j >= n ?> acc
-        |? text::byte_at s j = 10i32 ?> canon_walk s collect resolved (j + 1i32) !- !+ !- k (? collect ?> acc |: acc ++ "\n")
-        |:
-            := e = flag_end s j
-            := token = text::slice_len s j (e - j)
-            := out = ? after ?> nth_line resolved k 0i32 |: token
-            := next = ? collect ?> (? after ?> acc ++ token ++ "\n" |: acc) |: acc ++ (? first ?> "" |: " ") ++ out
-            canon_walk s collect resolved e !+ !- (? after ?> !- |: token = "--package") (? after ?> k + 1i32 |: k) next
-    |:
-        := a = lead_end s i
-        := nl = text::find_from s "\n" i
-        := stop = ? nl < 0i32 ?> n |: nl + 1i32
-        ? a < stop && text::starts_at s a "///- "
-        ?> canon_walk s collect resolved (a + 5i32) !+ !+ !- k (? collect ?> acc |: acc ++ text::slice_len s i (a - i) ++ "///- ")
-        |: canon_walk s collect resolved stop !- !+ !- k (? collect ?> acc |: acc ++ text::slice_len s i (stop - i))
+:== canon_state = { collect : bool; resolved : string; flags : bool; first : bool; after : bool; k : i32 }
 
-:~ canon_package_paths (source : string) : string = canon_walk source !+ "" 0i32 !- !+ !- 0i32 ""
+:~ canon_start (collect : bool) (resolved : string) : canon_state = { collect = collect; resolved = resolved; flags = !-; first = !+; after = !-; k = 0i32 }
 
-:~ canon_package_flags (source : string) (resolved : string) : string = canon_walk source !- resolved 0i32 !- !+ !- 0i32 ""
+:~ line_reset (w : canon_state) (flags : bool) : canon_state = { w ?| flags = flags; first = !+; after = !- }
+
+:~ after_token (w : canon_state) (token : string) : canon_state =
+    { w ?| flags = !+; first = !-; after = (? w::after ?> !- |: token = "--package"); k = (? w::after ?> w::k + 1i32 |: w::k) }
+
+:~ kept_text (w : canon_state) (acc : string) (piece : string) : string = ? w::collect ?> acc |: acc ++ piece
+
+:~ token_out (w : canon_state) (token : string) (acc : string) : string =
+    := out = ? w::after ?> nth_line w::resolved w::k 0i32 |: token
+    ? w::collect ?> (? w::after ?> acc ++ token ++ "\n" |: acc) |: acc ++ (? w::first ?> "" |: " ") ++ out
+
+:~ ^ canon_walk (s : string) (w : canon_state) (i : i32) (acc : string) : string =
+    ? i >= text::length s ?> acc |? w::flags ?> flag_step s w i acc |: line_step s w i acc
+
+:& :~ flag_step (s : string) (w : canon_state) (i : i32) (acc : string) : string =
+    := j = flag_start s i
+    := e = flag_end s j
+    := token = text::slice_len s j (e - j)
+    ? j >= text::length s
+    ?> acc
+    |? text::byte_at s j = 10i32
+    ?> canon_walk s (line_reset w !-) (j + 1i32) (kept_text w acc "\n")
+    |: canon_walk s (after_token w token) e (token_out w token acc)
+
+:& :~ line_step (s : string) (w : canon_state) (i : i32) (acc : string) : string =
+    := a = lead_end s i
+    := nl = text::find_from s "\n" i
+    := stop = ? nl < 0i32 ?> text::length s |: nl + 1i32
+    ? a < stop && text::starts_at s a "///- "
+    ?> canon_walk s (line_reset w !+) (a + 5i32) (kept_text w acc (text::slice_len s i (a - i) ++ "///- "))
+    |: canon_walk s (line_reset w !-) stop (kept_text w acc (text::slice_len s i (stop - i)))
+
+:~ canon_package_paths (source : string) : string = canon_walk source (canon_start !+ "") 0i32 ""
+
+:~ canon_package_flags (source : string) (resolved : string) : string = canon_walk source (canon_start !- resolved) 0i32 ""
 
 ///> gleam
 :# a_static_block_opening_a_sibling_falls_back_from_the_per_test_compile =

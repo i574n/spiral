@@ -58,6 +58,13 @@
         | Pascal => \ () => pascal_code_point_at s i
         | _ => \ () => no_arm "code_point_at"
 
+///> rust
+///> pascal
+:# code_points_step_through_utf8 =
+    := s = "aé€"
+    ? code_point_at s 0i32 <> 97u32 || code_point_at s 1i32 <> 233u32 || code_point_at s 3i32 <> 8364u32
+    ?> failwith "code points a, e acute, euro"
+
 := xml_rust_point_width (s : string) (i : i32) : i32 =
     rust_first_char s i
     |> optionm'::map \ c => convert::convert (rust_char_width c)
@@ -75,7 +82,19 @@
         | Pascal => \ () => xml_pascal_byte_width s i
         | _ => \ () => no_arm "code_point_width"
 
+///> rust
+///> pascal
+:# code_point_widths_follow_utf8 =
+    := s = "aé€"
+    ? code_point_width s 0i32 <> 1i32 || code_point_width s 1i32 <> 2i32 || code_point_width s 3i32 <> 3i32
+    ?> failwith "UTF-8 widths 1, 2, 3"
+
 := code_point_count (s : string) : i32 = unicode::code_point_count s
+
+///> rust
+///> pascal
+:# code_points_count_utf8_scalars =
+    ? code_point_count "aé€" <> 3i32 ?> failwith "three code points"
 
 := code_point_string (c : u32) : string = unicode::char_of (conv c)
 
@@ -137,6 +156,11 @@
 
 := text_order (a : string) (b : string) : i32 = text_order_from a b 0i32
 
+///> rust
+:# text_order_follows_code_points =
+    (text_order "abc" "abd", text_order "b" "ab", text_order "same" "same", text_order "" "a", text_order "é" "z")
+    |> testing::_assert_eq (-1i32, 1i32, 0i32, -1i32, 1i32)
+
 := xml_is_digit (c : string) : bool = sm'::length c = 1i32 && sm'::index_of c "0123456789" >= 0i32
 
 :~ ^ xml_decimal_from (s : string) (i : i32) (point : bool) (digits : i32) : bool =
@@ -179,6 +203,11 @@
     |? a_negative
     ?> xml_magnitude_order b a
     |: xml_magnitude_order a b
+
+///> rust
+:# decimal_order_keeps_signs_and_padding_zeros =
+    ? decimal_order "+007.50" "7.5" <> 0i32 ?> failwith "signs and padding zeros keep the value"
+    ? decimal_order "-0" "0" <> 0i32 ?> failwith "negative zero is zero"
 
 := xml_bound_comparable (s : string) (bound : string) : bool = is_decimal_text bound = !- || is_decimal_text s
 
@@ -325,6 +354,13 @@
     ?> Some (find_from ">" s pos + 1i32)
     |: None
 
+:= xml_cdata_at (s : string) (pos : i32) : bool =
+    pos + 2i32 < sm'::length s && at s (pos + 1i32) = "!" && at s (pos + 2i32) = "["
+
+:= xml_cdata_close (s : string) (pos : i32) : i32 =
+    := stop = find_from "]]>" s (pos + 9i32)
+    ? stop < 0i32 ?> sm'::length s |: stop
+
 :~ ^ read_nodes (s : string) (pos : i32) (acc : list xml_node) : list xml_node * i32 =
     ? pos >= sm'::length s
     ?> listm::rev acc, pos
@@ -335,6 +371,9 @@
     |: xml_read_markup s pos acc
 
 :& :~ xml_read_markup (s : string) (pos : i32) (acc : list xml_node) : list xml_node * i32 =
+    ? xml_cdata_at s pos ?> xml_read_cdata s pos acc |: xml_read_skipped s pos acc
+
+:& :~ xml_read_skipped (s : string) (pos : i32) (acc : list xml_node) : list xml_node * i32 =
     ?= xml_skip_to s pos ?|
     | Some next => read_nodes s next acc
     | None => xml_read_element s pos acc
@@ -342,6 +381,11 @@
 :& :~ xml_read_text (s : string) (pos : i32) (acc : list xml_node) : list xml_node * i32 =
     := stop = xml_text_stop s pos
     read_nodes s stop (xml_text_node s pos stop acc)
+
+:& :~ xml_read_cdata (s : string) (pos : i32) (acc : list xml_node) : list xml_node * i32 =
+    := close = xml_cdata_close s pos
+    := text = sm'::substring (pos + 9i32) (close - pos - 9i32) s
+    read_nodes s (close + 3i32) (? text = "" ?> acc |: XmlText text :: acc)
 
 :& :~ xml_read_element (s : string) (pos : i32) (acc : list xml_node) : list xml_node * i32 =
     := name_stop = name_end s (pos + 1i32)
@@ -452,16 +496,6 @@
 :# bound_facets_order_decimals_by_value_and_other_text_lexically =
     bound_cases ()
     |> listm::iter (\ (facet, bound, value, holds, why) => ? facet_holds facet bound value <> holds ?> failwith why)
-
-///> rust
-:# decimal_order_keeps_signs_and_padding_zeros =
-    ? decimal_order "+007.50" "7.5" <> 0i32 ?> failwith "signs and padding zeros keep the value"
-    ? decimal_order "-0" "0" <> 0i32 ?> failwith "negative zero is zero"
-
-///> rust
-:# text_order_follows_code_points =
-    (text_order "abc" "abd", text_order "b" "ab", text_order "same" "same", text_order "" "a", text_order "é" "z")
-    |> testing::_assert_eq (-1i32, 1i32, 0i32, -1i32, 1i32)
 
 := elements_doc () : string = "<?xml version=\"1.0\"?><!-- c --><a x=\"1\" y='two'><b/><c>hi &amp; bye</c></a>"
 
@@ -616,6 +650,14 @@
     | Some value ?& sm'::trim value <> fixed =>
         failwith ("attribute " ++# key ++# " is fixed to " ++# fixed ++# " but reads " ++# value)
     | _ => attributes
+
+///> rust
+:# a_present_fixed_attribute_reads =
+    (listm::length (checked_fixed "Version" "4.0" [ ("Version", "4.0") ]) : i32) |> testing::_assert_eq 1i32
+
+///> rust
+:# an_absent_fixed_attribute_stays_absent =
+    (listm::length (checked_fixed "Version" "4.0" []) : i32) |> testing::_assert_eq 0i32
 
 := required_value \* t. (what : string) (value : option t) : t =
     ?= value ?|
@@ -774,6 +816,18 @@
     := original = xml_root_of "<a x=\"1\" xmlns=\"n\"><b>t &amp; u</b><c/>  </a>"
     ? same_node original (xml_root_of (write_node original)) = !- ?> failwith "write then read keeps the tree"
 
+///> rust
+:# unclaimed_children_keep_only_unknown_elements =
+    unclaimed_children [ "a"; "b" ] (root_children "<r><a/><modal><x/></modal><b/></r>")
+    |> listm::map element_name
+    |> testing::_assert_eq [ "modal" ]
+
+///> rust
+:# claimed_children_keep_the_named_elements_in_order =
+    claimed_children [ "a"; "b" ] (root_children "<r><b/><x/><a/><b/></r>")
+    |> listm::map element_name
+    |> testing::_assert_eq [ "b"; "a"; "b" ]
+
 :~ ^ with_namespace (target : string) (uri : string) (node : xml_node) : xml_node =
     ?= node ?|
     | XmlElement (name, attributes, children) => xml_namespaced_element target uri name attributes children
@@ -793,12 +847,6 @@
     | [] => []
 
 ///> rust
-:# unclaimed_children_keep_only_unknown_elements =
-    unclaimed_children [ "a"; "b" ] (root_children "<r><a/><modal><x/></modal><b/></r>")
-    |> listm::map element_name
-    |> testing::_assert_eq [ "modal" ]
-
-///> rust
 :# a_default_namespace_drops_the_element_prefix =
     := node = with_namespace "Signature" "urn:dsig" (XmlElement ("ds:Signature", [], []))
     (element_name node, element_attributes node) |> testing::_assert_eq ("Signature", [ ("xmlns", "urn:dsig") ])
@@ -807,12 +855,6 @@
 :# a_prefixed_target_matches_the_same_local_element =
     := children = root_children "<r xmlns:cbc=\"urn:cbc\"><cbc:ID>1</cbc:ID></r>"
     (has_child "cbc:ID" children, has_child "ID" children) |> testing::_assert_eq (!+, !+)
-
-///> rust
-:# claimed_children_keep_the_named_elements_in_order =
-    claimed_children [ "a"; "b" ] (root_children "<r><b/><x/><a/><b/></r>")
-    |> listm::map element_name
-    |> testing::_assert_eq [ "b"; "a"; "b" ]
 
 :~ ^ elements_of (nodes : list xml_node) (acc : list xml_node) : list xml_node =
     ?= nodes ?|
@@ -975,14 +1017,6 @@
     expect_cases replaced_space (replace_cases ())
     expect_cases collapsed_space (collapse_cases ())
 
-///> rust
-:# a_present_fixed_attribute_reads =
-    (listm::length (checked_fixed "Version" "4.0" [ ("Version", "4.0") ]) : i32) |> testing::_assert_eq 1i32
-
-///> rust
-:# an_absent_fixed_attribute_stays_absent =
-    (listm::length (checked_fixed "Version" "4.0" []) : i32) |> testing::_assert_eq 0i32
-
 := delimiter_char () : string = code_point_string 127u32
 
 := decoded_reference_cases () : list (string * string * string) =
@@ -1016,25 +1050,6 @@
 :# text_decodes_references =
     text_in (element_children (referenced_root ())) |> testing::_assert_eq "x>y"
 
-///> rust
-///> pascal
-:# code_points_count_utf8_scalars =
-    ? code_point_count "aé€" <> 3i32 ?> failwith "three code points"
-
-///> rust
-///> pascal
-:# code_point_widths_follow_utf8 =
-    := s = "aé€"
-    ? code_point_width s 0i32 <> 1i32 || code_point_width s 1i32 <> 2i32 || code_point_width s 3i32 <> 3i32
-    ?> failwith "UTF-8 widths 1, 2, 3"
-
-///> rust
-///> pascal
-:# code_points_step_through_utf8 =
-    := s = "aé€"
-    ? code_point_at s 0i32 <> 97u32 || code_point_at s 1i32 <> 233u32 || code_point_at s 3i32 <> 8364u32
-    ?> failwith "code points a, e acute, euro"
-
 := group_doc () : string = "<S><D>d</D><W>w1</W><L>l1</L><W>w2</W><L>l2</L><L>l3</L><A>a</A></S>"
 
 := group_sizes () : list i32 =
@@ -1043,3 +1058,25 @@
 ///> rust
 :# group_runs_split_repeated_groups_in_document_order =
     group_sizes () |> testing::_assert_eq [ 2i32; 2i32; 1i32 ]
+
+:= cdata_children (doc : string) : list xml_node =
+    ?= single_root (read_xml doc) ?|
+    | Some { name attributes children } => children
+    | None => failwith "one root element"
+
+///> rust
+:# cdata_is_read_as_its_literal_text =
+    ?= cdata_children "<q> <![CDATA[x?p=1|2&a=<b>]]> </q>" ?|
+    | only :: [] => ? node_text only <> "x?p=1|2&a=<b>" ?> failwith "CDATA text is verbatim"
+    | _ => failwith "one text child"
+
+:= cdata_round_trip (node : xml_node) : bool =
+    ?= read_xml (write_node node) ?|
+    | again :: [] => same_node node again
+    | _ => !-
+
+///> rust
+:# cdata_text_writes_back_escaped_and_reads_the_same =
+    ?= read_xml "<q><![CDATA[a<b&c]]></q>" ?|
+    | node :: [] => ? cdata_round_trip node = !- ?> failwith "the escaped write reads back the same"
+    | _ => failwith "one q element"

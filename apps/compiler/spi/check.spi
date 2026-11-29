@@ -1,0 +1,153 @@
+///- --package .
+:< sm'_operators
+
+:# check static =
+    :< testing
+
+:| literal_kind = PlainString | Macro | RawString | Character
+
+:| construct =
+    | LiteralTooWide : literal_kind * i32
+    | CommentTail
+    | OpaqueText
+    | DefinitionHead
+    | Binding
+    | Pipeline
+    | MatchArm
+    | IfThenElse
+    | Record
+    | UnionCase
+    | TypeDefinition
+    | Application
+
+:== placed = { token : tokens::spiral_token; inside_macro : bool; from : i32; near_to : i32 }
+
+:~ construct_name (c : construct) : string =
+    ?= c ?|
+    | LiteralTooWide (PlainString, _) => "literal-string"
+    | LiteralTooWide (Macro, _) => "literal-macro"
+    | LiteralTooWide (RawString, _) => "literal-raw"
+    | LiteralTooWide (Character, _) => "literal-char"
+    | CommentTail => "comment"
+    | OpaqueText => "opaque"
+    | DefinitionHead => "head"
+    | Binding => "binding"
+    | Pipeline => "pipeline"
+    | MatchArm => "arm"
+    | IfThenElse => "if"
+    | Record => "record"
+    | UnionCase => "union-case"
+    | TypeDefinition => "type"
+    | Application => "application"
+
+:~ units (s : string) : i32 = listm::fold (\ (n : i32) (c : i32) => n + (? c >= 65536 ?> 2 |: 1)) 0 (unicode::code_points s)
+
+:~ gap_units (g : lexed::gap) : i32 =
+    ?= g ?|
+    | lexed::Whitespace n => n
+    | lexed::Embedded s => units s
+
+:~ ^ place_from (xs : list lexed::lexeme) (at : i32) (acc : list placed) : list placed =
+    ?= xs ?|
+    | [] => listm::rev acc
+    | x :: rest =>
+        := from = at + gap_units x::before
+        := near_to = from + units x::text
+        place_from rest near_to ({ token = x::token; inside_macro = x::inside_macro; from = from; near_to = near_to } :: acc)
+
+:~ ^ wide_literal (room : i32) (xs : list placed) (opened : option (literal_kind * i32)) : option (literal_kind * i32) =
+    ?= xs ?|
+    | [] => None
+    | x :: rest =>
+        ?= x::token, opened ?|
+        | tokens::TokMacroOpen, None => wide_literal room rest (Some (Macro, x::from))
+        | tokens::TokStringOpen, None => wide_literal room rest (Some (PlainString, x::from))
+        | tokens::TokMacroClose, Some (Macro, from) => ? x::near_to - from > room ?> Some (Macro, x::near_to - from) |: wide_literal room rest None
+        | tokens::TokStringClose, Some (PlainString, from) => ? x::near_to - from > room ?> Some (PlainString, x::near_to - from) |: wide_literal room rest None
+        | tokens::TokValue (tokens::LitString _), None => ? x::near_to - x::from > room ?> Some (RawString, x::near_to - x::from) |: wide_literal room rest None
+        | tokens::TokValue (tokens::LitChar _), None => ? x::near_to - x::from > room ?> Some (Character, x::near_to - x::from) |: wide_literal room rest None
+        | _ => wide_literal room rest opened
+
+:~ ^ top_level (xs : list placed) (depth : i32) (names : list (string * i32)) (has_if : bool) : list (string * i32) * bool =
+    ?= xs ?|
+    | [] => listm::rev names, has_if
+    | x :: rest ?& x::inside_macro => top_level rest depth names has_if
+    | x :: rest =>
+        ?= x::token ?|
+        | tokens::TokParenthesis (_, tokens::Open) => top_level rest (depth + 1) names has_if
+        | tokens::TokParenthesis (_, tokens::Close) => top_level rest (depth - 1) names has_if
+        | tokens::TokOperator (name, _) ?& depth = 0 => top_level rest depth ((name, x::near_to) :: names) has_if
+        | tokens::TokKeyword (tokens::SpecIf) ?& depth = 0 => top_level rest depth names !+
+        | _ => top_level rest depth names has_if
+
+:~ has (name : string) (names : list (string * i32)) : bool = listm::fold (\ (found : bool) ((n, _) : string * i32) => found || n = name) !- names
+
+:~ ^ first_named (name : string) (names : list (string * i32)) : option i32 =
+    ?= names ?|
+    | [] => None
+    | (n, at) :: rest => ? n = name ?> Some at |: first_named name rest
+
+:~ is_curly_open (t : tokens::spiral_token) : bool =
+    ?= t ?|
+    | tokens::TokParenthesis (tokens::Curly, tokens::Open) => !+
+    | _ => !-
+
+:~ binding_or_head (names : list (string * i32)) (code_end : i32) : construct =
+    ?= first_named "=" names ?|
+    | Some at ?& at < code_end && at <= 120 => Binding
+    | _ => DefinitionHead
+
+:~ by_first (first : tokens::spiral_token) (names : list (string * i32)) (has_if : bool) (code_end : i32) : construct =
+    ?= first ?|
+    | tokens::TokKeyword (tokens::SpecInl) | tokens::TokKeyword (tokens::SpecLet) | tokens::TokKeyword (tokens::SpecAnd) => binding_or_head names code_end
+    | tokens::TokKeyword (tokens::SpecType) | tokens::TokKeyword (tokens::SpecNominal) | tokens::TokKeyword (tokens::SpecUnion) | tokens::TokKeyword (tokens::SpecPrototype) | tokens::TokKeyword (tokens::SpecInstance) => TypeDefinition
+    | tokens::TokOperator ("|", _) => ? has "=>" names ?> MatchArm |: UnionCase
+    | tokens::TokKeyword (tokens::SpecIf) | tokens::TokKeyword (tokens::SpecElif) | tokens::TokKeyword (tokens::SpecThen) | tokens::TokKeyword (tokens::SpecElse) => IfThenElse
+    | t =>
+        ? has_if ?> IfThenElse
+        |? has "|>" names || has "||>" names || has "|||>" names ?> Pipeline
+        |? is_curly_open t ?> Record
+        |: Application
+
+:~ ^ last_near (xs : list placed) (acc : i32) : i32 =
+    ?= xs ?|
+    | [] => acc
+    | x :: rest => last_near rest x::near_to
+
+:~ classify (indent : i32) (xs : list placed) : construct =
+    := room = 120 - indent - 4
+    := code_end = last_near xs 0
+    ?= wide_literal room xs None ?|
+    | Some (kind, width) => LiteralTooWide (kind, width)
+    | None ?& code_end <= 120 => CommentTail
+    | None =>
+        := names, has_if = top_level xs 0 [] !-
+        ?= xs ?|
+        | x :: _ => by_first x::token names has_if code_end
+        | [] => Application
+
+:~ construct_of (l : lexed::line) : construct =
+    ?= l::shape ?|
+    | lexed::Code (indent, items, _) => classify indent (place_from items 0 [])
+    | lexed::Remark _ => CommentTail
+    | _ => OpaqueText
+
+:~ overflow (t : width::tables) (l : lexed::line) : option (i32 * string) =
+    := w = width::display_width_with t (lexed::render l)
+    ? w <= 120 ?> None |: Some (w, construct_name (construct_of l))
+
+:~ first_line (text : string) : lexed::line =
+    ?= lexed::lex_text text ?|
+    | l :: _ => l
+    | [] => { number = 0; shape = lexed::Blank }
+
+:~ overflow_text (text : string) : string =
+    ?= overflow (width::load_tables ()) (first_line text) ?|
+    | Some (w, name) => sm'::format w ++# ":" ++# name
+    | None => "-"
+
+///> rust
+:# a_long_call_and_a_long_remark_classify_like_the_reference =
+    [ overflow_text ("f " ++# sm'::replicate 130 "a"); overflow_text ("// " ++# sm'::replicate 130 "x"); overflow_text "inl x = 1" ]
+    |> sm'::concat_list ","
+    |> _assert_eq "132:application,133:comment,-"

@@ -1,0 +1,744 @@
+///- --package .
+:# model_wire static =
+    :< testing
+
+:== trm = erlang_term::term
+
+:| wire_read t =
+    | Read : t
+    | Unmodeled : string
+
+:~ nil () : trm = erlang_term::atom "nil"
+
+:~ is_list (t : trm) : bool = erlang_term::apply "erlang" "is_list" [ t ] |> erlang_term::cast
+
+:~ field (key : string) (m : trm) : trm = ? erlang_term::is_map m ?> erlang_term::field_or key m (nil ()) |: nil ()
+
+:~ text_field (key : string) (m : trm) : string = ? erlang_term::is_binary (field key m) ?> erlang_term::binary_text (field key m) |: ""
+
+:~ list_field (key : string) (m : trm) : list trm = ? is_list (field key m) ?> erlang_term::items_of (field key m) |: []
+
+:~ opt_text (t : trm) : option string = ? erlang_term::is_binary t ?> Some (erlang_term::binary_text t) |: None
+
+:~ opt_int (t : trm) : option i32 = ? erlang_term::is_atom "nil" t ?> None |: Some (erlang_term::cast t)
+
+:~ text_or_nil (o : option string) : trm = ?= o ?| Some s => erlang_term::of s | None => nil ()
+
+:~ int_or_nil (o : option i32) : trm = ?= o ?| Some n => erlang_term::of n | None => nil ()
+
+:~ atom_text (t : trm) : string = erlang_term::binary_text (erlang_term::apply "erlang" "atom_to_binary" [ t ])
+
+:~ first_word (raw : string) : string =
+    ?= erlang_term::items_of (erlang_term::apply "string" "split" [ erlang_term::of raw; erlang_term::of " " ]) ?|
+    | w :: _ => erlang_term::binary_text w
+    | [] => raw
+
+:~ backend_aliases () : list (cells_model::backend * string) =
+    listm::append (cells_model::backend_names ()) [ (cells_model::Fsharp, "fs"); (cells_model::Typescript, "ts"); (cells_model::Python, "py"); (cells_model::Pascal, "delphi") ]
+
+:~ backend_row (word : string) (acc : option cells_model::backend) (row : cells_model::backend * string) : option cells_model::backend =
+    ?= acc ?|
+    | Some _ => acc
+    | None => ?= row ?| (b, name) => ? name = word ?> Some b |: None
+
+:~ backend_of (raw : string) : option cells_model::backend = listm::fold (backend_row (first_word raw)) None (backend_aliases ())
+
+:~ phase_row (key : string) (acc : option cells_model::phase) (row : cells_model::phase * string) : option cells_model::phase =
+    ?= acc ?|
+    | Some _ => acc
+    | None => ?= row ?| (p, name) => ? name = key ?> Some p |: None
+
+:~ phase_named (key : string) : option cells_model::phase = listm::fold (phase_row key) None (cells_model::phase_keys ())
+
+:~ key_row (p : cells_model::phase) (acc : string) (row : cells_model::phase * string) : string = ?= row ?| (q, name) => ? q = p ?> name |: acc
+
+:~ phase_key (p : cells_model::phase) : string = listm::fold (key_row p) "" (cells_model::phase_keys ())
+
+:~ phase_items (t : trm) : list trm = ? erlang_term::is_map (field "phases" t) ?> erlang_term::map_items (field "phases" t) |: []
+
+:~ item_key (e : trm) : string = atom_text (erlang_term::element_at 1i32 e)
+
+:~ phase_step (acc : list cells_model::phase_time) (e : trm) : list cells_model::phase_time =
+    ?= phase_named (item_key e) ?|
+    | Some p => listm::append acc [ { phase = p; ms = erlang_term::cast (erlang_term::element_at 2i32 e) } ]
+    | None => acc
+
+:~ phases_read (t : trm) : list cells_model::phase_time = listm::fold phase_step [] (phase_items t)
+
+:~ phase_gap (acc : list string) (e : trm) : list string =
+    ?= phase_named (item_key e) ?|
+    | Some _ => acc
+    | None => listm::append acc [ "phase " ^^ item_key e ]
+
+:~ phase_problems (t : trm) : list string = listm::fold phase_gap [] (phase_items t)
+
+:~ phase_pair (p : cells_model::phase_time) : trm = erlang_term::pair (phase_key p::phase) (erlang_term::of p::ms)
+
+:~ phases_term (ps : list cells_model::phase_time) : trm = erlang_term::map_of (listm::map phase_pair ps)
+
+:~ unavailable_step (acc : list cells_model::unavailable_target) (u : trm) : list cells_model::unavailable_target =
+    := raw = erlang_term::binary_text u
+    ?= backend_of raw ?|
+    | Some b => listm::append acc [ { backend = b; raw = raw } ]
+    | None => acc
+
+:~ unavailable_read (t : trm) : list cells_model::unavailable_target = listm::fold unavailable_step [] (list_field "unavailable" t)
+
+:~ unavailable_gap (acc : list string) (u : trm) : list string =
+    := raw = erlang_term::binary_text u
+    ?= backend_of raw ?|
+    | Some _ => acc
+    | None => listm::append acc [ "unavailable " ^^ raw ]
+
+:~ unavailable_problems (t : trm) : list string = listm::fold unavailable_gap [] (list_field "unavailable" t)
+
+:~ unavailable_raw (u : cells_model::unavailable_target) : trm = erlang_term::of u::raw
+
+:~ display_read (d : trm) : cells_model::display = cells_model::display_of (text_field "mime" d) (text_field "data" d)
+
+:~ display_term (d : cells_model::display) : trm =
+    ?= cells_model::display_mime d ?|
+    | (mime, data) => erlang_term::map_of [ erlang_term::pair "mime" (erlang_term::of mime); erlang_term::pair "data" (erlang_term::of data) ]
+
+:~ html_text (h : string) : trm = erlang_term::of h
+
+:~ text_of (t : trm) : cells_model::run_text = { stdout = text_field "stdout" t; source = text_field "source" t; log = text_field "log" t }
+
+:~ finished_of (code : i32) (t : trm) : cells_model::run_status =
+    := ms = ?= opt_int (field "duration_ms" t) ?| Some n => n | None => 0i32
+    cells_model::Finished { exit_status = code; duration_ms = ms; value = opt_text (field "value" t) }
+
+:~ status_of (t : trm) : cells_model::run_status =
+    ?= opt_int (field "exit_status" t) ?|
+    | None => cells_model::NotFinished
+    | Some code => finished_of code t
+
+:~ outputs_problems (t : trm) : list string = ? listm::length (list_field "outputs" t) > 0i32 ?> [ "outputs" ] |: []
+
+:~ result_problems (t : trm) : list string =
+    ? not (erlang_term::is_map t) ?> [ "result is not a map" ]
+    |: listm::append (listm::append (phase_problems t) (unavailable_problems t)) (outputs_problems t)
+
+:~ result_built (t : trm) : cells_model::run_result =
+    {
+        text = text_of t
+        status = status_of t
+        html = listm::map erlang_term::binary_text (list_field "html" t)
+        displays = listm::map display_read (list_field "displays" t)
+        outputs = []
+        unavailable = unavailable_read t
+        phases = phases_read t
+        targets = []
+    }
+
+:~ result_of (t : trm) : wire_read cells_model::run_result =
+    ?= result_problems t ?|
+    | [] => Read (result_built t)
+    | why => Unmodeled (sm'::concat_list "; " why)
+
+:~ status_pairs (s : cells_model::run_status) : list trm =
+    ?= s ?|
+    | cells_model::NotFinished => [ erlang_term::pair "exit_status" (nil ()); erlang_term::pair "duration_ms" (nil ()); erlang_term::pair "value" (nil ()) ]
+    | cells_model::Finished f => [ erlang_term::pair "exit_status" (erlang_term::of f::exit_status); erlang_term::pair "duration_ms" (erlang_term::of f::duration_ms); erlang_term::pair "value" (text_or_nil f::value) ]
+
+:~ text_pairs (x : cells_model::run_text) : list trm =
+    [ erlang_term::pair "stdout" (erlang_term::of x::stdout); erlang_term::pair "source" (erlang_term::of x::source); erlang_term::pair "log" (erlang_term::of x::log) ]
+
+:~ list_pairs (r : cells_model::run_result) : list trm =
+    [
+        erlang_term::pair "html" (erlang_term::list_term (listm::map html_text r::html))
+        erlang_term::pair "displays" (erlang_term::list_term (listm::map display_term r::displays))
+        erlang_term::pair "unavailable" (erlang_term::list_term (listm::map unavailable_raw r::unavailable))
+        erlang_term::pair "phases" (phases_term r::phases)
+    ]
+
+:~ result_term (r : cells_model::run_result) : trm =
+    result_shape::result_new (erlang_term::map_of (listm::append (listm::append (text_pairs r::text) (status_pairs r::status)) (list_pairs r)))
+
+:~ struct_is (name : string) (t : trm) : bool = erlang_term::is_atom name (field "__struct__" t)
+
+:~ partial_of (t : trm) : wire_read (option cells_model::run_result) =
+    ? erlang_term::is_atom "nil" t
+    ?> Read None
+    |: (?= result_of t ?| Read r => Read (Some r) | Unmodeled why => Unmodeled why)
+
+:~ reason_of (t : trm) : option string = ? erlang_term::is_atom "nil" (field "reason" t) ?> None |: Some (atom_text (field "reason" t))
+
+:~ process_of (t : trm) : cells_model::cells_error =
+    cells_model::ProcessFailed { message = text_field "message" t; exit_status = opt_int (field "exit_status" t); output = text_field "output" t; reason = reason_of t }
+
+:~ timeout_of (t : trm) : cells_model::cells_error =
+    := ms = ?= opt_int (field "timeout" t) ?| Some n => n | None => -1i32
+    cells_model::TimedOut { message = text_field "message" t; timeout_ms = ms; output = text_field "output" t }
+
+:~ spiral_of (t : trm) : wire_read cells_model::cells_error =
+    ?= partial_of (field "result" t) ?|
+    | Read p => Read (cells_model::SpiralFailed { message = text_field "message" t; details = opt_text (field "details" t); partial = p })
+    | Unmodeled why => Unmodeled why
+
+:~ error_of (t : trm) : wire_read cells_model::cells_error =
+    ? struct_is "Elixir.Spiral.Cells.ProcessError" t ?> Read (process_of t)
+    |? struct_is "Elixir.Spiral.Cells.TimeoutError" t ?> Read (timeout_of t)
+    |? struct_is "Elixir.Spiral.Cells.SpiralError" t ?> spiral_of t
+    |: Unmodeled "error is not a Cells error struct"
+
+:~ reason_term (o : option string) : trm = ?= o ?| Some r => erlang_term::atom r | None => nil ()
+
+:~ timeout_term (ms : i32) : trm = ? ms < 0i32 ?> erlang_term::atom "infinity" |: erlang_term::of ms
+
+:~ error_term (e : cells_model::cells_error) : trm =
+    ?= e ?|
+    | cells_model::ProcessFailed p => error_terms::process_error (erlang_term::of p::message) (int_or_nil p::exit_status) (erlang_term::of p::output) (reason_term p::reason)
+    | cells_model::TimedOut x => error_terms::timeout_error (erlang_term::of x::message) (timeout_term x::timeout_ms) (erlang_term::of x::output)
+    | cells_model::SpiralFailed s => error_terms::spiral_error (erlang_term::of s::message) (text_or_nil s::details) (?= s::partial ?| Some r => result_term r | None => nil ())
+
+:~ ok_reply (t : trm) : wire_read cells_model::run_reply =
+    ?= result_of t ?|
+    | Read r => Read (cells_model::RunOk r)
+    | Unmodeled why => Unmodeled why
+
+:~ error_reply (t : trm) : wire_read cells_model::run_reply =
+    ?= error_of t ?|
+    | Read e => Read (cells_model::RunFailed e)
+    | Unmodeled why => Unmodeled why
+
+:~ reply_of (t : trm) : wire_read cells_model::run_reply =
+    ? erlang_term::has_tag "ok" t ?> ok_reply (erlang_term::element_at 2i32 t)
+    |? erlang_term::has_tag "error" t ?> error_reply (erlang_term::element_at 2i32 t)
+    |: Unmodeled "reply is not an ok or error tuple"
+
+:~ reply_term (r : cells_model::run_reply) : trm =
+    ?= r ?|
+    | cells_model::RunOk x => erlang_term::tuple [ erlang_term::atom "ok"; result_term x ]
+    | cells_model::RunFailed e => erlang_term::tuple [ erlang_term::atom "error"; error_term e ]
+
+:~ decoded (parts : list string) : trm =
+    erlang_term::apply "erlang" "binary_to_term" [ erlang_term::apply "base64" "decode" [ erlang_term::of (sm'::concat_list "" parts) ] ]
+
+:~ sample_ok_rust_print () : trm =
+    decoded [
+        "g2gCdwJva3QAAAALdwtleGl0X3N0YXR1c2EAdwV2YWx1ZXcDbmlsdwNsb2dtAAAAAHcGc3Rkb3V0bQAAABJIZWxsbyBmcm9t"
+        "IFNwaXJhbCF3BnNvdXJjZW0AAACUaW5sIG1haW4gKCkgOiBpMzIgPQogICAgaW5sIHNwaXJhbF9jZWxsc192YWx1ZSA9CiAg"
+        "ICAgICAgY29uc29sZS53cml0ZV9saW5lICJIZWxsbyBmcm9tIFNwaXJhbCEiCiAgICBjb25zb2xlLnNob3dfdmFsdWUgc3Bp"
+        "cmFsX2NlbGxzX3ZhbHVlCiAgICAwaTMyCncLdW5hdmFpbGFibGVqdwdvdXRwdXRzancLZHVyYXRpb25fbXNiAAEakXcEaHRt"
+        "bGp3CGRpc3BsYXlzancGcGhhc2VzdAAAAAd3DHNsb3Rfd2FpdF9tc2EAdwhxdWV1ZV9tc2IAACqKdwhydXN0Y19tc2IAAAcX"
+        "dwpjb21waWxlX21zYgAA2OR3CHBhdGNoX21zYQN3BnJ1bl9tc2Gadwhtb3VudF9tc2EF"
+    ]
+
+:~ sample_ok_rust_value () : trm =
+    decoded [
+        "g2gCdwJva3QAAAALdwtleGl0X3N0YXR1c2EAdwV2YWx1ZW0AAAABMXcDbG9nbQAAAAB3BnN0ZG91dG0AAAAAdwZzb3VyY2Vt"
+        "AAAAHWlubCBtYWluICgpIDogaTMyID0KICAgIDFpMzIKdwt1bmF2YWlsYWJsZWp3B291dHB1dHNqdwtkdXJhdGlvbl9tc2IA"
+        "APj/dwRodG1sancIZGlzcGxheXNqdwZwaGFzZXN0AAAAB3cMc2xvdF93YWl0X21zYQB3CHF1ZXVlX21zYgAAEft3CHJ1c3Rj"
+        "X21zYgAABTt3CmNvbXBpbGVfbXNiAADfOXcIcGF0Y2hfbXNhA3cGcnVuX21zYct3CG1vdW50X21zYQw="
+    ]
+
+:~ sample_ok_gleam_value () : trm =
+    decoded [
+        "g2gCdwJva3QAAAALdwtleGl0X3N0YXR1c2EAdwV2YWx1ZXcDbmlsdwNsb2dtAAAAAHcGc3Rkb3V0bQAAAAB3BnNvdXJjZW0A"
+        "AAAkaW5sIG1haW4gKCkgOiBpMzIgPQogICAgMWkzMiArIDJpMzIKdwt1bmF2YWlsYWJsZWp3B291dHB1dHNqdwtkdXJhdGlv"
+        "bl9tc2IAAIf/dwRodG1sancIZGlzcGxheXNqdwZwaGFzZXN0AAAAB3cMc2xvdF93YWl0X21zYQB3CHF1ZXVlX21zYgAAEv93"
+        "CXRhcmdldF9tc2IAAA72dwpjb21waWxlX21zYgAAY7t3CG1vdW50X21zYQR3D3RhcmdldF9idWlsZF9tc2IAAAlfdw10YXJn"
+        "ZXRfcnVuX21zYgAABTw="
+    ]
+
+:~ sample_spiral_error () : trm =
+    decoded [
+        "g2gCdwVlcnJvcnQAAAAFdwdtZXNzYWdlbQAAAKhGYXRhbEVycm9yOiBGaWxlIG1haW4gaGFzIGEgdHlwZSBlcnJvciBzb21l"
+        "d2hlcmUgaW4gaXRzIHBhdGguIG1haW4uc3BpOjM6MTY6IEVUWS1UZXJtRXJyb3I6IFVuaWZpY2F0aW9uIGZhaWx1cmUuIEdv"
+        "dDogICAgICBpMzIgRXhwZWN0ZWQ6IHN0cmluZyBJbiB0aGUgZGVmaW5pdGlvbjogbWFpbi53BnJlc3VsdHcDbmlsdwpfX3N0"
+        "cnVjdF9fdx9FbGl4aXIuU3BpcmFsLkNlbGxzLlNwaXJhbEVycm9ydw1fX2V4Y2VwdGlvbl9fdwR0cnVldwdkZXRhaWxzbQAA"
+        "AHdpbmwgbWFpbiAoKSA6IGkzMiA9CiAgICBpbmwgc3BpcmFsX2NlbGxzX3ZhbHVlID0KICAgICAgICAxaTMyICsgImEiCiAg"
+        "ICBjb25zb2xlLnNob3dfdmFsdWUgc3BpcmFsX2NlbGxzX3ZhbHVlCiAgICAwaTMyCg=="
+    ]
+
+:~ sample_timeout () : trm =
+    decoded [
+        "g2gCdwVlcnJvcnQAAAAFdwd0aW1lb3V0YQF3B21lc3NhZ2VtAAAAPVNwaXJhbCBjZWxsIHRpbWVkIG91dCBhZnRlciAxbXM7"
+        "IHRoZSBwcm9jZXNzIHRyZWUgd2FzIGtpbGxlZC53Bm91dHB1dG0AAAAAdwpfX3N0cnVjdF9fdyBFbGl4aXIuU3BpcmFsLkNl"
+        "bGxzLlRpbWVvdXRFcnJvcncNX19leGNlcHRpb25fX3cEdHJ1ZQ=="
+    ]
+
+:~ samples () : list trm = [ sample_ok_rust_print (); sample_ok_rust_value (); sample_ok_gleam_value (); sample_spiral_error (); sample_timeout () ]
+
+:~ sample_replies () : list (wire_read cells_model::run_reply) = listm::map reply_of (samples ())
+
+:~ sample_timeout_reply () : wire_read cells_model::run_reply = reply_of (sample_timeout ())
+
+:~ round_trips (t : trm) : bool =
+    ?= reply_of t ?|
+    | Read r => erlang_term::equal (reply_term r) t
+    | Unmodeled _ => false
+
+:~ ok_name (x : cells_model::run_result) : string =
+    := tx = x::text
+    ?= x::status ?|
+    | cells_model::NotFinished => "unfinished"
+    | cells_model::Finished f => ?= f::value ?| Some v => "value " ^^ v | None => "printed " ^^ tx::stdout
+
+:~ failed_name (e : cells_model::cells_error) : string =
+    ?= e ?|
+    | cells_model::SpiralFailed _ => "spiral error"
+    | cells_model::TimedOut _ => "timed out"
+    | cells_model::ProcessFailed _ => "process failed"
+
+:~ shape_name (t : trm) : string =
+    ?= reply_of t ?|
+    | Read (cells_model::RunOk x) => ok_name x
+    | Read (cells_model::RunFailed e) => failed_name e
+    | Unmodeled why => "unmodeled " ^^ why
+
+:~ phase_count (t : trm) : i32 =
+    ?= reply_of t ?|
+    | Read (cells_model::RunOk x) => listm::length x::phases
+    | _ => 0i32
+
+:~ with_outputs () : trm = result_shape::result_new (erlang_term::map_of [ erlang_term::pair "outputs" (erlang_term::list_term [ erlang_term::of 1i32 ]) ])
+
+:~ odd_phases () : trm = erlang_term::map_of [ erlang_term::pair "warp_ms" (erlang_term::of 3i32) ]
+
+:~ with_odd_phase () : trm = result_shape::result_new (erlang_term::map_of [ erlang_term::pair "phases" (odd_phases ()) ])
+
+:~ unmodeled_reason (t : trm) : string =
+    ?= result_of t ?|
+    | Unmodeled why => why
+    | Read _ => "read"
+
+:~ tool_missing () : trm = error_terms::process_error (erlang_term::of "zig was not found") (nil ()) (erlang_term::of "") (erlang_term::atom "tool_missing")
+
+:~ error_round_trips (t : trm) : bool =
+    ?= error_of t ?|
+    | Read e => erlang_term::equal (error_term e) t
+    | Unmodeled _ => false
+
+:~ plot_display () : trm = erlang_term::map_of [ erlang_term::pair "mime" (erlang_term::of "application/vnd.spiral.plot+json"); erlang_term::pair "data" (erlang_term::of "{}") ]
+
+:~ display_round_trips (d : trm) : bool = erlang_term::equal (display_term (display_read d)) d
+
+:~ cl_int (s : string) : erlang_term::term = erlang_term::apply "erlang" "binary_to_integer" [ erlang_term::of s ]
+
+:~ cl_ping (p : client::ping) : erlang_term::term =
+    ?= p ?|
+    | (client::PingDown) => erlang_term::atom "down"
+    | client::PingOk (stamp, pid) => erlang_term::tuple [ erlang_term::atom "ok"; cl_int stamp; cl_int pid ]
+    | client::PingOccupied why => erlang_term::tuple [ erlang_term::atom "occupied"; erlang_term::of why ]
+
+:~ cl_banner_dll (b : client::banner_dll) : erlang_term::term =
+    ?= b ?|
+    | client::DllTag tag => erlang_term::tuple [ erlang_term::atom "dll"; erlang_term::of tag ]
+    | (client::DllDown) => erlang_term::atom "down"
+    | (client::DllOther) => erlang_term::atom "other"
+    | (client::DllLegacy) => erlang_term::atom "legacy"
+
+:~ cl_up_step (u : client::up_step) : erlang_term::term =
+    ?= u ?|
+    | (client::Up) => erlang_term::atom "up"
+    | (client::Retry) => erlang_term::atom "retry"
+    | client::NeverStarted why => erlang_term::tuple [ erlang_term::atom "down"; erlang_term::of why ]
+    | client::GaveUp why => erlang_term::tuple [ erlang_term::atom "fail"; erlang_term::of why ]
+
+:~ cp_pool (t : erlang_term::term) : erlang_process::subject (compile_pool::pool_message erlang_term::term erlang_term::term) = erlang_term::cast t
+
+:~ cp_pid_or_none (t : erlang_term::term) : option erlang_process::pid = ? erlang_term::is_atom "nil" t ?> None |: Some (erlang_term::cast t)
+
+:~ cp_mb_or_none (t : erlang_term::term) : option i32 = ? erlang_term::is_atom "nil" t ?> None |: Some (erlang_term::cast t)
+
+:~ cp_mb_term (o : option i32) : erlang_term::term = ?= o ?| Some mb => erlang_term::of mb | None => nil ()
+
+:~ cp_starter (start : erlang_term::term) : option (() -> option erlang_process::pid) =
+    ? erlang_term::is_atom "nil" start ?> None |: Some (\ () => cp_pid_or_none (erlang_term::call_host start []))
+
+:~ cp_start (first : erlang_term::term) (max_workers : i32) (fair : bool) (needed_mb : i32) (run : erlang_term::term) (start : erlang_term::term) (free : erlang_term::term) : erlang_term::term =
+    := setup : compile_pool::pool_setup erlang_term::term erlang_term::term = { first = erlang_term::cast first; max_workers = max_workers; fair = fair; needed_mb = needed_mb; run = \ (w : erlang_process::pid) (ask : erlang_term::term) => erlang_term::call_host run [ erlang_term::of w; ask ]; start_worker = cp_starter start; free_mb = \ () => cp_mb_or_none (erlang_term::call_host free []) }
+    erlang_term::of (compile_pool::start_pool setup)
+
+:~ cp_stats (pool : erlang_term::term) : erlang_term::term =
+    := t = compile_pool::stats (cp_pool pool)
+    erlang_term::map_of [ erlang_term::pair "workers" (erlang_term::of t::workers); erlang_term::pair "idle" (erlang_term::of t::idle); erlang_term::pair "queued" (erlang_term::of t::queued); erlang_term::pair "served" (erlang_term::of t::served); erlang_term::pair "peak_workers" (erlang_term::of t::peak_workers); erlang_term::pair "extra_workers" (erlang_term::of t::extra_workers); erlang_term::pair "refused_growth" (erlang_term::of t::refused_growth); erlang_term::pair "last_free_mb" (cp_mb_term t::last_free_mb) ]
+
+:~ cl_queue (q : option i32) : trm = ?= q ?| Some ms => erlang_term::of ms | None => erlang_term::of (-1i32)
+
+:~ cl_compile_reply (reply : daemon::compile_reply) : trm =
+    ?= reply ?|
+    | daemon::Compiled (revision, queue) => erlang_term::tuple [ erlang_term::atom "compiled"; erlang_term::of revision; cl_queue queue ]
+    | daemon::CompileTimedOut queue => erlang_term::tuple [ erlang_term::atom "timed_out"; cl_queue queue ]
+    | daemon::CompileFailed (queue, message) => erlang_term::tuple [ erlang_term::atom "failed"; erlang_term::of message; cl_queue queue ]
+
+:~ cl_client_failure (f : client::client_failure) : trm =
+    ?= f ?|
+    | client::Unreachable why => erlang_term::tuple [ erlang_term::atom "unreachable"; erlang_term::of why ]
+    | (client::Stale) => erlang_term::atom "stale"
+    | (client::WaitedOut) => erlang_term::atom "waited"
+    | client::Lost why => erlang_term::tuple [ erlang_term::atom "lost"; erlang_term::of why ]
+
+:~ cl_exchange (outcome : result daemon::compile_reply client::client_failure) : trm =
+    ?= outcome ?|
+    | Ok reply => cl_compile_reply reply
+    | Error f => cl_client_failure f
+
+:~ cl_text_or_nil (s : string) : trm = ? s = "" ?> nil () |: erlang_term::of s
+
+:~ cl_status (row : i32 * daemon::status_reply) : trm =
+    := port, r = row
+    := known = r::pid <> ""
+    := field = \ (v : string) => ? known ?> erlang_term::of v |: nil ()
+    erlang_term::map_of [ erlang_term::pair "port" (erlang_term::of port); erlang_term::pair "pid" (field r::pid); erlang_term::pair "stamp" (field r::stamp); erlang_term::pair "idle_min" (field r::idle); erlang_term::pair "queued" (field r::queue); erlang_term::pair "retiring" (field (daemon::retiring_text r::retiring)); erlang_term::pair "owner" (field r::owner) ]
+
+:~ cl_pool (found : option daemon::pool_reply) : trm =
+    ?= found ?|
+    | None => nil ()
+    | Some r =>
+        := free = ?= r::free_mb ?| Some mb => erlang_term::of mb | None => nil ()
+        erlang_term::map_of [ erlang_term::pair "served" (erlang_term::of r::served); erlang_term::pair "refused_growth" (erlang_term::of r::refused); erlang_term::pair "peak_workers" (erlang_term::of r::peak); erlang_term::pair "last_free_mb" free ]
+
+:~ fsi_text_of (t : trm) : string = erlang_file::text_of t
+
+:~ fsi_env_entry (kv : trm) : string * option string =
+    := v = erlang_term::element_at 2i32 kv
+    := value = ? erlang_term::is_atom "nil" v ?> None |: Some (fsi_text_of v)
+    fsi_text_of (erlang_term::element_at 1i32 kv), value
+
+:~ fsi_launch_opts (env : trm) (cwd : trm) : erlang_port::launch_opts =
+    { env = listm::map fsi_env_entry (erlang_term::items_of env); cwd = ? erlang_term::is_atom "nil" cwd ?> None |: Some (fsi_text_of cwd) }
+
+:~ fsi_setup_of (exe : trm) (args : trm) (env : trm) (cwd : trm) (token : string) : fsi_actor::fsi_setup =
+    { launch = erlang_port::Executable (fsi_text_of exe, listm::map fsi_text_of (erlang_term::items_of args)); opts = fsi_launch_opts env cwd; token = token }
+
+:~ fsi_session_of (t : trm) : fsi_actor::fsi_session = erlang_term::cast t
+
+:~ fsi_timeout_of (t : trm) : option i32 = ? erlang_term::is_atom "infinity" t ?> None |: Some (erlang_term::cast t)
+
+:~ fsi_failure (output : string) (reason : string) : trm =
+    erlang_term::tuple [ erlang_term::atom "error"; erlang_term::map_of [ erlang_term::pair "output" (erlang_term::of output); erlang_term::pair "reason" (erlang_term::atom reason) ] ]
+
+:~ fsi_outcome_term (o : fsi_submission::fsi_outcome) : trm =
+    ?= o ?|
+    | fsi_submission::FsiOk (output, value) =>
+        := shown = ?= value ?| Some v => erlang_term::of v | None => nil ()
+        erlang_term::tuple [ erlang_term::atom "ok"; erlang_term::map_of [ erlang_term::pair "output" (erlang_term::of output); erlang_term::pair "value" shown ] ]
+    | fsi_submission::FsiFailed output => fsi_failure output "failed"
+    | fsi_submission::FsiTimedOut output => fsi_failure output "timeout"
+    | fsi_submission::FsiClosed output => fsi_failure output "closed"
+
+:~ fsi_start_term (exe : trm) (args : trm) (env : trm) (cwd : trm) (token : string) : trm =
+    ?= fsi_actor::start_session (fsi_setup_of exe args env cwd token) ?|
+    | Some session => erlang_term::tuple [ erlang_term::atom "ok"; erlang_term::of session ]
+    | None => erlang_term::tuple [ erlang_term::atom "error"; erlang_term::of "`dotnet fsi` did not start" ]
+
+///> gleam
+:# every_captured_cells_reply_round_trips_through_the_model =
+    listm::map round_trips (samples ()) |> _assert_eq [ !+; !+; !+; !+; !+ ]
+
+///> gleam
+:# captured_replies_read_as_the_model_cases_they_are =
+    listm::map shape_name (samples ()) |> _assert_eq [ "printed Hello from Spiral!"; "value 1"; "printed "; "spiral error"; "timed out" ]
+
+///> gleam
+:# the_rust_and_gleam_phase_timings_all_have_a_model_phase =
+    (phase_count (sample_ok_rust_print ()), phase_count (sample_ok_gleam_value ())) |> _assert_eq (7i32, 7i32)
+
+///> gleam
+:# shapes_the_model_does_not_hold_are_refused_not_dropped =
+    (unmodeled_reason (with_outputs ()), unmodeled_reason (with_odd_phase ()), unmodeled_reason (nil ())) |> _assert_eq ("outputs", "phase warp_ms", "result is not a map")
+
+///> gleam
+:# builder_aliases_and_arguments_map_to_their_backend =
+    listm::map backend_of [ "fs"; "delphi"; "python -d numpy"; "wasm"; "fortran" ] |> _assert_eq [ Some cells_model::Fsharp; Some cells_model::Pascal; Some cells_model::Python; Some cells_model::Wasm; None ]
+
+///> gleam
+:# a_process_error_and_a_plot_display_round_trip_through_the_model =
+    (error_round_trips (tool_missing ()), display_round_trips (plot_display ())) |> _assert_eq (!+, !+)
+
+:~ builder_raw (c : builders::command) : string = ?= c ?| builders::Builder b => b::raw
+
+:~ fails_line (raw : string) (t : i32) : string =
+    := code = text::take raw t
+    := sub = erlang_term::binary_text (erlang_term::apply "Elixir.Kernel" "inspect" [ erlang_term::of (text::drop raw (t + 1i32)) ])
+    sm'::concat_list "" [ "--fails "; code; " "; sub ]
+
+:~ fails_lines (source : string) : list string =
+    := raw = notebook::fails_expectation source
+    := t = text::find_from raw "\t" 0i32
+    ? t < 0i32 ?> [] |: [ fails_line raw t ]
+
+:~ key_lines (s : cell_step::cell_step) : option (list string) =
+    ?= s::work ?|
+    | cell_step::Build commands => Some (listm::append (listm::map builder_raw commands) (fails_lines s::source))
+    | cell_step::Blank => Some (fails_lines s::source)
+    | _ => None
+
+:~ step_map (s : cell_step::cell_step) (whole : bool) : trm =
+    := p = s::plan
+    erlang_term::map_of
+        [
+            erlang_term::pair "index" (erlang_term::of p::index)
+            erlang_term::pair "program" (erlang_term::of p::program)
+            erlang_term::pair "real" (erlang_term::of p::real_code)
+            erlang_term::pair "test_name" (text_or_nil s::test_name)
+            erlang_term::pair "whole_source_key" (erlang_term::atom (? whole ?> "true" |: "false"))
+        ]
+
+:~ memo_key_of (context : trm) (s : cell_step::cell_step) (whole : bool) : option string =
+    ?= key_lines s ?|
+    | None => None
+    | Some lines => Some (memo_key::memo_key context (step_map s whole) (erlang_term::list_term (listm::map erlang_term::of lines)))
+
+:== run_context = { run_opts : trm; root : string; path : option string; timeout_ms : option i32 }
+
+:~ bool_term (b : bool) : trm = erlang_term::atom (? b ?> "true" |: "false")
+
+:~ step_timeout (ctx : run_context) (s : cell_step::cell_step) : i32 =
+    := p = s::plan
+    ?= ctx::timeout_ms ?|
+    | Some ms => ms
+    | None => erlang_term::cast (directives::scale_budget (erlang_term::of (?= p::timeout_ms ?| Some ms => ms | None => 300000i32)))
+
+:~ step_pairs (ctx : run_context) (s : cell_step::cell_step) : list trm =
+    := p = s::plan
+    := source = s::source
+    [
+        erlang_term::pair "root" (erlang_term::of ctx::root)
+        erlang_term::pair "timeout" (erlang_term::of (step_timeout ctx s))
+        erlang_term::pair "builders" (builder_calls::commands source)
+        erlang_term::pair "real" (erlang_term::of p::real_code)
+        erlang_term::pair "agree" (bool_term (notebook::agreement source))
+        erlang_term::pair "reference" (notebook::reference_target source)
+        erlang_term::pair "test_cell" (bool_term (notebook::directive_flag source "--test"))
+        erlang_term::pair "build_only" (bool_term (notebook::directive_flag source "--build-only"))
+        erlang_term::pair "test_name" (text_or_nil s::test_name)
+        erlang_term::pair "test_source" (text_or_nil ctx::path)
+    ]
+
+:~ step_opts (ctx : run_context) (s : cell_step::cell_step) : trm =
+    erlang_term::list_term (listm::append (step_pairs ctx s) (erlang_term::items_of ctx::run_opts))
+
+:~ remapped (ctx : run_context) (t : trm) : trm =
+    := e = erlang_term::element_at 2i32 t
+    ?= ctx::path ?|
+    | None => t
+    | Some path =>
+        := read = erlang_term::apply "file" "read_file" [ erlang_term::of path ]
+        ? erlang_term::has_tag "error" t && struct_is "Elixir.Spiral.Cells.SpiralError" e && erlang_term::is_binary (field "details" e) && erlang_term::has_tag "ok" read
+        ?> erlang_term::tuple [ erlang_term::atom "error"; erlang_term::apply "maps" "put" [ erlang_term::atom "message"; erlang_term::of (source_map::remap (text_field "message" e) (text_field "details" e) (erlang_term::binary_text (erlang_term::element_at 2i32 read)) path); e ] ]
+        |: t
+
+:~ error_text (e : trm) : string =
+    ? erlang_term::is_atom "true" (field "__exception__" e) ?> erlang_term::binary_text (erlang_term::apply "Elixir.Exception" "message" [ e ]) |: erlang_term::inspect e
+
+:~ raised (message : string) : cells_model::run_reply =
+    cells_model::RunFailed (cells_model::SpiralFailed { message = message; details = None; partial = None })
+
+:~ unmodeled_reply (why : string) : cells_model::run_reply = raised ("reply shape not modeled: " ^^ why)
+
+:~ run_cell (ctx : run_context) (s : cell_step::cell_step) : cells_model::run_reply =
+    := p = s::plan
+    := r = erlang_term::try_term (\ () => erlang_term::apply "Elixir.Spiral.Cells" "run" [ erlang_term::of p::program; step_opts ctx s ])
+    ? erlang_term::has_tag "ok" r
+    ?> (?= reply_of (remapped ctx (erlang_term::element_at 2i32 r)) ?| Read reply => reply | Unmodeled why => unmodeled_reply why)
+    |: raised (error_text (erlang_term::element_at 2i32 r))
+
+:~ sample_dispatch_0 () : trm =
+    decoded [
+        "g2gCbQAAE9svLy8tIC0tcGFja2FnZSAvaG9tZS9yZW1vdGUveHBsdXRvL2NlbGxzLWRkM2xpbi9saWIvc3BpcmFsIC0tcGFj"
+        "a2FnZSAvaG9tZS9yZW1vdGUveHBsdXRvL2NlbGxzLWRkM2xpbi9hcHBzL2NlbGxzL3NwaQoKOjwgdGVzdGluZwo6PSAoKysp"
+        "IChsZWZ0IDogc3RyaW5nKSAocmlnaHQgOiBzdHJpbmcpIDogc3RyaW5nID0gbGVmdCBeXiByaWdodAoKOj09IHRybSA9IGVy"
+        "bGFuZ190ZXJtOjp0ZXJtCgo6fiBpaV9zaG9ydCAoYyA6IGkzMikgOiBzdHJpbmcgPQogICAgPyBjID0gN2kzMiA/PiAiXFxh"
+        "IgogICAgfD8gYyA9IDhpMzIgPz4gIlxcYiIKICAgIHw/IGMgPSA5aTMyID8+ICJcXHQiCiAgICB8PyBjID0gMTBpMzIgPz4g"
+        "IlxcbiIKICAgIHw/IGMgPSAxMWkzMiA/PiAiXFx2IgogICAgfD8gYyA9IDEyaTMyID8+ICJcXGYiCiAgICB8PyBjID0gMTNp"
+        "MzIgPz4gIlxcciIKICAgIHw/IGMgPSAyN2kzMiA/PiAiXFxlIgogICAgfDogIiIKCjp+IGlpX3ByaW50YWJsZV9jcCAoY3Ag"
+        "OiBpMzIpIDogYm9vbCA9CiAgICAoY3AgPj0gMzJpMzIgJiYgY3AgPD0gMTI2aTMyKQogICAgfHwgaWlfc2hvcnQgY3AgPD4g"
+        "IiIKICAgIHx8IChjcCA+PSAxNjBpMzIgJiYgY3AgPD0gNTUyOTVpMzIpCiAgICB8fCAoY3AgPj0gNTczNDRpMzIgJiYgY3Ag"
+        "PD0gNjU1MzNpMzIpCiAgICB8fCAoY3AgPj0gNjU1MzZpMzIgJiYgY3AgPD0gMTExNDExMWkzMikKCjp+IHU4IChzIDogc3Ry"
+        "aW5nKSA6IHRybSA9IGVybGFuZ190ZXJtOjphcHBseSAidW5pY29kZSIgImNoYXJhY3RlcnNfdG9fYmluYXJ5IiBbIGVybGFu"
+        "Z190ZXJtOjpvZiBzOyBlcmxhbmdfdGVybTo6YXRvbSAidXRmOCI7IGVybGFuZ190ZXJtOjphdG9tICJ1dGY4IiBdCgo6fiBp"
+        "c19iaW4gKHQgOiB0cm0pIDogYm9vbCA9IChlcmxhbmdfdGVybTo6YXBwbHkgImVybGFuZyIgImlzX2JpbmFyeSIgWyB0IF0g"
+        "fD4gZXJsYW5nX3Rlcm06OmNhc3QgOiBib29sKQoKOn4gaWlfdmFsaWRfdXRmOCAocyA6IHN0cmluZykgOiBib29sID0gaXNf"
+        "YmluICh1OCBzKQoKOn4gY3BfYXQgKHMgOiBzdHJpbmcpIChpIDogaTMyKSA6IGkzMiA9ID8gdGV4dDo6Ynl0ZV9hdCBzIGkg"
+        "PCAxMjhpMzIgPz4gdGV4dDo6Ynl0ZV9hdCBzIGkgfDogdGV4dDo6Y29kZV9wb2ludCBzIGkKCjp+IGNwX3dpZHRoIChzIDog"
+        "c3RyaW5nKSAoaSA6IGkzMikgOiBpMzIgPSA/IHRleHQ6OmJ5dGVfYXQgcyBpIDwgMTI4aTMyID8+IDFpMzIgfDogdGV4dDo6"
+        "dXRmOF93aWR0aCAodGV4dDo6Ynl0ZV9hdCBzIGkpCgo6fiBeIGlpX2FsbF9wcmludGFibGUgKHMgOiBzdHJpbmcpIChpIDog"
+        "aTMyKSA6IGJvb2wgPQogICAgPyBpID49IHRleHQ6Omxlbmd0aCBzCiAgICA/PiAhKwogICAgfD8gaWlfcHJpbnRhYmxlX2Nw"
+        "IChjcF9hdCBzIGkpCiAgICA/PiBpaV9hbGxfcHJpbnRhYmxlIHMgKGkgKyBjcF93aWR0aCBzIGkpCiAgICB8OiAhLQoKOn4g"
+        "aWlfaXNfcHJpbnRhYmxlX3N0cmluZyAocyA6IHN0cmluZykgOiBib29sID0gaWlfdmFsaWRfdXRmOCBzICYmIGlpX2FsbF9w"
+        "cmludGFibGUgcyAwaTMyCgo6fiBpaV9zcGVjaWFsIChzIDogc3RyaW5nKSAoaSA6IGkzMikgKGIgOiBpMzIpIDogc3RyaW5n"
+        "ID0KICAgID8gYiA9IDM0aTMyCiAgICA/PiAiXFxcIiIKICAgIHw/IGIgPSA5MmkzMgogICAgPz4gIlxcXFwiCiAgICB8PyBi"
+        "ID0gMzVpMzIgJiYgdGV4dDo6Ynl0ZV9hdCBzIChpICsgMWkzMikgPSAxMjNpMzIKICAgID8+ICJcXCMiCiAgICB8OiAiIgoK"
+        "On4gaWlfYXNjaWlfZXNjIChzIDogc3RyaW5nKSAoaSA6IGkzMikgKGIgOiBpMzIpIDogc3RyaW5nID0KICAgIDo9IHNwID0g"
+        "aWlfc3BlY2lhbCBzIGkgYgogICAgPyBzcCA8PiAiIgogICAgPz4gc3AKICAgIHw6CiAgICAgICAgOj0gc2ggPSBpaV9zaG9y"
+        "dCBiCiAgICAgICAgPyBzaCA8PiAiIiA/PiBzaCB8OiB0ZXh0OjpzbGljZV9sZW4gcyBpIDFpMzIKCjp+IGlpX3BpZWNlIChz"
+        "IDogc3RyaW5nKSAoaSA6IGkzMikgKGIgOiBpMzIpICh3IDogaTMyKSA6IHN0cmluZyA9CiAgICA/IGIgPCAxMjhpMzIgPz4g"
+        "aWlfYXNjaWlfZXNjIHMgaSBiIHw6IHRleHQ6OnNsaWNlX2xlbiBzIGkgdwoKOn4gXiBpaV9lc2NfZ28gKHMgOiBzdHJpbmcp"
+        "IChpIDogaTMyKSAoYWNjIDogc3RyaW5nKSA6IHN0cmluZyA9CiAgICA/IGkgPj0gdGV4dDo6bGVuZ3RoIHMKICAgID8+IGFj"
+        "YwogICAgfDoKICAgICAgICA6PSB3ID0gY3Bfd2lkdGggcyBpCiAgICAgICAgaWlfZXNjX2dvIHMgKGkgKyB3KSAoYWNjICsr"
+        "IGlpX3BpZWNlIHMgaSAodGV4dDo6Ynl0ZV9hdCBzIGkpIHcpCgo6fiBeIGlpX2J5dGVzIChzIDogc3RyaW5nKSAoaSA6IGkz"
+        "MikgKGFjYyA6IHN0cmluZykgOiBzdHJpbmcgPQogICAgPyBpID49IHRleHQ6Omxlbmd0aCBzCiAgICA/PiBhY2MKICAgIHw6"
+        "CiAgICAgICAgOj0gc2VwID0gPyBhY2MgPSAiIiA/PiAiIiB8OiAiLCAiCiAgICAgICAgaWlfYnl0ZXMgcyAoaSArIDFpMzIp"
+        "IChhY2MgKysgc2VwICsrIHRleHQ6OnNob3dfaTMyICh0ZXh0OjpieXRlX2F0IHMgaSkpCgo6fiBlbGl4aXJfaW5zcGVjdCAo"
+        "cyA6IHN0cmluZykgOiBzdHJpbmcgPQogICAgPyBpaV9pc19wcmludGFibGVfc3RyaW5nIHMKICAgID8+ICJcIiIgKysgaWlf"
+        "ZXNjX2dvIHMgMGkzMiAiIiArKyAiXCIiCiAgICB8OiAiPDwiICsrIGlpX2J5dGVzIHMgMGkzMiAiIiArKyAiPj4iCgo6fiBm"
+        "aXJzdF9saW5lIChzIDogc3RyaW5nKSA6IHN0cmluZyA9ID89IHRleHQ6Om5leHRfbGluZSBzIDBpMzIgP3wgTGluZURvbmUg"
+        "PT4gIiIgfCBMaW5lR290IChsLCBfKSA9PiBsCgo6fiBeIGVycm9yX2xpbmVfZnJvbSAocyA6IHN0cmluZykgKGkgOiBpMzIp"
+        "IDogb3B0aW9uIHN0cmluZyA9CiAgICA/PSB0ZXh0OjpuZXh0X2xpbmUgcyBpID98CiAgICB8IExpbmVEb25lID0+IE5vbmUK"
+        "ICAgIHwgTGluZUdvdCAobCwgbmV4dCkgPT4KICAgICAgICA6PSB0ID0gdGV4dDo6dHJpbSBsCiAgICAgICAgPyB0ID0gIiIg"
+        "fHwgdGV4dDo6c3RhcnRzX3dpdGggdCAid2FybmluZzoiID8+ICg/IG5leHQgPiBpID8+IGVycm9yX2xpbmVfZnJvbSBzIG5l"
+        "eHQgfDogTm9uZSkgfDogU29tZSBsCgo6fiBoZWFkbGluZSAocyA6IHN0cmluZykgOiBzdHJpbmcgPSA/PSBlcnJvcl9saW5l"
+        "X2Zyb20gcyAwaTMyID98IFNvbWUgbCA9PiBsIHwgTm9uZSA9PiBmaXJzdF9saW5lIHMKCjp+IGV4cGVjdGVkX2xhYmVsIChj"
+        "b2RlIDogc3RyaW5nKSAoc3Vic3RyaW5nIDogc3RyaW5nKSA6IHN0cmluZyA9CiAgICA/IGNvZGUgPSAiIiA/PiBlbGl4aXJf"
+        "aW5zcGVjdCBzdWJzdHJpbmcgfDogY29kZSArKyAiICIgKysgZWxpeGlyX2luc3BlY3Qgc3Vic3RyaW5nCgo6fiBlYXJseV9t"
+        "aWQgKCkgOiBzdHJpbmcgPSAiIGlzIHJlcG9ydGVkIG9ubHkgYmVmb3JlIHRoZSB0ZXN0IGJvZHkgKHdoaWNoIHN0YXJ0cyBh"
+        "dCBwcm9ncmFtIGxpbmUgIgoKOn4gZWFybHlfc3VmICgpIDogc3RyaW5nID0gIiksIHNvIGl0IGRvZXMgbm90IHByb3ZlIHRo"
+        "aXMgdGVzdDpcbiIKCjp+IGNldF9lYXJseSAobGFiZWwgOiBzdHJpbmcpIChmbG9vciA6IGkzMikgKG1lc3NhZ2UgOiBzdHJp"
+        "bmcpIDogc3RyaW5nID0KICAgICJ0aGUgZXhwZWN0ZWQgZXJyb3IgIiArKyBsYWJlbCArKyBlYXJseV9taWQgKCkgKysgdGV4"
+        "dDo6c2hvd19pMzIgKGZsb29yICsgMWkzMikgKysgZWFybHlfc3VmICgpICsrIG1lc3NhZ2UKCjp+IGNldF9vayAobGFiZWwg"
+        "OiBzdHJpbmcpIChtZXNzYWdlIDogc3RyaW5nKSA6IHN0cmluZyA9CiAgICAiZmFpbGVkIHRvIGNvbXBpbGUgYXMgZXhwZWN0"
+        "ZWQgKCIgKysgbGFiZWwgKysgIik6ICIgKysgZmlyc3RfbGluZSBtZXNzYWdlICsrICJcbiIKCjp+IG5vY29kZV9taWQgKCkg"
+        "OiBzdHJpbmcgPSAiIGJ1dCBjYXJyaWVzIG5vIGVycm9yIGNvZGUgKGV4cGVjdGVkICIKCjp+IGNldF9ub2NvZGUgKHN1YnN0"
+        "cmluZyA6IHN0cmluZykgKGNvZGUgOiBzdHJpbmcpIChtZXNzYWdlIDogc3RyaW5nKSA6IHN0cmluZyA9CiAgICAidGhlIGRp"
+        "YWdub3N0aWMgbWF0Y2hlcyAiICsrIGVsaXhpcl9pbnNwZWN0IHN1YnN0cmluZyArKyBub2NvZGVfbWlkICgpICsrIGNvZGUg"
+        "KysgIik6XG4iICsrIG1lc3NhZ2UKCjp+IGNldF9vdGhlciAobGFiZWwgOiBzdHJpbmcpIChtZXNzYWdlIDogc3RyaW5nKSA6"
+        "IHN0cmluZyA9CiAgICAiZXhwZWN0ZWQgYSBjb21waWxlIGVycm9yICIgKysgbGFiZWwgKysgIiwgZ290IGEgZGlmZmVyZW50"
+        "IG9uZTpcbiIgKysgbWVzc2FnZQoKOn4gY29tcGlsZV9jb21waWxlZF90ZXh0IChjb2RlIDogc3RyaW5nKSAoc3Vic3RyaW5n"
+        "IDogc3RyaW5nKSA6IHN0cmluZyA9CiAgICAiZXhwZWN0ZWQgYSBjb21waWxlIGVycm9yICIgKysgZXhwZWN0ZWRfbGFiZWwg"
+        "Y29kZSBzdWJzdHJpbmcgKysgIiwgYnV0IHRoZSBwcm9ncmFtIGNvbXBpbGVkIgoKOn4gY29tcGlsZV9mYWlsZWRfdGV4dCAo"
+        "Y29kZSA6IHN0cmluZykgKHN1YnN0cmluZyA6IHN0cmluZykgKGRldGFpbCA6IHN0cmluZykgOiBzdHJpbmcgPQogICAgImV4"
+        "cGVjdGVkIGEgY29tcGlsZSBlcnJvciAiICsrIGV4cGVjdGVkX2xhYmVsIGNvZGUgc3Vic3RyaW5nICsrICIsIGJ1dCBpdCBm"
+        "YWlsZWQgcGFzdCBjb21waWxpbmc6XG4iICsrIGRldGFpbAoKOn4gbm90X3J1bl9yZWFzb25fdGV4dCAobWVzc2FnZSA6IHN0"
+        "cmluZykgOiBzdHJpbmcgPSAidGhlIHJ1biBzdG9wcGVkIGJlZm9yZSB0aGlzIHRlc3Q6ICIgKysgZmlyc3RfbGluZSBtZXNz"
+        "YWdlCgo6fiBieXRlc190ZXh0IChjb2RlcyA6IGxpc3QgaTMyKSA6IHN0cmluZyA9IGVybGFuZ190ZXJtOjphcHBseSAiZXJs"
+        "YW5nIiAibGlzdF90b19iaW5hcnkiIFsgZXJsYW5nX3Rlcm06Omxpc3RfdGVybSAobGlzdG06Om1hcCAoXCAoYyA6IGkzMikg"
+        "PT4gZXJsYW5nX3Rlcm06Om9mIGMpIGNvZGVzKSBdIHw+IGVybGFuZ190ZXJtOjpjYXN0Cgppbmwgc3BpcmFsX2NlbGxzX3Rl"
+        "c3QgKCkgPQogICAgKGVsaXhpcl9pbnNwZWN0ICJhYmMiLCBlbGl4aXJfaW5zcGVjdCAiIiwgZWxpeGlyX2luc3BlY3QgIsOp"
+        "IiwgZWxpeGlyX2luc3BlY3QgInRhYlx0bmxcbiIpCiAgICB8PiBfYXNzZXJ0X2VxICgiXCJhYmNcIiIsICJcIlwiIiwgIlwi"
+        "w6lcIiIsICJcInRhYlxcdG5sXFxuXCIiKQpzcGlyYWxfY2VsbHNfdGVzdCAoKQowaTMybAAAAApoAncLdGVzdF9zb3VyY2Vt"
+        "AAAAQC9ob21lL3JlbW90ZS94cGx1dG8vY2VsbHMtZGQzbGluL2FwcHMvY2VsbHMvc3BpL3ZlcmRpY3RfdGV4dC5zcGloAncJ"
+        "dGVzdF9uYW1lbQAAADJwcmludGFibGVfdGV4dF9pbnNwZWN0c19hc19hX3F1b3RlZF9lc2NhcGVkX3N0cmluZ2gCdwpidWls"
+        "ZF9vbmx5dwVmYWxzZWgCdwl0ZXN0X2NlbGx3BHRydWVoAncJcmVmZXJlbmNldwNuaWxoAncFYWdyZWV3BHRydWVoAncEcmVh"
+        "bG0AAAAAaAJ3CGJ1aWxkZXJzbAAAAAF0AAAACHcDZW52dwNuaWx3A3Jhd20AAAAFZ2xlYW13B2NsZWFudXB3A25pbHcGdGFy"
+        "Z2V0dwNuaWx3BGRlcHNqdwR0b29sdwVnbGVhbXcIY29udHJhY3R3A25pbHcEd2FzbXcDbmlsamgCdwd0aW1lb3V0YgAEk+Bo"
+        "AncEcm9vdG0AAAAvL2hvbWUvcmVtb3RlL3hwbHV0by9jZWxscy1kZDNsaW4vYXBwcy9jZWxscy9zcGlq"
+    ]
+
+:~ opt_value (opts : trm) (key : string) : trm = erlang_term::apply "proplists" "get_value" [ erlang_term::atom key; opts; erlang_term::atom "missing" ]
+
+:~ opt_keys (opts : trm) : list string = erlang_term::sorted_texts (listm::map (\ (p : trm) => atom_text (erlang_term::element_at 1i32 p)) (erlang_term::items_of opts))
+
+:~ captured_opts () : trm = erlang_term::element_at 2i32 (sample_dispatch_0 ())
+
+:~ gleam_test_step () : cell_step::cell_step =
+    cell_step::step_of { index = 0i32; timeout_ms = None; program = "p"; real_code = "" } "///> gleam\n///- --test\n1i32" (Some "t")
+
+:~ built_opts () : trm =
+    step_opts { run_opts = erlang_term::list_term []; root = "/r"; path = Some "/r/a.spi"; timeout_ms = None } (gleam_test_step ())
+
+:~ same_keys () : bool = opt_keys (built_opts ()) = opt_keys (captured_opts ())
+
+:~ builder_raws (opts : trm) : list string = listm::map (\ (b : trm) => text_field "raw" b) (erlang_term::items_of (opt_value opts "builders"))
+
+:~ same_value (key : string) : bool = erlang_term::equal (opt_value (built_opts ()) key) (opt_value (captured_opts ()) key)
+
+:~ values_agree () : list bool = listm::map same_value [ "real"; "agree"; "test_cell"; "build_only"; "timeout"; "reference" ]
+
+///> gleam
+:# the_runner_builds_the_options_dispatch_really_passed =
+    (same_keys (), builder_raws (built_opts ()) = builder_raws (captured_opts ()), values_agree ()) |> _assert_eq (!+, !+, [ !+; !+; !+; !+; !+; !+ ])
+
+:~ cl_err (reason : trm) : trm = erlang_term::tuple [ erlang_term::atom "error"; reason ]
+
+:~ cl_proc (why : string) : trm = error_terms::process_error (erlang_term::of why) (nil ()) (nil ()) (nil ())
+
+:~ cl_outcome (o : client_life::client_outcome) : trm =
+    ?= o ?|
+    | client_life::Compiled revision => erlang_term::tuple [ erlang_term::atom "ok"; erlang_term::of revision ]
+    | (client_life::TimedOut) => cl_err (erlang_term::atom "timeout")
+    | client_life::Failed message => cl_err (erlang_term::of message)
+    | (client_life::Stale) => cl_err (erlang_term::atom "stale")
+    | client_life::Unreachable why => cl_err (cl_proc why)
+    | client_life::Lost why => cl_err (erlang_term::of why)
+    | client_life::NotStarted why => cl_err (cl_proc why)
+
+:~ cl_ensured (r : result () string) : trm = ?= r ?| Ok () => erlang_term::atom "ok" | Error why => cl_err (cl_proc why)
+
+:~ cl_message_of (reason : trm) : option string =
+    ? erlang_term::is_map reason
+    ?> Some (erlang_term::cast (erlang_term::apply "maps" "get" [ erlang_term::atom "message"; reason ]))
+    |: None
+
+:~ cl_inspected (reason : trm) : string = erlang_term::cast (erlang_term::apply "Elixir.Kernel" "inspect" [ reason ])
+
+:~ cl_unit_of (verb : string) (port : i32) (t : trm) : result () string =
+    ? erlang_term::is_atom "ok" t
+    ?> Ok ()
+    |:
+        := reason = erlang_term::element_at 2i32 t
+        ?= cl_message_of reason ?|
+        | Some why => Error why
+        | None => Error (sm'::concat_list "" [ "could not "; verb; " the compiler on port "; text::show_i32 port; ": "; cl_inspected reason ])
+
+:~ cl_queue_key () : trm = erlang_term::atom "spiral_cells_queue_ms"
+
+:~ cl_credit (ms : i64) : () =
+    := old = erlang_term::apply "erlang" "get" [ cl_queue_key () ]
+    := base = ? erlang_term::is_atom "undefined" old ?> 0i64 |: (erlang_term::cast old : i64)
+    erlang_term::apply "erlang" "put" [ cl_queue_key (); erlang_term::of (base + ms) ] |> ignore
+
+:~ cl_queued (ms : i64) : () = ? ms > 0i64 ?> cl_credit ms |: ()
+
+:~ cl_transact (stamp : string) (fields : string * string * string * string * string * string * string * string) (port : i32) : client_life::client_outcome =
+    := out, queue = client_life::outcome_of (client::compile_exchange port stamp fields)
+    ?= queue ?|
+    | Some ms ?& ms >= 0i32 => cl_credit (erlang_term::cast (erlang_term::of ms) : i64)
+    | _ => ()
+    out
+
+:~ cl_pid_kill (pid : string) : () =
+    ? file_lock::digits_only pid
+    ?>
+        := n : i32 = erlang_term::cast (erlang_term::apply "erlang" "binary_to_integer" [ erlang_term::of pid ])
+        runner_edges::kill_done n |> ignore
+    |: ()
+
+:~ cl_foreign (mine : string) (port : i32) : bool = ?= client::banner_dll_at port ?| client::DllTag tag => tag <> mine | _ => !-
+
+:~ cl_locked (runtime : string) (verb : string) (port : i32) (body : () -> result () string) : result () string =
+    := path = erlang_file::joined_path runtime (client::runtime_file port ".lock")
+    cl_unit_of verb port (file_lock::locked path (\ () => cl_ensured (body ())) 240000i64)
+
+:~ cl_sleep (ms : i32) : () = client::pause ms
+
+:~ cl_read (path : string) : string = ? erlang_file::regular_file path ?> erlang_file::file_text path |: ""
+
+:~ cl_renamed (from : string) (to : string) : bool = erlang_term::is_atom "ok" (erlang_term::apply "file" "rename" [ erlang_term::of from; erlang_term::of to ])
+
+:~ cl_run (program : string) (args : list string) (env : list (string * string)) : i32 * string =
+    := c = process::captured_in "" env program args !+
+    ? c::ran ?> (c::code, c::stdout) |: (127i32, program ^^ " was not found on PATH")
+
+:~ cl_texts_of (raw : trm) : list string = ? is_list raw ?> listm::map erlang_term::binary_text (erlang_term::items_of raw) |: []
+
+:~ cl_facts_of (raw : trm) : string * string * string * string * string =
+    := facts = cl_texts_of raw
+    ?= facts ?|
+    | app :: lib :: argv :: mix :: cwd :: _ => (app, lib, argv, mix, cwd)
+    | _ => ("", "", "", "dev", "")
+
+:~ cl_spawn_probe (raw : trm) : client_spawn::spawn_probe =
+    := app, lib, argv, mix, cwd = cl_facts_of raw
+    := home = toolchain::first_set [ toolchain::beam_env "HOME"; toolchain::beam_env "USERPROFILE" ]
+    { env = toolchain::beam_env; on_path = toolchain::found_on_path; regular = erlang_file::regular_file; is_dir = erlang_file::is_directory; read = cl_read; write = erlang_file::file_written; rename = cl_renamed; mkdir = erlang_file::make_dir_all; run = cl_run; now = file_lock::now_ms; sleep = cl_sleep; home = home; windows = toolchain::on_windows (); app_dir = app; lib_dir = lib; argv = argv; os_pid = erlang_file::os_process_id (); mix_env = mix; cwd = cwd }
+
+:~ cl_life_ops (stamp : string) (mine : string) (fields : string * string * string * string * string * string * string * string) (probe : client_spawn::spawn_probe) : client_life::life_ops =
+    { ping = client::ping_at; stamp = stamp; foreign = cl_foreign mine; foreign_text = client::foreign_toolchain_text; spawn = client_spawn::spawn_daemon probe; locked = cl_locked (client_spawn::runtime_dir probe); retire_call = \ port => client::retire_daemon port |> ignore; kill = cl_pid_kill; now = file_lock::now_ms; sleep = cl_sleep; up_step = \ port late => client::up_step_at port stamp late; log_tail = client_spawn::log_tail probe; transact = cl_transact stamp fields; queued = cl_queued }
+
+:~ cl_fields_of (raw : trm) : string * string * string * string * string * string * string * string =
+    := fields = cl_texts_of raw
+    ?= fields ?|
+    | b :: s :: r :: w :: m :: c :: p :: t :: _ => (b, s, r, w, m, c, p, t)
+    | _ => ("", "", "", "", "", "", "", "")
+
+///> gleam
+:# a_native_list_from_elixir_decodes_into_facts_and_fields_in_order =
+    := facts = erlang_term::list_term [ erlang_term::of "/w/app"; erlang_term::of "/w/lib"; erlang_term::of "mix test"; erlang_term::of "test"; erlang_term::of "/w" ]
+    cl_facts_of facts |> _assert_eq ("/w/app", "/w/lib", "mix test", "test", "/w")
+    := fields = erlang_term::list_term [ erlang_term::of "Rust"; erlang_term::of "s"; erlang_term::of "r"; erlang_term::of "5000"; erlang_term::of "0"; erlang_term::of "7"; erlang_term::of ""; erlang_term::of "t" ]
+    cl_fields_of fields |> _assert_eq ("Rust", "s", "r", "5000", "0", "7", "", "t")
+    cl_facts_of (erlang_term::atom "nil") |> _assert_eq ("", "", "", "dev", "")

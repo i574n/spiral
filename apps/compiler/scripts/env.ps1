@@ -120,7 +120,7 @@ function Get-SpiralNativeTools {
         SwiftSdk = @($env:SPIRAL_SWIFT_SDK, $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA 'Programs/Swift/Platforms/6.4.0/Windows.platform/Developer/SDKs/Windows.sdk' })) | Where-Object { $_ -and (Test-Path (Join-Path $_ 'usr/lib/swift/windows/x86_64/swiftCore.lib')) } | Select-Object -First 1
         SwiftRuntime = @($env:SPIRAL_SWIFT_RUNTIME, $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA 'Programs/Swift/Runtimes/6.4.0/usr/bin' })) | Where-Object { $_ -and (Test-Path (Join-Path $_ 'swiftCore.dll')) } | Select-Object -First 1
         Lean = Resolve-SpiralTool 'lean' @($env:SPIRAL_LEAN, 'lean', $(if ($env:ELAN_HOME) { Join-Path $env:ELAN_HOME 'bin/lean' }), (Join-Path $HOME '.elan/bin/lean'), (Join-Path $HOME 'scoop/persist/elan/.elan/bin/lean'))
-        Gleam = Resolve-SpiralTool 'gleam' @($env:SPIRAL_GLEAM, 'gleam')
+        Gleam = Resolve-SpiralTool 'gleam' @($env:SPIRAL_GLEAM, $(if ($IsWindows) { Join-Path (Get-SpiralCacheDir) 'toolchains/gleam-bigstack/gleam.exe' }), 'gleam')
         Erl = Resolve-SpiralTool 'erl' @($env:SPIRAL_ERL, (Join-Path $HOME 'scoop/apps/erlang/current/bin/erl'), 'erl')
         Lua = Resolve-SpiralTool 'lua' @($env:SPIRAL_LUA, 'lua', 'luajit')
         Bun = Resolve-SpiralTool 'bun' @($env:SPIRAL_BUN, 'bun')
@@ -141,7 +141,7 @@ function Get-SpiralCompilerDll([string]$Mode, [string]$Configuration = 'Release'
     Join-Path (Get-SpiralCacheDir) "bin/$mode/SpiralCompiler/$Configuration/net11.0/SpiralCompiler.dll"
 }
 
-function Get-SpiralBaselinePath { Join-Path (Get-SpiralCacheDir) 'baseline/EXPECTED.tsv' }
+function Get-SpiralBaselinePath { if ($env:SPIRAL_BASELINE_FILE) { $env:SPIRAL_BASELINE_FILE } else { Join-Path (Get-SpiralCacheDir) 'baseline/EXPECTED.tsv' } }
 function Get-SpiralScoreboardPath([string]$Mode) { Join-Path (Get-SpiralCacheDir) "scoreboards/$(ConvertTo-SpiralMode $Mode).tsv" }
 
 function Get-SpiralPackageDir {

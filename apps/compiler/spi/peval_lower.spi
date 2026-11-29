@@ -1,0 +1,355 @@
+///- --package .
+:< sm'_operators
+
+:# peval_lower static =
+    :< testing
+
+:| lowered =
+    | Lowered : peval_core::expr
+    | Refused : string
+
+:| lowered_arms =
+    | ArmsOk : list (string * string * peval_core::expr)
+    | ArmsRefused : string
+
+:~ both (a : lowered) (b : lowered) (k : peval_core::expr -> peval_core::expr -> peval_core::expr) : lowered =
+    ?= a, b ?|
+    | (Lowered x), (Lowered y) => Lowered (k x y)
+    | (Refused why), _ => Refused why
+    | _, (Refused why) => Refused why
+
+:~ binary (op : string) (a : peval_core::expr) (b : peval_core::expr) : option peval_core::expr =
+    ? op = "+" ?> Some (peval_core::EAdd (a, b))
+    |? op = "-" ?> Some (peval_core::ESub (a, b))
+    |? op = "*" ?> Some (peval_core::EMul (a, b))
+    |? op = "<" ?> Some (peval_core::ELt (a, b))
+    |? op = "<=" ?> Some (peval_core::ELte (a, b))
+    |? op = "=" ?> Some (peval_core::EEq (a, b))
+    |? op = "++#" ?> Some (peval_core::EConcat (a, b))
+    |: None
+
+:~ ^ digits_value (s : string) (i : i32) (n : i32) (acc : i32) : option i32 =
+    ? i >= n ?> (? n > 0i32 ?> Some acc |: None)
+    |:
+        := d = (sm'::index_of (sm'::substring i 1i32 s) "0123456789" : i32)
+        ? d < 0i32 ?> None |: digits_value s (i + 1i32) n (acc * 10i32 + d)
+:~ ^ bind_name (p : ast::pattern) : string =
+    ?= p ?|
+    | ast::PatVar (_, n) => n
+    | ast::PatDyn (_, x) => bind_name x
+    | ast::PatAnnot (_, x, _) => bind_name x
+    | _ => ""
+
+:~ ^ bind_dyn (p : ast::pattern) : bool =
+    ?= p ?|
+    | ast::PatDyn _ => !+
+    | ast::PatAnnot (_, x, _) => bind_dyn x
+    | _ => !-
+
+:~ ^ lower (e : ast::raw_expr) : lowered =
+    ?= e ?|
+    | ast::RawLit (_, tokens::LitInt32 n) => Lowered (peval_core::ELit (peval_core::LInt n))
+    | ast::RawLit (_, tokens::LitBool b) => Lowered (peval_core::ELit (peval_core::LBool b))
+    | ast::RawLit (_, tokens::LitString x) => Lowered (peval_core::ELit (peval_core::LStr x))
+    | ast::RawDefaultLit (_, text) =>
+        ?= digits_value text 0i32 (sm'::length text) 0i32 ?|
+        | Some n => Lowered (peval_core::ELit (peval_core::LInt n))
+        | None => Refused ("default literal " ++# text)
+    | ast::RawLit _ => Refused "literal other than i32, bool or string"
+    | ast::RawB _ => Lowered (peval_core::ELit peval_core::LUnit)
+    | ast::RawV (_, name, _) => Lowered (peval_core::EVar name)
+    | ast::RawApply (_, ast::RawApply (_, ast::RawV (_, op, _), a), b) =>
+        both (lower a) (lower b) (\ (x : peval_core::expr) (y : peval_core::expr) => ?= binary op x y ?| | Some b2 => b2 | None => peval_core::EApp (peval_core::EApp (peval_core::EVar op, x), y))
+    | ast::RawApply (_, ast::RawV (_, "dyn", _), x) =>
+        ?= lower x ?|
+        | Lowered y => Lowered (peval_core::EDyn y)
+        | Refused why => Refused why
+    | ast::RawApply (_, ast::RawV (_, "array", _), ast::RawArray (_, xs)) =>
+        := done, why = listm::fold (\ (acc : list peval_core::expr * string) (x : ast::raw_expr) =>
+            := done, why = acc
+            ?= lower x ?|
+            | Lowered e => e :: done, why
+            | Refused w => done, w) ([], "") xs
+        ? why <> "" ?> Refused why |: Lowered (peval_core::EArray (listm::rev done))
+    | ast::RawApply (_, r, ast::RawSymbol (_, name)) =>
+        ?= lower r ?|
+        | Lowered e => Lowered (peval_core::EField (e, name))
+        | Refused why => Refused why
+    | ast::RawApply (_, f, x) => both (lower f) (lower x) (\ (a : peval_core::expr) (b : peval_core::expr) => peval_core::EApp (a, b))
+    | ast::RawIfThenElse (_, c, t, f) =>
+        ?= lower c ?|
+        | Refused why => Refused why
+        | Lowered lc => both (lower t) (lower f) (\ (a : peval_core::expr) (b : peval_core::expr) => peval_core::EIf (lc, a, b))
+    | ast::RawSeq (_, a, b) => both (lower a) (lower b) (\ (x : peval_core::expr) (y : peval_core::expr) => peval_core::ESeq (x, y))
+    | ast::RawIfThen (_, c, t) => both (lower c) (lower t) (\ (x : peval_core::expr) (y : peval_core::expr) => peval_core::EIf (x, y, peval_core::ELit peval_core::LUnit))
+    | ast::RawRecordWith (_, [], fields, []) =>
+        := done, why = listm::fold (\ (acc : list (string * peval_core::expr) * string) (f : ast::raw_record_with) =>
+            := done, why = acc
+            ?= f ?|
+            | ast::RawRecordWithSymbol ((_, name), x) =>
+                ?= lower x ?|
+                | Lowered e => (name, e) :: done, why
+                | Refused w => done, w
+            | _ => done, "record update forms other than a plain field") ([], "") fields
+        ? why <> "" ?> Refused why |: Lowered (peval_core::ERecord (listm::rev done))
+    | ast::RawAnnot (_, x, _) => lower x
+    | ast::RawOpen (_, _, _, body) => lower body
+    | ast::RawPair (_, a, b) => both (lower a) (lower b) (\ (x : peval_core::expr) (y : peval_core::expr) => peval_core::EPair (x, y))
+    | ast::RawJoinPoint (_, _, x, _) => lower x
+    | ast::RawMatch (_, bound, [ (p, body) ]) ?& bind_name p <> "" =>
+        := name = bind_name p
+        := is_dyn = bind_dyn p
+        both (lower bound) (lower body) (\ (x : peval_core::expr) (y : peval_core::expr) => peval_core::ELet (name, (? is_dyn ?> peval_core::EDyn x |: x), y))
+
+    | ast::RawMatch (_, scrutinee, arms) =>
+        ?= lower scrutinee, lower_arms arms ?|
+        | (Lowered s), (ArmsOk xs) => Lowered (peval_core::EMatch (s, xs))
+        | (Refused why), _ => Refused why
+        | _, (ArmsRefused why) => Refused why
+    | ast::RawFun (_, [ (p, body) ]) ?& bind_name p <> "" =>
+        := name = bind_name p
+        ?= lower body ?|
+        | Lowered b => Lowered (peval_core::ELam (name, b))
+        | Refused why => Refused why
+    | ast::RawFun (_, arms) =>
+        ?= lower_arms arms ?|
+        | ArmsOk xs => Lowered (peval_core::ELam ("__arg", peval_core::EMatch (peval_core::EVar "__arg", xs)))
+        | ArmsRefused why => Refused why
+    | _ => Refused "syntax outside the slice 1 subset"
+
+:& :~ lower_arms (arms : list (ast::pattern * ast::raw_expr)) : lowered_arms =
+    ?= arms ?|
+    | [] => ArmsOk []
+    | (p, body) :: rest =>
+        := head =
+            ?= p ?|
+            | ast::PatUnbox (_, c, ast::PatVar (_, n)) => Some (c, n)
+            | ast::PatUnbox (_, c, _) => Some (c, "_")
+            | _ => None
+        ?= head, lower body, lower_arms rest ?|
+        | (Some (c, n)), (Lowered b), (ArmsOk xs) => ArmsOk ((c, n, b) :: xs)
+        | None, _, _ => ArmsRefused "match arm that is not a union case"
+        | _, (Refused why), _ => ArmsRefused why
+        | _, _, (ArmsRefused why) => ArmsRefused why
+
+
+:~ ^ spine (e : peval_core::expr) (args : list peval_core::expr) : peval_core::expr * list peval_core::expr =
+    ?= e ?|
+    | peval_core::EApp (f, x) => spine f (x :: args)
+    | _ => e, args
+
+:~ ^ to_joins (names : list string) (e : peval_core::expr) : peval_core::expr =
+    := go (x : peval_core::expr) = to_joins names x
+    := under (bound : string) (x : peval_core::expr) = to_joins (listm'::filter (\ (n : string) => n <> bound) names) x
+    := pair (k : peval_core::expr -> peval_core::expr -> peval_core::expr) (a : peval_core::expr) (b : peval_core::expr) = k (go a) (go b)
+    ?= e ?|
+    | peval_core::EApp _ =>
+        := head, args = spine e []
+        ?= head ?|
+        | peval_core::EVar f ?& listm'::contains f names => peval_core::EJoin (f, listm::map go args)
+        | _ => listm::fold (\ (acc : peval_core::expr) (a : peval_core::expr) => peval_core::EApp (acc, go a)) (go head) args
+    | peval_core::EAdd (a, b) => pair (\ x y => peval_core::EAdd (x, y)) a b
+    | peval_core::ESub (a, b) => pair (\ x y => peval_core::ESub (x, y)) a b
+    | peval_core::EMul (a, b) => pair (\ x y => peval_core::EMul (x, y)) a b
+    | peval_core::EConcat (a, b) => pair (\ x y => peval_core::EConcat (x, y)) a b
+    | peval_core::ELt (a, b) => pair (\ x y => peval_core::ELt (x, y)) a b
+    | peval_core::ELte (a, b) => pair (\ x y => peval_core::ELte (x, y)) a b
+    | peval_core::EEq (a, b) => pair (\ x y => peval_core::EEq (x, y)) a b
+    | peval_core::ENot a => peval_core::ENot (go a)
+    | peval_core::EIf (c, t, f) => peval_core::EIf (go c, go t, go f)
+    | peval_core::ELet (n, a, b) => peval_core::ELet (n, go a, under n b)
+    | peval_core::EPair (a, b) => pair (\ x y => peval_core::EPair (x, y)) a b
+    | peval_core::EFst a => peval_core::EFst (go a)
+    | peval_core::ESnd a => peval_core::ESnd (go a)
+    | peval_core::ELam (n, b) => peval_core::ELam (n, under n b)
+    | peval_core::EJoin (n, args) => peval_core::EJoin (n, listm::map go args)
+    | peval_core::EBox (c, a) => peval_core::EBox (c, go a)
+    | peval_core::EMatch (a, arms) => peval_core::EMatch (go a, listm::map (\ (arm : string * string * peval_core::expr) => := c, n, b = arm in c, n, under n b) arms)
+    | peval_core::ERecord fields => peval_core::ERecord (listm::map (\ (kv : string * peval_core::expr) => fst kv, go (snd kv)) fields)
+    | peval_core::EField (a, n) => peval_core::EField (go a, n)
+    | peval_core::EArray xs => peval_core::EArray (listm::map go xs)
+    | peval_core::EIndex (a, b) => pair (\ x y => peval_core::EIndex (x, y)) a b
+    | peval_core::ELength a => peval_core::ELength (go a)
+    | peval_core::ESeq (a, b) => pair (\ x y => peval_core::ESeq (x, y)) a b
+    | peval_core::EIntSwitch (a, cs, f) => peval_core::EIntSwitch (go a, listm::map go cs, go f)
+    | peval_core::EMutNew fields => peval_core::EMutNew (listm::map (\ (kv : string * peval_core::expr) => fst kv, go (snd kv)) fields)
+    | peval_core::EMutGet (a, n) => peval_core::EMutGet (go a, n)
+    | peval_core::EMutSet (a, n, b) => peval_core::EMutSet (go a, n, go b)
+    | _ => e
+
+:~ ^ params_of (e : ast::raw_expr) (acc : list string) : list string * ast::raw_expr =
+    ?= e ?|
+    | ast::RawFun (_, [ (p, body) ]) ?& bind_name p <> "" => params_of body (bind_name p :: acc)
+    | _ => listm::rev acc, e
+
+:~ lower_program (e : ast::raw_expr) : peval_core::defs * lowered =
+    ?= e ?|
+    | ast::RawRecBlock (_, defs, body) =>
+        := names = listm::map (\ (d : ast::named * ast::raw_expr) => := (_, n), _ = d in n) defs
+        := table, refused = listm::fold (\ (acc : list (string * list string * peval_core::expr) * string) (d : ast::named * ast::raw_expr) =>
+            := done, why = acc
+            := (_, n), def = d
+            := ps, body = params_of def []
+            ?= lower body ?|
+            | Lowered b => (n, ps, to_joins names b) :: done, why
+            | Refused w => done, w) ([], "") defs
+        ? refused <> "" ?> peval_core::no_defs (), Refused refused
+        |:
+            ?= lower body ?|
+            | Lowered b => peval_core::defs_of table, Lowered (to_joins names b)
+            | other => peval_core::no_defs (), other
+    | _ => peval_core::no_defs (), lower e
+:~ ^ main_body (e : ast::raw_expr) : ast::raw_expr =
+    ?= e ?|
+    | ast::RawFun (_, [ (ast::PatB _, b) ]) => main_body b
+    | ast::RawAnnot (_, b, _) => main_body b
+    | _ => e
+
+:~ ^ is_join (e : ast::raw_expr) : bool =
+    ?= e ?|
+    | ast::RawFun (_, [ (_, b) ]) => is_join b
+    | ast::RawAnnot (_, b, _) => is_join b
+    | ast::RawJoinPoint _ => !+
+    | _ => !-
+
+:~ is_comment (x : string) : bool = sm'::length x >= 2i32 && sm'::substring 0i32 2i32 x = "//"
+
+:~ blocks_of (lines : list string) : list (list string) =
+    := done, cur = listm::fold (\ (acc : list (list string) * list string) (x : string) =>
+        := done, cur = acc
+        := starts = sm'::length x > 0i32 && sm'::substring 0i32 1i32 x <> " "
+        := only_comments = listm::fold (\ (s : bool) (y : string) => s && is_comment y) !+ cur
+        ? starts && only_comments = !- ?> (listm::rev cur :: done), [ x ]
+        |: done, (x :: cur)) ([], []) lines
+    listm::rev (?= cur ?| | [] => done | _ => listm::rev cur :: done)
+
+:| file_parts =
+    | Parts : list (ast::named * ast::raw_expr) * list (ast::named * ast::raw_expr) * option ast::raw_expr
+    | PartsRefused : string
+
+:~ ^ add_statement (s : ast::top_statement) (parts : file_parts) : file_parts =
+    ?= s, parts ?|
+    | _, (PartsRefused w) => PartsRefused w
+    | (ast::TopAnd (_, x)), _ => add_statement x parts
+    | (ast::TopInl (_, _, (_, "main"), body, _)), (Parts (js, ls, _)) => Parts (js, ls, Some (main_body body))
+    | (ast::TopRecInl (_, _, n, body, _)), (Parts (js, ls, m)) => Parts ((n, body) :: js, ls, m)
+    | (ast::TopInl (_, _, n, body, _)), (Parts (js, ls, m)) => ? is_join body ?> Parts ((n, body) :: js, ls, m) |: Parts (js, (n, body) :: ls, m)
+    | _, _ => PartsRefused ("top statement other than a definition: " ++# top::top_text s)
+
+:~ file_program (lines : list string) : file_parts =
+    listm::fold (\ (parts : file_parts) (block : list string) =>
+        ?= parts ?|
+        | PartsRefused _ => parts
+        | Parts _ =>
+            ? listm::fold (\ (s : bool) (y : string) => s && (is_comment y || sm'::trim y = "")) !+ block ?> parts
+            |:
+                := c = cursor::of_lines 0 (listm::map (\ (x : string) => (tokens::tokenize_line (tokens::lex_state_init ()) x)::tokens) block)
+                ?= top::top_statement (terms::top_env ()) c ?|
+                | cursor::Failed _ => PartsRefused ("parse failed: " ++# (?= block ?| | x :: _ => x | [] => ""))
+                | cursor::Took (s, _) => add_statement s parts) (Parts ([], [], None)) (blocks_of lines)
+
+:~ peval_lines (inputs : list string) (lines : list string) : string =
+    ?= file_program lines ?|
+    | PartsRefused why => "refused: " ++# why
+    | Parts (_, _, None) => "refused: no main"
+    | Parts (js, ls, Some m) =>
+        := r = ast::range_of_expr m
+        := inlined = listm::fold (\ (acc : ast::raw_expr) (d : ast::named * ast::raw_expr) => := (r2, n), body = d in ast::RawMatch (r, body, [ (ast::PatVar (r2, n), acc) ])) m ls
+        := d, lowered = lower_program (ast::RawRecBlock (r, listm::rev js, inlined))
+        ?= lowered ?|
+        | Refused why => "refused: " ++# why
+        | Lowered e => peval_core::outcome_text (peval_core::peval_outcome d inputs e)
+
+:~ peval_text (inputs : list string) (text : string) : string =
+    ?= terms::root_term (terms::top_env ()) (cursor::line_cursor text) ?|
+    | cursor::Failed _ => "parse failed"
+    | cursor::Took (x, _) =>
+        := d, lowered = lower_program x
+        ?= lowered ?|
+        | Refused why => "refused: " ++# why
+        | Lowered e => peval_core::outcome_text (peval_core::peval_outcome d inputs e)
+
+///> rust
+:# source_text_folds_through_parser_lowering_and_evaluator =
+    (peval_text [] "1 + 2 * 3", peval_text [ "x" ] "x + 0 + 5")
+    |> _assert_eq ("main\n    return 7\n", "main\n    let v1 = Add v0 5\n    return v1\n")
+
+///> rust
+:# a_dynamic_if_from_source_renders_both_branches =
+    peval_text [ "x"; "y" ] "if x < y then x + 1 else y + y"
+    |> _assert_eq "main\n    let v2 = LT v0 v1\n    return if v2\n        let v3 = Add v0 1\n        return v3\n    else\n        let v4 = Add v1 v1\n        return v4\n"
+
+///> rust
+:# syntax_outside_the_subset_is_a_typed_refusal =
+    peval_text [] "'c'"
+    |> _assert_eq "refused: literal other than i32, bool or string"
+
+///> rust
+:# a_let_and_a_local_function_from_source_fold_through_the_evaluator =
+    (peval_text [ "x" ] ":= z = x + 0 in z * 2", peval_text [ "x" ] ":= f a = a + 1 in f 3 + x")
+    |> _assert_eq ("main\n    let v1 = Mult v0 2\n    return v1\n", "main\n    let v1 = Add 4 v0\n    return v1\n")
+
+///> rust
+:# a_match_over_a_dynamic_union_from_source_residualizes_its_arms =
+    peval_text [ "u" ] "?= u ?| | Some y => y * 2 | None => 0"
+    |> _assert_eq "main\n    let v4 = unbox v0\n    | None\n        return 0\n    | Some\n        let v2 = Mult v1 2\n        return v2\n    return v4\n"
+
+///> rust
+:# strings_from_source_concatenate_statically_and_dynamically =
+    (peval_text [] "\"ab\" ++# \"cd\"", peval_text [ "s" ] "s ++# \"!\"")
+    |> _assert_eq ("main\n    return \"abcd\"\n", "main\n    let v1 = StringConcat v0 \"!\"\n    return v1\n")
+
+///> rust
+:# an_if_without_else_from_source_takes_unit_as_its_else =
+    (peval_text [] "if 1 < 2 then 5", peval_text [] "if 2 < 1 then 5")
+    |> _assert_eq ("main\n    return 5\n", "main\n    return ()\n")
+
+///> rust
+:# a_multi_arm_function_from_source_becomes_a_lambda_over_a_match =
+    peval_text [ "u" ] ":= f = function | Some y => y + 1 | None => 0 in f u"
+    |> _assert_eq "main\n    let v4 = unbox v0\n    | None\n        return 0\n    | Some\n        let v2 = Add v1 1\n        return v2\n    return v4\n"
+
+///> rust
+:# a_recursive_definition_from_source_becomes_one_specialized_join_point =
+    peval_text [ "x" ] ":= ^ count n = if n < 1 then 0 else count (n - 1) in count x"
+    |> _assert_eq "main\n    return jp0 v0\njp0 method count\n    let v2 = LT v1 1\n    return if v2\n        return 0\n    else\n        let v3 = Sub v1 1\n        return jp0 v3\n"
+
+///> rust
+:# a_parameter_that_shadows_a_recursive_name_is_not_a_join_call =
+    peval_text [ "x" ] ":= ^ f n = n + 1 in (fun f => f 2) (fun y => y * 10) + f x"
+    |> _assert_eq "main\n    let v3 = jp0 v0\n    let v4 = Add 20 v3\n    return v4\njp0 method f\n    let v2 = Add v1 1\n    return v2\n"
+
+///> rust
+:# a_record_literal_from_source_stays_a_static_record =
+    peval_text [ "x" ] "{ a = x; b = 1 + 2 }"
+    |> _assert_eq "main\n    return {a = v0; b = 3}\n"
+
+///> rust
+:# a_field_read_from_source_projects_the_record_statically =
+    peval_text [ "x" ] ":= r = { a = x; b = 3 } in r .a + r .b"
+    |> _assert_eq "main\n    let v1 = Add v0 3\n    return v1\n"
+
+///> rust
+:# a_type_annotation_is_transparent_to_the_evaluator =
+    peval_text [ "x" ] "(x : i32) + (2 : i32)"
+    |> _assert_eq "main\n    let v1 = Add v0 2\n    return v1\n"
+
+///> rust
+:# an_array_literal_from_source_indexes_statically =
+    peval_text [ "x" ] ":= a = ;[x; 7] in x + 1"
+    |> _assert_eq "main\n    let v1 = Add v0 1\n    return v1\n"
+
+///> rust
+:# a_whole_sample_file_lowers_through_its_main =
+    peval_lines [] [ ":= main () : i32 ="; "    := ~x = 42i32"; "    x - 42" ]
+    |> _assert_eq "main\n    let v0 = Dyn 42\n    let v1 = Sub v0 42\n    return v1\n"
+
+///> rust
+:# a_file_with_a_recursive_let_and_an_inline_helper_lowers_whole =
+    peval_lines [] [ "/// doc"; ":~ ^ down (n : i32) : i32 ="; "    ? n <= 0i32 ?> 0i32"; "    |: down (n - 1i32)"; ""; ":= twice (a : i32) : i32 = a + a"; ""; ":= main () : i32 = twice (down (dyn 5i32))" ]
+    |> _assert_eq "main\n    let v0 = Dyn 5\n    let v6 = jp0 v0\n    let v7 = Add v6 v6\n    return v7\njp0 method down\n    let v2 = LTE v1 0\n    return if v2\n        return 0\n    else\n        let v3 = Sub v1 1\n        return jp0 v3\n"
+
+///> rust
+:# an_evaluation_fault_from_source_is_reported_not_raised =
+    peval_text [] "y + 1"
+    |> _assert_eq "fault: peval_core: unbound y"

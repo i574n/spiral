@@ -82,6 +82,11 @@
 :~ manifest_of_text (text : string) : option (list manifest_entry) =
     entries_of (sm'::split_list "\n" (sm'::replace "\r" "" text)) []
 
+///> rust
+:# a_bad_line_or_empty_text_reads_as_expected =
+    manifest_of_text "aa 12 a.txt\r\nbb x c.txt\n" |> _assert_eq None
+    manifest_of_text "" |> _assert_eq (Some [])
+
 := same_content (base : manifest_entry) (target : manifest_entry) : bool =
     base::sha256 = target::sha256 && base::bytes = target::bytes
 
@@ -172,11 +177,6 @@
 ///> rust
 :# the_canonical_text_reads_back_and_rejects_a_bad_line =
     manifest_of_text (manifest_text (round_trip_entries ())) |> _assert_eq (Some (round_trip_entries ()))
-
-///> rust
-:# a_bad_line_or_empty_text_reads_as_expected =
-    manifest_of_text "aa 12 a.txt\r\nbb x c.txt\n" |> _assert_eq None
-    manifest_of_text "" |> _assert_eq (Some [])
 
 ///> rust -d chrono regex sha2
 :# a_tree_lists_sorted_relative_files_and_skips_named_directories =

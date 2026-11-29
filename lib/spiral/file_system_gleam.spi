@@ -1,0 +1,188 @@
+:< sm'_operators
+:< rust_operators
+:< unsupported
+
+:# file_system_gleam static =
+    :< testing
+
+:! dynamic = $'Dynamic'
+
+:! atom = $'atom.Atom'
+
+:! charlist = $'charlist.Charlist'
+
+:= env_imports () =
+    global "import gleam/dynamic.{type Dynamic}"
+    global "import gleam/erlang/charlist"
+    global """
+        @external(erlang, "os", "getenv")
+        fn spiral_fs_os_getenv(name: charlist.Charlist) -> Dynamic
+
+        @external(erlang, "gleam_stdlib", "identity")
+        fn spiral_fs_env_coerce(value: a) -> b
+
+        """
+
+:= env_value (name : string) : dynamic =
+    env_imports ()
+    := chars : charlist = $'charlist.from_string(!name)'
+    $'spiral_fs_os_getenv(!chars)'
+
+:= env_unset (value : dynamic) : bool =
+    := unset : dynamic = $'spiral_fs_env_coerce(False)'
+    $'!value == !unset'
+
+:= env_text (value : dynamic) : string =
+    := chars : charlist = $'spiral_fs_env_coerce(!value)'
+    $'charlist.to_string(!chars)'
+
+:~ ^ temp_directory_from (names : list string) : string =
+    ?= names ?|
+    | [] => "/tmp"
+    | name :: rest =>
+        := value = env_value name
+        ? env_unset value
+        ?> temp_directory_from rest
+        |:
+            := dir = env_text value
+            ? dir = "" ?> temp_directory_from rest |: dir
+
+:= paths_imports () =
+    global "import gleam/dynamic.{type Dynamic}"
+    global "import gleam/erlang/atom"
+    global "import gleam/string"
+    global "import gleam/list"
+    global """
+        @external(erlang, "filelib", "is_dir")
+        fn spiral_fs_is_dir(path: String) -> Bool
+
+        @external(erlang, "file", "delete")
+        fn spiral_fs_delete(path: String) -> Dynamic
+
+        @external(erlang, "filename", "basename")
+        fn spiral_fs_basename(path: String) -> String
+
+        @external(erlang, "file", "write_file")
+        fn spiral_fs_write_file_modes(path: String, data: String, modes: List(atom.Atom)) -> Dynamic
+
+        @external(erlang, "gleam_stdlib", "identity")
+        fn spiral_fs_path_coerce(value: a) -> b
+
+        @external(erlang, "filename", "extension")
+        fn spiral_fs_extension(path: String) -> String
+
+        @external(erlang, "filename", "absname")
+        fn spiral_fs_absname(path: String) -> String
+        """
+
+:= atom_named (name : string) : atom = $'atom.create(!name)'
+
+:= atoms_of (a : atom) : listm'::list' atom = $'[!a]'
+
+:= atom_of_dynamic (d : dynamic) : atom = $'spiral_fs_path_coerce(!d)'
+
+:= atoms_equal (a : atom) (b : atom) : bool = $'!a == !b'
+
+:= written (path : string) (text : string) (modes : listm'::list' atom) : dynamic =
+    $'spiral_fs_write_file_modes(!path, !text, !modes)'
+
+:= segment_step (acc : list string) (segment : string) : list string =
+    ? segment = "" || segment = "."
+    ?> acc
+    |? segment = ".." ?>
+        ?= acc ?|
+        | _ :: up => up
+        | [] => []
+    |: (segment :: acc)
+
+:= lexical_full_path (path : string) : string =
+    paths_imports ()
+    := absolute : string = $'spiral_fs_absname(!path)'
+    ?= sm'::split_list "/" absolute ?|
+    | root :: segments =>
+        root ++# "/" ++# (segments |> listm::fold segment_step [] |> listm::rev |> sm'::concat_list "/")
+    | [] => path
+
+:= dotted_extension (path : string) : string =
+    paths_imports ()
+    := base : string = $'spiral_fs_basename(!path)'
+    := rest = ? sm'::starts_with "." base ?> sm'::substring 1i32 (sm'::length base - 1i32) base |: base
+    $'spiral_fs_extension(!rest)' : string
+
+:= append_text (path : string) (text : string) : () =
+    paths_imports ()
+    := written = written path text (atoms_of (atom_named "append")) |> atom_of_dynamic
+    ? atoms_equal written (atom_named "ok") |> not
+    ?> failwith "file_system.append_all_text: the append failed"
+
+/// ### get_current_directory
+:= stat_imports () =
+    global "import gleam/dynamic.{type Dynamic}"
+    global "import gleam/erlang/atom"
+    global "import gleam/erlang/charlist"
+    global """
+        @external(erlang, "file", "get_cwd")
+        fn spiral_fs_get_cwd() -> Result(charlist.Charlist, Dynamic)
+
+        @external(erlang, "file", "read_file_info")
+        fn spiral_fs_read_file_info(path: String, options: List(#(atom.Atom, atom.Atom))) -> Result(Dynamic, Dynamic)
+
+        @external(erlang, "erlang", "element")
+        fn spiral_fs_stat_element(index: Int, tuple: Dynamic) -> Int
+
+        """
+
+:= cwd () : string =
+    stat_imports ()
+    ?= ($'spiral_fs_get_cwd()' : resultm::result' charlist dynamic) |> resultm::unbox ?|
+    | Ok chars => $'charlist.to_string(!chars)' : string
+    | Error _ => failwith "file_system.get_current_directory: file:get_cwd failed"
+
+:= mtime_ms (path : string) : u64 =
+    stat_imports ()
+    := time = atom_named "time"
+    := posix = atom_named "posix"
+    := option : dynamic = $'##(!time, !posix)'
+    := options : listm'::list' dynamic = $'[!option]'
+    ?=
+        ($'spiral_fs_read_file_info(!path, !options)' : resultm::result' dynamic dynamic) |> resultm::unbox
+    ?|
+    | Ok info => ($'spiral_fs_stat_element(6, !info)' : u64) * 1000u64
+    | Error _ => 0u64
+
+:= files_imports () =
+    global "import gleam/bit_array"
+    global "import gleam/dynamic.{type Dynamic}"
+    global "import gleam/erlang/atom"
+    global """
+        @external(erlang, "file", "read_file")
+        fn spiral_fs_read_file(path: String) -> Result(BitArray, Dynamic)
+
+        @external(erlang, "file", "write_file")
+        fn spiral_fs_write_file(path: String, data: String) -> Dynamic
+
+        @external(erlang, "filelib", "is_regular")
+        fn spiral_fs_is_regular(path: String) -> Bool
+
+        @external(erlang, "gleam_stdlib", "identity")
+        fn spiral_fs_coerce(value: a) -> b
+
+        """
+
+:! bytes = $'BitArray'
+
+:= read_text (path : string) : string =
+    files_imports ()
+    ?= ($'spiral_fs_read_file(!path)' : resultm::result' bytes dynamic) |> resultm::unbox ?|
+    | Ok bytes =>
+        ?= ($'bit_array.to_string(!bytes)' : resultm::result' string ()) |> resultm::unbox ?|
+        | Ok text => text
+        | Error _ => failwith "file_system.read_all_text: the file is not UTF-8"
+    | Error _ => failwith "file_system.read_all_text: file:read_file failed"
+
+:= write_text (path : string) (text : string) : () =
+    files_imports ()
+    := raw : dynamic = $'spiral_fs_write_file(!path, !text)'
+    := written : atom = $'spiral_fs_coerce(!raw)'
+    ? atoms_equal written (atom_named "ok") |> not
+    ?> failwith "file_system.write_all_text: the write failed"

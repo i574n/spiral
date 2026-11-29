@@ -1,0 +1,200 @@
+///- --package .
+:< sm'_operators
+
+:# aswritten static =
+    :< testing
+
+:~ blank_marker () : string = "(* *)"
+
+:~ ^ int_at (xs : list i32) (i : i32) : i32 =
+    ?= xs ?|
+    | x :: rest => ? i <= 0 ?> x |: int_at rest (i - 1)
+    | [] => 0
+
+:~ ^ source_at (xs : list flat::source_line) (i : i32) : flat::source_line =
+    ?= xs ?|
+    | x :: rest => ? i <= 0 ?> x |: source_at rest (i - 1)
+    | [] => failwith "aswritten: source line index out of range"
+
+:~ ^ line_of_from (pairs : list (i32 * i32)) (from : i32) : i32 =
+    ?= pairs ?|
+    | (f, line) :: rest => ? f = from ?> line |: line_of_from rest from
+    | [] => -1
+
+:~ is_in (xs : list i32) (x : i32) : bool = listm'::exists' (\ (y : i32) => y = x) xs
+
+:~ ^ sum_counts (counts : list i32) (line : i32) (last : i32) (acc : i32) : i32 =
+    ? line > last ?> acc |: sum_counts counts (line + 1) last (acc + int_at counts line)
+
+:~ ^ ordered (xs : list i32) : bool =
+    ?= xs ?|
+    | a :: b :: rest => a <= b && ordered (b :: rest)
+    | _ => !+
+
+:~ max_of (xs : list i32) : i32 = listm::fold (\ (m : i32) (x : i32) => ? x > m ?> x |: m) (-1) xs
+
+:~ remark_of (entry : string) : option string =
+    ? sm'::starts_with "(* //" entry && sm'::ends_with " *)" entry
+    ?> Some (literals_macro::slice16 entry 3 (literals::utf16_length entry - 3))
+    |: None
+
+:~ is_remark (entry : string) : bool = ?= remark_of entry ?| Some _ => !+ | None => !-
+
+:~ leading_ok (leading : list string) : bool = listm::fold (\ (ok : bool) (entry : string) => ok && (entry = blank_marker () || is_remark entry)) !+ leading
+
+:~ split_later (t : width::tables) (i : i32) (text : string) : bool =
+    := pieces = literals_macro::split_macro_line t (sm'::replicate i " " ++# text)
+    ? (listm::length pieces : i32) = 1 ?> !- |: listm::fold (\ (ok : bool) (p : string) => ok && literals::utf16_length p <= 120) !+ pieces
+
+:== row = { indent : i32; text : option string; leading : list string }
+
+:~ keepable (t : width::tables) (r : row) : bool =
+    r::indent >= 0 && leading_ok r::leading && (?= r::text ?| Some s => fit::fits_with t r::indent s || split_later t r::indent s | None => !-)
+
+:~ row_complete (r : row) : bool = r::indent >= 0 && (?= r::text ?| Some _ => !+ | None => !-) && leading_ok r::leading
+
+:~ row_of (table : list flat::source_line) (base : i32) (indent : i32) (first : i32) (line : i32) : row =
+    := s = source_at table line
+    { indent = s::indent - base + indent; text = s::written; leading = ? line > first ?> s::leading |: [] }
+
+:~ ^ candidate_rows (table : list flat::source_line) (base : i32) (indent : i32) (first : i32) (line : i32) (last : i32) (acc : list row) : list row =
+    ? line > last ?> listm::rev acc
+    |: candidate_rows table base indent first (line + 1) last (row_of table base indent first line :: acc)
+
+:~ is_round_open (l : lexed::lexeme) : bool =
+    ?= l::token ?|
+    | tokens::TokParenthesis ((tokens::Round), (tokens::Open)) => not l::inside_macro
+    | _ => !-
+
+:~ ^ first_on_line (owned : list lexed::lexeme) (pairs : list (i32 * i32)) (line : i32) : option lexed::lexeme =
+    ?= owned ?|
+    | l :: rest => ? line_of_from pairs l::from = line ?> Some l |: first_on_line rest pairs line
+    | [] => None
+
+:~ join_head_line (owned : list lexed::lexeme) (pairs : list (i32 * i32)) (opening : lexed::lexeme) (keyword : lexed::lexeme) : list i32 =
+    ? is_round_open opening && fit::is_keyword tokens::SpecJoin (layout_nodes::Leaf keyword)
+    ?>
+        := line = line_of_from pairs opening::from
+        := first_is_opening = ?= first_on_line owned pairs line ?| Some other => other::from = opening::from | None => !-
+        ? line = line_of_from pairs keyword::from && first_is_opening ?> [ line ] |: []
+    |: []
+
+:~ ^ join_heads (owned : list lexed::lexeme) (pairs : list (i32 * i32)) (rest : list lexed::lexeme) (acc : list i32) : list i32 =
+    ?= rest ?|
+    | a :: b :: more => join_heads owned pairs (b :: more) (listm::append (join_head_line owned pairs a b) acc)
+    | _ => acc
+
+:~ ^ balance_from (cs : list i32) (depth : i32) (balanced : bool) : bool =
+    ?= cs ?|
+    | [] => balanced && depth = 0
+    | c :: rest =>
+        := d = ? c = 40 ?> depth + 1 |? c = 41 ?> depth - 1 |: depth
+        balance_from rest d (balanced && d >= 0)
+
+:~ unwrap_join (r : row) (t : string) : row =
+    := inner = literals_macro::slice16 t 1 (literals::utf16_length t - 1)
+    ? balance_from (unicode::code_points inner) 0 !+ ?> { indent = r::indent; text = Some inner; leading = r::leading } |: r
+
+:~ bare_join (heads : list i32) (first : i32) (at : i32) (r : row) (next : row) : row =
+    ?= r::text ?|
+    | Some t =>
+        ?= next::text ?|
+        | Some n =>
+            ? is_in heads (first + at) && next::indent = r::indent && sm'::starts_with "|> " n && sm'::starts_with "(join " t && sm'::ends_with ")" t && not (sm'::contains "\"" t) && not (sm'::contains "'('" t) && not (sm'::contains "')'" t)
+            ?> unwrap_join r t
+            |: r
+        | None => r
+    | None => r
+
+
+:~ ^ bare_join_heads (heads : list i32) (first : i32) (at : i32) (rows : list row) (acc : list row) : list row =
+    ?= rows ?|
+    | r :: rest =>
+        ?= rest ?|
+        | next :: _ => bare_join_heads heads first (at + 1) rest (bare_join heads first at r next :: acc)
+        | _ => listm::rev (r :: acc)
+    | _ => listm::rev acc
+
+:~ laid_of_leading (i : i32) (entry : string) : literals::laid_line =
+    ?= remark_of entry ?|
+    | Some remark => { indent = i; text = remark }
+    | None => { indent = 0; text = "" }
+
+:~ written_lines (rows : list row) : list literals::laid_line =
+    listm::fold (\ (acc : list literals::laid_line) (r : row) =>
+        listm::append acc (listm::append (listm::map (laid_of_leading r::indent) r::leading) [ { indent = r::indent; text = ?= r::text ?| Some s => s | None => "" } ])) [] rows
+
+:== verdict = { lines : option (list literals::laid_line); relaid : list (i32 * i32) }
+
+:~ none_verdict () : verdict = { lines = None; relaid = [] }
+
+:~ relayed (relay : option (list i32)) (complete : bool) (written : list literals::laid_line) (first : i32) (last : i32) : verdict =
+    ?= relay ?|
+    | Some allowed => ? complete && not (is_in allowed first) ?> { lines = Some written; relaid = [] } |: none_verdict ()
+    | None => { lines = None; relaid = [ (first, last) ] }
+
+:~ decided (t : width::tables) (relay : option (list i32)) (heads : list i32) (first : i32) (last : i32) (rows : list row) : verdict =
+    := written = written_lines (bare_join_heads heads first 0 rows [])
+    := complete = listm::fold (\ (ok : bool) (r : row) => ok && row_complete r) !+ rows
+    ? listm::fold (\ (ok : bool) (r : row) => ok && keepable t r) !+ rows ?> { lines = Some written; relaid = [] }
+    |: relayed relay complete written first last
+
+:~ spanned (t : width::tables) (sets : marks::mark_sets) (table : list flat::source_line) (relay : option (list i32)) (indent : i32) (owned : list lexed::lexeme) (first : i32) (last : i32) : verdict =
+    := head = source_at table first
+    := rows = candidate_rows table head::indent indent first first last []
+    decided t relay (join_heads owned sets::line_of owned []) first last rows
+
+:~ as_written_lines (t : width::tables) (sets : marks::mark_sets) (table : list flat::source_line) (relay : option (list i32)) (indent : i32) (owned : list lexed::lexeme) (lines : list i32) : verdict =
+    ?= lines ?|
+    | [] => none_verdict ()
+    | first :: _ =>
+        := last = max_of lines
+        := total = sum_counts sets::counts first last 0
+        ? is_in lines (-1) || not (ordered lines) || total <> (listm::length owned : i32) ?> none_verdict ()
+        |: spanned t sets table relay indent owned first last
+
+:~ as_written_statement (t : width::tables) (sets : marks::mark_sets) (table : list flat::source_line) (relay : option (list i32)) (indent : i32) (nodes : list layout_nodes::node) : verdict =
+    ?= table ?|
+    | [] => none_verdict ()
+    | _ =>
+        := owned = literals::lexemes_of_nodes nodes |> listm'::filter (\ (l : lexed::lexeme) => not (is_in sets::synthetic l::from))
+        as_written_lines t sets table relay indent owned (listm::map (\ (l : lexed::lexeme) => line_of_from sets::line_of l::from) owned)
+
+:~ shown (v : verdict) : string =
+    := lines = ?= v::lines ?| Some ls => ls |> listm::map (\ (l : literals::laid_line) => sm'::format l::indent ++# ":" ++# literals::escaped l::text) |> sm'::concat_list "|" | None => "-"
+    := relaid = v::relaid |> listm::map (\ ((a, b) : i32 * i32) => sm'::format a ++# "-" ++# sm'::format b) |> sm'::concat_list ","
+    lines ++# "|relaid=" ++# relaid
+
+:~ joined_rows (t : width::tables) (prefix : string) (pieces : list flat::piece) (starts : list flat::line_start) (sources : list flat::source_line) : list string =
+    := shape, _ = lexed::lex_line (tokens::lex_state_init ()) (flat::render pieces)
+    ?= shape ?|
+    | lexed::Code (indent, lexemes, tail) ?& indent = 0 && sm'::trim tail = "" =>
+        := m = marks::mark_authored_breaks lexemes starts sources
+        := table = ?= m ?| marks::Aligned _ => sources | marks::Unaligned => []
+        := raw, _ = layout_nodes::nodes_of lexemes
+        [ 0; 4 ] |> listm::map (\ (i : i32) => prefix ++# "aswritten." ++# sm'::format i ++# "\t" ++# shown (as_written_statement t (marks::sets_of m) table None i raw))
+    | _ => []
+
+:~ line_rows (t : width::tables) (prefix : string) (j : i32) (l : flat::flat_line) : list string =
+    ?= l ?|
+    | flat::Kept _ => []
+    | flat::Joined (pieces, starts, sources) => joined_rows t (prefix ++# sm'::format j ++# "\t") pieces starts sources
+
+:~ block_rows (t : width::tables) (prefix : string) (b : flat::flat_block) : list string =
+    ?= b ?|
+    | flat::Refused _ => []
+    | flat::Flattened (lines, _) =>
+        := step = \ ((j, acc) : i32 * list string) (l : flat::flat_line) => j + 1, listm::append acc (line_rows t prefix j l)
+        snd (listm::fold step (0, []) lines)
+
+:~ file_rows (t : width::tables) (root : string) (rel : string) : list string =
+    := blocks = flat_build::flatten_text (file_system::read_all_text (root ++# "/" ++# rel))
+    := step = \ ((i, acc) : i32 * list string) (b : flat::flat_block) => i + 1, listm::append acc (block_rows t (rel ++# "\t" ++# sm'::format i ++# "\t") b)
+    snd (listm::fold step (0, []) blocks)
+
+:~ dump_aswritten (root : string) (list_path : string) (out_path : string) : i32 =
+    := t = width::load_tables ()
+    := listed = file_system::read_all_text list_path |> sm'::replace "\r\n" "\n" |> sm'::split_list "\n" |> listm'::filter (\ (x : string) => x <> "")
+    := rows = listed |> listm::map (file_rows t root) |> listm::fold listm::append []
+    file_system::write_all_text out_path (sm'::concat_list "\n" rows ++# "\n")
+    (listm::length rows : i32)

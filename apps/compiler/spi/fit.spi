@@ -1,0 +1,310 @@
+///- --package .
+:< sm'_operators
+
+:# fit static =
+    :< testing
+
+:~ is_round_open (l : lexed::lexeme) : bool = layout_nodes::is_round_open l
+
+:~ keyword_of (l : lexed::lexeme) : option tokens::token_keyword =
+    ?= l::token ?|
+    | tokens::TokKeyword k => Some k
+    | _ => None
+
+:~ is_keyword (k : tokens::token_keyword) (n : layout_nodes::node) : bool =
+    ?= n ?|
+    | layout_nodes::Group _ => !-
+    | layout_nodes::Leaf l =>
+        ?= keyword_of l ?|
+        | Some found => not l::inside_macro && found = k
+        | None => !-
+
+:~ is_operator (name : string) (n : layout_nodes::node) : bool =
+    ?= n ?|
+    | layout_nodes::Group _ => !-
+    | layout_nodes::Leaf l => not l::inside_macro && layout_nodes::is_operator name l
+
+:~ opens_quantifier (n : layout_nodes::node) : bool = is_keyword tokens::SpecForall n || is_keyword tokens::SpecExists n
+
+:~ opens_statement (n : layout_nodes::node) : bool =
+    is_keyword tokens::SpecInl n || is_keyword tokens::SpecLet n || is_keyword tokens::SpecOpen n
+
+:~ is_fun_leaf (n : layout_nodes::node) : bool =
+    ?= n ?|
+    | layout_nodes::Group _ => !-
+    | layout_nodes::Leaf l =>
+        ?= keyword_of l ?|
+        | Some k => not l::inside_macro && (k = tokens::SpecFun || k = tokens::SpecFunction)
+        | None => !-
+
+:~ ^ stripped_group (n : layout_nodes::node) : layout_nodes::node =
+    ?= n ?|
+    | layout_nodes::Group (o, [ inner ], _) =>
+        ?= inner ?|
+        | layout_nodes::Group (io, _, _) ?& is_round_open o && is_round_open io => stripped_group inner
+        | _ => n
+    | _ => n
+
+:~ spaced_first (inner : list layout_nodes::node) : list layout_nodes::node =
+    ?= inner ?|
+    | [] => inner
+    | first :: tail =>
+        ?= first ?|
+        | layout_nodes::Leaf l => layout_nodes::Leaf { l ?| before = lexed::Whitespace 1i32 } :: tail
+        | layout_nodes::Group _ => inner
+
+:~ lambda_body (n : layout_nodes::node) : option (list layout_nodes::node) =
+    ?= n ?|
+    | layout_nodes::Group (o, inner, _) =>
+        ?= inner ?|
+        | first :: _ ?& is_round_open o && is_fun_leaf first => Some (spaced_first inner)
+        | _ => None
+    | layout_nodes::Leaf _ => None
+
+:~ bare_trailing_lambda (nodes : list layout_nodes::node) : list layout_nodes::node =
+    ?= listm::rev nodes ?|
+    | [] => nodes
+    | last :: before =>
+        ?= lambda_body (stripped_group last) ?|
+        | Some inner => listm::append (listm::rev before) inner
+        | None => nodes
+
+:~ inline_complete (sets : marks::mark_sets) (nodes : list layout_nodes::node) : list marks::mark_piece =
+    marks::inline_pieces sets (bare_trailing_lambda (layout_nodes::simplify nodes))
+
+:== split_state = { segments : list (list layout_nodes::node); current : list layout_nodes::node; quantified : bool }
+
+:~ split_step (separator : layout_nodes::node -> bool) (st : split_state) (n : layout_nodes::node) : split_state =
+    := q = st::quantified || opens_quantifier n
+    ? q && is_operator "." n ?> { st ?| quantified = !-; current = n :: st::current }
+    |? separator n ?> { st ?| quantified = q; segments = listm::rev st::current :: st::segments; current = [] }
+    |: { st ?| quantified = q; current = n :: st::current }
+
+:~ split_on
+    (separator : layout_nodes::node -> bool) (nodes : list layout_nodes::node)
+    : list (list layout_nodes::node)
+    =
+    := last = listm::fold (split_step separator) { segments = []; current = []; quantified = !- } nodes
+    listm::rev (listm::rev last::current :: last::segments)
+
+:~ is_statement (nodes : list layout_nodes::node) : bool =
+    ?= nodes ?|
+    | first :: _ => opens_statement first
+    | [] => !-
+
+:~ part (s : string) (from : i32) (upto : i32) : string = sm'::substring from (upto - from) s
+
+:~ stop_of (rest : string) (start : i32) : i32 =
+    := found : i32 = sm'::index_of "*)" (part rest start (sm'::length rest))
+    start + found
+
+:~ comment_text (rest : string) (start : i32) : string = sm'::trim (part rest (start + 2i32) (stop_of rest start))
+
+:~ after_comment (rest : string) (start : i32) : string = part rest (stop_of rest start + 2i32) (sm'::length rest)
+
+:~ ^ comments_from (rest : string) (acc : list string) : list string =
+    := start : i32 = sm'::index_of "(*" rest
+    := has = start >= 0i32 && sm'::index_of "*)" rest >= 0i32
+    ? not has ?> listm::rev acc |: comments_from (after_comment rest start) (comment_text rest start :: acc)
+
+:~ comments_in (gap : string) : list string = comments_from gap []
+
+:~ remark_count (gap : string) : i32 = listm::length (listm'::filter (\ (c : string) => c <> "") (comments_in gap))
+
+:~ trailing_remark (n : layout_nodes::node) : bool =
+    ?= n ?|
+    | layout_nodes::Group _ => !-
+    | layout_nodes::Leaf l =>
+        ?= l::before ?|
+        | lexed::Embedded gap => remark_count gap = 1i32
+        | lexed::Whitespace _ => !-
+
+:== statement_state =
+    { segments : list (list layout_nodes::node); current : list layout_nodes::node; depth : i32; quantified : bool; in_arms : bool }
+
+:~ last_is_and (current : list layout_nodes::node) : bool =
+    ?= current ?|
+    | last :: _ => is_keyword tokens::SpecAnd last
+    | [] => !-
+
+:~ closed (st : statement_state) (n : layout_nodes::node) (q : bool) (arms : bool) (depth : i32) : statement_state =
+    := current = ? trailing_remark n ?> n :: st::current |: st::current
+    { st ?| segments = listm::rev current :: st::segments; current = []; quantified = q; in_arms = arms; depth = depth }
+
+:~ kept (st : statement_state) (n : layout_nodes::node) (q : bool) (arms : bool) (depth : i32) : statement_state =
+    { st ?| quantified = q; in_arms = arms; depth = depth; current = n :: st::current }
+
+:~ statement_step (st : statement_state) (n : layout_nodes::node) : statement_state =
+    := q = st::quantified || opens_quantifier n
+    := arms = st::in_arms || (st::depth = 0i32 && (is_keyword tokens::SpecWith n || is_keyword tokens::SpecFunction n))
+    := opens = opens_statement n && not (last_is_and st::current)
+    ? q && is_operator "." n ?> { st ?| quantified = !-; in_arms = arms; current = n :: st::current }
+    |? is_keyword tokens::SpecIn n && st::depth - 1i32 = 0i32 ?> closed st n q arms 0i32
+    |? is_keyword tokens::SpecIn n ?> kept st n q arms (st::depth - 1i32)
+    |? is_operator "." n && st::depth = 0i32 && not arms ?> closed st n q arms st::depth
+    |: kept st n q arms (? opens ?> st::depth + 1i32 |: st::depth)
+
+:~ nonempty_segment (s : list layout_nodes::node) : bool = layout_nodes::nonempty s
+
+:~ statements (nodes : list layout_nodes::node) : list (list layout_nodes::node) =
+    := init = { segments = []; current = []; depth = 0i32; quantified = !-; in_arms = !- }
+    := last = listm::fold statement_step init nodes
+    listm::rev (listm::rev last::current :: last::segments) |> listm'::filter nonempty_segment
+
+:~ has_top_comma (nodes : list layout_nodes::node) : bool = layout_nodes::comma_before_keyword nodes
+
+:~ starts_with_keyword (nodes : list layout_nodes::node) : bool =
+    ?= nodes ?|
+    | [] => !-
+    | first :: _ =>
+        ?= first ?|
+        | layout_nodes::Leaf l => not l::inside_macro && layout_nodes::is_keyword l
+        | layout_nodes::Group _ => !-
+
+:~ plain_gap (g : lexed::gap) : bool =
+    ?= g ?|
+    | lexed::Whitespace _ => !+
+    | lexed::Embedded _ => !-
+
+:~ carried_first (o : lexed::lexeme) (inner : list layout_nodes::node) : list layout_nodes::node =
+    ?= inner ?|
+    | [] => inner
+    | first :: tail =>
+        ?= first ?|
+        | layout_nodes::Leaf l ?& not (plain_gap o::before) && plain_gap l::before =>
+            layout_nodes::Leaf { l ?| before = o::before } :: tail
+        | layout_nodes::Group (io, i, c) ?& not (plain_gap o::before) && plain_gap io::before =>
+            layout_nodes::Group ({ io ?| before = o::before }, i, c) :: tail
+        | _ => inner
+
+:~ ^ unwrap_body (nodes : list layout_nodes::node) : list layout_nodes::node =
+    ?= nodes ?|
+    | [ only ] =>
+        ?= only ?|
+        | layout_nodes::Group (o, inner, _) ?& is_round_open o && layout_nodes::nonempty inner =>
+            unwrap_body (carried_first o inner)
+        | _ => nodes
+    | _ => nodes
+
+:~ fits_with (tables : width::tables) (indent : i32) (text : string) : bool =
+    indent + width::display_width_with tables text <= 120i32
+
+:~ fits (indent : i32) (text : string) : bool = fits_with (width::load_tables ()) indent text
+
+:== top_state = { at : i32; quantified : bool; found : option i32 }
+
+:~ top_step (predicate : layout_nodes::node -> bool) (st : top_state) (n : layout_nodes::node) : top_state =
+    := searching = ?= st::found ?| None => !+ | Some _ => !-
+    := q = st::quantified || opens_quantifier n
+    := next = st::at + 1i32
+    ? not searching ?> { st ?| at = next }
+    |? q && is_operator "." n ?> { st ?| at = next; quantified = !- }
+    |? not q && predicate n ?> { at = next; quantified = q; found = Some st::at }
+    |: { st ?| at = next; quantified = q }
+
+:~ index_of_top (predicate : layout_nodes::node -> bool) (nodes : list layout_nodes::node) : option i32 =
+    (listm::fold (top_step predicate) { at = 0i32; quantified = !-; found = None } nodes)::found
+
+:~ spaced (l : lexed::lexeme) : lexed::lexeme = { l ?| before = lexed::Whitespace 1i32 }
+
+:~ without_leading_gap (nodes : list layout_nodes::node) : list layout_nodes::node * list string =
+    ?= nodes ?|
+    | [] => [], []
+    | first :: tail =>
+        ?= first ?|
+        | layout_nodes::Leaf l =>
+            ?= l::before ?|
+            | lexed::Embedded gap => layout_nodes::Leaf (spaced l) :: tail, comments_in gap
+            | lexed::Whitespace _ => nodes, []
+        | layout_nodes::Group (o, i, c) =>
+            ?= o::before ?|
+            | lexed::Embedded gap => layout_nodes::Group (spaced o, i, c) :: tail, comments_in gap
+            | lexed::Whitespace _ => nodes, []
+
+:== arm_state =
+    { arms : list (list string * list layout_nodes::node); current : list layout_nodes::node; carried : list string; quantified : bool }
+
+:~ flushed (st : arm_state) : arm_state =
+    ?= st::current ?|
+    | [] => st
+    | _ =>
+        := stripped, leading = without_leading_gap (listm::rev st::current)
+        { st ?| arms = (listm::append st::carried leading, stripped) :: st::arms; current = []; carried = [] }
+
+:~ bar_comments (n : layout_nodes::node) : list string =
+    ?= n ?|
+    | layout_nodes::Group _ => []
+    | layout_nodes::Leaf l =>
+        ?= l::before ?|
+        | lexed::Embedded gap => comments_in gap
+        | lexed::Whitespace _ => []
+
+:~ carried_after (f : arm_state) (n : layout_nodes::node) : arm_state =
+    { f ?| carried = listm::append f::carried (bar_comments n) }
+
+:~ arm_step (st : arm_state) (n : layout_nodes::node) : arm_state =
+    := q = st::quantified || opens_quantifier n
+    ? q && is_operator "." n ?> { st ?| quantified = !-; current = n :: st::current }
+    |? is_operator "|" n ?> carried_after (flushed { st ?| quantified = q }) n
+    |: { st ?| quantified = q; current = n :: st::current }
+
+:~ split_arms (nodes : list layout_nodes::node) : list (list string * list layout_nodes::node) =
+    := last = listm::fold arm_step { arms = []; current = []; carried = []; quantified = !- } nodes
+    listm::rev (flushed last)::arms
+
+:~ bool_word (b : bool) : string = ? b ?> "True" |: "False"
+
+:~ nodes_text (ns : list layout_nodes::node) : string = layout_nodes::nodes_text ns []
+
+:~ lists_text (segs : list (list layout_nodes::node)) : string =
+    sm'::format (listm::length segs : i32) ++# "|" ++# sm'::concat_list " ‖ " (listm::map nodes_text segs)
+
+:~ arm_text ((comments, ns) : list string * list layout_nodes::node) : string =
+    sm'::concat_list "," comments ++# "=>" ++# nodes_text ns
+
+:~ top_text (found : option i32) : string =
+    ?= found ?|
+    | Some i => sm'::format i
+    | None => "-1"
+
+:~ line_rows (tables : width::tables) (key : string) (raw : list layout_nodes::node) : list string =
+    := complete = marks::rendered (inline_complete (marks::empty_sets ()) raw)
+    := lead, comments = without_leading_gap raw
+    := arms = split_arms raw
+    := a = key ++# "bare\t" ++# nodes_text (bare_trailing_lambda raw)
+    := b = key ++# "complete\t" ++# complete
+    := c = key ++# "split\t" ++# lists_text (split_on (is_operator ",") raw)
+    := d = key ++# "statement\t" ++# bool_word (is_statement raw)
+    := e = key ++# "statements\t" ++# lists_text (statements raw)
+    := g = key ++# "topcomma\t" ++# bool_word (has_top_comma raw)
+    := h = key ++# "keyword\t" ++# bool_word (starts_with_keyword raw)
+    := i = key ++# "unwrap\t" ++# nodes_text (unwrap_body raw)
+    := j = key ++# "fits\t" ++# bool_word (fits_with tables 0i32 complete)
+    := k = key ++# "top\t" ++# top_text (index_of_top (is_operator "=") raw)
+    := l = key ++# "lead\t" ++# nodes_text lead ++# "|" ++# sm'::concat_list "," comments
+    := armed = sm'::concat_list " ‖ " (listm::map arm_text arms)
+    := m = key ++# "arms\t" ++# sm'::format (listm::length arms : i32) ++# "|" ++# armed
+    [ a; b; c; d; e; g; h; i; j; k; l; m ]
+
+:~ ^ file_rows (tables : width::tables) (rel : string) (lines : list lexed::line) (acc : list string) : list string =
+    ?= lines ?|
+    | [] => acc
+    | line :: rest =>
+        ?= line::shape ?|
+        | lexed::Code (_, lexemes, _) =>
+            := raw, _ = layout_nodes::nodes_of lexemes
+            := key = rel ++# "\t" ++# sm'::format line::number ++# "\t"
+            file_rows tables rel rest (listm::append (line_rows tables key raw) acc)
+        | _ => file_rows tables rel rest acc
+
+:~ lexed_file (root : string) (rel : string) : list lexed::line =
+    lexed::lex_text (file_system::read_all_text (root ++# "/" ++# rel))
+
+:~ dump_fit (root : string) (list_path : string) (out_path : string) : i32 =
+    := tables = width::load_tables ()
+    := lines = file_system::read_all_text list_path |> sm'::replace "\r\n" "\n" |> sm'::split_list "\n"
+    := listed = lines |> listm'::filter (\ (x : string) => x <> "")
+    := step = \ (acc : list string) (rel : string) => file_rows tables rel (lexed_file root rel) acc
+    := rows = listed |> listm::fold step []
+    file_system::write_all_text out_path (sm'::concat_list "\n" rows ++# "\n")
+    (listm::length rows : i32)

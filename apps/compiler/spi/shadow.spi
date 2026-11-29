@@ -1,0 +1,180 @@
+///- --package .
+:< sm'_operators
+
+:# shadow static =
+    :< testing
+
+:~ put (key : string) (provider : string) (acc : list (string * string)) : list (string * string) =
+    (key, provider) :: listm'::filter (\ (kv : string * string) => fst kv <> key) acc
+
+:~ first_segment (path : string) : string =
+    ?= sm'::split_list "/" path |> listm'::filter (\ (s : string) => s <> "") ?|
+    | first :: _ => first
+    | [] => ""
+
+:~ entry_key (e : manifest::module_entry) : option string =
+    := parts = sm'::split_list "/" e::path |> listm'::filter (\ (s : string) => s <> "")
+    ?= parts ?|
+    | first :: rest => ? e::include && (listm::length rest : i32) = 0i32 ?> None |: Some first
+    | [] => None
+
+:~ opens_at_top (e : manifest::module_entry) : bool =
+    e::include && (sm'::split_list "/" e::path |> listm'::filter (\ (s : string) => s <> "") |> listm::length : i32) = 1i32
+
+:== package_view = { manifest : manifest::manifest; own : list string; opened : list string }
+
+:~ head_name (rest : string) : string =
+    := r = ? sm'::starts_with "^ " rest ?> sm'::substring 2i32 (sm'::length rest - 2i32) rest |: rest
+    ? sm'::starts_with "(" r
+    ?> (?= sm'::split_list ")" r ?| | first :: _ => sm'::substring 1i32 (sm'::length first - 1i32) first | [] => "")
+    |: (?= sm'::split_list " " r ?| | first :: _ => (?= sm'::split_list "(" first ?| | name :: _ => name | [] => first) | [] => "")
+
+:== head = { prefix : string; spaces : list string; cases : bool }
+
+:~ heads () : list head =
+    [ { prefix = ":= "; spaces = [ "term." ]; cases = !- }
+      { prefix = ":~ "; spaces = [ "term." ]; cases = !- }
+      { prefix = ":? "; spaces = [ "term." ]; cases = !- }
+      { prefix = ":! "; spaces = [ "term."; "ty." ]; cases = !- }
+      { prefix = ":== "; spaces = [ "ty." ]; cases = !- }
+      { prefix = ":| "; spaces = [ "ty." ]; cases = !+ }
+      { prefix = "inl rec "; spaces = [ "term." ]; cases = !- }
+      { prefix = "inl "; spaces = [ "term." ]; cases = !- }
+      { prefix = "let rec "; spaces = [ "term." ]; cases = !- }
+      { prefix = "let "; spaces = [ "term." ]; cases = !- }
+      { prefix = "prototype "; spaces = [ "term." ]; cases = !- }
+      { prefix = "nominal rec "; spaces = [ "term."; "ty." ]; cases = !- }
+      { prefix = "nominal "; spaces = [ "term."; "ty." ]; cases = !- }
+      { prefix = "union rec "; spaces = [ "ty." ]; cases = !+ }
+      { prefix = "union "; spaces = [ "ty." ]; cases = !+ }
+      { prefix = "type "; spaces = [ "ty." ]; cases = !- } ]
+
+:~ union_cases (text : string) : list string =
+    sm'::split_list "|" text
+    |> listm::map (\ (part : string) =>
+        ?= sm'::split_list " " (sm'::trim part) |> listm'::filter (\ (w : string) => w <> "") ?|
+        | w :: _ => sm'::replace ":" "" w
+        | [] => "")
+    |> listm'::filter (\ (n : string) => n <> "")
+    |> listm::map (\ (n : string) => "term." ++# n)
+
+:~ after_first_equals (text : string) : string =
+    ?= sm'::split_list "=" text ?|
+    | _ :: tail => sm'::concat_list "=" tail
+    | [] => ""
+
+:~ line_keys (in_union : bool) (line : string) : list string * bool =
+    ? line = "" ?> [], in_union
+    |? sm'::starts_with " " line ?>
+        := t = sm'::trim line
+        ? in_union && sm'::starts_with "|" t ?> union_cases t, in_union |: [], in_union
+    |:
+        ?= heads () |> listm'::filter (\ (h : head) => sm'::starts_with h::prefix line) ?|
+        | h :: _ =>
+            := n : i32 = sm'::length h::prefix
+            := rest = sm'::substring n (sm'::length line - n) line
+            := name = head_name rest
+            := named = ? name = "" ?> [] |: h::spaces |> listm::map (\ (s : string) => s ++# name)
+            ? h::cases ?> listm::append named (union_cases (after_first_equals rest)), !+ |: named, !-
+        | [] => [], !-
+
+:~ text_keys (text : string) : list string =
+    := step = \ (acc : list string * bool) (line : string) =>
+        := got, now = line_keys (snd acc) line
+        listm::append (fst acc) got, now
+    := keys, _ = sm'::split_list "\n" (sm'::replace "\r\n" "\n" text) |> listm::fold step ([], !-)
+    keys
+
+:~ opened_keys (pdir : string) (files : list derived::module_file) : list string =
+    files |> listm::map (\ (f : derived::module_file) => text_keys (file_system::read_all_text (pdir ++# "/" ++# f::relative))) |> listm::fold listm::append []
+
+:~ included_keys (pdir : string) (m : manifest::manifest) : list string =
+    := root = ?= m::module_dir ?| Some d => pdir ++# "/" ++# d | None => pdir
+    m::modules
+    |> listm'::filter opens_at_top
+    |> listm::map (\ (e : manifest::module_entry) =>
+        := file = root ++# "/" ++# e::path ++# (? e::top_down ?> ".spi" |: ".spir")
+        ? file_system::file_exists file ?> text_keys (file_system::read_all_text file) |: [])
+    |> listm::fold listm::append []
+
+:~ view_of (pdir : string) : option package_view =
+    := toml = pdir ++# "/spiral.toml"
+    := spiproj = pdir ++# "/package.spiproj"
+    ? file_system::file_exists toml
+    ?>
+        := text = file_system::read_all_text toml
+        := m = manifest::toml_fields text
+        ? derived::is_derived text
+        ?>
+            := prelude, _ = derived::derived_settings (sm'::split_list "\n" (sm'::replace "\r\n" "\n" text)) [] None
+            := is_prelude = \ (f : derived::module_file) => listm'::contains f::id prelude || listm'::contains f::leaf prelude
+            := files = derived::modules_of pdir
+            := named = files |> listm'::filter (\ (f : derived::module_file) => not (is_prelude f))
+            Some { manifest = m; own = named |> listm::map (\ (f : derived::module_file) => first_segment f::id); opened = files |> listm'::filter is_prelude |> opened_keys pdir }
+        |: Some { manifest = m; own = m::modules |> listm::map entry_key |> listm'::choose id; opened = included_keys pdir m }
+    |? file_system::file_exists spiproj
+    ?> (?= manifest::read_spiproj (file_system::read_all_text spiproj) ?| manifest::SpiprojRead m => Some { manifest = m; own = m::modules |> listm::map entry_key |> listm'::choose id; opened = included_keys pdir m } | _ => None)
+    |: None
+
+:~ package_dir_of (pdir : string) (m : manifest::manifest) : string =
+    ?= m::package_dir ?|
+    | Some d => resolve::canonical_directory (resolve::combine pdir d)
+    | None => resolve::canonical_directory (resolve::combine pdir "..")
+
+:~ include_into (env : resolve::env_view) (dir : string) (acc : list (string * string)) (keys : list (string * string)) : list (string * string) =
+    listm::fold (\ (a : list (string * string)) (kv : string * string) => put (fst kv) ("include " ++# resolve::shown env dir) a) acc (listm::rev keys)
+
+:~ own_keys (dir : string) : list (string * string) =
+    ?= view_of dir ?|
+    | Some v =>
+        := modules = v::own |> listm::map (\ (k : string) => [ "term." ++# k, "own files"; "ty." ++# k, "own files" ]) |> listm::fold listm::append []
+        listm::append modules (v::opened |> listm::map (\ (k : string) => (k, "own files")))
+    | None => []
+
+:~ ^ visible (env : resolve::env_view) (depth : i32) (pdir : string) : list (string * string) =
+    ?= view_of pdir ?|
+    | None => []
+    | Some v ?& depth < 16i32 =>
+        := package_dir = package_dir_of pdir v::manifest
+        := deps = listm::map (resolve::resolve_package env pdir package_dir) v::manifest::packages
+        := step = \ (acc : list (string * string)) (r : resolve::resolved_package) =>
+            ?= r::name ?|
+            | Some n =>
+                := provider = "package " ++# n ++# " (" ++# resolve::shown env r::dir ++# ") qualified"
+                put ("ty." ++# n) provider (put ("term." ++# n) provider acc)
+            | None => include_into env r::dir acc (own_keys r::dir)
+        := from_deps = listm::fold step [] deps
+        listm::fold (\ (acc : list (string * string)) (kv : string * string) => put (fst kv) (snd kv) acc) from_deps (own_keys pdir)
+    | Some _ => []
+
+:~ shadow_rows (env : resolve::env_view) (root : string) : list string =
+    := dir = resolve::full_path "" (resolve::slashed root)
+    := key = resolve::shown env dir
+    visible env 0i32 dir |> listm::rev |> listm::map (\ (kv : string * string) => key ++# "\t" ++# fst kv ++# "\t" ++# snd kv)
+
+:~ dump_shadow (root : string) (roots_text : string) (out_path : string) : i32 =
+    := env = resolve::env_of root
+    := roots = sm'::split_list ";" roots_text |> listm'::filter (\ (x : string) => x <> "")
+    := rows = roots |> listm::map (shadow_rows env) |> listm::fold listm::append []
+    file_system::write_all_text out_path (sm'::concat_list "\n" rows ++# "\n")
+    (listm::length rows : i32)
+
+///> rust
+:# a_later_put_wins_and_keeps_one_row_per_key =
+    [] |> put "bitset" "include lib" |> put "wire" "include lib" |> put "bitset" "own files"
+    |> _assert_eq [ ("bitset", "own files"); ("wire", "include lib") ]
+
+///> rust
+:# an_opened_module_binds_each_name_in_its_namespace =
+    text_keys ":= try_unit_fsharp x =\n:= ^ rec_name =\n:? (~:>) r : t\n:! exn = x\n:== choice2_switch a b =\n:# a_test =\n  := inner =\ninl rec go x = x\nnominal some = ()\ntype size = u64\nunion option a = Some : a | None\ninstance append list = x\nunion rec dep g =\n    | Here : g\n    | There\nprototype show t : t -> string\n"
+    |> _assert_eq [ "term.try_unit_fsharp"; "term.rec_name"; "term.~:>"; "term.exn"; "ty.exn"; "ty.choice2_switch"; "term.go"; "term.some"; "ty.some"; "ty.size"; "ty.option"; "term.Some"; "term.None"; "ty.dep"; "term.Here"; "term.There"; "term.show" ]
+
+///> rust
+:# an_include_entry_without_a_directory_has_no_module_key =
+    (entry_key { path = "helpers"; top_down = !+; include = !+ }, entry_key { path = "dir/inner"; top_down = !+; include = !+ }, entry_key { path = "bitset"; top_down = !+; include = !- })
+    |> _assert_eq (None, Some "dir", Some "bitset")
+
+///> rust
+:# only_an_include_at_the_package_top_opens_into_it =
+    (opens_at_top { path = "base"; top_down = !+; include = !+ }, opens_at_top { path = "compile_time/types"; top_down = !+; include = !+ }, opens_at_top { path = "listm"; top_down = !+; include = !- })
+    |> _assert_eq (!+, !-, !-)

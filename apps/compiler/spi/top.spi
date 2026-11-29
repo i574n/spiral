@@ -73,7 +73,7 @@
     := top_union = union_rest union_head
     := top_nominal = \ (c : cursor::cursor) =>
         := head = cursor::right_p (cursor::skip_keyword tokens::SpecNominal) (cursor::pair_p private_marker parse_types::read_small_var)
-        := parts = cursor::pair_p head (cursor::pair_p (cursor::left_p (cursor::many_p parse_types::ho_var) (cursor::skip_op "=")) (parse_types::root_type { allow_wildcard = !-; allow_typecase_metavars = !-; allow_term = !+ }))
+        := parts = cursor::pair_p head (cursor::pair_p (cursor::left_p (cursor::many_p parse_types::ho_var) (cursor::skip_op "=")) (parse_types::root_type { allow_wildcard = !-; allow_typecase_metavars = !-; allow_term = !+; term_p = Some (terms::root_term { (terms::top_env ()) ?| top_down = !- }) }))
         cursor::map_p (\ ((r, ((is_private, n), (a, b))) : ast::range * ((bool * ast::named) * (list ast::hovar * ast::raw_texpr))) => ast::TopNominal (r, mark_private is_private n, a, b)) (cursor::ranged_p parts) c
     := top_prototype = \ (c : cursor::cursor) =>
         := signature = cursor::right_p (cursor::skip_op ":") (cursor::bind_p (cursor::alt_p parse_types::forall_p (terms::pure_p [])) (\ (vars : list ast::type_var) => cursor::map_p (type_foralls vars) (parse_types::root_type (parse_types::type_defaults ()))))
@@ -86,7 +86,7 @@
         := parts = cursor::pair_p (cursor::right_p (cursor::skip_keyword tokens::SpecInstance) prototype_name) (cursor::pair_p parse_types::read_small_var (cursor::pair_p (cursor::many_p parse_types::forall_var) (cursor::right_p (cursor::skip_op "=") (terms::root_term e))))
         cursor::map_p (\ ((r, (a, (b, (vars, body)))) : ast::range * (ast::named * (ast::named * (list ast::type_var * ast::raw_expr)))) => ast::TopInstance (r, a, b, vars, body)) (cursor::ranged_p parts) c
     := top_and_inl = \ (c : cursor::cursor) =>
-        ?= cursor::pair_p cursor::read_comments (cursor::restore_p 1i32 (cursor::ranged_p (terms::binding_p e terms::and_head))) c ?|
+        ?= cursor::pair_p cursor::read_comments (cursor::restore_p 1 (cursor::ranged_p (terms::binding_p e terms::and_head))) c ?|
         | cursor::Took ((comments, (r, x)), after) =>
             ?= top_inl_process comments top_down x after ?|
             | cursor::Took (s, after2) => cursor::Took (ast::TopAnd (r, s), after2)
@@ -95,7 +95,7 @@
     := top_and_union = \ (c : cursor::cursor) =>
         := and_head = cursor::map_p (\ _ => ast::UHeap, !-) (cursor::skip_keyword tokens::SpecUnion)
         := inner = cursor::ranged_p (cursor::right_p (cursor::skip_keyword tokens::SpecAnd) (union_rest and_head))
-        cursor::map_p (\ ((r, s) : ast::range * ast::top_statement) => ast::TopAnd (r, s)) (cursor::restore_p 1i32 inner) c
+        cursor::map_p (\ ((r, s) : ast::range * ast::top_statement) => ast::TopAnd (r, s)) (cursor::restore_p 1 inner) c
     := top_open = \ (c : cursor::cursor) =>
         := parts = cursor::pair_p (cursor::right_p (cursor::skip_keyword tokens::SpecOpen) parse_types::read_small_var) (cursor::many_p parse_types::read_symbol)
         cursor::map_p (\ ((r, (n, symbols)) : ast::range * (ast::named * list ast::named)) => ast::TopOpen (r, n, symbols)) (cursor::ranged_p parts) c
@@ -121,9 +121,9 @@
 
 
 :~ shown_top (xs : list string) : string =
-    := c = cursor::of_lines 0i32 (listm::map (\ (x : string) => (tokens::tokenize_line (tokens::lex_state_init ()) x)::tokens) xs)
+    := c = cursor::of_lines 0 (listm::map (\ (x : string) => (tokens::tokenize_line (tokens::lex_state_init ()) x)::tokens) xs)
     ?= top_statement (terms::top_env ()) c ?|
-    | cursor::Took (s, next) => ? (listm::length next::rest : i32) = 0i32 ?> top_text s |: top_text s ++# " +rest"
+    | cursor::Took (s, next) => ? (listm::length next::rest : i32) = 0 ?> top_text s |: top_text s ++# " +rest"
     | cursor::Failed (er, _) => "fail " ++# sm'::format (listm::length er : i32)
 
 ///> rust

@@ -1,0 +1,101 @@
+:# kuttaka static =
+    :< testing
+
+:< sm'_operators
+
+:! !! congruence_solution = { residue : i32; modulus : i32 }
+
+:== bezout = { g : i32; s : i32; t : i32 }
+
+:= fmod (a : i32) (b : i32) : i32 = ((a % b) + b) % b
+
+:~ ^ extended (a : i32) (b : i32) : bezout =
+    ? b = 0i32
+    ?> { g = a; s = 1i32; t = 0i32 }
+    |:
+        := r = extended b (fmod a b)
+        { g = r::g; s = r::t; t = r::s - (a / b) * r::t }
+
+:= residue_of ((congruence_solution c) : congruence_solution) : i32 = c::residue
+
+:= modulus_of ((congruence_solution c) : congruence_solution) : i32 = c::modulus
+
+:= checked (a : i32) (c : i32) (b : i32) (x : i32) (m : i32) : option congruence_solution =
+    ? m > 0i32 && fmod (a * x + c) b = 0i32 && fmod (a * (x + m) + c) b = 0i32
+    ?> Some (congruence_solution { residue = fmod x m; modulus = m })
+    |: None
+
+:= pulverize (a : i32) (c : i32) (b : i32) : option congruence_solution =
+    ? b <= 0i32 || a <= 0i32
+    ?> None
+    |:
+        := e = extended a b
+        := need = fmod (0i32 - c) b
+        ? fmod need e::g <> 0i32
+        ?> None
+        |:
+            := m = b / e::g
+            := x = fmod (fmod e::s m * fmod (need / e::g) m) m
+            checked a c b x m
+
+:= crt (x : congruence_solution) (y : congruence_solution) : option congruence_solution =
+    := r1 = residue_of x
+    := m1 = modulus_of x
+    := r2 = residue_of y
+    := m2 = modulus_of y
+    ?= pulverize m1 (r1 - r2) m2 ?|
+    | Some k =>
+        := m = m1 * modulus_of k
+        := v = fmod (r1 + m1 * residue_of k) m
+        ? fmod (v - r2) m2 = 0i32 ?> Some (congruence_solution { residue = v; modulus = m }) |: None
+    | None => None
+
+:~ ^ least_brute (a : i32) (c : i32) (b : i32) (x : i32) : i32 =
+    ? x >= b ?> 0i32 - 1i32 |? fmod (a * x + c) b = 0i32 ?> x |: least_brute a c b (x + 1i32)
+
+:= agrees (a : i32) (c : i32) (b : i32) : bool =
+    := brute = least_brute a c b 0i32
+    ?= pulverize a c b ?|
+    | Some s => residue_of s = brute
+    | None => brute = 0i32 - 1i32
+
+:~ ^ disagreements (a : i32) (c : i32) (b : i32) (top : i32) (acc : i32) : i32 =
+    ? b > top
+    ?> acc
+    |? c > top
+    ?> disagreements a 0i32 (b + 1i32) top acc
+    |? a > top
+    ?> disagreements 1i32 (c + 1i32) b top acc
+    |: disagreements (a + 1i32) c b top (? agrees a c b ?> acc |: acc + 1i32)
+
+:= view (s : option congruence_solution) : option (i32 * i32) =
+    s |> optionm::map \ (x : congruence_solution) => residue_of x, modulus_of x
+
+///> rust
+///> c
+:# the_lilavati_example_221_x_plus_65_divisible_by_195_gives_5 =
+    (view (pulverize 221i32 65i32 195i32), (221i32 * 5i32 + 65i32) / 195i32) |> _assert_eq (Some (5i32, 15i32), 6i32)
+
+///> rust
+///> c
+:# the_pulverizer_agrees_with_brute_force_for_every_small_case =
+    disagreements 1i32 0i32 1i32 40i32 0i32 |> _assert_eq 0i32
+
+///> rust
+///> c
+:# crt_joins_a_weekday_and_a_tzolkin_day =
+    := w = pulverize 1i32 (0i32 - 3i32) 7i32
+    := z = pulverize 1i32 (0i32 - 100i32) 260i32
+    ?= w, z ?|
+    | Some a, Some b => view (crt a b) |> _assert_eq (Some (360i32, 1820i32))
+    | _ => failwith "both congruences are solvable"
+
+///> rust
+///> c
+:# an_unsolvable_congruence_has_no_solution =
+    (view (pulverize 6i32 1i32 9i32), view (pulverize 4i32 2i32 8i32)) |> _assert_eq (None, None)
+
+///> rust
+///> c
+:# a_bare_number_is_not_a_congruence_solution fails "(congruence_solution : *)" =
+    residue_of 5i32 |> ignore

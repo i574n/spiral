@@ -1,0 +1,109 @@
+///- --package .
+:# packages_api static =
+    :< testing
+
+:< sm'_operators
+
+:== surface_row = { key : string; header : string }
+
+:~ indented (line : string) : bool = sm'::starts_with " " line || sm'::starts_with "\t" line
+
+:~ ^ squeezed (parts : list string) (acc : list string) : list string =
+    ?= parts ?|
+    | [] => listm::rev acc
+    | p :: rest => ? p = "" ?> squeezed rest acc |: squeezed rest (p :: acc)
+
+:~ normal (text : string) : string =
+    sm'::split_list " " (text |> sm'::replace "\t" " " |> sm'::replace "\n" " ") |> listm::map sm'::trim |> (\ (parts : list string) => squeezed parts []) |> sm'::concat_list " "
+
+:~ ^ blocks (lines : list string) (current : list string) (acc : list (list string)) : list (list string) =
+    := closed = ?= current ?| [] => acc | _ => listm::rev current :: acc
+    ?= lines ?|
+    | [] => listm::rev closed
+    | line :: rest =>
+        ? line = "" || indented line ?> (?= current ?| [] => blocks rest [] acc | _ => blocks rest (line :: current) acc)
+        |: blocks rest [ line ] closed
+
+:~ kind_of (first : string) : string =
+    ? sm'::starts_with ":== " first ?> "record"
+    |? sm'::starts_with ":| " first ?> "union"
+    |? sm'::starts_with ":! " first ?> "nominal"
+    |? sm'::starts_with ":= " first || sm'::starts_with ":~ " first ?> "def"
+    |: ""
+
+:~ ^ name_after (words : list string) : string =
+    ?= words ?|
+    | [] => ""
+    | w :: rest => ? w = "^" || w = "!!" || sm'::starts_with "\\" w ?> name_after rest |: w
+
+:~ ^ head_until_equals (lines : list string) (acc : string) : string =
+    ?= lines ?|
+    | [] => acc
+    | line :: rest =>
+        := joined = ? acc = "" ?> line |: acc ++# " " ++# line
+        := cut = sm'::index_of " = " (joined ++# " ")
+        ? cut >= 0 ?> sm'::substring 0i32 cut joined
+        |? sm'::ends_with " =" joined ?> sm'::substring 0i32 (sm'::length joined - 2i32) joined
+        |: head_until_equals rest joined
+
+:~ row_of (block : list string) : option surface_row =
+    ?= block ?|
+    | [] => None
+    | first :: _ =>
+        := kind = kind_of first
+        ? kind = "" ?> None |:
+            := name = sm'::split_list " " first |> listm'::filter (\ (w : string) => w <> "") |> (\ (ws : list string) => ?= ws ?| _ :: rest => name_after rest | [] => "")
+            := header = ? kind = "def" ?> head_until_equals block "" |: sm'::concat_list " " block
+            Some { key = kind ++# " " ++# name; header = normal header }
+
+:~ api_surface (text : string) : list surface_row =
+    := lines = sm'::split_list "\n" (sm'::replace "\r\n" "\n" text)
+    blocks lines [] [] |> listm::map row_of |> listm'::choose id
+
+:| bump =
+    | Patch
+    | Minor
+    | Major
+
+:~ bump_rank (b : bump) : i32 = ?= b ?| Patch => 0i32 | Minor => 1i32 | Major => 2i32
+
+:~ ^ header_of (key : string) (rows : list surface_row) : option string =
+    ?= rows ?|
+    | [] => None
+    | r :: rest => ? r::key = key ?> Some r::header |: header_of key rest
+
+:~ required_bump (old : list surface_row) (new : list surface_row) : bump =
+    := broke = old |> listm::fold (\ (hit : bool) (r : surface_row) => hit || (?= header_of r::key new ?| Some h => h <> r::header | None => !+)) !-
+    := added = new |> listm::fold (\ (hit : bool) (r : surface_row) => hit || (?= header_of r::key old ?| Some _ => !- | None => !+)) !-
+    ? broke ?> Major |? added ?> Minor |: Patch
+
+:~ bump_allows (given : bump) (needed : bump) : bool = bump_rank given >= bump_rank needed
+
+///> rust
+:# a_definition_header_drops_its_body =
+    api_surface ":= add (a : i32) (b : i32) : i32 = a + b\n" |> listm::map (\ (r : surface_row) => r::key, r::header)
+    |> _assert_eq [ "def add", ":= add (a : i32) (b : i32) : i32" ]
+
+///> rust
+:# a_body_only_change_keeps_the_surface =
+    (api_surface ":= f (x : i32) : i32 =\n    x + 1\n", api_surface ":= f (x : i32) : i32 =\n    x * 2 - 1\n")
+    |> (\ ((a, b) : list surface_row * list surface_row) => a = b)
+    |> _assert_eq !+
+
+///> rust
+:# a_union_keeps_its_cases_and_tests_are_not_api =
+    api_surface ":| shape =\n    | Circle : f64\n    | Square : f64\n\n:# shape_test =\n    1 |> _assert_eq 1\n" |> listm::map (\ (r : surface_row) => r::key, r::header)
+    |> _assert_eq [ "union shape", ":| shape = | Circle : f64 | Square : f64" ]
+
+///> rust
+:# removing_or_changing_an_export_needs_a_major_bump =
+    := old = api_surface ":= f (x : i32) : i32 = x\n:= g (x : i32) : i32 = x\n"
+    (required_bump old (api_surface ":= f (x : i32) : i32 = x\n"), required_bump old (api_surface ":= f (x : i64) : i64 = x\n:= g (x : i32) : i32 = x\n"))
+    |> (\ ((a, b) : bump * bump) => bump_rank a = 2i32 && bump_rank b = 2i32)
+    |> _assert_eq !+
+
+///> rust
+:# adding_an_export_needs_a_minor_and_a_body_change_a_patch =
+    := old = api_surface ":= f (x : i32) : i32 = x\n"
+    (bump_rank (required_bump old (api_surface ":= f (x : i32) : i32 = x\n:= h () : i32 = 1\n")), bump_rank (required_bump old (api_surface ":= f (x : i32) : i32 = x + 0\n")), bump_allows Patch Minor)
+    |> _assert_eq (1i32, 0i32, !-)

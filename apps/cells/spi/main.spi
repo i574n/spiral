@@ -1,109 +1,288 @@
 := export \* t. (name : string) (f : t) : () = !!!!Export(name, f)
 
+:= tr_nil () : erlang_term::term = erlang_term::atom "nil"
+
+:= tr_tag (name : string) (t : erlang_term::term) : bool = erlang_term::is_tuple t && erlang_term::is_atom name (erlang_term::element_at 1i32 t)
+
+:= tr_ok (v : erlang_term::term) : erlang_term::term = erlang_term::tuple [ erlang_term::atom "ok"; v ]
+
+:= tr_error (v : erlang_term::term) : erlang_term::term = erlang_term::tuple [ erlang_term::atom "error"; v ]
+
+:= tr_field (key : string) (m : erlang_term::term) : erlang_term::term = ? erlang_term::is_map m ?> erlang_term::field_or key m (tr_nil ()) |: tr_nil ()
+
+:= tr_has (key : string) (m : erlang_term::term) : bool = erlang_term::is_map m && erlang_term::cast (erlang_term::apply "maps" "is_key" [ erlang_term::atom key; m ])
+
+:= tr_text (t : erlang_term::term) : option string = ? erlang_term::is_binary t ?> Some (erlang_term::binary_text t) |: None
+
+:= tr_opt (o : option string) : erlang_term::term = ?= o ?| Some s => erlang_term::of s | None => tr_nil ()
+
+:= tr_inspect (t : erlang_term::term) : string = erlang_term::binary_text (erlang_term::apply "Elixir.Kernel" "inspect" [ t ])
+
+:= tr_exit_map (status : erlang_term::term) (output : erlang_term::term) : erlang_term::term = erlang_term::map_of [ erlang_term::pair "exit_status" status; erlang_term::pair "output" output ]
+
+:= tr_proc (message : string) (status : erlang_term::term) (output : erlang_term::term) (reason : erlang_term::term) : erlang_term::term = error_terms::process_error (erlang_term::of message) status output reason
+
+:= tr_budget (timeout : erlang_term::term) : i32 = ? erlang_term::is_atom "infinity" timeout ?> -1i32 |: erlang_term::cast timeout
+
+:= tr_timed_out (output : erlang_term::term) (timeout : erlang_term::term) : erlang_term::term =
+    error_terms::timeout_error (erlang_term::of (target_run::timeout_text (tr_budget timeout))) timeout output
+
+:= tr_struct (name : string) (t : erlang_term::term) : bool = erlang_term::is_atom ("Elixir.Spiral.Cells." ^^ name) (tr_field "__struct__" t)
+
+:= tr_plan (exe : erlang_term::term) (shown : string) (args : erlang_term::term) (root : erlang_term::term) (cwd : erlang_term::term) (spiral : bool) : erlang_term::term =
+    := p = target_run::plan_of (tr_text exe) shown (listm::map erlang_term::binary_text (erlang_term::items_of args)) (tr_text root) (tr_text cwd) spiral
+    := missing = target_run::plan_missing p
+    ? missing <> ""
+    ?> tr_error (tr_proc missing (tr_nil ()) (tr_nil ()) (erlang_term::atom "not_found"))
+    |: erlang_term::tuple [ erlang_term::atom "run"; tr_opt (target_run::plan_dir p) ]
+
+:= tr_timeout_info (r : erlang_term::term) : bool = tr_tag "error" r && tr_tag "timeout" (erlang_term::element_at 2i32 r)
+
+:= tr_reply (r : erlang_term::term) (shown : string) (timeout : erlang_term::term) : erlang_term::term =
+    := v = erlang_term::element_at 2i32 r
+    ? tr_tag "ok" r ?> tr_ok (tr_exit_map (tr_field "exit_status" v) (tr_field "output" v))
+    |? tr_timeout_info r ?> tr_error (tr_timed_out (tr_field "output" (erlang_term::element_at 2i32 v)) timeout)
+    |: tr_error (tr_proc (target_run::start_failed_text shown (tr_inspect v)) (tr_nil ()) (tr_nil ()) (tr_nil ()))
+
+:= tr_classified_ok (m : erlang_term::term) (o : erlang_term::term) : erlang_term::term =
+    := status = tr_field "exit_status" m
+    := output = tr_field "output" m
+    ? tr_tag "ran" o ?> tr_ok (tr_exit_map (erlang_term::of 0i32) output)
+    |? tr_tag "missing" o ?> tr_error (tr_proc (erlang_term::binary_text (erlang_term::element_at 2i32 o)) status output (erlang_term::atom "tool_missing"))
+    |: tr_error (tr_proc (erlang_term::binary_text (erlang_term::element_at 2i32 o)) status output (tr_nil ()))
+
+:= tr_outcome (shown : string) (unsupported : i32) (note : string) (m : erlang_term::term) : erlang_term::term =
+    targets::outcome_term (targets::run_outcome_of shown unsupported note (erlang_term::cast (tr_field "exit_status" m)) (erlang_term::binary_text (tr_field "output" m)))
+
+:= tr_classified (r : erlang_term::term) (shown : string) (unsupported : i32) (note : string) : erlang_term::term =
+    := v = erlang_term::element_at 2i32 r
+    ? tr_tag "ok" r ?> tr_classified_ok v (tr_outcome shown unsupported note v)
+    |? tr_tag "error" r && tr_struct "ProcessError" v && erlang_term::is_atom "not_found" (tr_field "reason" v)
+    ?> tr_error (erlang_term::apply "maps" "put" [ erlang_term::atom "reason"; erlang_term::atom "tool_missing"; v ])
+    |: r
+
+:= tr_ran (v : erlang_term::term) : bool = tr_has "exit_status" v && tr_has "output" v
+
+:= tr_normalized (r : erlang_term::term) (present : bool) : erlang_term::term =
+    := v = erlang_term::element_at 2i32 r
+    := ok = tr_tag "ok" r
+    ? ok && tr_ran v && erlang_term::equal (tr_field "exit_status" v) (erlang_term::of 0i32)
+    ?> tr_ok (targets::shown_map (target_run::normalized_text present (erlang_term::binary_text (tr_field "output" v))) (tr_field "value" v))
+    |? ok && erlang_term::is_binary (tr_field "stdout" v) ?> tr_ok (erlang_term::map_of [ erlang_term::pair "stdout" (tr_field "stdout" v) ])
+    |? ok && tr_ran v
+    ?> tr_error (tr_proc (target_run::builder_failed (erlang_term::cast (tr_field "exit_status" v)) (erlang_term::binary_text (tr_field "output" v))) (tr_field "exit_status" v) (tr_field "output" v) (tr_nil ()))
+    |? tr_timeout_info r ?> tr_error (tr_timed_out (tr_field "output" (erlang_term::element_at 2i32 v)) (tr_field "timeout" (erlang_term::element_at 2i32 v)))
+    |? tr_tag "error" r && (tr_struct "TimeoutError" v || tr_struct "ProcessError" v) ?> r
+    |? tr_tag "error" r ?> tr_error (tr_proc (target_run::builder_unrun_text (tr_inspect v)) (tr_nil ()) (tr_nil ()) (tr_nil ()))
+    |: r
+
+:= rr_kw (key : string) (kw : erlang_term::term) : erlang_term::term = erlang_term::apply "proplists" "get_value" [ erlang_term::atom key; kw; tr_nil () ]
+
+:= rr_is_nil (t : erlang_term::term) : bool = erlang_term::is_atom "nil" t
+
+:= rr_env_entry (e : erlang_term::term) : string * option string = (erlang_term::binary_text (erlang_term::element_at 1i32 e), tr_text (erlang_term::element_at 2i32 e))
+
+:= rr_env (t : erlang_term::term) : list (string * option string) = ? rr_is_nil t ?> [] |: listm::map rr_env_entry (erlang_term::items_of t)
+
+:= rr_timeout (t : erlang_term::term) : i32 = ? rr_is_nil t || erlang_term::is_atom "infinity" t ?> -1i32 |: erlang_term::cast t
+
+:= rr_max (t : erlang_term::term) : i32 = ? rr_is_nil t ?> 16777216i32 |: erlang_term::cast t
+
+:= rr_call (f : erlang_term::term) (pid : i32) : () = ? rr_is_nil f ?> () |: erlang_term::apply "erlang" "apply" [ f; erlang_term::list_term [ erlang_term::of pid ] ] |> ignore
+
+:= rr_spec (exe : erlang_term::term) (args : erlang_term::term) (kw : erlang_term::term) : runner::run_spec =
+    := on_start = rr_kw "on_start" kw
+    {
+        exe = erlang_term::binary_text exe
+        args = listm::map erlang_term::binary_text (erlang_term::items_of args)
+        env = rr_env (rr_kw "env" kw)
+        cwd = tr_text (rr_kw "cd" kw)
+        timeout_ms = rr_timeout (rr_kw "timeout" kw)
+        max_output = rr_max (rr_kw "max_output" kw)
+        on_start = rr_call on_start
+    }
+
+:= rr_crashed (why : erlang_term::term) : erlang_term::term = tr_error (erlang_term::tuple [ erlang_term::atom "runner_crashed"; why ])
+
+:= rr_finished (o : erlang_term::term) : erlang_term::term =
+    ? tr_tag "reply" o ?> erlang_term::element_at 2i32 o
+    |? tr_tag "exit" o ?> rr_crashed (erlang_term::element_at 2i32 o)
+    |: rr_crashed (erlang_term::atom "caller_gone")
+
+:= rr_spawn_failed (why : erlang_term::term) : erlang_term::term = tr_error (erlang_term::tuple [ erlang_term::atom "spawn_failed"; why ])
+
+:= rr_result (e : runner::run_end) : erlang_term::term =
+    := kind = runner::end_kind e
+    ? kind = "finished" ?> rr_finished (runner_loop::outcome_term (runner::end_outcome e))
+    |? kind = "not_found" ?> rr_spawn_failed (erlang_term::tuple [ erlang_term::atom "executable_not_found"; erlang_term::of (runner::end_text e) ])
+    |? kind = "open_raised" ?> rr_spawn_failed (erlang_term::of (runner::end_text e))
+    |: rr_crashed (erlang_term::atom "watcher_down")
+
+:= rr_kill (pid : erlang_term::term) : erlang_term::term = ? erlang_term::is_atom "nil" pid ?> erlang_term::atom "ok" |: runner_edges::kill_done (erlang_term::cast pid)
+
+:= nv_text (t : erlang_term::term) : string = ? erlang_term::is_binary t ?> erlang_term::binary_text t |: ""
+
+:= nv_error_text (e : erlang_term::term) : string =
+    ? erlang_term::is_atom "true" (tr_field "__exception__" e)
+    ?> erlang_term::binary_text (erlang_term::apply "Elixir.Exception" "message" [ e ])
+    |: tr_inspect e
+
+:= nv_said (tag : string) (text : string) : erlang_term::term =
+    erlang_term::tuple [ erlang_term::atom tag; erlang_term::list_term [ ipynb::ipy_stream_t "stderr" text ]; erlang_term::of text ]
+
+:= nv_unsupported (e : erlang_term::term) : erlang_term::term = nv_said "unsupported" (verdict_text::tool_absent_text (nv_error_text e))
+
+:= nv_timed_out (e : erlang_term::term) : erlang_term::term = nv_said "timed_out" (verdict_text::timed_out_text (nv_error_text e))
+
+:= nv_fail (text : string) : erlang_term::term = erlang_term::tuple [ erlang_term::atom "error"; tr_error (erlang_term::of text); erlang_term::of text ]
+
+:= nv_ran (r : erlang_term::term) : bool = tr_tag "ok" r && tr_has "exit_status" (erlang_term::element_at 2i32 r) && tr_has "outputs" (erlang_term::element_at 2i32 r)
+
+:= nv_zero (r : erlang_term::term) : bool =
+    := status = tr_field "exit_status" (erlang_term::element_at 2i32 r)
+    erlang_term::is_atom "nil" status || erlang_term::equal status (erlang_term::of 0i32)
+
+:= nv_missing (r : erlang_term::term) : bool =
+    := v = erlang_term::element_at 2i32 r
+    tr_tag "error" r && tr_struct "ProcessError" v && erlang_term::is_atom "tool_missing" (tr_field "reason" v)
+
+:= nv_verdict (r : erlang_term::term) : erlang_term::term =
+    := v = erlang_term::element_at 2i32 r
+    ? nv_ran r && nv_zero r ?> erlang_term::tuple [ erlang_term::atom "ok"; v; tr_field "unavailable" v ]
+    |? nv_missing r ?> nv_unsupported v
+    |? tr_tag "error" r && tr_struct "TimeoutError" v ?> nv_timed_out v
+    |? nv_ran r ?> nv_fail (verdict_text::exited_text (tr_inspect (tr_field "exit_status" v)) (nv_text (tr_field "stdout" v)))
+    |: nv_fail (nv_error_text v)
+
+:= nv_built (r : erlang_term::term) : erlang_term::term =
+    ? nv_ran r && nv_zero r
+    ?> erlang_term::tuple [ erlang_term::atom "built"; erlang_term::list_term [ ipynb::ipy_stream_t "stdout" (verdict_text::built_text ()) ] ]
+    |: nv_verdict r
+
+:= nv_expected (x : erlang_term::term) (r : erlang_term::term) : erlang_term::term =
+    := v = erlang_term::element_at 2i32 r
+    := code = nv_text (tr_field "code" x)
+    := sub = nv_text (tr_field "substring" x)
+    ? tr_tag "error" r && tr_struct "SpiralError" v ?> compile_outcome::compile_outcome x v
+    |? nv_missing r ?> nv_unsupported v
+    |? nv_ran r ?> nv_fail (verdict_text::compile_compiled_text code sub)
+    |: nv_fail (verdict_text::compile_failed_text code sub (nv_error_text v))
+
+:= rt_prepared (p : rust_toolchain::prepared) : erlang_term::term =
+    := m = rust_toolchain::prepared_failed p
+    ? m = "" ?> erlang_term::atom "ok" |: tr_error (tr_proc m (tr_nil ()) (tr_nil ()) (tr_nil ()))
+
+:= rt_compiled (c : rust_toolchain::compiled) (timeout : erlang_term::term) : erlang_term::term =
+    := kind = rust_toolchain::compiled_kind c
+    := text = rust_toolchain::compiled_text c
+    ? kind = "compiled" ?> erlang_term::atom "ok"
+    |? kind = "output" ?> tr_error (erlang_term::of text)
+    |? kind = "timed_out" ?> tr_error (tr_timed_out (erlang_term::of text) timeout)
+    |: tr_error (erlang_term::of ("could not start rustc: " ^^ text))
+
+:= mf_kind (k : erlang_term::term) : mount_fs::mount_kind =
+    ? erlang_term::is_atom "link" k ?> mount_fs::LinkKind |? erlang_term::is_atom "shadow" k ?> mount_fs::ShadowKind |: mount_fs::PatchedKind
+
+:= mf_entry (e : erlang_term::term) : mount_fs::mount_entry =
+    {
+        name = erlang_term::binary_text (tr_field "name" e)
+        kind = mf_kind (tr_field "kind" e)
+        target = erlang_term::binary_text (tr_field "target" e)
+        patches = tr_field "patches" e
+        absolute = erlang_term::is_atom "absolute" (tr_field "package_dir" e)
+    }
+
+:= mf_mounted (m : mount_fs::mounted) : erlang_term::term =
+    := kind = mount_fs::mounted_kind m
+    := text = mount_fs::mounted_text m
+    ? kind = "mounted" ?> tr_ok (erlang_term::of text)
+    |? kind = "lock_timeout" ?> tr_error (error_terms::timeout_error (erlang_term::of text) (erlang_term::of 180000i32) (tr_nil ()))
+    |: tr_error (erlang_term::of text)
+
+:= pipeline_shadow_json (opts : erlang_term::term) (root : string) (path : string) (lib : string) (encoded : string) (timeout : i32) : string =
+    := ctx : model_wire::run_context = { run_opts = opts; root = root; path = ? path = "" ?> None |: Some path; timeout_ms = ? timeout < 0i32 ?> None |: Some timeout }
+    cell_totals::totals_json (pipeline::evaluate (model_wire::run_cell ctx) lib encoded)
+
+:= mf_remove (dir : string) : erlang_term::term =
+    ?= mount_fs::remove dir ?|
+    | mount_fs::Cleaned => erlang_term::atom "ok"
+    | mount_fs::CleanupRefused left => tr_error (erlang_term::of (sm'::concat_list ", " left))
+
+:= mf_tool (name : string) : string = nv_text (tool_lookup::tool name (erlang_term::list_term []))
+
+:= mf_declared (dir : string) : erlang_term::term =
+    := rows = mount_text::declared_dependencies dir (mf_tool "dotnet") (mf_tool "compiler_dll")
+    erlang_term::list_term (listm::map (\ (t : erlang_term::term) => erlang_term::map_of [ erlang_term::pair "name" (erlang_term::element_at 1i32 t); erlang_term::pair "target" (erlang_term::element_at 2i32 t); erlang_term::pair "import" (erlang_term::element_at 3i32 t) ]) rows)
+
+:= np_refusal (r : new_project::refusal) : erlang_term::term =
+    ?= r ?|
+    | new_project::InvalidName n => erlang_term::tuple [ erlang_term::atom "invalid_name"; erlang_term::of n ]
+    | new_project::NotEmpty p => erlang_term::tuple [ erlang_term::atom "not_empty"; erlang_term::of p ]
+    | new_project::IsFile p => erlang_term::tuple [ erlang_term::atom "is_file"; erlang_term::of p ]
+
+:= np_created (c : new_project::created) : erlang_term::term =
+    ?= c ?|
+    | new_project::Created files => tr_ok (erlang_term::list_term (listm::map erlang_term::of files))
+    | new_project::Refused r => tr_error (np_refusal r)
+
+:= np_refusal_of (t : erlang_term::term) : new_project::refusal =
+    := v = erlang_term::binary_text (erlang_term::element_at 2i32 t)
+    ? tr_tag "invalid_name" t ?> new_project::InvalidName v |? tr_tag "not_empty" t ?> new_project::NotEmpty v |: new_project::IsFile v
+
 := main () : i32 =
     export "prepare" ((\ code => directives::prepare code) : string -> string)
-    export "prepare_term" ((\ code => prepared::prepare_term code) : string -> erlang_term::term)
     export "prepare_run" ((\ (code : string), (opts : erlang_term::term) => prepared::prepare_run code opts) : string * erlang_term::term -> erlang_term::term)
     export "scale_budget" ((\ (ms : erlang_term::term) => directives::scale_budget ms) : erlang_term::term -> erlang_term::term)
     export "scale_note" ((\ () => directives::scale_note ()) : () -> string)
-    export "timeout_scale" ((\ () => directives::timeout_scale ()) : () -> f64)
     export "per_test_compile" ((\ () => directives::per_test_compile ()) : () -> bool)
     export "runner_loop" ((\ (caller : erlang_process::pid), (port : erlang_port::port), (os_pid : erlang_term::term), (capture : erlang_term::term), (started : i64), (timeout_ms : i32), (max_output : i32) => runner_loop::run_loop caller port os_pid capture started timeout_ms max_output) : erlang_process::pid * erlang_port::port * erlang_term::term * erlang_term::term * i64 * i32 * i32 -> erlang_term::term)
-    export "static_opens_sibling" ((\ (src : string), (siblings : string) => directives::static_opens_sibling src siblings) : string * string -> bool)
+    export "per_test_eligible" ((\ (source : string) => package_reach::per_test_eligible source) : string -> bool)
     export "canon_package_paths" ((\ source => directives::canon_package_paths source) : string -> string)
     export "canon_package_flags" ((\ (source : string), (resolved : string) => directives::canon_package_flags source resolved) : string * string -> string)
     export "patch_rust" ((\ (rust : string), (show : string) => cell::patch_rust rust (cell::shown_of show)) : string * string -> string)
     export "split_output" ((\ output => cell::run_output_tuple (cell::split_output output)) : string -> erlang_term::term)
     export "unit_result" ((\ output => cell::flag_text (cell::unit_result output)) : string -> string)
     export "package_project" ((\ includes => cell::package_project includes) : string -> string)
-    export "parse_dib" ((\ text => document::parse_dib text) : string -> string)
-    export "to_spi" ((\ text => document::to_spi text) : string -> string)
-    export "to_spir" ((\ text => document::to_spir text) : string -> string)
-    export "to_spi_tested" ((\ text => document::to_spi_tested text) : string -> string)
-    export "to_spir_tested" ((\ text => document::to_spir_tested text) : string -> string)
-    export "from_spi" ((\ (spi : string), (spir : string) => document::from_spi spi spir) : string * string -> string)
-    export "from_spi_bounded" ((\ (spi : string), (spir : string), (spi_bounds : string), (spir_bounds : string) => document::from_spi_bounded spi spir spi_bounds spir_bounds) : string * string * string * string -> string)
-    export "test_index" ((\ text => document::test_index text) : string -> string)
-    export "target_gaps" ((\ text => document::target_gaps text) : string -> string)
-    export "cell_text" ((\ text => document::cell_text text) : string -> string)
-    export "decode_cells" ((\ wire => document::decode_cells wire) : string -> erlang_term::term)
-    export "encode_cells" ((\ cells => document::encode_cells cells) : erlang_term::term -> string)
-    export "elixir_inspect" ((\ s => verdict_text::elixir_inspect s) : string -> string)
-    export "expected_label" ((\ (code : string), (substring : string) => verdict_text::expected_label code substring) : string * string -> string)
-    export "cet_early" ((\ (label : string), (floor : i32), (message : string) => verdict_text::cet_early label floor message) : string * i32 * string -> string)
-    export "cet_ok" ((\ (label : string), (message : string) => verdict_text::cet_ok label message) : string * string -> string)
-    export "cet_nocode" ((\ (substring : string), (code : string), (message : string) => verdict_text::cet_nocode substring code message) : string * string * string -> string)
-    export "cet_other" ((\ (label : string), (message : string) => verdict_text::cet_other label message) : string * string -> string)
+    export "to_spi" ((\ text => notebook_document::to_spi text) : string -> string)
+    export "to_spir" ((\ text => notebook_document::to_spir text) : string -> string)
+    export "cell_text" ((\ text => notebook_document::cell_text text) : string -> string)
+    export "encode_cells" ((\ cells => notebook_document::encode_cells cells) : erlang_term::term -> string)
     export "compile_compiled_text" ((\ (code : string), (substring : string) => verdict_text::compile_compiled_text code substring) : string * string -> string)
     export "compile_failed_text" ((\ (code : string), (substring : string), (detail : string) => verdict_text::compile_failed_text code substring detail) : string * string * string -> string)
-    export "not_run_reason_text" ((\ message => verdict_text::not_run_reason_text message) : string -> string)
-    export "cell_source" ((\ (source : string), (timeout_ms : i64), (print_code : bool) => document::cell_source source timeout_ms print_code) : string * i64 * bool -> string)
-    export "target_backend" ((\ tool => targets::backend (targets::target_of tool)) : string -> string)
-    export "target_extension" ((\ tool => targets::extension (targets::target_of tool)) : string -> string)
+    export "cell_source" ((\ (source : string), (timeout_ms : i64), (print_code : bool) => notebook_document::cell_source source timeout_ms print_code) : string * i64 * bool -> string)
     export "plan" ((\ text => notebook::plan text) : string -> string)
     export "phase_row" ((\ (first : bool), (source : string), (phases : string) => notebook::phase_row first source phases) : bool * string * string -> string)
     export "plan_tests" ((\ text => notebook::plan_tests text) : string -> string)
     export "unknown_tests" ((\ (names : string), (symbols : string), (asked : string) => notebook::unknown_tests names symbols asked) : string * string * string -> string)
-    export "test_state" ((\ (mode : string), (filtered : bool), (kind : string) => notebook::test_state mode filtered kind) : string * bool * string -> string)
-    export "fails_expectation" ((\ source => notebook::fails_expectation source) : string -> string)
     export "agreement" ((\ source => notebook::agreement source) : string -> bool)
     export "reference_target" ((\ source => notebook::reference_target source) : string -> erlang_term::term)
     export "expectation" ((\ source => notebook::expectation source) : string -> erlang_term::term)
     export "empty_message" ((\ path => notebook::empty_message path) : string -> string)
-    export "join_host" ((\ (prev : string), (next : string) => notebook::join_host prev next) : string * string -> string)
-    export "first_line" ((\ s => verdict_text::first_line s) : string -> string)
     export "body_head" ((\ source => notebook::body_head source) : string -> string)
     export "body_floor" ((\ (program : string), (head : string) => notebook::body_floor program head) : string * string -> i32)
     export "directive_flag" ((\ (source : string), (flag : string) => notebook::directive_flag source flag) : string * string -> bool)
-    export "directive_word" ((\ (source : string), (flag : string) => notebook::directive_word source flag) : string * string -> string)
-    export "no_agree_reason" ((\ source => notebook::no_agree_reason source) : string -> string)
     export "bare_no_agree" ((\ source => notebook::bare_no_agree source) : string -> bool)
-    export "canonical_unions" ((\ line => canonical::canonical_unions line) : string -> string)
-    export "canonical_collections" ((\ line => canonical::canonical_collections line) : string -> string)
-    export "shown_lines" ((\ stdout => canonical::shown_lines stdout) : string -> string)
-    export "html_escape" ((\ s => html_page::html_escape s) : string -> string)
-    export "html_head" ((\ title => html_page::html_head title) : string -> string)
-    export "highlighted" ((\ (source : string), (tokens : string) => html_page::highlighted source tokens) : string * string -> string)
-    export "plot_jsons" ((\ value => display_value::plot_jsons value) : string -> string)
     export "python_patched" ((\ python => host_text::python_patched python) : string -> string)
     export "mem_available_mb" ((\ meminfo => host_text::mem_available_mb meminfo) : string -> i32)
     export "directive_timeout" ((\ source => host_text::directive_timeout source) : string -> string)
     export "project_name_ok" ((\ name => host_text::project_name_ok name) : string -> bool)
-    export "shown_text" ((\ stdout => shown_text::shown_text (canonical::shown_lines stdout)) : string -> string)
-    export "main_span" ((\ code => main_shape::main_span code) : string -> string)
     export "own_main_code" ((\ code => main_text::own_main_code code) : string -> string)
     export "show_value_main" ((\ code => main_text::show_value_main code) : string -> string)
     export "type_lines" ((\ output => canonical::type_lines output) : string -> string)
     export "clean_paths" ((\ (output : string), (dir : string) => canonical::clean_paths output dir) : string * string -> string)
     export "package_dir_of" ((\ text => manifest::package_dir_of text) : string -> string)
-    export "with_real_main" ((\ text => manifest::with_real_main text) : string -> string)
-    export "package_dir_value" ((\ text => mount_text::package_dir_value text) : string -> string)
     export "mount_name_of" ((\ name => mount_text::mount_name_of name) : string -> string)
     export "fsi_failed" ((\ text => fsi_text::failed text) : string -> bool)
     export "fsi_reply_text" ((\ (segment : string), (token : string), (label : string) => fsi_text::reply_text segment token label) : string * string * string -> string)
     export "fsi_reply_value" ((\ (segment : string), (token : string) => fsi_text::reply_value segment token) : string * string -> string)
     export "fsi_cut_output" ((\ (text : string), (label : string) => fsi_text::cut_output text label) : string * string -> string)
     export "fsi_after_marker" ((\ rest => fsi_text::after_marker rest) : string -> string)
-    export "accept_mismatch" ((\ message => accept::mismatch_term message) : string -> erlang_term::term)
-    export "livemd_cells" ((\ text => livemd::cells text) : string -> string)
-    export "livemd_markdown" ((\ part => livemd::markdown part) : string -> string)
-    export "accept_passed_before" ((\ message => accept::passed_before message) : string -> i32)
-    export "accept_rewrite" ((\ (text : string), (name : string), (expected : string), (actual : string), (passed : i32) => accept::rewrite text name expected actual passed) : string * string * string * string * i32 -> string)
     export "accept_sites" ((\ (path : string), (failures : erlang_term::term) => accept::accept_sites path failures) : string * erlang_term::term -> erlang_term::term)
     export "value_result" ((\ (output : string), (code : string) => main_shape::value_result output code) : string * string -> bool)
-    export "compile_error_verdict" ((\ (message : string), (code : string), (substring : string), (floor : i32) => notebook::compile_error_verdict message code substring floor) : string * string * string * i32 -> string)
-    export "reached_program" ((\ (program : string), (rows : string) => memo::reached_program_wire program rows) : string * string -> string)
-    export "block_shape" ((\ (header : string), (code : string) => memo::shape_row header code) : string * string -> string)
-    export "block_facts" ((\ (header : string), (code : string) => memo::facts_row header code) : string * string -> string)
-    export "opened_names" ((\ code => memo::opened_wire code) : string -> string)
-    export "package_paths" ((\ program => memo::package_wire program) : string -> string)
-    export "strip_comments" ((\ text => memo::strip_comments text) : string -> string)
-    export "shim_path" ((\ text => memo::shim_path text) : string -> string)
-    export "module_entries" ((\ text => memo::module_entries text) : string -> string)
-    export "compile_exchange" ((\ (port : i32), (stamp : string), (b : string), (s : string), (r : string), (w : string), (m : string), (c : string), (p : string), (t : string) => client::compile_exchange port stamp (b, s, r, w, m, c, p, t)) : i32 * string * string * string * string * string * string * string * string * string -> string)
-    export "daemon_accept" ((\ (listen : erlang_term::term), (calls : erlang_term::term) => daemon_host::accepting listen calls) : erlang_term::term * erlang_term::term -> ())
+    export "compile_exchange" ((\ (port : i32), (stamp : string), (b : string), (s : string), (r : string), (w : string), (m : string), (c : string), (p : string), (t : string) => model_wire::cl_exchange (client::compile_exchange port stamp (b, s, r, w, m, c, p, t))) : i32 * string * string * string * string * string * string * string * string * string -> erlang_term::term)
     export "daemon_listen" ((\ (port : i32), (server : erlang_term::term), (make_calls : erlang_term::term) => daemon_host::daemon_listened port server make_calls) : i32 * erlang_term::term * erlang_term::term -> erlang_term::term)
     export "boot_main" ((\ (argv : erlang_term::term) => cells_boot::main argv) : erlang_term::term -> i32)
+    export "cells_serve" ((\ (app : string) => cells_server::serve (erlang_file::app_code_digest app) cells_boot::executed) : string -> ())
     export "compile_result_reply" ((\ (result : erlang_term::term), (queue_ms : i32) => daemon::compile_reply_term result queue_ms) : erlang_term::term * i32 -> string)
     export "count_or" ((\ (text : string), (fallback : i32) => daemon::count_or text fallback) : string * i32 -> i32)
     export "idle_window" ((\ (text : string), (default_min : i32) => daemon::idle_wire text default_min) : string * i32 -> string)
@@ -111,26 +290,22 @@
     export "memory_pressed" ((\ (free : string), (retire_mb : i32) => daemon::memory_pressed free retire_mb) : string * i32 -> bool)
     export "recycle_why" ((\ (compiles : i32), (mb : string), (max_mb : i32), (max_compiles : i32) => daemon::recycle_why compiles mb max_mb max_compiles) : i32 * string * i32 * i32 -> string)
     export "banner_text" ((\ (v : string), (p : string), (s : string), (t : string) => daemon::banner_text v p s t) : string * string * string * string -> string)
-    export "dll_stamp_text" ((\ (m : i32), (s : i32), (cm : i32), (cs : i32) => daemon::dll_stamp_wire m s cm cs) : i32 * i32 * i32 * i32 -> string)
-    export "slot_of" ((\ (first : i32), (n : i32), (base : i32), (stride : i32), (slots : i32) => daemon::slot_of first n base stride slots) : i32 * i32 * i32 * i32 * i32 -> i32)
-    export "prunable" ((\ (keep : string), (name : string) => daemon::prunable keep name) : string * string -> bool)
-    export "pin_stale" ((\ (now : i32), (complete : i32) => daemon::pin_stale_wire now complete) : i32 * i32 -> bool)
+    export "slot_port" ((\ (first : i32), (n : i32) => daemon::slot_port first n) : i32 * i32 -> i32)
+    export "build_port_of" ((\ (slot : i32) => daemon::build_port_of slot) : i32 -> i32)
+    export "build_slots" ((\ () => daemon::build_slots ()) : () -> i32)
+    export "pick_slot" ((\ (first : i32), (mine : string) => client::pick_slot first mine) : i32 * string -> i32)
+    export "client_compile" ((\ (port : i32), (owned : bool), (stamp : string), (mine : string), (fields : erlang_term::term), (facts : erlang_term::term) => model_wire::cl_outcome (client_life::compile_on (model_wire::cl_life_ops stamp mine (model_wire::cl_fields_of fields) (model_wire::cl_spawn_probe facts)) port owned)) : i32 * bool * string * string * erlang_term::term * erlang_term::term -> erlang_term::term)
+    export "client_ensure" ((\ (port : i32), (stamp : string), (mine : string), (facts : erlang_term::term) => model_wire::cl_ensured (client_life::ensure (model_wire::cl_life_ops stamp mine (model_wire::cl_fields_of (erlang_term::atom "nil")) (model_wire::cl_spawn_probe facts)) port)) : i32 * string * string * erlang_term::term -> erlang_term::term)
+    export "client_retire_up" ((\ (port : i32), (stamp : string), (mine : string), (facts : erlang_term::term) => client_life::retire_if_up (model_wire::cl_life_ops stamp mine (model_wire::cl_fields_of (erlang_term::atom "nil")) (model_wire::cl_spawn_probe facts)) port) : i32 * string * string * erlang_term::term -> ())
+    export "client_prestart" ((\ (port : i32), (facts : erlang_term::term) => client_life::prestart (model_wire::cl_life_ops "" "" (model_wire::cl_fields_of (erlang_term::atom "nil")) (model_wire::cl_spawn_probe facts)) port) : i32 * erlang_term::term -> ())
+    export "client_keep_previous" ((\ (facts : erlang_term::term), (path : string) => client_spawn::keep_previous (model_wire::cl_spawn_probe facts) path) : erlang_term::term * string -> bool)
+    export "client_ebins" ((\ (facts : erlang_term::term) => client_spawn::ebins (model_wire::cl_spawn_probe facts)) : erlang_term::term -> string)
+    export "client_runtime_dir" ((\ (facts : erlang_term::term) => client_spawn::runtime_dir (model_wire::cl_spawn_probe facts)) : erlang_term::term -> string)
     export "forwarded" ((\ name => daemon::forwarded name) : string -> bool)
     export "status_wire" ((\ (pid : string), (stamp : string), (idle : string), (queue : string), (retiring : string), (owner : string) => daemon::status_wire pid stamp idle queue retiring owner) : string * string * string * string * string * string -> string)
     export "pool_wire" ((\ (served : i32), (refused : i32), (peak : i32), (free_mb : i32) => daemon::pool_wire served refused peak free_mb) : i32 * i32 * i32 * i32 -> string)
     export "compiler_session" ((\ (port : i32), (wait_ms : i32), (backend : string), (input : string), (output : string), (test_name : string) => client::compiler_session port wait_ms backend input output test_name) : i32 * i32 * string * string * string * string -> string)
-    export "file_number" ((\ raw => daemon::file_number raw) : string -> i32)
-    export "slots_limit" ((\ (raw : string), (fallback : i32) => daemon_pool::slots_limit raw fallback) : string * i32 -> i32)
-    export "default_slots" ((\ schedulers => daemon_pool::default_slots schedulers) : i32 -> i32)
     export "pool_max_workers" ((\ raw => daemon_pool::pool_max_workers raw) : string -> i32)
-    export "room_verdict" ((\ (read : bool), (free_mb : i32), (needed_mb : i32) => daemon_pool::room_verdict read free_mb needed_mb) : bool * i32 * i32 -> string)
-    export "guard_limit_bytes" ((\ (raw : string), (available_kb : i64) => daemon_pool::guard_limit_bytes raw available_kb) : string * i64 -> i64)
-    export "over_limit" ((\ (total : i64), (limit : i64) => daemon_pool::over_limit total limit) : i64 * i64 -> bool)
-    export "slots_new" ((\ (limit : i32) => erlang_term::of (slot_table::slots_new limit)) : i32 -> erlang_term::term)
-    export "slots_acquire" ((\ (table : erlang_term::term), (w : erlang_term::term) => slot_table::acquire_term table w) : erlang_term::term * erlang_term::term -> erlang_term::term)
-    export "slots_release" ((\ (table : erlang_term::term), (ref : erlang_term::term) => slot_table::release_term table ref) : erlang_term::term * erlang_term::term -> erlang_term::term)
-    export "slots_down" ((\ (table : erlang_term::term), (ref : erlang_term::term) => slot_table::down_term table ref) : erlang_term::term * erlang_term::term -> erlang_term::term)
-    export "slots_status" ((\ table => slot_table::status_term table) : erlang_term::term -> erlang_term::term)
     export "slots_run" ((\ (f : erlang_term::term), (on_wait : erlang_term::term), (server : erlang_term::term) => slots_server::slots_run f on_wait server) : erlang_term::term * erlang_term::term * erlang_term::term -> erlang_term::term)
     export "slots_start" ((\ (limit : i32) => slots_server::slots_start limit) : i32 -> erlang_term::term)
     export "slots_status_of" ((\ (server : erlang_term::term) => slots_server::slots_status_of server) : erlang_term::term -> erlang_term::term)
@@ -142,22 +317,18 @@
     export "dll_stamp" ((\ dll => daemon_host::stamp_term dll) : string -> erlang_term::term)
     export "shadow_dll" ((\ (dll : string), (root : string) => daemon_host::shadow_dll dll root) : string * string -> string)
     export "gate_pin" ((\ (dll : string), (root : string), (now : i32) => daemon_host::gate_pin dll root now) : string * string * i32 -> erlang_term::term)
-    export "fair_empty" ((\ () => erlang_term::of (daemon_pool::fair_empty ())) : () -> erlang_term::term)
-    export "fair_push" ((\ (queue : erlang_term::term), (client : string), (item : erlang_term::term) => erlang_term::of (daemon_pool::fair_push client item (erlang_term::cast queue))) : erlang_term::term * string * erlang_term::term -> erlang_term::term)
-    export "fair_pop" ((\ queue => daemon_pool::fair_pop_term queue) : erlang_term::term -> erlang_term::term)
-    export "fair_len" ((\ queue => daemon_pool::fair_len (erlang_term::cast queue)) : erlang_term::term -> i32)
-    export "mem_available_kb" ((\ meminfo => host_text::mem_available_kb meminfo) : string -> i32)
+    export "pool_start" ((\ (first : erlang_term::term), (max_workers : i32), (fair : bool), (needed_mb : i32), (run : erlang_term::term), (start : erlang_term::term), (free : erlang_term::term) => model_wire::cp_start first max_workers fair needed_mb run start free) : erlang_term::term * i32 * bool * i32 * erlang_term::term * erlang_term::term * erlang_term::term -> erlang_term::term)
+    export "pool_compile" ((\ (pool : erlang_term::term), (client : string), (ask : erlang_term::term) => compile_pool::compile (model_wire::cp_pool pool) client ask) : erlang_term::term * string * erlang_term::term -> erlang_term::term)
+    export "pool_stats" ((\ pool => model_wire::cp_stats pool) : erlang_term::term -> erlang_term::term)
     export "cells_module" ((\ name => daemon::cells_module name) : string -> bool)
     export "session_lost" ((\ message => daemon::session_lost message) : string -> bool)
     export "native_path" ((\ (path : string), (windows : bool) => daemon::native_path path windows) : string * bool -> string)
     export "clock_text" ((\ (h : i32), (m : i32), (s : i32) => daemon::clock_text h m s) : i32 * i32 * i32 -> string)
     export "log_tail" ((\ log => daemon::log_tail log) : string -> string)
-    export "tasklist_kb" ((\ (out : string), (pid : string) => daemon::tasklist_kb out pid) : string * string -> i32)
-    export "vm_rss_kb" ((\ status => daemon::vm_rss_kb status) : string -> i32)
     export "owner_text" ((\ text => daemon::owner_text text) : string -> string)
     export "tool_spelling" ((\ (path : string), (windows : bool) => daemon::tool_spelling path windows) : string * bool -> string)
-    export "live_status" ((\ (base : i32) => client::live_status base) : i32 -> string)
-    export "pool_summary" ((\ (base : i32), (size : i32) => client::pool_summary base size) : i32 * i32 -> string)
+    export "live_status" ((\ (base : i32) => erlang_term::of (listm::map model_wire::cl_status (client::live_status base))) : i32 -> erlang_term::term)
+    export "pool_summary" ((\ (base : i32), (size : i32) => model_wire::cl_pool (client::pool_summary base size)) : i32 * i32 -> erlang_term::term)
     export "root_spelling" ((\ root => client::root_spelling root) : string -> string)
     export "root_key" ((\ (root : string), (windows : bool) => client::root_key root windows) : string * bool -> string)
     export "start_process_line" ((\ (project : string), (command : string) => client::start_process_line project command) : string * string -> string)
@@ -166,33 +337,19 @@
     export "start_cmd_text" ((\ (project : string), (command : string) => client::start_cmd_text project command) : string * string -> string)
     export "spawn_script" ((\ (path : string), (mix_env : string), (port : i32), (owner : string), (start : string) => client::spawn_script path mix_env port owner start) : string * string * i32 * string * string -> string)
     export "unix_spawn_script" ((\ (detach : string), (ebins : string) => client::unix_spawn_script detach ebins) : string * string -> string)
-    export "up_step_wire" ((\ (port : i32), (reply : string), (stamp : string), (late : bool) => client::up_step_wire port reply stamp late) : i32 * string * string * bool -> string)
+    export "up_step_reply" ((\ (port : i32), (stamp : string), (late : bool) => model_wire::cl_up_step (client::up_step_at port stamp late)) : i32 * string * bool -> erlang_term::term)
+    export "ping_reply" ((\ port => model_wire::cl_ping (client::ping_at port)) : i32 -> erlang_term::term)
+    export "banner_dll_reply" ((\ port => model_wire::cl_banner_dll (client::banner_dll_at port)) : i32 -> erlang_term::term)
     export "runtime_file" ((\ (port : i32), (suffix : string) => client::runtime_file port suffix) : i32 * string -> string)
     export "warm_port_name" ((\ (key : string), (dll_tag : string) => client::warm_port_name key dll_tag) : string * string -> string)
     export "foreign_toolchain_text" ((\ port => client::foreign_toolchain_text port) : i32 -> string)
-    export "ping_wire" ((\ port => client::ping_wire port) : i32 -> string)
-    export "banner_dll_wire" ((\ port => client::banner_dll_wire port) : i32 -> string)
     export "retire_daemon" ((\ port => client::retire_daemon port) : i32 -> string)
-    export "cell_weight" ((\ (tlds : string), (text : string) => cell_budget::weight_wire tlds text) : string * string -> i32)
     export "cell_budget_lines" ((\ (forced : bool), (path : string) => cell_budget::report_lines forced path) : bool * string -> string)
-    export "cell_budget_over_lines" ((\ (path : string) => cell_budget::over_lines path) : string -> string)
-    export "cell_budget_findings" ((\ (granular : bool), (nominals : string), (path : string), (source : string) => cell_budget_ruled::findings_wire granular nominals path source) : bool * string * string * string -> string)
-    export "cell_budget_kind_rows" ((\ (nominals : string), (source : string) => cell_budget_ruled::kind_rows_wire nominals source) : string * string -> string)
-    export "cell_budget_kinds_line" ((\ (rows : string) => cell_budget_ruled::kinds_line_of_rows rows) : string -> string)
-    export "cell_budget_nominals" ((\ (source : string) => cell_budget_ruled::nominals_wire source) : string -> string)
-    export "tool_path" ((\ (name : string), (override : string), (root : string) => toolchain::tool_path_wire name override root) : string * string * string -> string)
     export "mount_dependencies" ((\ (dir : string), (dotnet : string), (dll : string) => erlang_term::list_term (mount_text::declared_dependencies dir dotnet dll)) : string * string * string -> erlang_term::term)
-    export "mount_package_items" ((\ (text : string) => erlang_term::list_term (listm::map (\ (p : string) => erlang_term::of p) (mount_text::package_items text))) : string -> erlang_term::term)
-    export "memo_tree_print" ((\ (dir : string), (bounds : erlang_term::term), (dotnet : string), (dll : string) => mount_text::tree_print dir bounds dotnet dll) : string * erlang_term::term * string * string -> erlang_term::term)
-    export "memo_package_indexes" ((\ (programs : erlang_term::term), (bounds : erlang_term::term), (dotnet : string), (dll : string) => package_reach::package_indexes programs bounds dotnet dll) : erlang_term::term * erlang_term::term * string * string -> erlang_term::term)
-    export "memo_packages_print" ((\ (packages : erlang_term::term), (step_program : string), (program : string), (whole : bool) => package_reach::packages_print packages step_program program whole) : erlang_term::term * string * string * bool -> erlang_term::term)
     export "memo_key" ((\ (context : erlang_term::term), (step : erlang_term::term), (builder_lines : erlang_term::term) => memo_key::memo_key context step builder_lines) : erlang_term::term * erlang_term::term * erlang_term::term -> string)
-    export "memo_hash" ((\ (t : erlang_term::term) => memo_key::hex_hash t) : erlang_term::term -> string)
     export "memo_reached_program" ((\ (program : string), (bounds : erlang_term::term) => memo_key::reached program bounds) : string * erlang_term::term -> string)
     export "memo_module_files" ((\ (dir : string), (project : string) => erlang_term::list_term (listm::map (\ (f : string) => erlang_term::of f) (mount_text::module_files dir project))) : string * string -> erlang_term::term)
-    export "memo_source_bounds" ((\ (bounded : erlang_term::term), (programs : erlang_term::term), (core : string), (binaries : erlang_term::term), (dir : string), (tools : erlang_term::term) => memo_bounds::source_bounds bounded programs core binaries dir tools) : erlang_term::term * erlang_term::term * string * erlang_term::term * string * erlang_term::term -> erlang_term::term)
     export "memo_rows_of_texts" ((\ (dotnet : string), (dll : string), (texts : erlang_term::term) => memo_bounds::rows_of_texts dotnet dll texts) : string * string * erlang_term::term -> erlang_term::term)
-    export "mounts_newest" ((\ (dir : string) => mount_stats::newest dir) : string -> i64)
     export "mounts_key" ((\ (entries : erlang_term::term) => mount_stats::mount_key entries) : erlang_term::term -> string)
     export "mounts_forward" ((\ (path : string) => mount_stats::forward path) : string -> string)
     export "mounts_closure" ((\ (targets : erlang_term::term), (dotnet : string), (dll : string) => mount_stats::dependency_closure targets dotnet dll) : erlang_term::term * string * string -> erlang_term::term)
@@ -200,15 +357,12 @@
     export "run_outcome" ((\ (shown : string), (unsupported : i32), (note : string), (status : i32), (output : string) => targets::outcome_term (targets::run_outcome_of shown unsupported note status output)) : string * i32 * string * i32 * string -> erlang_term::term)
     export "with_lock" ((\ (path : string), (body : erlang_term::term), (timeout : i64) => file_lock::with_lock path body timeout) : string * erlang_term::term * i64 -> erlang_term::term)
     export "pid_alive" ((\ (pid : string) => file_lock::pid_alive pid) : string -> bool)
-    export "source_blocks_of_texts" ((\ (dotnet : string), (dll : string), (texts : erlang_term::term) => source_blocks::of_texts_wire dotnet dll (erlang_term::items_of texts |> listm::map erlang_file::text_of)) : string * string * erlang_term::term -> string)
     export "host_has" ((\ (dotnet : string), (dll : string), (capability : string) => toolchain::host_has dotnet dll capability) : string * string * string -> bool)
     export "memo_fetch" ((\ (dir : string), (key : string) => memo_store::fetch dir key) : string * string -> erlang_term::term)
     export "memo_store" ((\ (dir : string), (key : string), (value : erlang_term::term) => memo_store::store dir key value) : string * string * erlang_term::term -> erlang_term::term)
     export "memo_dir" ((\ (override : string) => memo_store::memo_dir override) : string -> string)
     export "memo_glob" ((\ (dir : string), (pattern : string) => erlang_term::list_term (listm::map (\ (p : string) => erlang_term::of p) (memo_store::glob dir pattern))) : string * string -> erlang_term::term)
-    export "memo_tool_stamp" ((\ (path : string) => memo::tool_stamp path) : string -> erlang_term::term)
     export "memo_compiler_binaries_print" ((\ (dll : string) => memo::compiler_binaries_print dll) : string -> erlang_term::term)
-    export "memo_kino_identity" ((\ (modules : erlang_term::term) => memo::kino_identity modules) : erlang_term::term -> erlang_term::term)
     export "memo_context" ((\ (opts : erlang_term::term), (steps : erlang_term::term) => memo_context::context opts steps) : erlang_term::term * erlang_term::term -> erlang_term::term)
     export "memo_code_result" ((\ (opts : erlang_term::term), (code_parts : erlang_term::term), (run : erlang_term::term) => memo_context::code_result opts code_parts run) : erlang_term::term * erlang_term::term * erlang_term::term -> erlang_term::term)
     export "memo_whole_keys" ((\ (context : erlang_term::term) => memo_context::whole_keys context) : erlang_term::term -> bool)
@@ -230,42 +384,34 @@
     export "builders_ext" ((\ (b : erlang_term::term) => builder_calls::ext b) : erlang_term::term -> erlang_term::term)
     export "builders_dispatch" ((\ (b : erlang_term::term), (path : string) => builder_calls::dispatch b path) : erlang_term::term * string -> erlang_term::term)
     export "builders_argv" ((\ (b : erlang_term::term), (path : string) => builder_calls::argv b path) : erlang_term::term * string -> erlang_term::term)
-    export "status_reply" ((\ line => daemon::status_row line) : string -> string)
-    export "compile_reply" ((\ line => daemon::compile_row line) : string -> string)
-    export "pool_reply" ((\ line => daemon::pool_row line) : string -> string)
-    export "hello_reply" ((\ line => daemon::hello_row line) : string -> string)
-    export "result_fields" ((\ wire => run_result::result_fields_wire wire) : string -> string)
-    export "summary_fields" ((\ rows => run_result::summary_fields rows) : string -> string)
-    export "output_html" ((\ output => run_result::output_html output) : string -> string)
-    export "cell_head_html" ((\ metadata => run_result::cell_head_html metadata) : string -> string)
-    export "headroom_text" ((\ (slowest : i32), (timeout : i32) => run_result::headroom_text slowest timeout) : i32 * i32 -> string)
-    export "sorted_render" ((\ text => run_result::sorted_render text) : string -> string)
+    export "identity_line" ((\ () => build_identity::identity_line ()) : () -> string)
+    export "fsi_start" ((\ (exe : erlang_term::term), (args : erlang_term::term), (env : erlang_term::term), (cwd : erlang_term::term), (token : string) => model_wire::fsi_start_term exe args env cwd token) : erlang_term::term * erlang_term::term * erlang_term::term * erlang_term::term * string -> erlang_term::term)
+    export "fsi_submit" ((\ (session : erlang_term::term), (code : string), (label : string), (timeout : erlang_term::term) => model_wire::fsi_outcome_term (fsi_actor::submit (model_wire::fsi_session_of session) code label (model_wire::fsi_timeout_of timeout))) : erlang_term::term * string * string * erlang_term::term -> erlang_term::term)
+    export "fsi_stop" ((\ (session : erlang_term::term) => fsi_actor::stop (model_wire::fsi_session_of session)) : erlang_term::term -> ())
+    export "fsi_alive" ((\ (session : erlang_term::term) => fsi_actor::alive (model_wire::fsi_session_of session)) : erlang_term::term -> bool)
+    export "fsi_os_pid" ((\ (session : erlang_term::term) => fsi_actor::os_pid (model_wire::fsi_session_of session)) : erlang_term::term -> i32)
+    export "fsi_prelude" ((\ (kind : string), (dll : string), (html : string) => fsi_submission::prelude (fsi_submission::source_of kind dll html)) : string * string * string -> string)
     export "summary_lines_json" ((\ (reports : string), (warn : string) => run_result::summary_lines_json (reports, warn)) : string * string -> string)
     export "metrics_tsv" ((\ reports => run_result::metrics_tsv reports) : string -> string)
-    export "verdict_counts" ((\ rows => verdicts::counts_wire rows) : string -> string)
     export "shown_stdout" ((\ (print_code : bool), (generated : string), (stdout : string) => cell_result::shown_stdout print_code generated stdout) : bool * string * string -> string)
     export "assemble_core" ((\ chunks => cell_result::assemble_core chunks) : erlang_term::term -> erlang_term::term)
     export "extract" ((\ stdout => cell_display::extract stdout) : string -> erlang_term::term)
-    export "counts_map" ((\ rows => verdicts::counts_map rows) : string -> erlang_term::term)
     export "void_text" ((\ (path : string), (count : i32), (rows : string), (load : string) => verdicts::void_text path count rows load) : string * i32 * string * string -> string)
-    export "source_split_blocks" ((\ (program : string), (rows : string) => source_blocks::split_blocks program rows) : string * string -> string)
-    export "from_toml" ((\ text => manifest::from_toml text) : string -> string)
     export "declares_modules" ((\ text => manifest::declares_modules text) : string -> bool)
     export "i574n_dialect" ((\ text => manifest::i574n_dialect text) : string -> bool)
     export "manifest_path" ((\ dir => manifest::manifest_path_text dir) : string -> string)
     export "manifest_read_text" ((\ (dir : string), (dotnet : string), (dll : string), (has_cap : bool) => manifest::manifest_read dir dotnet dll has_cap) : string * string * string * bool -> string)
     export "source_remap" ((\ (message : string), (program : string), (source : string), (path : string) => source_map::remap message program source path) : string * string * string * string -> string)
+    export "rustc_failed_text" ((\ (output : string) => verdict_text::rustc_failed_text output) : string -> string)
     export "temp_sweep" ((\ () => temp_sweep::run ()) : () -> string)
     export "html_write" ((\ (path : string), (out : string), (dotnet : string), (dll : string) => html::write path out dotnet dll) : string * string * string * string -> string)
-    export "parse_livemd" ((\ text => document::parse_livemd text) : string -> string)
-    export "to_livemd" ((\ cells_wire => document::to_livemd cells_wire) : string -> string)
     export "ipynb_text" ((\ (cells_wire : string), (outputs : erlang_term::term), (durations : erlang_term::term), (report : erlang_term::term), (pool : erlang_term::term) => ipynb::ipynb_text cells_wire outputs durations report pool) : string * erlang_term::term * erlang_term::term * erlang_term::term * erlang_term::term -> string)
-    export "make_symlink" ((\ (existing : string), (link : string) => erlang_file::make_symlink existing link) : string * string -> bool)
     export "make_symlink_result" ((\ (existing : string), (link : string) => erlang_file::make_symlink_result existing link) : string * string -> erlang_term::term)
     export "mount_plan_shadow" ((\ (ld : string), (tg : string), (mt : string), (ab : bool) => mount_place::mount_plan_shadow ld tg mt ab) : string * string * string * bool -> erlang_term::term)
     export "mount_plan_patched" ((\ (ld : string), (tg : string), (mt : string), (pat : erlang_term::term), (ab : bool) => mount_place::mount_plan_patched ld tg mt pat ab) : string * string * string * erlang_term::term * bool -> erlang_term::term)
     export "notebook_collect" ((\ (entries : erlang_term::term), (acc : erlang_term::term) => cell_collect::collect entries acc) : erlang_term::term * erlang_term::term -> erlang_term::term)
     export "report_rows" ((\ (tests : erlang_term::term), (selected : erlang_term::term), (ran : erlang_term::term) => report_row::report_rows tests selected ran) : erlang_term::term * erlang_term::term * erlang_term::term -> erlang_term::term)
+    export "pipeline_shadow" ((\ (opts : erlang_term::term), (root : string), (path : string), (lib : string), (encoded : string), (timeout : i32) => pipeline_shadow_json opts root path lib encoded timeout) : erlang_term::term * string * string * string * string * i32 -> string)
     export "process_error" ((\ (message : erlang_term::term), (exit_status : erlang_term::term), (output : erlang_term::term), (reason : erlang_term::term) => error_terms::process_error message exit_status output reason) : erlang_term::term * erlang_term::term * erlang_term::term * erlang_term::term -> erlang_term::term)
     export "timeout_error" ((\ (message : erlang_term::term), (timeout : erlang_term::term), (output : erlang_term::term) => error_terms::timeout_error message timeout output) : erlang_term::term * erlang_term::term * erlang_term::term -> erlang_term::term)
     export "cells_spiral_error" ((\ (message : erlang_term::term), (details : erlang_term::term), (result : erlang_term::term) => error_terms::spiral_error message details result) : erlang_term::term * erlang_term::term * erlang_term::term -> erlang_term::term)
@@ -294,47 +440,34 @@
     export "rustc_args" ((\ (proxy : bool), (toolchain : string), (exe : string), (rs : string) => erlang_term::list_term (listm::map erlang_term::of (compile_plan::rustc_args proxy toolchain exe rs))) : bool * string * string * string -> erlang_term::term)
     export "compile_unit_first" ((\ (test_cell : bool), (generated_main : bool), (original : string) => compile_plan::compile_unit_first test_cell generated_main original) : bool * bool * string -> bool)
     export "compiler_open" ((\ (exe : string), (args_in : erlang_term::term), (dir : string), (env : erlang_term::term), (server : erlang_term::term), (token : erlang_term::term) => daemon_host::compiler_opened exe (listm::map erlang_term::cast (erlang_term::items_of args_in)) dir env server token) : string * erlang_term::term * string * erlang_term::term * erlang_term::term * erlang_term::term -> erlang_term::term)
-    export "memo_enabled" ((\ (memo_true : bool), (memo_false : bool), (env_on : bool), (any_stub : bool) => memo::memo_enabled memo_true memo_false env_on any_stub) : bool * bool * bool * bool -> bool)
     export "run_cwd_choice" ((\ (spiral : bool), (root_nbdir : bool), (cwd_binary : bool), (args_empty : bool), (last_regular : bool) => targets::run_cwd_choice spiral root_nbdir cwd_binary args_empty last_regular) : bool * bool * bool * bool * bool -> i32)
-    export "parse_dib_doc" ((\ text => document::parse_dib_doc text) : string -> erlang_term::term)
-    export "parse_spi_doc" ((\ (spi : string), (spir : string) => document::parse_spi_doc spi spir) : string * string -> erlang_term::term)
-    export "parse_spi_bounded_doc" ((\ (spi : string), (spir : string), (sb : string), (rb : string) => document::parse_spi_bounded_doc spi spir sb rb) : string * string * string * string -> erlang_term::term)
-    export "parse_livemd_doc" ((\ text => document::parse_livemd_doc text) : string -> erlang_term::term)
-    export "to_livemd_doc" ((\ doc => document::to_livemd_doc doc) : erlang_term::term -> string)
-    export "to_cell_text_doc" ((\ doc => document::to_cell_text_doc doc) : erlang_term::term -> string)
-    export "to_spir_doc" ((\ doc => document::to_spir_doc doc) : erlang_term::term -> string)
-    export "to_spi_doc" ((\ doc => document::to_spi_doc doc) : erlang_term::term -> string)
-    export "to_spi_tested_doc" ((\ doc => document::to_spi_tested_doc doc) : erlang_term::term -> string)
-    export "to_spir_tested_doc" ((\ doc => document::to_spir_tested_doc doc) : erlang_term::term -> string)
-    export "tests_doc" ((\ doc => document::tests_doc doc) : erlang_term::term -> erlang_term::term)
-    export "target_gaps_doc" ((\ text => document::target_gaps_doc text) : string -> erlang_term::term)
+    export "parse_dib_doc" ((\ text => notebook_document::parse_dib_doc text) : string -> erlang_term::term)
+    export "parse_spi_doc" ((\ (spi : string), (spir : string) => notebook_document::parse_spi_doc spi spir) : string * string -> erlang_term::term)
+    export "parse_spi_bounded_doc" ((\ (spi : string), (spir : string), (sb : string), (rb : string) => notebook_document::parse_spi_bounded_doc spi spir sb rb) : string * string * string * string -> erlang_term::term)
+    export "parse_livemd_doc" ((\ text => notebook_document::parse_livemd_doc text) : string -> erlang_term::term)
+    export "to_livemd_doc" ((\ doc => notebook_document::to_livemd_doc doc) : erlang_term::term -> string)
+    export "to_cell_text_doc" ((\ doc => notebook_document::to_cell_text_doc doc) : erlang_term::term -> string)
+    export "to_spir_doc" ((\ doc => notebook_document::to_spir_doc doc) : erlang_term::term -> string)
+    export "to_spi_doc" ((\ doc => notebook_document::to_spi_doc doc) : erlang_term::term -> string)
+    export "to_spi_tested_doc" ((\ doc => notebook_document::to_spi_tested_doc doc) : erlang_term::term -> string)
+    export "to_spir_tested_doc" ((\ doc => notebook_document::to_spir_tested_doc doc) : erlang_term::term -> string)
+    export "tests_doc" ((\ doc => notebook_document::tests_doc doc) : erlang_term::term -> erlang_term::term)
+    export "target_gaps_doc" ((\ text => notebook_document::target_gaps_doc text) : string -> erlang_term::term)
     export "stream" ((\ (name : string), (text : string) => ipynb::ipy_stream_t name text) : string * string -> erlang_term::term)
     export "phase_key" ((\ key => ipynb::ipy_phase_key key) : string -> string)
     export "source_of" ((\ (kind : string), (source : string) => ipynb::ipy_src kind source) : string * string -> string)
-    export "markdown_html" ((\ text => html_markdown::markdown text) : string -> string)
-    export "json_canonical" ((\ text => json_tree::canonical text) : string -> string)
     export "builder_present" ((\ text => builder_output::present text) : string -> string)
     export "builder_failure_trace" ((\ text => builder_output::failure_trace text) : string -> string)
-    export "builder_split_term" ((\ (text : string) => builders::split_term text) : string -> erlang_term::term)
-    export "builder_route" ((\ (raw : string), (path : string) => builders::route_wire raw path) : string * string -> string)
     export "retired_skip_error" ((\ (path : string), (source : string) => builders::retired_skip_error path source) : string * string -> string)
-    export "builder_argv" ((\ (raw : string), (path : string) => builders::argv_wire raw path) : string * string -> string)
-    export "host_language" ((\ text => targets::host_language text) : string -> string)
     export "host_extension" ((\ text => targets::host_extension text) : string -> string)
-    export "is_cl_compiler" ((\ text => targets::is_cl_text text) : string -> string)
     export "zig_args" ((\ (e : string), (a : string), (l : string), (g : string), (c : string), (p : string) => targets::zig_wire e a l g c p) : string * string * string * string * string * string -> string)
     export "c_args" ((\ (n : string), (e : string), (s : string), (h : string) => targets::c_wire n e s h) : string * string * string * string -> string)
-    export "python_warnings" ((\ existing => targets::python_warnings existing) : string -> string)
-    export "env_with_test_name" ((\ (env : erlang_term::term), (name : string) => tool_env::env_term env (\ xs => tool_env::with_test_name xs name)) : erlang_term::term * string -> erlang_term::term)
     export "env_without_cupy" ((\ (env : erlang_term::term) => tool_env::env_term env tool_env::without_cupy) : erlang_term::term -> erlang_term::term)
     export "tool_env" ((\ (name : string), (is_spiral : bool) => erlang_term::list_term (tool_env::tool_env name is_spiral)) : string * bool -> erlang_term::term)
     export "runner_capture_ok" ((\ (path : string), (file : string), (args : erlang_term::term) => runner_edges::capture_ok path file (runner_edges::texts args)) : string * string * erlang_term::term -> bool)
     export "runner_command_line" ((\ (path : string), (args : erlang_term::term), (file : string) => runner_edges::captured_command_line path (runner_edges::texts args) file) : string * erlang_term::term * string -> string)
-    export "runner_read_tail" ((\ (file : string), (limit : i32) => runner_edges::read_tail file limit) : string * i32 -> erlang_term::term)
-    export "runner_remove_capture" ((\ (file : string), (attempts : i32) => runner_edges::remove_done file attempts) : string * i32 -> erlang_term::term)
     export "runner_resolve" ((\ exe => runner_edges::resolve_executable exe) : string -> string)
     export "runner_kill_tree" ((\ (pid : i32) => runner_edges::kill_done pid) : i32 -> erlang_term::term)
-    export "notebook_package_text" ((\ (names : erlang_term::term), (imports : erlang_term::term), (dir : string) => mount_plan::notebook_package_text (mount_plan::texts names) (mount_plan::texts imports) dir) : erlang_term::term * erlang_term::term * string -> string)
     export "mount_entries" ((\ (targets : erlang_term::term), (siblings : erlang_term::term), (patches : erlang_term::term), (dotnet : string), (dll : string) => mount_plan::mount_entries targets siblings patches dotnet dll) : erlang_term::term * erlang_term::term * erlang_term::term * string * string -> erlang_term::term)
     export "mounts_share" ((\ (target : string), (siblings : erlang_term::term), (dotnet : string), (dll : string) => mount_plan::share_mounted target siblings dotnet dll) : string * erlang_term::term * string * string -> bool)
     export "select_tests" ((\ (known : erlang_term::term), (tests : erlang_term::term) => cli_text::select_tests known tests) : erlang_term::term * erlang_term::term -> erlang_term::term)
@@ -346,14 +479,41 @@
     export "c_exe_path" ((\ (source : string), (windows : bool) => targets::c_exe_path source windows) : string * bool -> string)
     export "cell_timeout_text" ((\ (kind : string), (ms : i32), (note : string), (tree : string) => targets::cell_timeout_text kind ms note tree) : string * i32 * string * string -> string)
     export "daemon_command" ((\ (e : string), (l : string), (r : string), (b : string) => daemon::daemon_command e l r b) : string * string * string * string -> string)
-    export "gleam_strip_warnings" ((\ text => gleam_project::strip_warnings text) : string -> string)
     export "gleam_manifest" ((\ wire => gleam_project::manifest_wire wire) : string -> string)
     export "gleam_warm_dir" ((\ (cache : string), (manifest : string), (slot : i32) => gleam_project::warm_dir cache manifest slot) : string * string * i32 -> string)
     export "gleam_lock_path" ((\ (cache : string), (manifest : string) => gleam_project::lock_path cache manifest) : string * string -> string)
     export "gleam_keep_lock" ((\ (manifest_path : string), (locked : string) => gleam_project::keep_lock manifest_path locked) : string * string -> bool)
+    export "keep_emitted" ((\ (output : string), (test : string) => builder_output::keep_emitted output test) : string * string -> bool)
     export "gleam_cell_sources" ((\ (warm : string), (package : string), (manifest : string) => gleam_project::cell_sources warm package manifest) : string * string * string -> string)
     export "gleam_build_only_receipt" ((\ (package : string), (target : string), (receipt : string) => gleam_project::build_only_receipt package target receipt) : string * string * string -> bool)
     export "mount_patch_first" ((\ (body : string), (old : string), (new : string) => mount_text::patch_first body old new) : string * string * string -> string)
     export "mount_nested_name" ((\ names => mount_text::nested_name names) : string -> string)
-    export "mount_sibling_project" ((\ text => mount_text::sibling_project text) : string -> string)
+    export "run_plan" ((\ (exe : erlang_term::term), (shown : string), (args : erlang_term::term), (root : erlang_term::term), (cwd : erlang_term::term), (spiral : bool) => tr_plan exe shown args root cwd spiral) : erlang_term::term * string * erlang_term::term * erlang_term::term * erlang_term::term * bool -> erlang_term::term)
+    export "run_reply" ((\ (r : erlang_term::term), (shown : string), (timeout : erlang_term::term) => tr_reply r shown timeout) : erlang_term::term * string * erlang_term::term -> erlang_term::term)
+    export "run_classified" ((\ (r : erlang_term::term), (shown : string), (unsupported : i32), (note : string) => tr_classified r shown unsupported note) : erlang_term::term * string * i32 * string -> erlang_term::term)
+    export "run_normalized" ((\ (r : erlang_term::term), (present : bool) => tr_normalized r present) : erlang_term::term * bool -> erlang_term::term)
+    export "runner_run" ((\ (exe : erlang_term::term), (args : erlang_term::term), (kw : erlang_term::term) => rr_result (runner::run (rr_spec exe args kw))) : erlang_term::term * erlang_term::term * erlang_term::term -> erlang_term::term)
+    export "runner_kill" ((\ (pid : erlang_term::term) => rr_kill pid) : erlang_term::term -> erlang_term::term)
+    export "notebook_verdict" ((\ (r : erlang_term::term) => nv_verdict r) : erlang_term::term -> erlang_term::term)
+    export "notebook_built" ((\ (r : erlang_term::term) => nv_built r) : erlang_term::term -> erlang_term::term)
+    export "notebook_expected" ((\ (x : erlang_term::term), (r : erlang_term::term) => nv_expected x r) : erlang_term::term * erlang_term::term -> erlang_term::term)
+    export "notebook_unsupported" ((\ (e : erlang_term::term) => nv_unsupported e) : erlang_term::term -> erlang_term::term)
+    export "notebook_timed_out" ((\ (e : erlang_term::term) => nv_timed_out e) : erlang_term::term -> erlang_term::term)
+    export "notebook_error_text" ((\ (e : erlang_term::term) => nv_error_text e) : erlang_term::term -> string)
+    export "rust_channel" ((\ () => rust_toolchain::channel ()) : () -> string)
+    export "rust_proxy" ((\ (rustc : string) => rust_toolchain::proxied rustc) : string -> bool)
+    export "rust_ensure" ((\ (rustc : string), (budget : erlang_term::term) => rt_prepared (rust_toolchain::ensure rustc (tr_budget budget))) : string * erlang_term::term -> erlang_term::term)
+    export "rust_prepare" ((\ (rustup : string), (prefix : erlang_term::term), (timeout : erlang_term::term) => rt_prepared (rust_toolchain::prepare rustup (listm::map erlang_term::binary_text (erlang_term::items_of prefix)) (tr_budget timeout))) : string * erlang_term::term * erlang_term::term -> erlang_term::term)
+    export "rust_compile" ((\ (rustc : string), (rs : string), (exe : string), (budget : erlang_term::term), (timeout : erlang_term::term) => rt_compiled (rust_toolchain::compile rustc rs exe (tr_budget budget)) timeout) : string * string * string * erlang_term::term * erlang_term::term -> erlang_term::term)
+    export "mounts_root" ((\ () => mount_fs::root ()) : () -> string)
+    export "mounts_ensure" ((\ (entries : erlang_term::term) => mf_mounted (mount_fs::ensure (mount_stats::mount_key entries) (listm::map mf_entry (erlang_term::items_of entries)))) : erlang_term::term -> erlang_term::term)
+    export "mounts_remove" ((\ (dir : string) => mf_remove dir) : string -> erlang_term::term)
+    export "mounts_shared" ((\ (target : string), (siblings : erlang_term::term) => mount_plan::share_mounted target siblings (mf_tool "dotnet") (mf_tool "compiler_dll")) : string * erlang_term::term -> bool)
+    export "mounts_declared" ((\ (dir : string) => mf_declared dir) : string -> erlang_term::term)
+    export "mounts_name" ((\ (target : string) => mount_fs::mount_name target) : string -> string)
+    export "mounts_closure_of" ((\ (targets : erlang_term::term) => mount_stats::dependency_closure targets (mf_tool "dotnet") (mf_tool "compiler_dll")) : erlang_term::term -> erlang_term::term)
+    export "mounts_imports_of" ((\ (targets : erlang_term::term) => mount_stats::qualified_imports targets (mf_tool "dotnet") (mf_tool "compiler_dll")) : erlang_term::term -> erlang_term::term)
+    export "new_project_create" ((\ (path : string), (name : string) => np_created (new_project::create path name)) : string * string -> erlang_term::term)
+    export "new_project_refusal_text" ((\ (r : erlang_term::term) => new_project::refusal_text (np_refusal_of r)) : erlang_term::term -> string)
+    export "new_project_epic" ((\ (name : string) => new_project::epic_command name) : string -> string)
     0i32

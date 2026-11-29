@@ -1,0 +1,87 @@
+///- --package .
+:# cell_step static =
+    :< testing
+
+:| step_work =
+    | Build : list builders::command
+    | NoTarget : string
+    | Blank
+    | BuilderFailed : string
+
+:== cell_step = { plan : cells_model::plan_step; source : string; test_name : option string; work : step_work }
+
+:~ untargeted_text (name : string) : string = "NoTestTarget: test " ^^ name ^^ " names no target: add a ///> <lang> line to it"
+
+:~ empty_work (test_name : option string) : step_work =
+    ?= test_name ?|
+    | Some name => NoTarget name
+    | None => Blank
+
+:~ work_of (source : string) (test_name : option string) : step_work =
+    ?= builders::split source ?|
+    | Error why => BuilderFailed why
+    | Ok (commands, _) => ?= commands ?| [] => empty_work test_name | _ => Build commands
+
+:~ blanked (p : cells_model::plan_step) (w : step_work) : cells_model::plan_step =
+    ?= w ?|
+    | Blank => { p with program = ""; real_code = "" }
+    | _ => p
+
+:~ step_of (p : cells_model::plan_step) (source : string) (test_name : option string) : cell_step =
+    := w = work_of source test_name
+    { plan = blanked p w; source = source; test_name = test_name; work = w }
+
+:~ index_of (s : cell_step) : i32 =
+    := p = s::plan
+    p::index
+
+:~ who (s : cell_step) : string =
+    ?= s::test_name ?|
+    | Some n => n
+    | None => sm'::concat_list "" [ "cell "; text::show_i32 (index_of s) ]
+
+:~ failed_text (s : cell_step) : option string =
+    ?= s::work ?|
+    | NoTarget name => Some (untargeted_text name)
+    | BuilderFailed why => Some ("test " ^^ who s ^^ ": " ^^ why)
+    | _ => None
+
+:~ work_name (w : step_work) : string =
+    ?= w ?|
+    | Build commands => sm'::concat_list "" [ "build "; text::show_i32 (listm::length commands) ]
+    | NoTarget name => "no target " ^^ name
+    | Blank => "blank"
+    | BuilderFailed _ => "builder failed"
+
+:~ plan_at (i : i32) : cells_model::plan_step = { index = i; timeout_ms = None; program = "p"; real_code = "r" }
+
+:~ shape (i : i32) (source : string) (name : option string) : string =
+    := s = step_of (plan_at i) source name
+    work_name s::work
+
+:~ shapes () : list string =
+    [
+        shape 0i32 "///> rust\n1i32" (Some "adds")
+        shape 1i32 "1i32" (Some "lonely")
+        shape 2i32 "1i32" None
+        shape 3i32 "///> fortran\n1i32" (Some "odd")
+    ]
+
+:~ blank_program () : string * string =
+    := s = step_of (plan_at 2i32) "1i32" None
+    := p = s::plan
+    (p::program, p::real_code)
+
+:~ lonely_text () : option string = failed_text (step_of (plan_at 1i32) "1i32" (Some "lonely"))
+
+///> gleam
+:# a_step_builds_its_targets_or_says_why_it_cannot =
+    shapes () |> _assert_eq [ "build 1"; "no target lonely"; "blank"; "builder failed" ]
+
+///> gleam
+:# a_cell_without_targets_or_test_name_runs_nothing =
+    blank_program () |> _assert_eq ("", "")
+
+///> gleam
+:# an_untargeted_test_reports_the_same_text_as_before =
+    lonely_text () |> _assert_eq (Some "NoTestTarget: test lonely names no target: add a ///> <lang> line to it")

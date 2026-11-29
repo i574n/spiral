@@ -1,0 +1,98 @@
+///- --package .
+:< sm'_operators
+
+:# green_tree static =
+    :< testing
+
+:! !! gid brand = i32
+
+:| green brand =
+    | Token : string * string
+    | Node : string * list (gid brand)
+
+:! !! green_pool brand = i32 * ordered_map::tree string i32 * ordered_map::tree i32 (green brand) * ordered_map::tree i32 i32
+
+:! sample_tree = ()
+
+:= empty_greens \* brand. () : green_pool brand = green_pool (0i32, ordered_map::empty (), ordered_map::empty (), ordered_map::empty ())
+
+:= gid_text \* brand. ((gid at) : gid brand) : string = sm'::format at
+
+:= green_key \* brand. (g : green brand) : string =
+    ?= g ?|
+    | Token (kind, text) => "T" ++# kind ++# "\t" ++# text
+    | Node (kind, children) => "N" ++# kind ++# "\t" ++# sm'::concat_list "," (listm::map gid_text children)
+
+:= width_of \* brand. ((gid at) : gid brand) ((green_pool (_, _, _, widths)) : green_pool brand) : i32 =
+    ?= ordered_map::find ordered_map::compare_i32 at widths ?|
+    | Some w => w
+    | None => 0i32
+
+:= green_width \* brand. (g : green brand) (p : green_pool brand) : i32 =
+    ?= g ?|
+    | Token (_, text) => (sm'::length text : i32)
+    | Node (_, children) => listm::fold (\ (acc : i32) (c : gid brand) => acc + width_of c p) 0i32 children
+
+:= intern_green \* brand. (g : green brand) ((green_pool (next, by_key, by_id, widths)) : green_pool brand) : gid brand * green_pool brand =
+    := p = green_pool (next, by_key, by_id, widths)
+    := key = green_key g
+    := w = green_width g p
+    ?= ordered_map::find ordered_map::compare_string key by_key ?|
+    | Some at => gid at, p
+    | None => gid next, green_pool (next + 1i32, ordered_map::insert ordered_map::compare_string key next by_key, ordered_map::insert ordered_map::compare_i32 next g by_id, ordered_map::insert ordered_map::compare_i32 next w widths)
+
+:= same_green \* brand. ((gid a) : gid brand) ((gid b) : gid brand) : bool = a = b
+
+:= green_count \* brand. ((green_pool (next, _, _, _)) : green_pool brand) : i32 = next
+
+:= green_of \* brand. ((gid at) : gid brand) ((green_pool (_, _, by_id, _)) : green_pool brand) : option (green brand) = ordered_map::find ordered_map::compare_i32 at by_id
+
+:~ ^ text_of \* brand. (g : gid brand) (p : green_pool brand) : string =
+    ?= green_of g p ?|
+    | Some (Token (_, text)) => text
+    | Some (Node (_, children)) => sm'::concat_list "" (listm::map (\ (c : gid brand) => text_of c p) children)
+    | None => ""
+
+:= children_of \* brand. ((g, offset) : gid brand * i32) (p : green_pool brand) : list (gid brand * i32) =
+    ?= green_of g p ?|
+    | Some (Node (_, children)) =>
+        := _, reds = listm::fold (\ (acc : i32 * list (gid brand * i32)) (c : gid brand) =>
+            := at, done = acc
+            at + width_of c p, (c, at) :: done) (offset, []) children
+        listm::rev reds
+    | _ => []
+
+///> rust
+:# a_tree_prints_back_every_byte_it_was_built_from =
+    := p = (empty_greens () : green_pool sample_tree)
+    := kw, p = intern_green (Token ("kw", "let")) p
+    := ws, p = intern_green (Token ("ws", " ")) p
+    := name, p = intern_green (Token ("ident", "x")) p
+    := eq, p = intern_green (Token ("op", " = ")) p
+    := one, p = intern_green (Token ("int", "1")) p
+    := root, p = intern_green (Node ("let", [ kw; ws; name; eq; one ])) p
+    (text_of root p, width_of root p)
+    |> _assert_eq ("let x = 1", 9i32)
+
+///> rust
+:# equal_subtrees_are_stored_once =
+    := p = (empty_greens () : green_pool sample_tree)
+    := a, p = intern_green (Token ("ident", "a")) p
+    := plus, p = intern_green (Token ("op", "+")) p
+    := left, p = intern_green (Node ("add", [ a; plus; a ])) p
+    := right, p = intern_green (Node ("add", [ a; plus; a ])) p
+    := both, p = intern_green (Node ("pair", [ left; right ])) p
+    (same_green left right, green_count p, text_of both p)
+    |> _assert_eq (!+, 4i32, "a+aa+a")
+
+///> rust
+:# red_cursors_compute_absolute_offsets_from_green_widths =
+    := p = (empty_greens () : green_pool sample_tree)
+    := kw, p = intern_green (Token ("kw", "let")) p
+    := ws, p = intern_green (Token ("ws", " ")) p
+    := name, p = intern_green (Token ("ident", "x")) p
+    := eq, p = intern_green (Token ("op", " = ")) p
+    := one, p = intern_green (Token ("int", "1")) p
+    := root, p = intern_green (Node ("let", [ kw; ws; name; eq; one ])) p
+    children_of (root, 0i32) p |> listm::map snd
+    |> _assert_eq [ 0i32; 3i32; 4i32; 5i32; 8i32 ]

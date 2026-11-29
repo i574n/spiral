@@ -6,7 +6,7 @@
 
 :== trm = erlang_term::term
 
-:== ck = document::cell_kind
+:== ck = cells_model::cell_kind
 
 :~ nilt () : trm = erlang_term::atom "nil"
 
@@ -45,15 +45,15 @@
 :== ipy_ctx = { outs : trm; durs : trm; tsts : trm }
 
 :~ ipy_source_of (kind : ck) (source : string) : string =
-    ?= kind ?| document::ImportCell => "#!import " ++ source | _ => source
+    ?= kind ?| cells_model::ImportCell => "#!import " ++ source | _ => source
 
 :~ ipy_src (kind : string) (source : string) : string = ? kind = "import" ?> "#!import " ++ source |: source
 
 :~ ipy_language (kind : ck) : string =
     ?= kind ?|
-    | document::FsharpCode => "fsharp"
-    | document::ImportCell => "fsharp"
-    | document::CodeIn lang => lang
+    | cells_model::FsharpCode => "fsharp"
+    | cells_model::ImportCell => "fsharp"
+    | cells_model::CodeIn lang => lang
     | _ => "spiral"
 
 :~ ipy_phase_key (key : string) : string =
@@ -173,7 +173,7 @@
 
 :~ ipy_cell_t (kind : ck) (source : string) (idx : i32) (n : i32) (ran : bool) (c : ipy_ctx) : trm =
     := test = et_get c::tsts idx
-    ?= kind ?| document::Markdown => ipy_md_cell source test | _ => ipy_code_cell kind source idx n ran c test
+    ?= kind ?| cells_model::Markdown => ipy_md_cell source test | _ => ipy_code_cell kind source idx n ran c test
 
 :~ ipy_ran (c : ipy_ctx) (idx : i32) : bool = et_call "maps" "is_key" [ et_of idx; c::outs ] |> erlang_term::cast
 
@@ -184,7 +184,7 @@
 :~ ipy_push (kind : ck) (source : string) (idx : i32) (n : i32) (c : ipy_ctx) (acc : list trm) : list trm =
     ipy_cell_t kind source idx n (ipy_ran c idx) c :: acc
 
-:~ ^ ipy_go (cells : document::cells) (idx : i32) (n : i32) (c : ipy_ctx) (acc : list trm) : list trm =
+:~ ^ ipy_go (cells : notebook_document::cells) (idx : i32) (n : i32) (c : ipy_ctx) (acc : list trm) : list trm =
     ?= cells ?|
     | [] => listm::rev acc
     | (kind, source) :: rest =>
@@ -207,7 +207,7 @@
     { outs = outputs; durs = durations; tsts = ipy_tests_index report }
 
 :~ ipy_cells_of (cells_wire : string) (c : ipy_ctx) : trm =
-    et_listt (ipy_go (document::load cells_wire) 0i32 1i32 c [])
+    et_listt (ipy_go (notebook_document::load cells_wire) 0i32 1i32 c [])
 
 :~ ipynb_text (cells_wire : string) (outputs : trm) (durations : trm) (report : trm) (pool : trm) : string =
     := cells = ipy_cells_of cells_wire (ipy_ctx_of outputs durations report)
@@ -224,11 +224,11 @@
 
 ///> gleam
 :# ipy_source_of_prefixes_import =
-    (ipy_source_of document::ImportCell "a/b.spi", ipy_source_of document::Markdown "x") |> _assert_eq ("#!import a/b.spi", "x")
+    (ipy_source_of cells_model::ImportCell "a/b.spi", ipy_source_of cells_model::Markdown "x") |> _assert_eq ("#!import a/b.spi", "x")
 
 ///> gleam
 :# ipy_language_and_phase_key_follow_the_cell_kind =
-    (ipy_language document::FsharpCode, ipy_language (document::CodeIn "python"), ipy_language document::SpiralCode, ipy_phase_key "parse_ms")
+    (ipy_language cells_model::FsharpCode, ipy_language (cells_model::CodeIn "python"), ipy_language cells_model::SpiralCode, ipy_phase_key "parse_ms")
     |> _assert_eq ("fsharp", "python", "spiral", "parse")
 
 ///> gleam

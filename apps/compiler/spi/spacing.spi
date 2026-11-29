@@ -1,0 +1,249 @@
+///- --package .
+:< sm'_operators
+
+:# spacing static =
+    :< testing
+
+:| respacing =
+    | OperatorSpace
+    | SeparatorTight
+    | SeparatorSpace
+    | ApplicationSpace
+    | MacroOpTight
+    | BracketInnerSpace
+    | EmptyBracketTight
+    | ConstraintBraceTight
+    | OperatorSectionTight
+
+:| gap_rule =
+    | AsWritten
+    | Fixed : respacing * i32
+
+:| line_change =
+    | TrailingWhitespace
+    | Respaced : respacing
+    | GuardKept
+
+:== spaced_line = { line : lexed::line; changes : list line_change; guard : option string }
+
+:~ binary_name (t : tokens::spiral_token) : option string =
+    ?= t ?|
+    | tokens::TokOperator (name, _) => Some name
+    | _ => None
+
+:~ has_binary (t : tokens::spiral_token) : bool = ?= binary_name t ?| Some _ => !+ | None => !-
+
+:~ is_unary (t : tokens::spiral_token) : bool =
+    ?= t ?|
+    | tokens::TokUnaryOperator _ => !+
+    | _ => !-
+
+:~ unary_named (name : string) (t : tokens::spiral_token) : bool =
+    ?= t ?|
+    | tokens::TokUnaryOperator (x, _) => x = name
+    | _ => !-
+
+:~ is_opening (shape : tokens::parenthesis) (t : tokens::spiral_token) : bool =
+    ?= t ?|
+    | tokens::TokParenthesis (k, tokens::Open) => k = shape
+    | _ => !-
+
+:~ is_closing (shape : tokens::parenthesis) (t : tokens::spiral_token) : bool =
+    ?= t ?|
+    | tokens::TokParenthesis (k, tokens::Close) => k = shape
+    | _ => !-
+
+:~ is_any_opening (t : tokens::spiral_token) : bool =
+    ?= t ?|
+    | tokens::TokParenthesis (_, tokens::Open) => !+
+    | _ => !-
+
+:~ is_any_closing (t : tokens::spiral_token) : bool =
+    ?= t ?|
+    | tokens::TokParenthesis (_, tokens::Close) => !+
+    | _ => !-
+
+:~ applies_to_parenthesis (t : tokens::spiral_token) : bool =
+    ?= t ?|
+    | tokens::TokVar _ => !+
+    | tokens::TokParenthesis (tokens::Round, tokens::Close) => !+
+    | _ => !-
+
+:~ is_macro_open (t : tokens::spiral_token) : bool = ?= t ?| tokens::TokMacroOpen => !+ | _ => !-
+
+:~ is_macro_close (t : tokens::spiral_token) : bool = ?= t ?| tokens::TokMacroClose => !+ | _ => !-
+
+:~ ^ constraint_marks (items : list lexed::lexeme) (index : i32) (in_forall : bool) (in_head : bool) (depth : i32) (acc : list bool) : list bool =
+    ?= items ?|
+    | [] => listm::rev acc
+    | x :: rest =>
+        := next = constraint_marks rest (index + 1)
+        ?= x::token ?|
+        | tokens::TokKeyword k ?& k = tokens::SpecForall => next !+ in_head depth (!- :: acc)
+        | tokens::TokKeyword k ?& k = tokens::SpecInstance && index = 0 => next in_forall !+ depth (!- :: acc)
+        | tokens::TokOperator (name, _) ?& name = "." && in_forall && depth = 0 => next !- in_head depth (!- :: acc)
+        | tokens::TokOperator (name, _) ?& name = "=" && in_head && depth = 0 => next in_forall !- depth (!- :: acc)
+        | tokens::TokParenthesis (tokens::Curly, tokens::Open) ?& in_forall || in_head => next in_forall in_head (depth + 1) (!+ :: acc)
+        | tokens::TokParenthesis (tokens::Curly, tokens::Close) ?& depth > 0 => next in_forall in_head (depth - 1) (!+ :: acc)
+        | _ => next in_forall in_head depth (!- :: acc)
+
+:~ ^ array_marks (items : list lexed::lexeme) (previous : option tokens::spiral_token) (openers : list bool) (acc : list bool) : list bool =
+    ?= items ?|
+    | [] => listm::rev acc
+    | x :: rest =>
+        ?= x::token ?|
+        | tokens::TokParenthesis (tokens::Square, tokens::Open) =>
+            := array = ?= previous ?| Some p => unary_named ";" p | None => !-
+            array_marks rest (Some x::token) (array :: openers) (array :: acc)
+        | tokens::TokParenthesis (tokens::Square, tokens::Close) =>
+            ?= openers ?|
+            | [] => array_marks rest (Some x::token) [] (!+ :: acc)
+            | o :: os => array_marks rest (Some x::token) os (o :: acc)
+        | _ => array_marks rest (Some x::token) openers (!- :: acc)
+
+:~ ^ nth_or \* t. (items : list t) (n : i32) (fallback : t) : t =
+    ?= items ?|
+    | [] => fallback
+    | x :: rest => ? n = 0 ?> x |: nth_or rest (n - 1) fallback
+
+:~ token_at (items : list lexed::lexeme) (n : i32) : option tokens::spiral_token =
+    ? n < 0 ?> None |:
+    ?= nth_or (listm::map (\ (x : lexed::lexeme) => Some x::token) items) n None ?|
+    | Some t => Some t
+    | None => None
+
+:~ is_whitespace_gap (g : lexed::gap) (n : i32) : bool =
+    ?= g ?|
+    | lexed::Whitespace w => w = n
+    | lexed::Embedded _ => !-
+
+:~ opt_is (f : tokens::spiral_token -> bool) (o : option tokens::spiral_token) : bool = ?= o ?| Some t => f t | None => !-
+
+:~ is_separator (n : string) : bool = n = "," || n = ";"
+
+:~ gap_rule_at (items : list lexed::lexeme) (cmarks : list bool) (amarks : list bool) (index : i32) (left : lexed::lexeme) (right : lexed::lexeme) : gap_rule =
+    := macro_interior = (right::inside_macro && is_macro_open right::token = !-) || (left::inside_macro && is_macro_close left::token = !-)
+    := embedded = ?= right::before ?| lexed::Embedded _ => !+ | lexed::Whitespace _ => !-
+    ? embedded ?> AsWritten
+    |? macro_interior ?> AsWritten
+    |? is_unary left::token ?> AsWritten
+    |? is_opening tokens::Round right::token && opt_is (unary_named "!!!!") (token_at items (index - 2)) ?> Fixed (MacroOpTight, 0)
+    |:
+        := section_open = is_opening tokens::Round left::token && has_binary right::token && opt_is (is_closing tokens::Round) (token_at items (index + 1))
+        := section_close = is_closing tokens::Round right::token && has_binary left::token && opt_is (is_opening tokens::Round) (token_at items (index - 2))
+        := inner = (has_binary left::token && is_any_closing right::token) || (has_binary right::token && is_any_opening left::token)
+        ? section_open || section_close ?> Fixed (OperatorSectionTight, 0)
+        |? inner ?> AsWritten
+        |:
+            ?= binary_name left::token, binary_name right::token ?|
+            | _, Some n ?& is_separator n => Fixed (SeparatorTight, 0)
+            | Some n, _ ?& is_separator n => Fixed (SeparatorSpace, 1)
+            | Some n, _ ?& n = "." => AsWritten
+            | _, Some n ?& n = "." => AsWritten
+            | Some _, _ => Fixed (OperatorSpace, 1)
+            | _, Some _ => Fixed (OperatorSpace, 1)
+            | None, None =>
+                := constraint_gap = (nth_or cmarks (index - 1) !- && is_any_opening left::token) || (nth_or cmarks index !- && is_any_opening right::token = !-)
+                ? constraint_gap ?> Fixed (ConstraintBraceTight, 0)
+                |? applies_to_parenthesis left::token && is_opening tokens::Round right::token && is_whitespace_gap right::before 0 ?> Fixed (ApplicationSpace, 1)
+                |? is_opening tokens::Curly left::token && is_closing tokens::Curly right::token ?> Fixed (EmptyBracketTight, 0)
+                |? is_opening tokens::Square left::token && is_closing tokens::Square right::token ?> Fixed (EmptyBracketTight, 0)
+                |? (nth_or amarks (index - 1) !- && is_opening tokens::Square left::token) || (nth_or amarks index !- && is_closing tokens::Square right::token) ?> AsWritten
+                |? is_opening tokens::Curly left::token || is_opening tokens::Square left::token ?> Fixed (BracketInnerSpace, 1)
+                |? is_closing tokens::Curly right::token || is_closing tokens::Square right::token ?> Fixed (BracketInnerSpace, 1)
+                |: AsWritten
+
+:~ token_kind (t : tokens::spiral_token) : string =
+    ?= t ?|
+    | tokens::TokOperator _ => "op"
+    | tokens::TokUnaryOperator _ => "unary"
+    | tokens::TokVar _ => "var"
+    | tokens::TokSymbol _ => "symbol"
+    | tokens::TokKeyword k => reflection::case_name k
+    | tokens::TokParenthesis (shape, state) => reflection::case_name shape ++# reflection::case_name state
+    | other => reflection::case_name other
+
+:~ kinds (items : list lexed::lexeme) : list string = listm::map (\ (x : lexed::lexeme) => token_kind x::token ++# "\t" ++# x::text) items
+
+:~ trim_tail (s : string) : string = sm'::trim_end [' '; '\t'; '\r'; '\n'; convert::convert 11u8; convert::convert 12u8] s
+
+:~ ^ fails_index (items : list lexed::lexeme) (index : i32) : option i32 =
+    ?= items ?|
+    | [] => None
+    | x :: rest =>
+        ?= x::token ?|
+        | tokens::TokVar (name, _) ?& name = "fails" => Some index
+        | _ => fails_index rest (index + 1)
+
+:~ ^ respace_items (items : list lexed::lexeme) (all : list lexed::lexeme) (cmarks : list bool) (amarks : list bool) (fails : option i32) (index : i32) (previous : option lexed::lexeme) (acc : list lexed::lexeme) (changes : list line_change) : list lexed::lexeme * list line_change =
+    ?= items ?|
+    | [] => listm::rev acc, listm::rev changes
+    | x :: rest =>
+        := skip = index = 0 || (?= fails ?| Some at => index > at | None => !-)
+        ?= previous ?|
+        | Some left ?& skip = !- =>
+            ?= gap_rule_at all cmarks amarks index left x, x::before ?|
+            | Fixed (reason, width), lexed::Whitespace current ?& current <> width =>
+                := changed = { x ?| before = lexed::Whitespace width }
+                respace_items rest all cmarks amarks fails (index + 1) (Some x) (changed :: acc) (Respaced reason :: changes)
+            | _ => respace_items rest all cmarks amarks fails (index + 1) (Some x) (x :: acc) changes
+        | _ => respace_items rest all cmarks amarks fails (index + 1) (Some x) (x :: acc) changes
+
+:~ respace_line (l : lexed::line) : spaced_line =
+    := same = { line = l; changes = []; guard = None }
+    ?= l::shape ?|
+    | lexed::Blank => same
+    | lexed::Opaque _ => same
+    | lexed::Remark text =>
+        := trimmed = trim_tail text
+        ? (sm::length trimmed : i32) = sm::length text ?> same |:
+        ?= fst (lexed::lex_line (tokens::lex_state_init ()) trimmed) ?|
+        | lexed::Remark _ => { line = { l ?| shape = lexed::Remark trimmed }; changes = [ TrailingWhitespace ]; guard = None }
+        | lexed::Blank => { line = { l ?| shape = lexed::Blank }; changes = [ TrailingWhitespace ]; guard = None }
+        | _ => { line = l; changes = [ GuardKept ]; guard = Some trimmed }
+    | lexed::Code (indent, items, tail) =>
+        := fails =
+            ?= items ?|
+            | first :: _ => (?= first::token ?| tokens::TokVar (name, _) ?& name = "test" => fails_index items 0 | _ => None)
+            | [] => None
+        := respaced, spacing_changes = respace_items items items (constraint_marks items 0 !- !- 0 []) (array_marks items None [] []) fails 0 None [] []
+        := trimmed = trim_tail tail
+        := changes = ? (sm::length trimmed : i32) <> sm::length tail ?> listm::append spacing_changes [ TrailingWhitespace ] |: spacing_changes
+        := candidate = { l ?| shape = lexed::Code (indent, respaced, trimmed) }
+        ?= changes ?|
+        | [] => { line = candidate; changes = []; guard = None }
+        | _ =>
+            := text = lexed::render candidate
+            := same_kinds = ?= fst (lexed::lex_line (tokens::lex_state_init ()) text) ?| lexed::Code (_, relexed, _) => kinds relexed = kinds items | _ => !-
+            ? same_kinds ?> { line = candidate; changes = changes; guard = None }
+            |: { line = { l ?| shape = lexed::Code (indent, items, trimmed) }; changes = [ GuardKept ]; guard = Some text }
+
+:~ change_text (c : line_change) : string =
+    ?= c ?|
+    | TrailingWhitespace => "trail"
+    | Respaced r => "respaced:" ++# reflection::case_name r
+    | GuardKept => "guard"
+
+:~ file_rows (index : i32) (text : string) : list string =
+    listm::map (\ (l : lexed::line) =>
+        := s = respace_line l
+        := guard = ?= s::guard ?| Some g => lexed::escaped g | None => "-"
+        sm'::format index ++# "\t" ++# sm'::format l::number ++# "\t" ++# sm'::concat_list "," (listm::map change_text s::changes) ++# "\t" ++# guard ++# "\t" ++# lexed::escaped (lexed::render s::line)) (lexed::lex_text text)
+
+:~ ^ dump_from (files : list string) (index : i32) (acc : list string) : list string =
+    ?= files ?|
+    | [] => acc
+    | f :: rest => dump_from rest (index + 1) (listm::fold (\ (a : list string) (r : string) => r :: a) acc (file_rows index (file_system::read_all_text f)))
+
+:~ dump (list_path : string) (out_path : string) : i32 =
+    := files = file_system::read_all_text list_path |> sm'::replace "\r\n" "\n" |> sm'::split_list "\n" |> listm'::filter (\ (x : string) => x <> "")
+    := rows = dump_from files 0 []
+    file_system::write_all_text out_path (sm'::concat_list "\n" (listm::rev rows) ++# "\n")
+    (listm::length rows : i32)
+
+:~ respace_first (s : string) : string = ?= lexed::lex_text s ?| l :: _ => lexed::render (respace_line l)::line | [] => ""
+
+///> rust
+:# operators_and_separators_get_one_space_and_commas_stay_tight =
+    (respace_first "inl f x =  x+1", respace_first "(a , b)", respace_first "f (x)  ")
+    |> _assert_eq ("inl f x = x + 1", "(a, b)", "f (x)")

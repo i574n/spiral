@@ -1,4 +1,9 @@
 ///- --package .
+:# union_family static =
+    :< testing
+
+:< sm'_operators
+
 :! union_array_i32_array = array_base i32
 
 := union_array_create (n : i32) : union_array_i32_array = union_array_i32_array !!!!ArrayCreate(`i32, n)
@@ -15,7 +20,7 @@
 
 ///> c
 ///> zig
-test union_array_returns_zero =
+:# union_array_returns_zero =
     := program () : i32 =
         := ~n = 2i32
         := a = union_array_create n
@@ -26,7 +31,7 @@ test union_array_returns_zero =
         ?= box ?|
         | UnionArrayHeld values => ? union_array_get values 0i32 =. 7i32 ?> 0i32 |: 1i32
         | UnionArrayMissing => 1i32
-    ? program () <> 0i32 ?> failwith "union_array"
+    program () |> _assert_eq 0i32
 
 :! union_array_mix_i32_array = array_base i32
 
@@ -50,7 +55,7 @@ test union_array_returns_zero =
 
 ///> c
 ///> zig
-test union_array_mix_returns_zero =
+:# union_array_mix_returns_zero =
     := program () : i32 =
         := ~a = 3i32
         := ~b = 4i32
@@ -59,7 +64,7 @@ test union_array_mix_returns_zero =
         := ~flag = !+
         := held = ? flag ?> UnionArrayMixHeld (values, b) |: UnionArrayMixNone
         union_array_mix_score held
-    ? program () <> 0i32 ?> failwith "union_array_mix"
+    program () |> _assert_eq 0i32
 
 :| union_bool_answer =
     | UnionBoolNo : bool
@@ -72,13 +77,13 @@ test union_array_mix_returns_zero =
 
 ///> c
 ///> zig
-test union_bool_returns_zero =
+:# union_bool_returns_zero =
     := program () : i32 =
         := ~flag = !+
         := yes = ? flag ?> UnionBoolYes 7i32 |: UnionBoolNo !-
         := no = ? flag ?> UnionBoolNo !+ |: UnionBoolYes 1i32
         ? union_bool_score yes =. 7i32 && union_bool_score no =. 1i32 ?> 0i32 |: 1i32
-    ? program () <> 0i32 ?> failwith "union_bool"
+    program () |> _assert_eq 0i32
 
 :| union_call_slot =
     | UnionCallMissing
@@ -86,7 +91,7 @@ test union_bool_returns_zero =
 
 ///> c
 ///> zig
-test union_call_returns_zero =
+:# union_call_returns_zero =
     := program () : i32 =
         := ~n = 3i32
         := f (z : i32) : i32 = z +. n
@@ -96,19 +101,19 @@ test union_call_returns_zero =
         ?= box ?|
         | UnionCallCall call => ? call 4i32 =. 7i32 ?> 0i32 |: 1i32
         | UnionCallMissing => 1i32
-    ? program () <> 0i32 ?> failwith "union_call"
+    program () |> _assert_eq 0i32
 
 :| union_case_record_field_order_shape = Box : { w : i32; h : i32 } | Dot
 
 ///> c
 ///> zig
-test union_case_record_field_order_returns_zero =
+:# union_case_record_field_order_returns_zero =
     := program () : i32 =
         := s = Box { h = 3i32; w = 4i32 }
         ?= s ?|
         | Box { w h } => !!!!Add(!!!!Mult(w, 10i32), h)
         | Dot => 0i32
-    ? program () <> 43i32 ?> failwith "union_case_record_field_order"
+    program () |> _assert_eq 43i32
 
 :| union_cell_mix_slot =
     | UnionCellMixNone
@@ -119,11 +124,11 @@ test union_case_record_field_order_returns_zero =
     | UnionCellMixNone => 1i32
     | UnionCellMixHeld (cell, n) =>
         := obj = !!!!LayoutIndex(cell)
-        ? obj.value +. n =. 7i32 ?> 0i32 |: 1i32
+        ? obj::value +. n =. 7i32 ?> 0i32 |: 1i32
 
 ///> c
 ///> zig
-test union_cell_mix_returns_zero =
+:# union_cell_mix_returns_zero =
     := program () : i32 =
         := ~a = 3i32
         := ~b = 4i32
@@ -131,7 +136,7 @@ test union_cell_mix_returns_zero =
         := ~flag = !+
         := held = ? flag ?> UnionCellMixHeld (cell, b) |: UnionCellMixNone
         union_cell_mix_score held
-    ? program () <> 0i32 ?> failwith "union_cell_mix"
+    program () |> _assert_eq 0i32
 
 :| union_f32_text_slot =
     | UnionF32TextNone
@@ -145,14 +150,14 @@ test union_cell_mix_returns_zero =
 
 ///> c
 ///> zig
-test union_f32_text_returns_zero =
+:# union_f32_text_returns_zero =
     := program () : i32 =
         := ~value = 1.5f32
         := ~word = "hi"
         := ~flag = !+
         := held = ? flag ?> UnionF32TextBoth (value, word) |: UnionF32TextNone
         union_f32_text_score held
-    ? program () <> 0i32 ?> failwith "union_f32_text"
+    program () |> _assert_eq 0i32
 
 :! union_f64s_f64_array = array_base f64
 
@@ -170,7 +175,7 @@ test union_f32_text_returns_zero =
 
 ///> c
 ///> zig
-test union_f64s_returns_zero =
+:# union_f64s_returns_zero =
     := program () : i32 =
         := a = union_f64s_create 1i32
         := ~x = 1.5f64
@@ -182,7 +187,7 @@ test union_f64s_returns_zero =
             := y = union_f64s_get values 0i32
             ? !!!!EQ(y, 1.5f64) ?> 0i32 |: 1i32
         | UnionF64sMissing => 1i32
-    ? program () <> 0i32 ?> failwith "union_f64s"
+    program () |> _assert_eq 0i32
 
 :| union_fun_mix_slot =
     | UnionFunMixNone
@@ -197,7 +202,7 @@ test union_f64s_returns_zero =
 
 ///> c
 ///> zig
-test union_fun_mix_returns_zero =
+:# union_fun_mix_returns_zero =
     := program () : i32 =
         := ~k = 3i32
         := ~n = 4i32
@@ -205,7 +210,7 @@ test union_fun_mix_returns_zero =
         := ~flag = !+
         := held = ? flag ?> UnionFunMixCall (add, n) |: UnionFunMixNone
         union_fun_mix_score held
-    ? program () <> 0i32 ?> failwith "union_fun_mix"
+    program () |> _assert_eq 0i32
 
 :| union_heap_slot =
     | UnionHeapMissing
@@ -213,7 +218,7 @@ test union_fun_mix_returns_zero =
 
 ///> c
 ///> zig
-test union_heap_returns_zero =
+:# union_heap_returns_zero =
     := program () : i32 =
         := ~n = 7i32
         := cell = !!!!LayoutToHeap({ value = n })
@@ -222,6 +227,606 @@ test union_heap_returns_zero =
         ?= box ?|
         | UnionHeapBox held =>
             := opened = !!!!LayoutIndex(held)
-            ? opened.value =. 7i32 ?> 0i32 |: 1i32
+            ? opened::value =. 7i32 ?> 0i32 |: 1i32
         | UnionHeapMissing => 1i32
-    ? program () <> 0i32 ?> failwith "union_heap"
+    program () |> _assert_eq 0i32
+
+:| union_heap_heap_slot =
+    | UnionHeapHeapNone
+    | UnionHeapHeapHeld : (heap { value : (heap { value : i32 * string }) * i32 })
+
+:~ union_heap_heap_score x : i32 =
+    ?= x ?|
+    | UnionHeapHeapNone => 1i32
+    | UnionHeapHeapHeld box =>
+        := opened = !!!!LayoutIndex(box)
+        := ~(cell, count) = opened::value
+        := inner_opened = !!!!LayoutIndex(cell)
+        := ~(left, right) = inner_opened::value
+        ? left =. 7i32 && !!!!EQ(right, "hi") && count =. 1i32 ?> 0i32 |: 1i32
+
+///> c
+///> zig
+:# union_heap_heap_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        := ~word = "hi"
+        := inner_pair = n, word
+        := inner = !!!!LayoutToHeap({ value = inner_pair })
+        := ~extra = 1i32
+        := outer_pair = inner, extra
+        := outer = !!!!LayoutToHeap({ value = outer_pair })
+        := ~flag = !+
+        := held = ? flag ?> UnionHeapHeapHeld outer |: UnionHeapHeapNone
+        union_heap_heap_score held
+    program () |> _assert_eq 0i32
+
+:| union_heap_heap_heap_slot =
+    | UnionHeapHeapHeapNone
+    | UnionHeapHeapHeapHeld : (heap { value : (heap { value : (heap { value : i32 * string }) * i32 }) * i32 })
+
+:~ union_heap_heap_heap_score x : i32 =
+    ?= x ?|
+    | UnionHeapHeapHeapNone => 1i32
+    | UnionHeapHeapHeapHeld box =>
+        := opened = !!!!LayoutIndex(box)
+        := ~(mid_held, flag) = opened::value
+        := mid_opened = !!!!LayoutIndex(mid_held)
+        := ~(inner_held, count) = mid_opened::value
+        := inner_opened = !!!!LayoutIndex(inner_held)
+        := ~(left, right) = inner_opened::value
+        ? left =. 7i32 && !!!!EQ(right, "hi") && count =. 1i32 && flag =. 2i32 ?> 0i32 |: 1i32
+
+///> c
+///> zig
+:# union_heap_heap_heap_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        := ~word = "hi"
+        := inner_pair = n, word
+        := inner = !!!!LayoutToHeap({ value = inner_pair })
+        := ~extra = 1i32
+        := mid_pair = inner, extra
+        := mid = !!!!LayoutToHeap({ value = mid_pair })
+        := ~mark = 2i32
+        := outer_pair = mid, mark
+        := outer = !!!!LayoutToHeap({ value = outer_pair })
+        := ~flag = !+
+        := held = ? flag ?> UnionHeapHeapHeapHeld outer |: UnionHeapHeapHeapNone
+        union_heap_heap_heap_score held
+    program () |> _assert_eq 0i32
+
+:| union_heap_pair_heaps_slot =
+    | UnionHeapPairHeapsNone
+    | UnionHeapPairHeapsHeld : (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
+
+:~ union_heap_pair_heaps_score x : i32 =
+    ?= x ?|
+    | UnionHeapPairHeapsNone => 1i32
+    | UnionHeapPairHeapsHeld box =>
+        := opened = !!!!LayoutIndex(box)
+        := ~(inner_held, flag) = opened::value
+        := inner_opened = !!!!LayoutIndex(inner_held)
+        := ~(left, right) = inner_opened::value
+        := left_opened = !!!!LayoutIndex(left)
+        := ~(a, b) = left_opened::value
+        := right_opened = !!!!LayoutIndex(right)
+        := ~(c, d) = right_opened::value
+        ? a =. 7i32 && !!!!EQ(b, "hi") && c =. 4i32 && !!!!EQ(d, "yo") && flag =. 2i32 ?> 0i32 |: 1i32
+
+///> c
+///> zig
+:# union_heap_pair_heaps_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        := ~word = "hi"
+        := left_pair = n, word
+        := left_heap = !!!!LayoutToHeap({ value = left_pair })
+        := ~m = 4i32
+        := ~other = "yo"
+        := right_pair = m, other
+        := right_heap = !!!!LayoutToHeap({ value = right_pair })
+        := pair = left_heap, right_heap
+        := inner = !!!!LayoutToHeap({ value = pair })
+        := ~mark = 2i32
+        := outer_pair = inner, mark
+        := outer = !!!!LayoutToHeap({ value = outer_pair })
+        := ~on = !+
+        := held = ? on ?> UnionHeapPairHeapsHeld outer |: UnionHeapPairHeapsNone
+        union_heap_pair_heaps_score held
+    program () |> _assert_eq 0i32
+
+:| union_heap_union_heap_pair_heaps_slot =
+    | UnionHeapUnionHeapPairHeapsNone
+    | UnionHeapUnionHeapPairHeapsHeld : (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
+
+:| union_heap_union_heap_pair_heaps_wrap =
+    | UnionHeapUnionHeapPairHeapsAbsent
+    | UnionHeapUnionHeapPairHeapsBox : (heap { value : union_heap_union_heap_pair_heaps_slot })
+
+:~ union_heap_union_heap_pair_heaps_score x : i32 =
+    ?= x ?|
+    | UnionHeapUnionHeapPairHeapsAbsent => 1i32
+    | UnionHeapUnionHeapPairHeapsBox box =>
+        := opened = !!!!LayoutIndex(box)
+        ?= opened::value ?|
+        | UnionHeapUnionHeapPairHeapsNone => 1i32
+        | UnionHeapUnionHeapPairHeapsHeld inner =>
+            := inner_opened = !!!!LayoutIndex(inner)
+            := ~(inner_held, flag) = inner_opened::value
+            := deep_opened = !!!!LayoutIndex(inner_held)
+            := ~(left, right) = deep_opened::value
+            := left_opened = !!!!LayoutIndex(left)
+            := ~(a, b) = left_opened::value
+            := right_opened = !!!!LayoutIndex(right)
+            := ~(c, d) = right_opened::value
+            ? a =. 7i32 && !!!!EQ(b, "hi") && c =. 4i32 && !!!!EQ(d, "yo") && flag =. 2i32 ?> 0i32 |: 1i32
+
+///> c
+///> zig
+:# union_heap_union_heap_pair_heaps_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        := ~word = "hi"
+        := left_pair = n, word
+        := left_heap = !!!!LayoutToHeap({ value = left_pair })
+        := ~m = 4i32
+        := ~other = "yo"
+        := right_pair = m, other
+        := right_heap = !!!!LayoutToHeap({ value = right_pair })
+        := pair = left_heap, right_heap
+        := inner = !!!!LayoutToHeap({ value = pair })
+        := ~mark = 2i32
+        := outer_pair = inner, mark
+        := outer = !!!!LayoutToHeap({ value = outer_pair })
+        := ~on = !+
+        := held = ? on ?> UnionHeapUnionHeapPairHeapsHeld outer |: UnionHeapUnionHeapPairHeapsNone
+        := box = !!!!LayoutToHeap({ value = held })
+        := ~use_box = !+
+        := wrapped = ? use_box ?> UnionHeapUnionHeapPairHeapsBox box |: UnionHeapUnionHeapPairHeapsAbsent
+        union_heap_union_heap_pair_heaps_score wrapped
+    program () |> _assert_eq 0i32
+
+:| union_i64_text_slot =
+    | UnionI64TextNone
+    | UnionI64TextBoth : i64 * string
+
+:~ union_i64_text_score x : i32 =
+    ?= x ?|
+    | UnionI64TextNone => 1i32
+    | UnionI64TextBoth (n, word) =>
+        ? n =. 5000000000i64 && !!!!EQ(word, "hi") ?> 0i32 |: 1i32
+
+///> c
+///> zig
+:# union_i64_text_returns_zero =
+    := program () : i32 =
+        := ~n = 5000000000i64
+        := ~word = "hi"
+        := ~flag = !+
+        := held = ? flag ?> UnionI64TextBoth (n, word) |: UnionI64TextNone
+        union_i64_text_score held
+    program () |> _assert_eq 0i32
+
+:| union_i8_slot =
+    | UnionI8Missing
+    | UnionI8Held : i8
+
+///> c
+///> zig
+:# union_i8_returns_zero =
+    := program () : i32 =
+        := ~n = 100i8
+        := ~flag = !+
+        := box = ? flag ?> UnionI8Held n |: UnionI8Missing
+        ?= box ?|
+        | UnionI8Held value => ? value =. 100i8 ?> 0i32 |: 1i32
+        | UnionI8Missing => 1i32
+    program () |> _assert_eq 0i32
+
+:| union_i8_text_slot =
+    | UnionI8TextNone
+    | UnionI8TextBoth : i8 * string
+
+:~ union_i8_text_score x : i32 =
+    ?= x ?|
+    | UnionI8TextNone => 1i32
+    | UnionI8TextBoth (n, word) =>
+        ? n =. 100i8 && !!!!EQ(word, "hi") ?> 0i32 |: 1i32
+
+///> c
+///> zig
+:# union_i8_text_returns_zero =
+    := program () : i32 =
+        := ~n = 100i8
+        := ~word = "hi"
+        := ~flag = !+
+        := held = ? flag ?> UnionI8TextBoth (n, word) |: UnionI8TextNone
+        union_i8_text_score held
+    program () |> _assert_eq 0i32
+
+:| union_mut_slot =
+    | UnionMutMissing
+    | UnionMutHeld : mut { q : i32 }
+
+///> c
+///> zig
+:# union_mut_returns_zero =
+    := program () : i32 =
+        := cell = !!!!LayoutToHeapMutable({ q = 1i32 })
+        := ~flag = !+
+        := box = ? flag ?> UnionMutHeld cell |: UnionMutMissing
+        ?= box ?|
+        | UnionMutHeld held =>
+            held <- { q = 7i32 }
+            := opened = !!!!LayoutIndex(held)
+            ? opened::q =. 7i32 ?> 0i32 |: 1i32
+        | UnionMutMissing => 1i32
+    program () |> _assert_eq 0i32
+
+:| union_nested_inner =
+    | UnionNestedA : i32
+    | UnionNestedB : i32
+
+:| union_nested_outer =
+    | UnionNestedWrap : union_nested_inner
+    | UnionNestedOther : i32
+
+:~ union_nested_score_inner x : i32 =
+    ?= x ?|
+    | UnionNestedA value => value
+    | UnionNestedB value => 0i32 -. value
+
+:~ union_nested_score x : i32 =
+    ?= x ?|
+    | UnionNestedWrap value => union_nested_score_inner value
+    | UnionNestedOther value => value
+
+///> c
+///> zig
+:# union_nested_returns_zero =
+    := program () : i32 =
+        := ~flag = !+
+        := wrapped = ? flag ?> UnionNestedWrap (UnionNestedA 7i32) |: UnionNestedOther 1i32
+        := other = ? flag ?> UnionNestedOther 4i32 |: UnionNestedWrap (UnionNestedB 2i32)
+        ? union_nested_score wrapped =. 7i32 && union_nested_score other =. 4i32 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:| union_option_choice =
+    | UnionOptionEmpty
+    | UnionOptionFull : i32
+
+:~ union_option_pick x : i32 =
+    ?= x ?|
+    | UnionOptionEmpty => 0i32
+    | UnionOptionFull value => value
+
+///> c
+///> zig
+:# union_option_returns_zero =
+    := program () : i32 =
+        := ~flag = !+
+        := full = ? flag ?> UnionOptionFull 7i32 |: UnionOptionEmpty
+        := empty = ? flag ?> UnionOptionEmpty |: UnionOptionFull 1i32
+        ? union_option_pick full =. 7i32 && union_option_pick empty =. 0i32 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:| union_pair_pair =
+    | UnionPairOne : i32
+    | UnionPairBoth : i32 * i32
+
+:~ union_pair_sum x : i32 =
+    ?= x ?|
+    | UnionPairOne value => value
+    | UnionPairBoth (left, right) => left *. 10i32 +. right
+
+///> c
+///> zig
+:# union_pair_returns_zero =
+    := program () : i32 =
+        := ~flag = !+
+        := both = ? flag ?> UnionPairBoth (3i32, 4i32) |: UnionPairOne 1i32
+        := one = ? flag ?> UnionPairOne 5i32 |: UnionPairBoth (1i32, 1i32)
+        ? union_pair_sum both =. 34i32 && union_pair_sum one =. 5i32 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:| union_pair_heaps_slot =
+    | UnionPairHeapsNone
+    | UnionPairHeapsHeld : (heap { value : i32 * string } * heap { value : i32 * string })
+
+:~ union_pair_heaps_score x : i32 =
+    ?= x ?|
+    | UnionPairHeapsNone => 1i32
+    | UnionPairHeapsHeld (left, right) =>
+        := left_opened = !!!!LayoutIndex(left)
+        := ~(a, b) = left_opened::value
+        := right_opened = !!!!LayoutIndex(right)
+        := ~(c, d) = right_opened::value
+        ? a =. 7i32 && !!!!EQ(b, "hi") && c =. 4i32 && !!!!EQ(d, "yo") ?> 0i32 |: 1i32
+
+///> c
+///> zig
+:# union_pair_heaps_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        := ~word = "hi"
+        := left_pair = n, word
+        := left_heap = !!!!LayoutToHeap({ value = left_pair })
+        := ~m = 4i32
+        := ~other = "yo"
+        := right_pair = m, other
+        := right_heap = !!!!LayoutToHeap({ value = right_pair })
+        := ~flag = !+
+        := held = ? flag ?> UnionPairHeapsHeld (left_heap, right_heap) |: UnionPairHeapsNone
+        union_pair_heaps_score held
+    program () |> _assert_eq 0i32
+
+:| union_pair_mix_pair =
+    | UnionPairMixOne : i32
+    | UnionPairMixBoth : i32 * string
+
+:~ union_pair_mix_score x : i32 =
+    ?= x ?|
+    | UnionPairMixOne value => value
+    | UnionPairMixBoth (left, right) => ? left =. 3i32 && !!!!EQ(right, "hi") ?> 0i32 |: 1i32
+
+///> c
+///> zig
+:# union_pair_mix_returns_zero =
+    := program () : i32 =
+        := ~flag = !+
+        := ~n = 3i32
+        := ~word = "hi"
+        := both = ? flag ?> UnionPairMixBoth (n, word) |: UnionPairMixOne 1i32
+        union_pair_mix_score both
+    program () |> _assert_eq 0i32
+
+:| union_real_num =
+    | UnionRealReal : f64
+    | UnionRealWhole : i32
+
+:~ union_real_twice x : i32 =
+    := scaled = x *. 2.0f64
+    !!!!Conv(`i32, scaled)
+
+:~ union_real_score x : i32 =
+    ?= x ?|
+    | UnionRealReal value => union_real_twice value
+    | UnionRealWhole value => value
+
+///> c
+///> zig
+:# union_real_returns_zero =
+    := program () : i32 =
+        := ~flag = !+
+        := ~x = 1.5f64
+        := wide = ? flag ?> UnionRealReal x |: UnionRealWhole 1i32
+        := whole = ? flag ?> UnionRealWhole 5i32 |: UnionRealReal x
+        ? union_real_score wide =. 3i32 && union_real_score whole =. 5i32 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:| union_real_mix_slot =
+    | UnionRealMixNone
+    | UnionRealMixBoth : f64 * i32
+
+:~ union_real_mix_score x : i32 =
+    ?= x ?|
+    | UnionRealMixNone => 1i32
+    | UnionRealMixBoth (value, n) =>
+        ? !!!!EQ(value, 1.5f64) && n =. 7i32 ?> 0i32 |: 1i32
+
+///> c
+///> zig
+:# union_real_mix_returns_zero =
+    := program () : i32 =
+        := ~x = 1.5f64
+        := ~n = 7i32
+        := ~flag = !+
+        := held = ? flag ?> UnionRealMixBoth (x, n) |: UnionRealMixNone
+        union_real_mix_score held
+    program () |> _assert_eq 0i32
+
+:| union_text_message =
+    | UnionTextText : string
+    | UnionTextCode : i32
+
+:~ union_text_score x : i32 =
+    ?= x ?|
+    | UnionTextText value => ? !!!!EQ(value, "hi") ?> 2i32 |: 3i32
+    | UnionTextCode value => value
+
+///> c
+///> zig
+:# union_text_returns_zero =
+    := program () : i32 =
+        := ~flag = !+
+        := ~word = "hi"
+        := text = ? flag ?> UnionTextText word |: UnionTextCode 1i32
+        := code = ? flag ?> UnionTextCode 5i32 |: UnionTextText word
+        ? union_text_score text =. 2i32 && union_text_score code =. 5i32 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:| union_text_pair_slot =
+    | UnionTextPairNone
+    | UnionTextPairBoth : string * string
+
+:~ union_text_pair_score x : i32 =
+    ?= x ?|
+    | UnionTextPairNone => 1i32
+    | UnionTextPairBoth (left, right) =>
+        ? !!!!EQ(left, "hi") && !!!!EQ(right, "yo") ?> 0i32 |: 1i32
+
+///> c
+///> zig
+:# union_text_pair_returns_zero =
+    := program () : i32 =
+        := ~left_word = "hi"
+        := ~right_word = "yo"
+        := ~flag = !+
+        := held = ? flag ?> UnionTextPairBoth (left_word, right_word) |: UnionTextPairNone
+        union_text_pair_score held
+    program () |> _assert_eq 0i32
+
+:! union_texts_text_array = array_base string
+
+:= union_texts_create (n : i32) : union_texts_text_array = union_texts_text_array !!!!ArrayCreate(`string, n)
+:= union_texts_get (array : union_texts_text_array) (i : i32) : string =
+    ?= array ?|
+    | union_texts_text_array values => !!!!ArrayIndex(values, i)
+:= union_texts_set (array : union_texts_text_array) (i : i32) (value : string) : () =
+    ?= array ?|
+    | union_texts_text_array values => !!!!ArrayIndexSet(values, i, value)
+
+:| union_texts_slot =
+    | UnionTextsMissing
+    | UnionTextsHeld : union_texts_text_array
+
+///> c
+///> zig
+:# union_texts_returns_zero =
+    := program () : i32 =
+        := a = union_texts_create 1i32
+        := ~word = "hi"
+        union_texts_set a 0i32 word
+        := ~flag = !+
+        := box = ? flag ?> UnionTextsHeld a |: UnionTextsMissing
+        ?= box ?|
+        | UnionTextsHeld values => ? !!!!EQ(union_texts_get values 0i32, "hi") ?> 0i32 |: 1i32
+        | UnionTextsMissing => 1i32
+    program () |> _assert_eq 0i32
+
+:! union_texts_flag_text_array = array_base string
+
+:= union_texts_flag_create (n : i32) : union_texts_flag_text_array = union_texts_flag_text_array !!!!ArrayCreate(`string, n)
+:= union_texts_flag_get (values : union_texts_flag_text_array) (i : i32) : string =
+    ?= values ?|
+    | union_texts_flag_text_array raw => !!!!ArrayIndex(raw, i)
+:= union_texts_flag_set (values : union_texts_flag_text_array) (i : i32) (value : string) : () =
+    ?= values ?|
+    | union_texts_flag_text_array raw => !!!!ArrayIndexSet(raw, i, value)
+
+:| union_texts_flag_slot =
+    | UnionTextsFlagNone
+    | UnionTextsFlagHeld : union_texts_flag_text_array * bool
+
+:~ union_texts_flag_score x : i32 =
+    ?= x ?|
+    | UnionTextsFlagNone => 1i32
+    | UnionTextsFlagHeld (values, on) =>
+        ? !!!!EQ(union_texts_flag_get values 0i32, "hi") && on ?> 0i32 |: 1i32
+
+///> c
+///> zig
+:# union_texts_flag_returns_zero =
+    := program () : i32 =
+        := values = union_texts_flag_create 1i32
+        := ~word = "hi"
+        union_texts_flag_set values 0i32 word
+        := ~flag = !+
+        := held = ? flag ?> UnionTextsFlagHeld (values, flag) |: UnionTextsFlagNone
+        union_texts_flag_score held
+    program () |> _assert_eq 0i32
+
+:| union_triple_heaps_slot =
+    | UnionTripleHeapsNone
+    | UnionTripleHeapsHeld : (heap { value : i32 * string } * heap { value : i32 * string } * heap { value : i32 * string })
+
+:~ union_triple_heaps_score x : i32 =
+    ?= x ?|
+    | UnionTripleHeapsNone => 1i32
+    | UnionTripleHeapsHeld (left, mid, right) =>
+        := left_opened = !!!!LayoutIndex(left)
+        := ~(a, b) = left_opened::value
+        := mid_opened = !!!!LayoutIndex(mid)
+        := ~(c, d) = mid_opened::value
+        := right_opened = !!!!LayoutIndex(right)
+        := ~(e, h) = right_opened::value
+        ? a =. 7i32 && !!!!EQ(b, "hi") && c =. 4i32 && !!!!EQ(d, "yo") && e =. 9i32 && !!!!EQ(h, "ok")
+        ?> 0i32
+        |: 1i32
+
+///> c
+///> zig
+:# union_triple_heaps_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        := ~word = "hi"
+        := left_pair = n, word
+        := left_heap = !!!!LayoutToHeap({ value = left_pair })
+        := ~m = 4i32
+        := ~other = "yo"
+        := mid_pair = m, other
+        := mid_heap = !!!!LayoutToHeap({ value = mid_pair })
+        := ~k = 9i32
+        := ~tail = "ok"
+        := right_pair = k, tail
+        := right_heap = !!!!LayoutToHeap({ value = right_pair })
+        := ~flag = !+
+        := held = ? flag ?> UnionTripleHeapsHeld (left_heap, mid_heap, right_heap) |: UnionTripleHeapsNone
+        union_triple_heaps_score held
+    program () |> _assert_eq 0i32
+
+:| union_triple_mix_triple =
+    | UnionTripleMixOne : i32
+    | UnionTripleMixAll : i32 * string * bool
+
+:~ union_triple_mix_score x : i32 =
+    ?= x ?|
+    | UnionTripleMixOne value => value
+    | UnionTripleMixAll (n, word, flag) =>
+        ? n =. 7i32 && !!!!EQ(word, "hi") && flag ?> 0i32 |: 1i32
+
+///> c
+///> zig
+:# union_triple_mix_returns_zero =
+    := program () : i32 =
+        := ~flag = !+
+        := ~n = 7i32
+        := ~word = "hi"
+        := ~on = !+
+        := held = ? flag ?> UnionTripleMixAll (n, word, on) |: UnionTripleMixOne 1i32
+        union_triple_mix_score held
+    program () |> _assert_eq 0i32
+
+:| union_u32_flag_slot =
+    | UnionU32FlagNone
+    | UnionU32FlagAll : u32 * string * bool
+
+:~ union_u32_flag_score x : i32 =
+    ?= x ?|
+    | UnionU32FlagNone => 1i32
+    | UnionU32FlagAll (n, word, on) =>
+        ? n =. 4000000000u32 && !!!!EQ(word, "hi") && on ?> 0i32 |: 1i32
+
+///> c
+///> zig
+:# union_u32_flag_returns_zero =
+    := program () : i32 =
+        := ~n = 4000000000u32
+        := ~word = "hi"
+        := ~on = !+
+        := ~flag = !+
+        := held = ? flag ?> UnionU32FlagAll (n, word, on) |: UnionU32FlagNone
+        union_u32_flag_score held
+    program () |> _assert_eq 0i32
+
+:| union_u32_text_slot =
+    | UnionU32TextNone
+    | UnionU32TextBoth : u32 * string
+
+:~ union_u32_text_score x : i32 =
+    ?= x ?|
+    | UnionU32TextNone => 1i32
+    | UnionU32TextBoth (n, word) =>
+        ? n =. 4000000000u32 && !!!!EQ(word, "hi") ?> 0i32 |: 1i32
+
+///> c
+///> zig
+:# union_u32_text_returns_zero =
+    := program () : i32 =
+        := ~n = 4000000000u32
+        := ~word = "hi"
+        := ~flag = !+
+        := held = ? flag ?> UnionU32TextBoth (n, word) |: UnionU32TextNone
+        union_u32_text_score held
+    program () |> _assert_eq 0i32

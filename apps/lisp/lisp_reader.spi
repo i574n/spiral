@@ -1,0 +1,155 @@
+///- --package .
+:# lisp_reader static =
+    :< testing
+
+:< sm'_operators
+:< lisp_data
+
+:| outcome =
+    | Forms : list form
+    | Broken : read_error
+
+:| step =
+    | Read : form * i32
+    | Failed : read_error
+    | Ended : i32
+
+:= at_byte (s : string) (i : i32) : i32 = unicode::byte_at s i
+
+:= blank (c : i32) : bool = c = 32 || c = 9 || c = 10 || c = 13 || c = 44
+
+:= closer (c : i32) : bool = c = 41 || c = 93 || c = 125
+
+:= delimiter (c : i32) : bool = c < 0 || blank c || closer c || c = 40 || c = 91 || c = 123 || c = 34 || c = 59
+
+:= digit (c : i32) : bool = c >= 48 && c <= 57
+
+:~ ^ line_end (s : string) (i : i32) : i32 = ? at_byte s i < 0 || at_byte s i = 10 ?> i |: line_end s (i + 1)
+
+:~ ^ skip (s : string) (i : i32) : i32 =
+    := c = at_byte s i
+    ? blank c
+    ?> skip s (i + 1)
+    |? c = 59
+    ?> skip s (line_end s i)
+    |: i
+
+:~ ^ token_end (s : string) (i : i32) : i32 = ? delimiter (at_byte s i) ?> i |: token_end s (i + 1)
+
+:= text_of (s : string) (start : i32) (stop : i32) : string = unicode::byte_part s start (stop - start)
+
+:= number_like (s : string) (i : i32) : bool =
+    := c = at_byte s i
+    digit c || (c = 45 && digit (at_byte s (i + 1)))
+
+:= atom_number (text : string) (start : i32) (stop : i32) : step =
+    ?= (text |> convert::try_convert : option i64) ?|
+    | Some n => Read (Int (n, at start stop), stop)
+    | None => Failed (BadNumber (text, at start stop))
+
+:= atom (s : string) (start : i32) : step =
+    := stop = token_end s start
+    := text = text_of s start stop
+    ? at_byte s start = 58
+    ?> Read (Keyword (text_of s (start + 1) stop, at start stop), stop)
+    |? number_like s start
+    ?> atom_number text start stop
+    |: Read (Symbol (text, at start stop), stop)
+
+:= escape_of (c : i32) : string =
+    ? c = 110
+    ?> "\n"
+    |? c = 116
+    ?> "\t"
+    |? c = 34
+    ?> "\""
+    |? c = 92
+    ?> "\\"
+    |: unicode::char_of c
+
+:~ ^ string_from (s : string) (start : i32) (run : i32) (i : i32) (acc : string) : step =
+    := c = at_byte s i
+    ? c < 0
+    ?> Failed (Unclosed ("\"", at start (start + 1)))
+    |? c = 34
+    ?> Read (Str (acc ++# text_of s run i, at start (i + 1)), i + 1)
+    |? c = 92
+    ?> string_from s start (i + 2) (i + 2) (acc ++# text_of s run i ++# escape_of (at_byte s (i + 1)))
+    |: string_from s start run (i + 1) acc
+
+:= opener_text (c : i32) : string = ? c = 40 ?> "(" |? c = 91 ?> "[" |: "{"
+
+:= closer_of (c : i32) : i32 = ? c = 40 ?> 41 |? c = 91 ?> 93 |: 125
+
+:~ ^ pairs_of (items : list form) (acc : list (form * form)) : option (list (form * form)) =
+    ?= items ?|
+    | k :: v :: rest => pairs_of rest ((k, v) :: acc)
+    | [] => Some (listm::rev acc)
+    | _ => None
+
+:= collection_map (items : list form) (s : span) (stop : i32) : step =
+    ?= pairs_of items [] ?|
+    | Some pairs => Read (Map (pairs, s), stop)
+    | None => Failed (Unexpected ("odd number of map entries", s))
+
+:= collection (opener : i32) (items : list form) (start : i32) (stop : i32) : step =
+    := s = at start stop
+    ? opener = 40
+    ?> Read (List (items, s), stop)
+    |? opener = 91
+    ?> Read (Vector (items, s), stop)
+    |: collection_map items s stop
+
+:~ ^ read_at (s : string) (i : i32) : step =
+    := i = skip s i
+    := c = at_byte s i
+    ? c < 0 || closer c
+    ?> Ended i
+    |? c = 40 || c = 91 || c = 123
+    ?> sequence s c i (i + 1) []
+    |? c = 34
+    ?> string_from s i (i + 1) (i + 1) ""
+    |: atom s i
+
+:& :~ sequence (s : string) (opener : i32) (start : i32) (i : i32) (acc : list form) : step =
+    ?= read_at s i ?|
+    | Read (f, j) => sequence s opener start j (f :: acc)
+    | Failed e => Failed e
+    | Ended j => sequence_end s opener start j acc
+
+:& :~ sequence_end (s : string) (opener : i32) (start : i32) (j : i32) (acc : list form) : step =
+    := c = at_byte s j
+    ? c = closer_of opener
+    ?> collection opener (listm::rev acc) start (j + 1)
+    |? c < 0
+    ?> Failed (Unclosed (opener_text opener, at start (start + 1)))
+    |: Failed (Unexpected (text_of s j (j + 1), at j (j + 1)))
+
+:~ ^ read_all_from (s : string) (i : i32) (acc : list form) : outcome =
+    ?= read_at s i ?|
+    | Read (f, j) => read_all_from s j (f :: acc)
+    | Failed e => Broken e
+    | Ended j => ? at_byte s j < 0 ?> Forms (listm::rev acc) |: Broken (Unexpected (text_of s j (j + 1), at j (j + 1)))
+
+:~ read_all (s : string) : outcome = read_all_from s 0 []
+
+:~ round_trip (s : string) : string =
+    ?= read_all s ?|
+    | Forms forms => forms |> listm::map printed |> sm'::concat_list " "
+    | Broken e => described e
+
+///> gleam
+:# a_program_reads_and_prints_back =
+    round_trip "(defn add [a b] (+ a b)) ; sum" |> _assert_eq "(defn add [a b] (+ a b))"
+
+///> gleam
+:# keywords_maps_strings_and_negative_numbers_read =
+    round_trip "{:a -12 :b \"x\\\"y\"}" |> _assert_eq "{:a -12 :b \"x\\\"y\"}"
+
+///> gleam
+:# an_unclosed_list_names_its_opener =
+    round_trip "(a (b c)" |> _assert_eq "unclosed ( opened at 0"
+
+///> gleam
+:# a_stray_closer_is_unexpected =
+    round_trip "a ) b" |> _assert_eq "unexpected ) at 2"

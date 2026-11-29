@@ -22,6 +22,7 @@
     | Text : string
     | Code : string
     | Strong : list inline
+    | Emph : list inline
     | Link : string * string
     | Image : string * string
     | AutoLink : string
@@ -34,6 +35,7 @@
     | Numbered : i64 * list (list inline)
     | CodeBlock : string * list string
     | Rule
+    | Quote : list (list inline)
     | Table : list align * list (list inline) * list (list (list inline))
 
 := level_of (n : i32) : option level =

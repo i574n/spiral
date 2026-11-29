@@ -1,0 +1,10 @@
+:| command =
+    | Double
+    | Negate
+
+:= run (c : command) (x : i32) : i32 =
+    ?= c ?|
+    | Double => x * 2
+    | Negate => 0 - x
+
+:= main () : i32 = run (dyn Dubble) (dyn 21)

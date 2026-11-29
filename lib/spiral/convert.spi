@@ -263,6 +263,26 @@
     := converted : u = ~> conv `f64 `u value
     ? ok && value >= low && value <= high ?> Some converted |: None
 
+:= gleam_parse_float () : () =
+    global "import gleam/float"
+    global "import gleam/int"
+    global "import gleam/string"
+    global (
+        "fn spiral_float_mantissa(m: String) -> String { "
+        ^^ "let m = case m { \".\" <> r -> \"0.\" <> r \"-.\" <> r -> \"-0.\" <> r \"+.\" <> r -> \"0.\" <> r _ -> m } "
+        ^^ "case string.ends_with(m, \".\"), string.contains(m, \".\") "
+        ^^ "{ True, _ -> m <> \"0\" _, True -> m _, False -> m <> \".0\" } }"
+    )
+    global (
+        "fn spiral_parse_float(text: String) -> Result(Float, Nil) { "
+        ^^ "let s = string.lowercase(string.trim(text)) "
+        ^^ "let #(m, e) = case string.split_once(s, \"e\") { Ok(p) -> p Error(Nil) -> #(s, \"0\") } "
+        ^^ "case float.parse(s), int.parse(s), m, int.parse(e) { Ok(f), _, _, _ -> Ok(f) "
+        ^^ "_, Ok(i), _, _ -> Ok(int.to_float(i)) _, _, \"\", _ | _, _, \".\", _ | _, _, \"-.\", _ | _, _, \"+.\", _ "
+        ^^ "-> Error(Nil) _, _, _, Error(Nil) -> Error(Nil) "
+        ^^ "_, _, _, Ok(n) -> float.parse(spiral_float_mantissa(m) <> \"e\" <> int.to_string(n)) } }"
+    )
+
 := try_convert \* t u. (x : t) : option u =
     x
     |> to' \ x =>
@@ -313,14 +333,30 @@
                             | _ => !-
                     )
                 ?>
-                    global "import gleam/float"
-                    global "import gleam/int"
-                    global "import gleam/string"
+                    gleam_parse_float ()
                     := (n : f64), (err : int) =
-                        $'case float.parse(string.trim(!x)) { Ok(f) -> ##(f, 0) Error(Nil) -> case int.parse(string.trim(!x)) { Ok(i) -> ##(int.to_float(i), 0) Error(Nil) -> ##(0.0, 1) } }'
+                        $'case spiral_parse_float(!x) { Ok(f) -> ##(f, 0) Error(Nil) -> ##(0.0, 1) }'
                     ? err = 0
                     ?> n |> to |> Some
                     |: None : _ u
+                |?
+                    (~> ?: u ?| char => !+ | _ => !-)
+                    && (
+                        ~>
+                            ?: t ?|
+                            | i8 => !+
+                            | i16 => !+
+                            | i32 => !+
+                            | i64 => !+
+                            | u8 => !+
+                            | u16 => !+
+                            | u32 => !+
+                            | u64 => !+
+                            | _ => !-
+                    )
+                ?>
+                    global "import gleam/string"
+                    Some ($'case string.utf_codepoint(!x) { Ok(c) -> string.from_utf_codepoints([c]) _ -> "" }' : u)
                 |: x |> to |> Some
             Lua = \ () =>
                 ? is_string_type x ?>
@@ -377,12 +413,26 @@
                         ($'StrToInt64Def(Trim(!x), 0)' : i64)
                 |: x |> to |> Some : _ u
             TypeScript = \ () =>
-                ? is_string_type x ?>
+                ? is_string_type x && (~> ?: u ?| f32 => !+ | f64 => !+ | _ => !-) ?>
+                    := ok : bool = $'/^\\s*[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?\\s*$/.test(!x)'
+                    := value : f64 =
+                        ~>
+                            ?: u ?|
+                            | f32 => $'(!ok ? Math.fround(Number(!x)) : 0)' : f64
+                            | _ => $'(!ok ? Number(!x) : 0)' : f64
+                    := converted : u = ~> conv `f64 `u value
+                    ? ok ?> Some converted |: None
+                |? is_string_type x ?>
                     := ok : bool = $'/^\\s*[+-]?\\d+\\s*$/.test(!x)'
                     parsed_integer ok ($'(!ok ? BigInt(!x) : 0n)' : i64)
                 |: x |> to |> Some : _ u
             Wasm = \ () =>
-                ? is_string_type x ?>
+                ? is_string_type x && (~> ?: u ?| f32 => !+ | f64 => !+ | _ => !-) ?>
+                    := ok : bool = $'(call $float_text_ok !x)'
+                    := value : f64 = $'(if (result f64) !ok (then (call $parse_f64 !x)) (else (f64.const 0)))'
+                    := converted : u = ~> conv `f64 `u value
+                    ? ok ?> Some converted |: None
+                |? is_string_type x ?>
                     parsed_integer ($'(call $integer_text_ok !x)' : bool) ($'(call $parse_i64 !x (i32.const 10))' : i64)
                 |: x |> to |> Some : _ u
             Zig = \ () =>
@@ -411,6 +461,45 @@
                     ")[0])) \!= nil)' : bool) ($'(Int64(String((!x).split(separator: " ").first ?? "")) ?? 0)' : i64)
                 |: x |> to |> Some : _ u
         }
+
+///> typescript
+///> rust
+///> fsharp
+///> gleam
+:# try_convert_parses_decimal_and_exponent_floats_and_refuses_the_rest =
+    (
+        ("16.1" |> try_convert : option f32),
+        ("-9.196167" |> try_convert : option f64),
+        (" 2.50 " |> try_convert : option f64),
+        ("1e3" |> try_convert : option f64),
+        ("abc" |> try_convert : option f32),
+        ("1.2.3" |> try_convert : option f64),
+        ("" |> try_convert : option f64)
+    )
+    |> _assert_eq (Some 16.1f32, Some (-9.196167f64), Some 2.5f64, Some 1000f64, None, None, None)
+
+///> typescript
+///> rust
+///> fsharp
+///> gleam
+:# try_convert_rounds_floats_correctly_at_the_fast_path_edges =
+    := ten_to_22 = 10000000000f64 * 1000000000000f64
+    (
+        ("9007199254740993" |> try_convert : option f64),
+        ("1e22" |> try_convert : option f64),
+        ("1e23" |> try_convert : option f64),
+        ("0.30000000000000004" |> try_convert : option f64),
+        (".5" |> try_convert : option f64),
+        ("1e" |> try_convert : option f64)
+    )
+    |> _assert_eq (
+        Some 9007199254740992f64,
+        Some ten_to_22,
+        Some (ten_to_22 * 10f64),
+        Some 0.30000000000000004f64,
+        Some 0.5f64,
+        None
+    )
 
 ///> gleam
 ///> lua
@@ -462,6 +551,11 @@
     (("1.5" |> try_convert : option f64), ("2" |> try_convert : option f64), ("x" |> try_convert : option f64))
     |> _assert_eq (Some 1.5f64, Some 2.0f64, None)
     ("1.5" |> try_convert : option f32) |> _assert_eq (Some 1.5f32)
+
+///> gleam
+///> fsharp
+:# integers_convert_to_chars =
+    ((convert::convert 65u8 : char), (convert::convert 97i32 : char)) |> _assert_eq ('A', 'a')
 
 ///> lua
 ///> gleam
@@ -555,6 +649,7 @@
         Lean = \ () => numeric_conv x : i32
         C = \ () => numeric_conv x : i32
         Pascal = \ () => numeric_conv x : i32
+        Wasm = \ () => numeric_conv x : i32
     }
 
 := i64 \* t. (x : t) : i64 =
@@ -572,6 +667,7 @@
         Lean = \ () => numeric_conv x : i64
         C = \ () => numeric_conv x : i64
         Pascal = \ () => numeric_conv x : i64
+        Wasm = \ () => numeric_conv x : i64
     }
 
 := f32 \* t. (x : t) : f32 =
@@ -629,6 +725,18 @@
         | Zig => \ () => $'@@as(f32, @@bitCast(!bits))' : f32
         | _ => \ () => failwith "convert.f32_of_bits / no arm for this backend"
 
+///> c
+///> rust
+///> zig
+:# f32_of_bits_decodes_ieee_754 =
+    := ~one = 1065353216u32
+    (f32_of_bits one, f32_of_bits 3223322624u32) |> _assert_eq (1.0f32, -2.5f32)
+
+///> wgsl
+:# f32_of_bits_decodes_on_gpu =
+    := ~one = 1065353216u32
+    ? f32_of_bits one = 1.0f32 && f32_of_bits 3223322624u32 = -2.5f32 ?> 0i32 |: 1i32
+
 := c_bits_of_f32 () : () =
     global "#include <stdint.h>"
     global "#include <string.h>"
@@ -644,18 +752,41 @@
         | Zig => \ () => $'@@as(u32, @@bitCast(!x))' : u32
         | _ => \ () => failwith "convert.bits_of_f32 / no arm for this backend"
 
+///> c
+///> rust
+///> zig
+:# bits_of_f32_inverts_f32_of_bits =
+    := ~one = 1.0f32
+    (bits_of_f32 one, bits_of_f32 -2.5f32, f32_of_bits (bits_of_f32 0.1f32) = 0.1f32)
+    |> _assert_eq (1065353216u32, 3223322624u32, !+)
+
 := parse_f64 (text : string) : option f64 =
     := value, parsed =
         run_target \|
-            | Rust =>
-                \ () =>
-                    $'match (!text).trim().parse::<f64>() { Ok(f) => (f, true), Err(_) => (0.0, false) }' : f64 * bool
+            | Rust => \ () =>
+                $'match (!text).trim().parse::<f64>() { Ok(f) => (f, true), Err(_) => (0.0, false) }' : f64 * bool
             | Gleam => \ () =>
-                global "import gleam/float"
-                global "import gleam/int"
-                $'case float.parse(!text) { Ok(f) -> ##(f, True) Error(_) -> case int.parse(!text) { Ok(i) -> \
-                    ##(int.to_float(i), True) Error(_) -> ##(0.0, False) } }'
-                : f64 * bool
+                gleam_parse_float ()
+                $'case spiral_parse_float(!text) { Ok(f) -> ##(f, True) Error(_) -> ##(0.0, False) }' : f64 * bool
+            | Lean => \ () =>
+                global (
+                    "def spiralDigits (cs : List Char) : Option (Nat × Nat) := cs.foldl (fun acc c => match acc "
+                    ^^ "with | some (v, n) => if c.isDigit then some (v * 10 + (c.toNat - '0'.toNat), n + 1) else "
+                    ^^ "none | none => none) (some (0, 0))"
+                )
+                global (
+                    "def spiralParseFloat (s : String) : Option Float := let cs := ((s.toList.dropWhile "
+                    ^^ "Char.isWhitespace).reverse.dropWhile Char.isWhitespace).reverse; let neg := cs.head? == some "
+                    ^^ "'-'; let body := if neg then cs.drop 1 else cs; let rest := body.dropWhile (fun c => c ≠ "
+                    ^^ "'.'); let sign := fun (f : Float) => if neg then -f else f; match spiralDigits "
+                    ^^ "(body.takeWhile (fun c => c ≠ '.')), spiralDigits (rest.drop 1) with | some (i, ni), some "
+                    ^^ "(fr, nf) => if ni + nf == 0 then none else if rest.isEmpty then some (sign (Float.ofNat i)) "
+                    ^^ "else if nf == 0 then none else some (sign (Float.ofNat i + Float.ofNat fr / Float.pow 10.0 "
+                    ^^ "(Float.ofNat nf))) | _, _ => none"
+                )
+                := value = $'(spiralParseFloat !text).getD 0.0' : f64
+                := parsed = $'(spiralParseFloat !text).isSome' : bool
+                value, parsed
             | _ => \ () => failwith "convert.parse_f64 / no arm for this backend"
     ? parsed ?> Some value |: None
 
@@ -666,25 +797,6 @@
     |> _assert_eq (Some 1.5f64, Some 0.30000000000000004f64, Some (-2.5f64), Some 7.0f64, None)
 
 ///> rust
-:# parse_f64_reads_exponents_on_rust =
+///> gleam
+:# parse_f64_reads_exponents =
     (parse_f64 "1.5e3", parse_f64 "2e-1") |> _assert_eq (Some 1500.0f64, Some 0.2f64)
-
-///> c
-///> rust
-///> zig
-:# f32_of_bits_decodes_ieee_754 =
-    := ~one = 1065353216u32
-    (f32_of_bits one, f32_of_bits 3223322624u32) |> _assert_eq (1.0f32, -2.5f32)
-
-///> c
-///> rust
-///> zig
-:# bits_of_f32_inverts_f32_of_bits =
-    := ~one = 1.0f32
-    (bits_of_f32 one, bits_of_f32 -2.5f32, f32_of_bits (bits_of_f32 0.1f32) = 0.1f32)
-    |> _assert_eq (1065353216u32, 3223322624u32, !+)
-
-///> wgsl
-:# f32_of_bits_decodes_on_gpu =
-    := ~one = 1065353216u32
-    ? f32_of_bits one = 1.0f32 && f32_of_bits 3223322624u32 = -2.5f32 ?> 0i32 |: 1i32

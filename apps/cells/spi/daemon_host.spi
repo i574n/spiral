@@ -112,7 +112,9 @@
 
 :~ unique () : string = erlang_term::integer_text (apply "erlang" "unique_integer" [ erlang_term::list_term [ atom "positive" ] ])
 
-:~ still_stamped (dll : string) (stamp : i32 * i32) : bool = ?= dll_stamp dll ?| Some now => now = stamp | None => !-
+:~ tree_stamp (dir : string) : option (i32 * i32) = erlang_file::content_digest_pair dir
+
+:~ content_stamp (dll : string) : option (i32 * i32) = ? erlang_file::regular_file dll ?> tree_stamp (erlang_file::dir_name dll) |: None
 
 :~ complete_of (dir : string) : string = inside dir ".complete"
 
@@ -122,7 +124,7 @@
     erlang_file::file_written (complete_of staging) "" && ok_call "file" "rename" [ staging; dir ]
 
 :~ staged (dll : string) (staging : string) (dir : string) (stamp : i32 * i32) : bool =
-    ? tree_copied (erlang_file::dir_name dll) staging && still_stamped dll stamp ?> sealed_into staging dir |: !-
+    ? tree_copied (erlang_file::dir_name dll) staging && tree_stamp staging = Some stamp ?> sealed_into staging dir |: !-
 
 :~ copied (dll : string) (dir : string) (stamp : i32 * i32) : () =
     := staging = dir ++# "." ++# unique ()
@@ -135,7 +137,7 @@
     sealed dir
 
 :~ pinned (dll : string) (root : string) : option (string * string) =
-    ?= dll_stamp dll ?|
+    ?= content_stamp dll ?|
     | Some stamp =>
         := dir = pin_dir root stamp
         ? ensured_pin dll dir stamp ?> Some (dir, inside dir (erlang_file::base_name dll)) |: None
@@ -193,6 +195,16 @@
     (first <> dll, erlang_file::file_text first, shadow_dll dll (test_dir "shadow-pins") = first) |> _assert_eq (!+, "v1", !+)
 
 ///> gleam
+:# a_compiler_dir_change_with_the_same_dlls_gets_a_new_pin =
+    erlang_file::remove_tree (test_dir "shadow-content") |> ignore
+    erlang_file::remove_tree (test_dir "shadow-content-pins") |> ignore
+    := dll = fake_build "shadow-content"
+    := first = shadow_dll dll (test_dir "shadow-content-pins")
+    written_in (erlang_file::dir_name dll) "core.lib" "changed" |> ignore
+    := second = shadow_dll dll (test_dir "shadow-content-pins")
+    (first <> second, shadow_dll dll (test_dir "shadow-content-pins") = second, erlang_file::file_text (inside (erlang_file::dir_name second) "core.lib")) |> _assert_eq (!+, !+, "changed")
+
+///> gleam
 :# a_missing_dll_keeps_its_path_and_has_no_pin =
     := gone = "/no/such/SpiralCompiler.dll"
     (shadow_dll gone "/no/such/pins", erlang_term::equal (gate_pin gone "/no/such/pins" 0i32) (atom "nil")) |> _assert_eq (gone, !+)
@@ -247,9 +259,11 @@
         served sock calls
     |: finished sock calls tag cmd
 
-:~ waiting_handler (sock : term) (calls : term) : term =
-    := serve = nullary (erlang_term::of (\ () => served sock calls))
-    evaluated "fun() -> receive go -> Serve() end end." [ ("Serve", serve) ]
+:~ gated_handler (sock : term) (calls : term) (ready : erlang_process::subject (erlang_process::subject ())) : () =
+    := go : erlang_process::subject () = erlang_process::new_subject ()
+    erlang_process::send ready go
+    erlang_process::receive_forever go
+    served sock calls
 
 :~ hand_over_text (r : term) : string = "could not hand a client socket over: " ++# daemon::shown_term (nth 2i32 r) ++# "\n"
 
@@ -258,12 +272,12 @@
     apply "erlang" "exit" [ pid; atom "kill" ] |> ignore
     closed sock
 
-:~ started (pid : term) : () = apply "erlang" "send" [ pid; atom "go" ] |> ignore
-
 :~ handed_over (sock : term) (calls : term) : () =
-    := pid = apply "erlang" "spawn" [ waiting_handler sock calls ]
+    := ready : erlang_process::subject (erlang_process::subject ()) = erlang_process::new_subject ()
+    := pid = erlang_term::of (erlang_process::spawn_unlinked \ () => gated_handler sock calls ready)
+    := go = erlang_process::receive_forever ready
     := r = apply "gen_tcp" "controlling_process" [ sock; pid ]
-    ? equal r (atom "ok") ?> started pid |: refused_hand_over sock pid r
+    ? equal r (atom "ok") ?> erlang_process::send go () |: refused_hand_over sock pid r
 
 :~ ^ accepting (listen : term) (calls : term) : () =
     := r = apply "gen_tcp" "accept" [ listen ]

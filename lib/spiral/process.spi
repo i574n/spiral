@@ -735,8 +735,14 @@
 
 := not_run () : captured = { ran = !-; code = -1i32; stdout = "" }
 
-:= rust_captured (program : string) (args : list string) (merged : bool) : captured =
-    := output = shared_command_output (command_for program args)
+:= rust_captured_in
+    (directory : string) (environment : list (string * string)) (program : string) (args : list string) (merged : bool)
+    : captured
+    =
+    := command = command_for program args
+    environment |> listm::iter (\ (pair : string * string) => shared_command_env command (fst pair) (snd pair))
+    ? directory <> "" ?> shared_command_directory command directory |: ()
+    := output = shared_command_output command
     ? command_output_ran output ?>
         := stderr = ? merged ?> command_output_stderr output |: ""
         := stdout = command_output_stdout output ++# stderr
@@ -908,22 +914,52 @@
     code |> _assert_eq 0i32
     (sm'::length output > 0i32) |> _assert_eq !+
 
-:= gleam_captured (program : string) (args : list string) (merged : bool) : captured =
+:= gleam_environment_term (environment : list (string * string)) : erlang_term::term =
+    := pairs = environment |> listm::map (\ (pair : string * string) => erlang_term::tuple [ erlang_term::charlist (fst pair); erlang_term::charlist (snd pair) ])
+    erlang_term::tuple [ erlang_term::atom "env"; erlang_term::list_term pairs ]
+
+:= gleam_captured_in
+    (directory : string) (environment : list (string * string)) (program : string) (args : list string) (merged : bool)
+    : captured
+    =
     := found = erlang_term::apply "os" "find_executable" [ erlang_term::charlist program ]
     ? erlang_term::is_atom "false" found
     ?> not_run ()
     |:
         := argv = erlang_term::tuple [ erlang_term::atom "args"; gleam_argv args ]
-        := base = [ erlang_term::atom "binary"; erlang_term::atom "exit_status"; argv ]
+        := cd = ? directory = "" ?> [] |: [ erlang_term::tuple [ erlang_term::atom "cd"; erlang_term::charlist directory ] ]
+        := base = [ erlang_term::atom "binary"; erlang_term::atom "exit_status"; argv; gleam_environment_term environment ] ++ cd
         := options = windowless (? merged ?> erlang_term::atom "stderr_to_stdout" :: base |: base)
         := code, text = gleam_collected (erlang_port::selector_of (erlang_port::open_executable found options)) ""
         { ran = !+; code = code; stdout = text }
 
-:= captured_by (program : string) (args : list string) (merged : bool) : captured =
+:= captured_in
+    (directory : string) (environment : list (string * string)) (program : string) (args : list string) (merged : bool)
+    : captured
+    =
     run_target \|
-        | Rust => \ () => rust_captured program args merged
-        | Gleam => \ () => gleam_captured program args merged
+        | Rust => \ () => rust_captured_in directory environment program args merged
+        | Gleam => \ () => gleam_captured_in directory environment program args merged
         | _ => \ () => no_arm "captured_by"
+
+:= captured_by (program : string) (args : list string) (merged : bool) : captured = captured_in "" [] program args merged
+
+///> rust
+:# captured_in_runs_in_the_given_directory =
+    (captured_in "spiral-no-such-directory-for-this-test" [] "rustc" [ "--version" ] !-)::ran |> _assert_eq !-
+    (captured_in "" [] "rustc" [ "--version" ] !-)::ran |> _assert_eq !+
+
+///> rust
+:# captured_in_passes_the_environment_to_the_child =
+    := c = captured_in "" [ "XY", "trial-value" ] "pwsh" [ "-NoProfile"; "-Command"; "[Environment]::GetEnvironmentVariable('XY')" ] !-
+    (c::code, sm'::trim c::stdout) |> _assert_eq (0i32, "trial-value")
+
+///> gleam
+:# a_gleam_captured_child_gets_the_environment_and_directory =
+    := c = captured_in "." [ "XY", "trial-value" ] "erl" [ "-noshell"; "-eval"; "io:format(os:getenv([88,89])), halt()." ] !-
+    (c::code, c::stdout) |> _assert_eq (0i32, "trial-value")
+    := missing = captured_in "spiral-no-such-directory-for-this-test" [] "erl" [ "-noshell"; "-eval"; "halt()." ] !-
+    (missing::code <> 0i32) |> _assert_eq !+
 
 /// ## kill
 :! pid = i32
@@ -1090,6 +1126,21 @@
         | Rust => \ () => $'std::process::exit(!code)' : ()
         | Gleam => \ () => erlang_term::apply "erlang" "halt" [ erlang_term::of code ] |> ignore
         | _ => \ () => no_arm "exit_with"
+
+:= shared_command_status (command : shared_command) : i32 =
+    $'!command.borrow_mut().status().ok().and_then(|s| s.code()).unwrap_or(-1)' : i32
+
+:= run_inherited (file_name : string) (arguments : list string) : i32 =
+    run_target \|
+        | Rust => \ () =>
+            := command = shared_command_new file_name
+            arguments |> listm::iter (shared_command_arg command)
+            shared_command_status command
+        | _ => \ () => no_arm "run_inherited"
+
+///> rust
+:# run_inherited_reports_minus_one_when_the_program_cannot_start =
+    run_inherited "spiral-no-such-program-for-this-test" [ "x" ] |> _assert_eq -1i32
 
 := succeeded (c : captured) : bool = c::ran && c::code = 0i32
 

@@ -1,0 +1,326 @@
+:# evidence static =
+    :< testing
+
+:< sm'_operators
+
+:| infra_reason =
+    | Timeout : string
+    | PortInUse : i32
+    | LockHeld : string
+    | NodeDown : string
+
+:| red_detail =
+    | Detailed : string * string * string
+    | DetailLost : string
+
+:| void_reason =
+    | Infra : infra_reason
+    | NotRun
+    | NothingToRun : string
+    | Stopped : string
+    | InstrumentFault : string
+    | Spent : string
+    | ArmDidNoWork
+    | ControlArmFailed
+    | ExitCodeOnly
+    | PreconditionUnmet : string
+
+:! !! counts = { executed : i32; passed : i32; failed : i32; total : i32 }
+
+:| verdict =
+    | Green : counts
+    | CodeRed : counts * red_detail
+    | Void : void_reason
+
+:| estimate =
+    | Certain : f64
+    | Straddling : f64 * f64
+
+:| refutation_reason =
+    | OffBeyondTolerance
+    | ImplausiblySpaced
+    | OutOfScope
+    | OppositeDirection : f64
+    | NoEffectAtPower : f64
+
+:! !! refutation = { reason : refutation_reason; misses : i32; of_total : i32 }
+
+:! !! construction = { chosen : string; neighbour : string }
+
+:! !! reported = { digest : string; checkers : list string }
+
+:| claim =
+    | HoldsUpTo : f64
+    | HoldsUnderModel : string
+    | ByConstruction : construction
+    | Refuted : refutation
+    | ReportedElsewhere : reported
+    | Assumed : string
+
+:! !! precondition_met = { name : string; observed : f64; limit : f64 }
+
+:! !! timing = { seconds : f64; under : precondition_met }
+
+:= counts_of (executed : i32) (passed : i32) (failed : i32) (total : i32) : option counts =
+    ? executed < 0i32 || passed < 0i32 || failed < 0i32 || passed + failed > executed || executed > total
+    ?> None
+    |: Some (counts { executed = executed; passed = passed; failed = failed; total = total })
+
+:= executed_of ((counts c) : counts) : i32 = c::executed
+
+:= failed_of ((counts c) : counts) : i32 = c::failed
+
+:= total_of ((counts c) : counts) : i32 = c::total
+
+:= judge_counts (c : counts) (d : red_detail) : verdict =
+    ? total_of c = 0i32
+    ?> Void (NothingToRun "no test cells declared")
+    |:
+        ? executed_of c = 0i32
+        ?> Void ArmDidNoWork
+        |:
+            ? executed_of c < total_of c
+            ?> Void NotRun
+            |:
+                ? failed_of c > 0i32
+                ?> CodeRed (c, d)
+                |: Green c
+
+:= is_green (v : verdict) : bool =
+    ?= v ?|
+    | Green _ => true
+    | _ => false
+
+:= with_control (control : verdict) (expected_green : bool) (v : verdict) : verdict =
+    ? is_green control = expected_green ?> v |: Void ControlArmFailed
+
+:= from_exit_code (rc : i32) : verdict = Void ExitCodeOnly
+
+:= verdict_text (v : verdict) : string =
+    ?= v ?|
+    | Green _ => "green"
+    | CodeRed (_, Detailed (message, target, _)) => "code red: " ++# message ++# " (" ++# target ++# ")"
+    | CodeRed (_, DetailLost where) => "code red, detail lost (" ++# where ++# ")"
+    | Void r =>
+        ?= r ?|
+        | Infra (Timeout what) => "void: infra timeout (" ++# what ++# ")"
+        | Infra (PortInUse _) => "void: infra, a port in use"
+        | Infra (LockHeld what) => "void: infra, a lock held (" ++# what ++# ")"
+        | Infra (NodeDown node) => "void: infra, a node down (" ++# node ++# ")"
+        | NotRun => "void: not run"
+        | Stopped who => "void: stopped (" ++# who ++# ")"
+        | NothingToRun covered => "void: nothing to run (" ++# covered ++# ")"
+        | InstrumentFault what => "void: the instrument was wrong (" ++# what ++# ")"
+        | Spent at => "void: already spent at " ++# at
+        | ArmDidNoWork => "void: the arm did no work"
+        | ControlArmFailed => "void: the control arm did not show the known result"
+        | ExitCodeOnly => "void: an exit code is not a verdict"
+        | PreconditionUnmet what => "void: precondition unmet (" ++# what ++# ")"
+
+:= straddle (a : f64) (b : f64) : estimate =
+    := lo = ? a <= b ?> a |: b
+    := hi = ? a <= b ?> b |: a
+    ? hi - lo <= 0.000000001 ?> Certain lo |: Straddling (lo, hi)
+
+:= upper_end (e : estimate) : f64 =
+    ?= e ?|
+    | Certain x => x
+    | Straddling (_, hi) => hi
+
+:= lower_end (e : estimate) : f64 =
+    ?= e ?|
+    | Certain x => x
+    | Straddling (lo, _) => lo
+
+:= is_certain (e : estimate) : bool =
+    ?= e ?|
+    | Certain _ => true
+    | Straddling _ => false
+
+:= refuted (reason : refutation_reason) (misses : i32) (of_total : i32) : option claim =
+    ? misses <= 0i32 || misses > of_total
+    ?> None
+    |: Some (Refuted (refutation { reason = reason; misses = misses; of_total = of_total }))
+
+:| predicted =
+    | Higher
+    | Lower
+
+:= opposite_direction (p : predicted) (z : f64) : option refutation_reason =
+    ?= p ?|
+    | Higher => ? z <= 0.0 - 1.96 ?> Some (OppositeDirection z) |: None
+    | Lower => ? z >= 1.96 ?> Some (OppositeDirection z) |: None
+
+:= no_effect_at_power (z : f64) (power : f64) : option refutation_reason =
+    ? z > 0.0 - 1.96 && z < 1.96 && power >= 0.8 && power <= 1.0 ?> Some (NoEffectAtPower power) |: None
+
+:= by_construction (chosen : string) (neighbour : string) : option claim =
+    ? chosen = "" || neighbour = ""
+    ?> None
+    |: Some (ByConstruction (construction { chosen = chosen; neighbour = neighbour }))
+
+:= reported_elsewhere (digest : string) (checkers : list string) : option claim =
+    ? sm'::length digest < 16i32 || listm::length checkers = 0i32
+    ?> None
+    |: Some (ReportedElsewhere (reported { digest = digest; checkers = checkers }))
+
+:= counts_as_evidence (c : claim) : bool =
+    ?= c ?|
+    | Assumed _ => false
+    | ReportedElsewhere _ => false
+    | _ => true
+
+:= check_at_most (name : string) (observed : f64) (limit : f64) : option precondition_met =
+    ? name = "" || observed > limit
+    ?> None
+    |: Some (precondition_met { name = name; observed = observed; limit = limit })
+
+:= timing_under (p : precondition_met) (seconds : f64) : option timing =
+    ? seconds < 0.0
+    ?> None
+    |: Some (timing { seconds = seconds; under = p })
+
+:= timing_seconds ((timing t) : timing) : f64 = t::seconds
+
+:= timed_or_void (pressure : f64) (limit : f64) (seconds : f64) : string =
+    ?= check_at_most "load" pressure limit ?|
+    | Some p =>
+        timing_under p seconds
+        |> optionm::map (\ (t : timing) => "timed")
+        |> optionm'::default_value "void: a negative time"
+    | None => verdict_text (Void (PreconditionUnmet "load over its limit"))
+
+:= judged (executed : i32) (passed : i32) (failed : i32) (total : i32) : string =
+    counts_of executed passed failed total
+    |> optionm::map (\ (c : counts) => verdict_text (judge_counts c (Detailed ("assertion failed", "rust", "a cell"))))
+    |> optionm'::default_value "refused counts"
+
+///> rust
+///> gleam
+:# a_gate_verdict_comes_from_counts_and_a_control_never_from_an_exit_code =
+    := j = dyn judged
+    (
+        j 5i32 5i32 0i32 5i32,
+        j 5i32 4i32 1i32 5i32,
+        j 0i32 0i32 0i32 5i32,
+        j 3i32 3i32 0i32 5i32,
+        j 5i32 6i32 0i32 5i32,
+        verdict_text (from_exit_code (dyn 0i32)),
+        j 0i32 0i32 0i32 0i32
+    )
+    |> _assert_eq (
+        "green",
+        "code red: assertion failed (rust)",
+        "void: the arm did no work",
+        "void: not run",
+        "refused counts",
+        "void: an exit code is not a verdict",
+        "void: nothing to run (no test cells declared)"
+    )
+
+///> rust
+///> gleam
+:# a_reading_counts_only_when_its_control_shows_the_known_result =
+    := green =
+        dyn (
+            counts_of 2i32 2i32 0i32 2i32
+            |> optionm::map (\ (c : counts) => judge_counts c (DetailLost "the runner"))
+            |> optionm'::default_value (Void NotRun)
+        )
+    := red =
+        dyn (
+            counts_of 2i32 1i32 1i32 2i32
+            |> optionm::map (\ (c : counts) => judge_counts c (DetailLost "the runner"))
+            |> optionm'::default_value (Void NotRun)
+        )
+    (
+        verdict_text (with_control red false green),
+        verdict_text (with_control green false green),
+        verdict_text (with_control green true red)
+    )
+    |> _assert_eq ("green", "void: the control arm did not show the known result", "code red, detail lost (the runner)")
+
+///> rust
+///> gleam
+:# an_estimate_is_certain_or_names_both_ends =
+    := s = dyn straddle
+    (is_certain (s 4.0 4.0), upper_end (s 10.6 1.2), lower_end (s 10.6 1.2), is_certain (s 1.2 10.6))
+    |> _assert_eq (true, 10.6, 1.2, false)
+
+///> rust
+///> gleam
+:# claims_carry_their_scope_and_assumed_or_reported_never_count_as_evidence =
+    := r = dyn (refuted OffBeyondTolerance 13i32 18i32)
+    (
+        r |> optionm::map counts_as_evidence |> optionm'::default_value false,
+        refuted OffBeyondTolerance 0i32 18i32 |> optionm::map (\ (_ : claim) => true) |> optionm'::default_value false,
+        counts_as_evidence (Assumed "a premise someone took"),
+        reported_elsewhere "9631b4f020199e58" [ "kernel a"; "kernel b" ]
+        |> optionm::map counts_as_evidence
+        |> optionm'::default_value true,
+        by_construction "a chosen offset" "its neighbour gives another result"
+        |> optionm::map counts_as_evidence
+        |> optionm'::default_value false
+    )
+    |> _assert_eq (true, false, false, false, true)
+
+///> rust
+///> gleam
+:# a_timing_needs_its_precondition_or_it_is_void =
+    := t = dyn timed_or_void
+    (t 4.0 10.0 12.5, t 30.0 10.0 12.5)
+    |> _assert_eq ("timed", "void: precondition unmet (load over its limit)")
+
+///> rust
+:# a_void_reason_cannot_be_free_text fails "Unification" =
+    verdict_text (Void "it timed out") |> ignore
+
+///> rust
+:# a_timing_cannot_skip_its_precondition fails "Unification" =
+    counts_of 1i32 1i32 0i32 1i32 |> optionm::map (\ (c : counts) => timing_under c 3.0) |> ignore
+
+///> rust
+:# a_refutation_reason_cannot_be_free_text fails "Unification" =
+    refuted "looked wrong" 1i32 2i32 |> ignore
+
+///> rust
+///> gleam
+:# infra_voids_name_their_kind_and_a_wrong_instrument_is_not_a_code_red =
+    (
+        verdict_text (Void (Infra (PortInUse (dyn 14880i32)))),
+        verdict_text (Void (Infra (LockHeld "the mount lock"))),
+        verdict_text (Void (InstrumentFault "an exact-line check missed wrapped text")),
+        verdict_text (Void (Stopped "by its owner"))
+    )
+    |> _assert_eq (
+        "void: infra, a port in use",
+        "void: infra, a lock held (the mount lock)",
+        "void: the instrument was wrong (an exact-line check missed wrapped text)",
+        "void: stopped (by its owner)"
+    )
+
+///> rust
+:# a_code_red_must_say_whether_its_detail_survived fails "Unification" =
+    counts_of 1i32 0i32 1i32 1i32 |> optionm::map (\ (c : counts) => judge_counts c "argument error") |> ignore
+
+///> rust
+///> gleam
+:# a_directional_refutation_needs_the_effect_against_the_prediction =
+    := tag = dyn \ (r : option refutation_reason) =>
+        r
+        |> optionm::map \ (x : refutation_reason) =>
+            refuted x 1i32 1i32 |> optionm::map counts_as_evidence |> optionm'::default_value false
+    (
+        tag (opposite_direction Lower 5.0),
+        tag (opposite_direction Lower (0.0 - 3.0)),
+        tag (opposite_direction Higher (0.0 - 2.5)),
+        tag (opposite_direction Higher 1.0),
+        tag (no_effect_at_power 0.4 0.9),
+        tag (no_effect_at_power 0.4 0.5),
+        tag (no_effect_at_power 2.4 0.9)
+    )
+    |> _assert_eq (Some !+, None, Some !+, None, Some !+, None, None)
+
+///> rust
+:# a_prediction_is_not_a_reason fails "Unification" =
+    refuted Lower 1i32 1i32 |> ignore

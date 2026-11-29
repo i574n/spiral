@@ -29,6 +29,11 @@
     | Constant lr => lr
     | WarmupCosine c => cosine_lr c it
 
+///> c
+///> rust
+:# a_constant_schedule_ignores_the_step =
+    (rate (Constant 0.3f32) 0, rate (Constant 0.3f32) 7) |> _assert_eq (0.3f32, 0.3f32)
+
 := zero_moments (n : i32) : moments = { m = f32_grads::zeros n; v = f32_grads::zeros n; step = 0 }
 
 := bias_at (o : adamw) (step : i32) : bias =
@@ -124,8 +129,3 @@
 :# a_span_without_decay_skips_only_the_decay_term =
     := p = split_step ()
     (near (index p 0) 0.89f32, near (index p 1) 0.9f32) |> _assert_eq (!+, !+)
-
-///> c
-///> rust
-:# a_constant_schedule_ignores_the_step =
-    (rate (Constant 0.3f32) 0, rate (Constant 0.3f32) 7) |> _assert_eq (0.3f32, 0.3f32)

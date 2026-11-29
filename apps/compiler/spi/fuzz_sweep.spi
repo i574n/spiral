@@ -1,0 +1,46 @@
+///- --package .
+:# fuzz_sweep static =
+    :< testing
+
+:< sm'_operators
+:< fuzz_gen
+
+:== seeded_file = { dir : string; name : string; text : string }
+
+:~ manifest (lib_dir : string) : string =
+    "packageDir = '" ++# lib_dir ++# "'\npackages = ['|core-', 'spiral-']\nmodules = '''\nmain\n'''\n"
+
+:~ expected_json (seed_value : u64) (size : i32) : string =
+    := checksum, exit = expected seed_value size
+    "{\"seed\": " ++# sm'::show seed_value ++# ", \"size\": " ++# sm'::show size
+    ++# ", \"checksum\": " ++# sm'::show checksum ++# ", \"exit\": " ++# sm'::show exit ++# "}\n"
+
+:~ files_of_seed (lib_dir : string) (size : i32) (seed_value : u64) : list seeded_file =
+    := dir = "seed" ++# sm'::show seed_value
+    [
+        { dir = dir; name = "main.spi"; text = program seed_value size ++# "\n" }
+        { dir = dir; name = "spiral.toml"; text = manifest lib_dir }
+        { dir = dir; name = "expected.json"; text = expected_json seed_value size }
+    ]
+
+:~ sweep (lib_dir : string) (size : i32) (first : u64) (count : i32) : list seeded_file =
+    listm::init count (\ (i : i32) => convert::u64 i + first) |> listm'::collect (files_of_seed lib_dir size)
+
+:~ write_one (root : string) (f : seeded_file) : () =
+    := dir = root ++# "/" ++# f::dir
+    file_system::create_dir_all dir |> ignore
+    file_system::write_all_text (dir ++# "/" ++# f::name) f::text
+
+:~ write_sweep (root : string) (files : list seeded_file) : i32 =
+    files |> listm::iter (write_one root)
+    listm::length files
+
+///> gleam
+:# a_sweep_has_three_files_per_seed =
+    := ~files = sweep "LIB" 6 5 3
+    listm::length files |> _assert_eq 9i32
+
+///> gleam
+:# the_expected_file_names_the_seed_and_the_size =
+    := ~text = expected_json 5 6
+    sm'::starts_with "{\"seed\": 5, \"size\": 6, \"checksum\": " text |> _assert_eq true

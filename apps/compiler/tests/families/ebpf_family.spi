@@ -1,7 +1,12 @@
 ///- --package .
+:# ebpf_family static =
+    :< testing
+
+:< sm'_operators
+
 ///> c
 ///> zig
-test arith_returns_zero =
+:# arith_returns_zero =
     := program () : i32 =
         := ~h = 7i32
         := ~k = 2i32
@@ -12,7 +17,7 @@ test arith_returns_zero =
         := ~neg4 = 0i32 -. 4i32
         := ~neg1 = 0i32 -. 1i32
         ? (nh /. k) =. neg3 ?>
-            ? (nh %. k) =. neg1 ?>
+            ? (nh % k) =. neg1 ?>
                 ? !!!!ShiftRight(nh, 1i32) =. neg4 ?>
                     ? !!!!ShiftLeft(neg3, 2i32) =. neg12 ?>
                         ? (e +. 1u32) =. 0u32 ?>
@@ -25,11 +30,11 @@ test arith_returns_zero =
                 |: 3i32
             |: 2i32
         |: 1i32
-    ? program () <> 0i32 ?> failwith "ebpf_arith"
+    program () |> _assert_eq 0i32
 
 ///> c
 ///> zig
-test shift_returns_zero =
+:# shift_returns_zero =
     := program () : i32 =
         := ~n = 0i32 -. 8i32
         := ~p = 3i32
@@ -48,7 +53,7 @@ test shift_returns_zero =
                 |: 3i32
             |: 2i32
         |: 1i32
-    ? program () <> 0i32 ?> failwith "ebpf_shift"
+    program () |> _assert_eq 0i32
 
 := pick ~a ~b =
     ? a && b ?> 1i32
@@ -57,7 +62,7 @@ test shift_returns_zero =
 
 ///> c
 ///> zig
-test bool_returns_zero =
+:# bool_returns_zero =
     := program () : i32 =
         := ~yes = !+
         := ~no = !-
@@ -67,4 +72,4 @@ test bool_returns_zero =
         := differ = ? yes =. no ?> !- |: !+
         ? both =. 1i32 && one =. 2i32 && none =. 3i32 && differ ?> 0i32
         |: 1i32
-    ? program () <> 0i32 ?> failwith "ebpf_bool"
+    program () |> _assert_eq 0i32

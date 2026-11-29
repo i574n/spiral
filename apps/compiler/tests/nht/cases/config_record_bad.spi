@@ -1,0 +1,5 @@
+:== config = { port : i32; retries : i32 }
+
+:= main () : i32 =
+    := c : config = { port = dyn 8080; retries = dyn 3 }
+    c::prot + c::retries

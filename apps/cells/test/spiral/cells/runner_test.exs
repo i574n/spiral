@@ -5,7 +5,6 @@ defmodule Spiral.Cells.RunnerTest do
 
   import Spiral.Cells.TestHelpers
 
-  alias Spiral.Cells.Runner
 
   setup do
     {:ok, dir: tmp_dir!("runner")}
@@ -43,7 +42,7 @@ defmodule Spiral.Cells.RunnerTest do
       """)
 
     for _ <- 1..10 do
-      assert {:ok, %{exit_status: 0, output: output}} = Runner.run(escript(), [script], timeout: 60_000)
+      assert {:ok, %{exit_status: 0, output: output}} = Spiral.Cells.Domain.runner_run(escript(), [script], timeout: 60_000)
       assert String.ends_with?(String.replace(output, "\r\n", "\n"), "SPIRAL_CELLS_VALUE:49\n")
     end
   end
@@ -54,18 +53,18 @@ defmodule Spiral.Cells.RunnerTest do
 
       outputs =
         1..300
-        |> Task.async_stream(fn _ -> Runner.run(shell, ["/d", "/c", "echo", "ready"], timeout: 30_000) end, max_concurrency: 24, timeout: :infinity)
+        |> Task.async_stream(fn _ -> Spiral.Cells.Domain.runner_run(shell, ["/d", "/c", "echo", "ready"], timeout: 30_000) end, max_concurrency: 24, timeout: :infinity)
         |> Enum.map(fn {:ok, {:ok, %{exit_status: 0, output: output}}} -> output end)
 
       assert Enum.frequencies(outputs) == %{"ready\r\n" => 300}
     end
 
     test "capture quotes words cmd would split and leaves cmd-unsafe arguments to the direct port" do
-      assert Runner.captured_command_line("C:/bin/cell.exe", ["a b", "", "x=1", "/flag"], "C:/tmp/out.txt") =~
+      assert Spiral.Cells.Domain.runner_command_line("C:/bin/cell.exe", ["a b", "", "x=1", "/flag"], "C:/tmp/out.txt") =~
                ~s|/d /v:off /s /c "> "C:\\tmp\\out.txt" 2>&1 "C:\\bin\\cell.exe" "a b" "" "x=1" /flag"|
 
-      assert Runner.capture_file("C:/bin/cell.exe", ["100%"]) == nil
-      assert Runner.capture_file("C:/bin/cell.exe", [~s|say "hi"|]) == nil
+      refute Spiral.Cells.Domain.runner_capture_ok("C:/bin/cell.exe", "C:/tmp/out.txt", ["100%"])
+      refute Spiral.Cells.Domain.runner_capture_ok("C:/bin/cell.exe", "C:/tmp/out.txt", [~s|say "hi"|])
     end
   end
 
@@ -79,7 +78,7 @@ defmodule Spiral.Cells.RunnerTest do
       """)
 
     assert {:ok, %{exit_status: 3, output: output, os_pid: pid}} =
-             Runner.run(escript(), [script], timeout: 120_000)
+             Spiral.Cells.Domain.runner_run(escript(), [script], timeout: 120_000)
 
     assert output =~ "to stdout"
     assert output =~ "to stderr"
@@ -98,7 +97,7 @@ defmodule Spiral.Cells.RunnerTest do
     File.mkdir_p!(cwd)
 
     assert {:ok, %{exit_status: 0, output: output}} =
-             Runner.run(escript(), [script],
+             Spiral.Cells.Domain.runner_run(escript(), [script],
                timeout: 120_000,
                cd: cwd,
                env: [{"SPIRAL_CELLS_TEST_VAR", "hello"}]
@@ -109,7 +108,7 @@ defmodule Spiral.Cells.RunnerTest do
 
   test "reports a missing executable" do
     assert {:error, {:spawn_failed, {:executable_not_found, _}}} =
-             Runner.run("definitely-not-a-real-executable-spiral-cells", [])
+             Spiral.Cells.Domain.runner_run("definitely-not-a-real-executable-spiral-cells", [], [])
   end
 
   test "timeout kills the whole process tree (including grandchildren)", %{dir: dir} do
@@ -117,10 +116,10 @@ defmodule Spiral.Cells.RunnerTest do
 
     assert output =~ "parent started"
 
-    assert wait_until(fn -> not Runner.os_pid_alive?(grandchild_pid) end, 30_000),
+    assert wait_until(fn -> not Spiral.Cells.Domain.pid_alive(Integer.to_string(grandchild_pid)) end, 30_000),
            "grandchild #{grandchild_pid} survived the timeout"
 
-    assert wait_until(fn -> not Runner.os_pid_alive?(child_pid) end, 30_000),
+    assert wait_until(fn -> not Spiral.Cells.Domain.pid_alive(Integer.to_string(child_pid)) end, 30_000),
            "child #{child_pid} survived the timeout"
   end
 
@@ -133,7 +132,7 @@ defmodule Spiral.Cells.RunnerTest do
 
     task =
       Task.async(fn ->
-        Runner.run(escript(), args,
+        Spiral.Cells.Domain.runner_run(escript(), args,
           timeout: timeout,
           on_start: fn os_pid -> send(test_pid, {:child, os_pid}) end
         )
@@ -141,7 +140,7 @@ defmodule Spiral.Cells.RunnerTest do
 
     assert_receive {:child, child_pid}, 60_000
     grandchild_pid = wait_until(fn -> read_pid(pidfile) || (not Process.alive?(task.pid) and :timed_out_before_start) end, 60_000)
-    grandchild_alive? = is_integer(grandchild_pid) and Runner.os_pid_alive?(grandchild_pid)
+    grandchild_alive? = is_integer(grandchild_pid) and Spiral.Cells.Domain.pid_alive(Integer.to_string(grandchild_pid))
 
     assert {:error, {:timeout, %{timeout: ^timeout, output: output}}} = Task.await(task, 120_000)
 
@@ -163,7 +162,7 @@ defmodule Spiral.Cells.RunnerTest do
 
     caller =
       spawn(fn ->
-        Runner.run(escript(), args,
+        Spiral.Cells.Domain.runner_run(escript(), args,
           timeout: :infinity,
           on_start: fn os_pid -> send(test_pid, {:child, os_pid}) end
         )
@@ -175,10 +174,10 @@ defmodule Spiral.Cells.RunnerTest do
 
     Process.exit(caller, :kill)
 
-    assert wait_until(fn -> not Runner.os_pid_alive?(grandchild_pid) end, 30_000),
+    assert wait_until(fn -> not Spiral.Cells.Domain.pid_alive(Integer.to_string(grandchild_pid)) end, 30_000),
            "grandchild #{grandchild_pid} survived the caller's death"
 
-    assert wait_until(fn -> not Runner.os_pid_alive?(child_pid) end, 30_000),
+    assert wait_until(fn -> not Spiral.Cells.Domain.pid_alive(Integer.to_string(child_pid)) end, 30_000),
            "child #{child_pid} survived the caller's death"
   end
 end

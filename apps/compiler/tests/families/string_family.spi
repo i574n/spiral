@@ -1,7 +1,12 @@
 ///- --package .
+:# string_family static =
+    :< testing
+
+:< sm'_operators
+
 ///> c
 ///> zig
-test eq_returns_zero =
+:# eq_returns_zero =
     := program () : i32 =
         := ~left = "é"
         := ~right = "x"
@@ -18,11 +23,11 @@ test eq_returns_zero =
             && !!!!NEQ(empty, left)
         ?> 0i32
         |: 1i32
-    ? program () <> 0i32 ?> failwith "string_eq"
+    program () |> _assert_eq 0i32
 
 ///> c
 ///> zig
-test ord_returns_zero =
+:# ord_returns_zero =
     := program () : i32 =
         := ~a = "a"
         := ~a2 = "a"
@@ -44,21 +49,21 @@ test ord_returns_zero =
                 && !!!!GTE(b, a)
             ?> 0i32
             |: 1i32
-    ? program () <> 0i32 ?> failwith "string_ord"
+    program () |> _assert_eq 0i32
 
 := same_text ~x ~y = x =. y
 
 ///> c
 ///> zig
-test static_returns_zero =
+:# static_returns_zero =
     := program () : i32 =
         := ~text = "spiral"
         ? ~~ same_text text text ?> 0i32 |: 1i32
-    ? program () <> 0i32 ?> failwith "static_string"
+    program () |> _assert_eq 0i32
 
 ///> c
 ///> zig
-test utf8_returns_zero =
+:# utf8_returns_zero =
     := program () : i32 =
         := ~s = "é"
         := n = !!!!StringLength(`i32, s)
@@ -79,4 +84,4 @@ test utf8_returns_zero =
         |:
             ? n =. 2i32 && !!!!EQ(a0, 'a') && cn =. 3i32 && sn =. 1i32 && en =. 0i32 && wn =. 2i32 ?> 0i32
             |: 1i32
-    ? program () <> 0i32 ?> failwith "string_utf8"
+    program () |> _assert_eq 0i32

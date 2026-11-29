@@ -1,0 +1,71 @@
+///- --package .
+:# lisp_expand static =
+    :< testing
+
+:< sm'_operators
+:< lisp_data
+:< lisp_scopes
+
+:| ^ stx =
+    | Id : string * list scope * span
+    | Atom : form
+    | Seq : list stx * span
+    | Vec : list stx * span
+
+:~ ^ syntax_of (f : form) : stx =
+    ?= f ?|
+    | Symbol (name, s) => Id (name, [], s)
+    | List (items, s) => Seq (listm::map syntax_of items, s)
+    | Vector (items, s) => Vec (listm::map syntax_of items, s)
+    | other => Atom other
+
+:~ ^ flip_all (sc : scope) (x : stx) : stx =
+    ?= x ?|
+    | Id (name, scopes, s) => Id (name, flipped sc scopes, s)
+    | Seq (items, s) => Seq (listm::map (flip_all sc) items, s)
+    | Vec (items, s) => Vec (listm::map (flip_all sc) items, s)
+    | Atom f => Atom f
+
+:= expand_with (transformer : stx -> stx) (intro : scope) (call : stx) : stx =
+    call |> flip_all intro |> transformer |> flip_all intro
+
+:~ ^ scopes_of_all (name : string) (x : stx) : list (list scope) =
+    ?= x ?|
+    | Id (n, scopes, _) => ? n = name ?> [ scopes ] |: []
+    | Seq (items, _) => items |> listm'::collect (scopes_of_all name)
+    | Vec (items, _) => items |> listm'::collect (scopes_of_all name)
+    | Atom _ => []
+
+:= no_span () : span = at 0 0
+
+:= id (name : string) : stx = Id (name, [], no_span ())
+
+:= swap_bang (call : stx) : stx =
+    ?= call ?|
+    | Seq ((_ :: a :: b :: []), s) =>
+        := tmp = id "tmp"
+        Seq (
+            [
+                id "let"
+                Seq ([ Seq ([ tmp; a ], s) ], s)
+                Seq ([ id "set!"; a; b ], s)
+                Seq ([ id "set!"; b; tmp ], s)
+            ],
+            s
+        )
+    | other => other
+
+///> gleam
+:# a_macro_introduced_name_keeps_the_introduction_scope =
+    := intro = scope 7
+    := call = Seq ([ id "swap!"; id "x"; id "tmp" ], no_span ())
+    := out = expand_with swap_bang intro call
+    := introduced = scopes_of_all "tmp" out
+    listm::length introduced |> _assert_eq 4i32
+    introduced |> listm::map (\ (sc : list scope) => has sc intro) |> _assert_eq [ true; false; false; true ]
+
+///> gleam
+:# user_written_names_come_back_without_it =
+    := intro = scope 7
+    := out = expand_with swap_bang intro (Seq ([ id "swap!"; id "x"; id "y" ], no_span ()))
+    scopes_of_all "x" out |> listm::map (\ (sc : list scope) => has sc intro) |> _assert_eq [ false; false ]

@@ -1,0 +1,48 @@
+///- --package .
+:# packages_witness static =
+    :< testing
+
+:< sm'_operators
+
+:== witness_entry = { repo : string; head : string }
+
+:| head_verdict =
+    | Witnessed
+    | ForkedView : string
+    | UnknownRepo
+
+:~ entry_of (line : string) : option witness_entry =
+    ?= sm'::split_list "\t" (sm'::trim line) ?|
+    | [ repo; head ] ?& repo <> "" && head <> "" => Some { repo = repo; head = head }
+    | _ => None
+
+:~ witness_log_of (text : string) : list witness_entry =
+    sm'::split_list "\n" (sm'::replace "\r\n" "\n" text) |> listm::map entry_of |> listm'::choose id
+
+:~ head_verdict_of (log : list witness_entry) (repo : string) (head : string) : head_verdict =
+    := heads = log |> listm'::filter (\ (e : witness_entry) => e::repo = repo) |> listm::map (\ (e : witness_entry) => e::head)
+    ?= heads ?|
+    | [] => UnknownRepo
+    | _ => ? listm'::contains head heads ?> Witnessed |: ForkedView repo
+
+:~ ^ is_prefix (old : list witness_entry) (new : list witness_entry) : bool =
+    ?= old, new ?|
+    | [], _ => !+
+    | (o :: os), (n :: ns) => o = n && is_prefix os ns
+    | (_ :: _), [] => !-
+
+:~ appends_only (old_text : string) (new_text : string) : bool = is_prefix (witness_log_of old_text) (witness_log_of new_text)
+
+:~ sample_log () : string = "spiral\taaa111\nspiral\tbbb222\nalphabet\tccc333\n"
+
+///> rust
+:# a_witnessed_head_passes_and_a_forked_view_is_refused =
+    := log = witness_log_of (sample_log ())
+    (head_verdict_of log "spiral" "bbb222", head_verdict_of log "spiral" "fff999", head_verdict_of log "dice" "aaa111")
+    |> _assert_eq (Witnessed, ForkedView "spiral", UnknownRepo)
+
+///> rust
+:# the_log_only_grows_at_its_end =
+    := old = sample_log ()
+    (appends_only old (old ++# "spiral\tddd444\n"), appends_only old "spiral\taaa111\nspiral\tXXX\nalphabet\tccc333\n", appends_only old "spiral\taaa111\n")
+    |> _assert_eq (!+, !-, !-)

@@ -36,12 +36,24 @@
         | Cuda => \ x => cuda_lower_guid x
         | Rust => \ x => $'Rc::<str>::from(!x.to_lowercase())'
         | TypeScript => \ x => $'!x.toLowerCase()'
-        | _ => \ x => $'!x |> `guid '
+        | Fsharp => \ x => $'!x |> `guid '
+        | _ => \ x => lower_guid x
 
 := to_string (x : guid) : string =
     run_target_args (\ () => x) \|
         | Fsharp => \ x => $'!x.ToString()' : string
         | _ => \ x => $'!x ' : string
+
+///> rust
+///> zig
+///> cuda
+///> gleam
+///> lua
+:# to_string_is_lowercase_text =
+    "6543210F-EDCB-A987-6543-210FEDCBA987"
+    |> new_guid
+    |> to_string
+    |> _assert_eq "6543210f-edcb-a987-6543-210fedcba987"
 
 := zig_query_counter_global () : () =
     global """extern "kernel32" fn QueryPerformanceCounter(count: *i64) callconv(.winapi) c_int;"""
@@ -143,6 +155,13 @@
         Rust = \ () => rust_raw_guid ()
     }
 
+///> rust
+///> zig
+:# new_raw_guid_has_the_v4_text_length =
+    new_raw_guid () |> to_string |> sm'::length |> _assert_eq 36i32
+
+///> fsharp
+
 :== hash_guid = guid
 
 := guid_slice (hash : string) (start : i32) (stop : i32) : string =
@@ -176,24 +195,6 @@
     "123456789012345678901234567890123"
     |> hash_guid
     |> _assert_eq' ("12345678-9012-3456-7890-123456789012" |> new_guid)
-
-///> rust
-///> zig
-///> cuda
-///> gleam
-///> lua
-:# to_string_is_lowercase_text =
-    "6543210F-EDCB-A987-6543-210FEDCBA987"
-    |> new_guid
-    |> to_string
-    |> _assert_eq "6543210f-edcb-a987-6543-210fedcba987"
-
-///> rust
-///> zig
-:# new_raw_guid_has_the_v4_text_length =
-    new_raw_guid () |> to_string |> sm'::length |> _assert_eq 36i32
-
-///> fsharp
 
 := main () =
     $'let new_guid x = !new_guid x' : ()

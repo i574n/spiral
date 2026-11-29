@@ -47,19 +47,15 @@
 
 :~ over_limit (total : i64) (limit : i64) : bool = limit > 0i64 && total > limit
 
-:== job = erlang_term::term
+:| fair_queue t = FairQueue : list (string * list t)
 
-:== lane = string * list job
+:~ fair_empty \* t. () : fair_queue t = FairQueue []
 
-:| fair_queue = FairQueue : list lane
-
-:~ fair_empty () : fair_queue = FairQueue []
-
-:~ lane_add (client : string) (item : job) (lane : lane) : option lane =
+:~ lane_add \* t. (client : string) (item : t) (lane : string * list t) : option (string * list t) =
     := name, items = lane
     ? name = client ?> Some (name, listm::append items [ item ]) |: None
 
-:~ ^ lanes_pushed (who : string) (item : job) (lanes : list lane) : list lane =
+:~ ^ lanes_pushed \* t. (who : string) (item : t) (lanes : list (string * list t)) : list (string * list t) =
     ?= lanes ?|
     | [] => [ who, [ item ] ]
     | lane :: rest =>
@@ -67,16 +63,16 @@
         | Some up => up :: rest
         | None => lane :: lanes_pushed who item rest
 
-:~ fair_push (client : string) (item : job) (queue : fair_queue) : fair_queue =
+:~ fair_push \* t. (client : string) (item : t) (queue : fair_queue t) : fair_queue t =
     ?= queue ?|
     | FairQueue lanes => FairQueue (lanes_pushed client item lanes)
 
-:~ served_lane (name : string) (left : list job) (rest : list lane) : fair_queue =
+:~ served_lane \* t. (name : string) (left : list t) (rest : list (string * list t)) : fair_queue t =
     ?= left ?|
     | [] => FairQueue rest
     | _ => FairQueue (listm::append rest [ name, left ])
 
-:~ ^ lanes_pop (lanes : list lane) : option (job * fair_queue) =
+:~ ^ lanes_pop \* t. (lanes : list (string * list t)) : option (t * fair_queue t) =
     ?= lanes ?|
     | [] => None
     | lane :: rest =>
@@ -85,27 +81,20 @@
         | [] => lanes_pop rest
         | item :: left => Some (item, served_lane name left rest)
 
-:~ fair_pop (queue : fair_queue) : option (job * fair_queue) =
+:~ fair_pop \* t. (queue : fair_queue t) : option (t * fair_queue t) =
     ?= queue ?|
     | FairQueue lanes => lanes_pop lanes
 
-:~ ^ lanes_len (lanes : list lane) : i32 =
+:~ ^ lanes_len \* t. (lanes : list (string * list t)) : i32 =
     ?= lanes ?|
     | [] => 0i32
     | lane :: rest =>
         := _, items = lane
         listm::length items + lanes_len rest
 
-:~ fair_len (queue : fair_queue) : i32 =
+:~ fair_len \* t. (queue : fair_queue t) : i32 =
     ?= queue ?|
     | FairQueue lanes => lanes_len lanes
-
-:~ fair_pop_term (queue : job) : job =
-    ?= fair_pop (erlang_term::cast queue) ?|
-    | Some got =>
-        := item, rest = got
-        erlang_term::tuple [ erlang_term::atom "ok"; item; erlang_term::of rest ]
-    | None => erlang_term::atom "empty"
 
 ///> gleam
 :# slot_limits_read_their_env_or_fall_back =
@@ -137,24 +126,26 @@
     |> _assert_eq (3072000768i64, !-, !+, !-)
 
 
-:~ ^ drained (queue : fair_queue) : list string =
+:~ ^ drained (queue : fair_queue string) : list string =
     ?= fair_pop queue ?|
     | Some got =>
         := item, rest = got
-        erlang_file::text_of item :: drained rest
+        item :: drained rest
     | None => []
 
-:~ ^ pushed_all (client : string) (texts : list string) (queue : fair_queue) : fair_queue =
+:~ ^ pushed_all (client : string) (texts : list string) (queue : fair_queue string) : fair_queue string =
     ?= texts ?|
     | [] => queue
-    | text :: rest => queue |> fair_push client (erlang_term::of text) |> pushed_all client rest
+    | text :: rest => queue |> fair_push client text |> pushed_all client rest
+
+:~ none_queued () : fair_queue string = fair_empty ()
 
 ///> gleam
 :# fair_queue_serves_clients_in_turn =
-    := q = fair_empty () |> pushed_all "a" [ "a1"; "a2"; "a3" ] |> pushed_all "b" [ "b1" ]
+    := q = none_queued () |> pushed_all "a" [ "a1"; "a2"; "a3" ] |> pushed_all "b" [ "b1" ]
     (fair_len q, drained q) |> _assert_eq (4i32, [ "a1"; "b1"; "a2"; "a3" ])
 
 ///> gleam
 :# fair_queue_with_one_client_keeps_arrival_order =
-    := q = fair_empty () |> pushed_all "fifo" [ "x"; "y" ]
-    (drained q, fair_len (fair_empty ()), drained (fair_empty ())) |> _assert_eq ([ "x"; "y" ], 0i32, [])
+    := q = none_queued () |> pushed_all "fifo" [ "x"; "y" ]
+    (drained q, fair_len (none_queued ()), drained (none_queued ())) |> _assert_eq ([ "x"; "y" ], 0i32, [])

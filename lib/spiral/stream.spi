@@ -174,6 +174,13 @@
     :& := 루프 i = join_body body i
     루프 0 s
 
+///> zig
+:# sum_4 =
+    iterate ((*) 6) 1i32
+    |> take_while \ _ i => i <= 7i32
+    |> to_list
+    |> _assert_eq [ 1i32; 6; 36; 216; 1296; 7776; 46656; 279936 ]
+
 := sum seq =
     seq |> fold (+) 0
 
@@ -197,13 +204,6 @@
     |> take_while \ n (_ : i32) => n < 5i32
     |> sum
     |> _assert_eq 10
-
-///> zig
-:# sum_4 =
-    iterate ((*) 6) 1i32
-    |> take_while \ _ i => i <= 7i32
-    |> to_list
-    |> _assert_eq [ 1i32; 6; 36; 216; 1296; 7776; 46656; 279936 ]
 
 := indexed s =
     ((StreamNil, 0), s)
@@ -241,6 +241,13 @@
         | StreamNil, _ | _, StreamNil => StreamNil
     루프 s1 s2
 
+///> zig
+:# zip_with =
+    ((listm::init 10i32 id |> from_list), (listm::init 10i32 ((*) 2) |> from_list))
+    ||> zip_with (+)
+    |> item 2i32
+    |> _assert_eq 6
+
 := zip_with_ fn s1 s2 =
     :~ ^ 루프 s1 s2 =
         ?= s1, s2 ?|
@@ -249,18 +256,8 @@
         | StreamNil, _ | _, StreamNil => StreamNil
     루프 s1 s2
 
-///> zig
-:# zip_with =
-    ((listm::init 10i32 id |> from_list), (listm::init 10i32 ((*) 2) |> from_list))
-    ||> zip_with (+)
-    |> item 2i32
-    |> _assert_eq 6
-
 := zip s1 s2 =
     zip_with pair s1 s2
-
-:= zip_ s1 s2 =
-    zip_with_ pair s1 s2
 
 ///> zig
 :# zip =
@@ -268,6 +265,9 @@
     ||> zip
     |> item 5i32
     |> _assert_eq (5, 10)
+
+:= zip_ s1 s2 =
+    zip_with_ pair s1 s2
 
 := unzip s =
     := ^ body \* a b. (s : stream (a * b)) : stream a * stream b =

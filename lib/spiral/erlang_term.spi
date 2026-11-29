@@ -20,6 +20,9 @@
 := erlang_term_tuple_external () =
     global "@external(erlang, \"erlang\", \"list_to_tuple\") fn erlang_term_tuple(items: List(Dynamic)) -> Dynamic"
 
+:= erlang_term_call_external () =
+    global "@external(erlang, \"erlang\", \"apply\") fn erlang_term_call(fun: Dynamic, args: List(Dynamic)) -> Dynamic"
+
 := erlang_term_imports () =
     erlang_term_gleam_imports ()
     erlang_term_coerce_external ()
@@ -69,6 +72,10 @@
     erlang_term_imports ()
     $'!a == !b' : bool
 
+///> gleam
+:# atoms_compare_by_name =
+    (equal (atom "ok") (atom "ok"), equal (atom "ok") (atom "error")) |> _assert_eq (!+, !-)
+
 := apply (module_name : string) (function_name : string) (args : list term) : term =
     erlang_term_imports ()
     := m = atom_named module_name
@@ -76,9 +83,22 @@
     := host = terms_of args
     $'erlang_term_apply(!m, !f, !host)'
 
+///> gleam
+:# apply_calls_an_erlang_function =
+    apply "erlang" "abs" [ of -3i32 ] |> cast |> _assert_eq 3i32
+
+///> gleam
+:# a_map_from_pairs_answers_its_keys =
+    := m = apply "maps" "from_list" [ list_term [ tuple [ atom "a"; of 1i32 ] ] ]
+    apply "maps" "get" [ atom "a"; m; of 0i32 ] |> cast |> _assert_eq 1i32
+
 := charlist (text : string) : term = apply "unicode" "characters_to_list" [ of text ]
 
 := charlist_text (c : term) : string = apply "unicode" "characters_to_binary" [ c ] |> cast
+
+///> gleam
+:# a_charlist_round_trips =
+    charlist "ebin" |> \ c => charlist_text c |> _assert_eq "ebin"
 
 :~ ^ items_from (reversed : term) (acc : list term) : list term =
     ? equal reversed (list_term [])
@@ -87,11 +107,31 @@
 
 := items_of (native : term) : list term = items_from (apply "lists" "reverse" [ native ]) []
 
+///> gleam
+:# a_native_list_becomes_items_in_order =
+    (list_term [ of 1i32; of 2i32; of 3i32 ] |> items_of |> listm::map cast : list i32)
+    |> _assert_eq [ 1i32; 2i32; 3i32 ]
+
+///> gleam
+:# an_empty_native_list_has_no_items =
+    list_term [] |> items_of |> listm::length |> _assert_eq 0i32
+
 := is_map (t : term) : bool = apply "erlang" "is_map" [ t ] |> cast
 
 := is_tuple (t : term) : bool = apply "erlang" "is_tuple" [ t ] |> cast
 
 := element_at (n : i32) (t : term) : term = apply "erlang" "element" [ of n; t ]
+
+///> gleam
+:# a_tuple_holds_its_items_in_order =
+    := t = tuple [ atom "ok"; of 7i32 ]
+    (apply "erlang" "tuple_size" [ t ] |> cast, element_at 2i32 t |> cast)
+    |> _assert_eq (2i32, 7i32)
+
+///> gleam
+:# shapes_read_native_terms =
+    := t = tuple [ atom "ok"; of 7i32 ]
+    (is_map (list_term [ of 1i32 ]), is_tuple t, (cast (element_at 2i32 t) : i32)) |> _assert_eq (!-, !+, 7i32)
 
 := count_of (native : term) : i32 = apply "erlang" "length" [ native ] |> cast
 
@@ -101,13 +141,27 @@
 
 := appended (a : term) (b : term) : term = apply "lists" "append" [ a; b ]
 
+///> gleam
+:# list_access_reads_native_lists =
+    := l = list_term [ of 1i32; of 2i32; of 3i32 ]
+    (count_of (appended l l), (cast (item_at 1i32 l) : i32), (cast (last_of l) : i32)) |> _assert_eq (6i32, 2i32, 3i32)
+
 := is_binary (t : term) : bool = apply "erlang" "is_binary" [ t ] |> cast
 
 := byte_size_of (s : string) : i32 = apply "erlang" "byte_size" [ of s ] |> cast
 
+///> gleam
+:# binaries_answer_their_byte_size =
+    (is_binary (of "é"), is_binary (of 1i32), byte_size_of "é", byte_size_of "") |> _assert_eq (!+, !-, 2i32, 0i32)
+
 := json_decoded (text : string) : term = apply "json" "decode" [ of text ]
 
 := json_encoded (value : term) : string = apply "erlang" "iolist_to_binary" [ apply "json" "encode" [ value ] ] |> cast
+
+///> gleam
+:# json_text_round_trips_through_a_term =
+    := doc = json_decoded "{\"a\":[1,true,\"é\"]}"
+    (json_encoded doc, is_map doc) |> _assert_eq ("{\"a\":[1,true,\"é\"]}", !+)
 
 := integer_text (t : term) : string = apply "erlang" "integer_to_binary" [ t ] |> cast
 
@@ -115,15 +169,33 @@
 
 := is_atom (name : string) (t : term) : bool = equal t (atom name)
 
+///> gleam
+:# a_pair_is_an_atom_keyed_two_tuple =
+    (equal (pair "k" (of 1i32)) (tuple [ atom "k"; of 1i32 ]), is_atom "k" (atom "k"), is_atom "k" (of "k")) |> _assert_eq (!+, !+, !-)
+
 := field_or (key : string) (m : term) (fallback : term) : term = apply "maps" "get" [ atom key; m; fallback ]
+
+///> gleam
+:# a_field_falls_back_when_the_key_is_missing =
+    := m = apply "maps" "from_list" [ list_term [ pair "a" (of 1i32) ] ]
+    (equal (field_or "a" m (atom "nil")) (of 1i32), is_atom "nil" (field_or "b" m (atom "nil"))) |> _assert_eq (!+, !+)
 
 := field_or_nil (key : string) (m : term) : term = field_or key m (atom "nil")
 
 := map_of (pairs : list term) : term = apply "maps" "from_list" [ list_term pairs ]
 
+///> gleam
+:# a_nil_field_and_a_map_from_pairs =
+    := m = map_of [ pair "a" (of 1i32) ]
+    (equal (field_or_nil "a" m) (of 1i32), is_atom "nil" (field_or_nil "b" m), count_of (apply "maps" "keys" [ map_of [] ])) |> _assert_eq (!+, !+, 0i32)
+
 := has_tag (tag : string) (t : term) : bool = is_tuple t && is_atom tag (element_at 1i32 t)
 
 := binary_text (t : term) : string = cast t
+
+///> gleam
+:# a_tag_is_the_first_element_of_a_tuple =
+    (has_tag "ok" (tuple [ atom "ok"; of 2i32 ]), has_tag "ok" (of 2i32), binary_text (of "x")) |> _assert_eq (!+, !-, "x")
 
 := text_at_least (a : string) (b : string) : bool = apply "erlang" ">=" [ of a; of b ] |> cast
 
@@ -133,6 +205,12 @@
 
 := rfc3339_text (seconds : i64) : string =
     charlist_text (apply "calendar" "system_time_to_rfc3339" [ of seconds; zulu () ])
+
+///> gleam
+:# time_and_text_helpers_round_trip =
+    := s = rfc3339_seconds "2026-11-03T10:00:00Z"
+    (rfc3339_text s, rfc3339_seconds "1970-01-01T00:00:00Z", integer_text (of 42i32), text_at_least "b" "a")
+    |> _assert_eq ("2026-11-03T10:00:00Z", 0i64, "42", !+)
 
 := utf8_byte_at (b : term) (i : i32) : i32 = apply "binary" "at" [ b; of i ] |> cast
 
@@ -166,6 +244,17 @@
 
 := utf8_repaired (b : term) : term = utf8_repaired_from b []
 
+///> gleam
+:# a_lone_bad_byte_becomes_one_fffd =
+    := oem = apply "erlang" "list_to_binary" [ list_term [ of 97i32; of 129i32; of 98i32 ] ]
+    (binary_text (utf8_repaired oem), binary_text (utf8_repaired (of "ação"))) |> _assert_eq ("a�b", "ação")
+
+///> gleam
+:# cut_and_truncated_sequences_follow_replace_invalid =
+    := cut = apply "binary" "part" [ of "€"; of 1i32; of 2i32 ]
+    := tail = apply "binary" "part" [ of "a€"; of 0i32; of 3i32 ]
+    (binary_text (utf8_repaired cut), binary_text (utf8_repaired tail)) |> _assert_eq ("��", "a�")
+
 := json_is_list (t : term) : bool = apply "erlang" "is_list" [ t ] |> cast
 
 := json_has_key (key : string) (m : term) : bool = apply "maps" "is_key" [ atom key; m ] |> cast
@@ -187,87 +276,6 @@
 := json_safe (t : term) : term = ?= json_walked [ t ] [] ?| [ y ] => y | _ => t
 
 ///> gleam
-:# apply_calls_an_erlang_function =
-    apply "erlang" "abs" [ of -3i32 ] |> cast |> _assert_eq 3i32
-
-///> gleam
-:# a_tuple_holds_its_items_in_order =
-    := t = tuple [ atom "ok"; of 7i32 ]
-    (apply "erlang" "tuple_size" [ t ] |> cast, element_at 2i32 t |> cast)
-    |> _assert_eq (2i32, 7i32)
-
-///> gleam
-:# a_map_from_pairs_answers_its_keys =
-    := m = apply "maps" "from_list" [ list_term [ tuple [ atom "a"; of 1i32 ] ] ]
-    apply "maps" "get" [ atom "a"; m; of 0i32 ] |> cast |> _assert_eq 1i32
-
-///> gleam
-:# a_native_list_becomes_items_in_order =
-    (list_term [ of 1i32; of 2i32; of 3i32 ] |> items_of |> listm::map cast : list i32)
-    |> _assert_eq [ 1i32; 2i32; 3i32 ]
-
-///> gleam
-:# an_empty_native_list_has_no_items =
-    list_term [] |> items_of |> listm::length |> _assert_eq 0i32
-
-///> gleam
-:# shapes_read_native_terms =
-    := t = tuple [ atom "ok"; of 7i32 ]
-    (is_map (list_term [ of 1i32 ]), is_tuple t, (cast (element_at 2i32 t) : i32)) |> _assert_eq (!-, !+, 7i32)
-
-///> gleam
-:# list_access_reads_native_lists =
-    := l = list_term [ of 1i32; of 2i32; of 3i32 ]
-    (count_of (appended l l), (cast (item_at 1i32 l) : i32), (cast (last_of l) : i32)) |> _assert_eq (6i32, 2i32, 3i32)
-
-///> gleam
-:# binaries_answer_their_byte_size =
-    (is_binary (of "é"), is_binary (of 1i32), byte_size_of "é", byte_size_of "") |> _assert_eq (!+, !-, 2i32, 0i32)
-
-///> gleam
-:# json_text_round_trips_through_a_term =
-    := doc = json_decoded "{\"a\":[1,true,\"é\"]}"
-    (json_encoded doc, is_map doc) |> _assert_eq ("{\"a\":[1,true,\"é\"]}", !+)
-
-///> gleam
-:# time_and_text_helpers_round_trip =
-    := s = rfc3339_seconds "2026-11-03T10:00:00Z"
-    (rfc3339_text s, rfc3339_seconds "1970-01-01T00:00:00Z", integer_text (of 42i32), text_at_least "b" "a")
-    |> _assert_eq ("2026-11-03T10:00:00Z", 0i64, "42", !+)
-
-///> gleam
-:# atoms_compare_by_name =
-    (equal (atom "ok") (atom "ok"), equal (atom "ok") (atom "error")) |> _assert_eq (!+, !-)
-
-///> gleam
-:# a_charlist_round_trips =
-    charlist "ebin" |> \ c => charlist_text c |> _assert_eq "ebin"
-
-///> gleam
-:# a_pair_is_an_atom_keyed_two_tuple =
-    (equal (pair "k" (of 1i32)) (tuple [ atom "k"; of 1i32 ]), is_atom "k" (atom "k"), is_atom "k" (of "k")) |> _assert_eq (!+, !+, !-)
-
-///> gleam
-:# a_field_falls_back_when_the_key_is_missing =
-    := m = apply "maps" "from_list" [ list_term [ pair "a" (of 1i32) ] ]
-    (equal (field_or "a" m (atom "nil")) (of 1i32), is_atom "nil" (field_or "b" m (atom "nil"))) |> _assert_eq (!+, !+)
-
-///> gleam
-:# a_tag_is_the_first_element_of_a_tuple =
-    (has_tag "ok" (tuple [ atom "ok"; of 2i32 ]), has_tag "ok" (of 2i32), binary_text (of "x")) |> _assert_eq (!+, !-, "x")
-
-///> gleam
-:# a_lone_bad_byte_becomes_one_fffd =
-    := oem = apply "erlang" "list_to_binary" [ list_term [ of 97i32; of 129i32; of 98i32 ] ]
-    (binary_text (utf8_repaired oem), binary_text (utf8_repaired (of "ação"))) |> _assert_eq ("a�b", "ação")
-
-///> gleam
-:# cut_and_truncated_sequences_follow_replace_invalid =
-    := cut = apply "binary" "part" [ of "€"; of 1i32; of 2i32 ]
-    := tail = apply "binary" "part" [ of "a€"; of 0i32; of 3i32 ]
-    (binary_text (utf8_repaired cut), binary_text (utf8_repaired tail)) |> _assert_eq ("��", "a�")
-
-///> gleam
 :# json_safe_repairs_text_nested_in_maps_and_lists =
     := bad = apply "erlang" "list_to_binary" [ list_term [ of 129i32 ] ]
     := m = apply "maps" "from_list" [ list_term [ pair "msg" (list_term [ bad ]); pair "n" (of 3i32) ] ]
@@ -279,7 +287,70 @@
     := s = apply "maps" "from_list" [ list_term [ pair "__struct__" (atom "Kept"); pair "x" bad ] ]
     (equal (json_safe s) s, equal (json_safe (atom "ok")) (atom "ok")) |> _assert_eq (!+, !+)
 
+:= call_host (host_fun : term) (args : list term) : term =
+    erlang_term_imports ()
+    erlang_term_call_external ()
+    := host = terms_of args
+    $'erlang_term_call(!host_fun, !host)'
+
 ///> gleam
-:# a_nil_field_and_a_map_from_pairs =
-    := m = map_of [ pair "a" (of 1i32) ]
-    (equal (field_or_nil "a" m) (of 1i32), is_atom "nil" (field_or_nil "b" m), count_of (apply "maps" "keys" [ map_of [] ])) |> _assert_eq (!+, !+, 0i32)
+:# a_host_fun_is_called_with_its_arguments =
+    := max = apply "erlang" "make_fun" [ atom "erlang"; atom "max"; of 2i32 ]
+    (cast (call_host max [ of 3i32; of 9i32 ]) : i32) |> _assert_eq 9i32
+
+:= host_thunk (host_fun : term) : () -> term = \ () => call_host host_fun []
+
+:= try_term (thunk : () -> term) : term =
+    erlang_term_imports ()
+    global "import exception"
+    global "import gleam/erlang/atom"
+    global "fn erlang_term_try(f: fn() -> a) -> b { case exception.rescue(f) { Ok(v) -> erlang_term_coerce(#(atom.create(\"ok\"), v)) Error(exception.Errored(e)) | Error(exception.Thrown(e)) | Error(exception.Exited(e)) -> erlang_term_coerce(#(atom.create(\"error\"), e)) } }"
+    $'erlang_term_try(fn() { !thunk(Nil) })'
+
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
+:# try_term_tags_a_value_ok_and_an_error_with_its_reason =
+    := good = try_term (\ () => of 3i32)
+    := bad = try_term (\ () => apply "erlang" "error" [ atom "boom" ])
+    (equal good (tuple [ atom "ok"; of 3i32 ]), equal bad (tuple [ atom "error"; atom "boom" ])) |> _assert_eq (!+, !+)
+
+:= zero_arity_fun \* t. (thunk : () -> t) : term =
+    erlang_term_imports ()
+    $'erlang_term_coerce(fn() { !thunk(Nil) })'
+
+///> gleam
+:# a_zero_arity_fun_has_arity_zero_and_runs_its_thunk =
+    := f = zero_arity_fun (\ () => 7i32)
+    (equal (apply "erlang" "fun_info" [ f; atom "arity" ]) (tuple [ atom "arity"; of 0i32 ]), (cast (call_host f []) : i32))
+    |> _assert_eq (!+, 7i32)
+
+:= external_bytes (t : term) : string = apply "erlang" "term_to_binary" [ t ] |> cast
+
+:= of_external (bytes : string) : term = apply "erlang" "binary_to_term" [ of bytes ]
+
+:= map_items (m : term) : list term = items_of (apply "maps" "to_list" [ m ])
+
+///> gleam
+:# a_map_survives_the_external_format_and_lists_its_items =
+    := back = of_external (external_bytes (map_of [ pair "a" (of 1i32); pair "b" (of "two\n") ]))
+    (cast (field_or "a" back (of 0i32)) : i32, binary_text (field_or "b" back (of "")), listm::length (map_items back))
+    |> _assert_eq (1i32, "two\n", 2i32)
+
+:= has_option (opts : term) (key : string) : bool =
+    ? is_map opts ?> apply "maps" "is_key" [ atom key; opts ] |> cast
+    |: apply "proplists" "is_defined" [ atom key; opts ] |> cast
+
+///> gleam
+:# an_option_key_is_present_even_when_its_value_is_nil =
+    := kw = list_term [ tuple [ atom "naga"; atom "nil" ]; tuple [ atom "zig"; of "z" ] ]
+    := m = map_of [ pair "naga" (atom "nil") ]
+    (has_option kw "naga", has_option kw "zig", has_option kw "lua", has_option m "naga", has_option m "zig")
+    |> _assert_eq (!+, !+, !-, !+, !-)
+
+:= sorted_texts (xs : list string) : list string = listm::map binary_text (items_of (apply "lists" "sort" [ list_term (listm::map of xs) ]))
+
+:= uppercase (s : string) : string = apply "string" "uppercase" [ of s ] |> cast
+
+///> gleam
+:# texts_sort_bytewise_and_uppercase_keeps_non_letters =
+    (sorted_texts [ "b"; "a"; "B"; "a/c" ], uppercase "ledger_v2")
+    |> _assert_eq ([ "B"; "a"; "a/c"; "b" ], "LEDGER_V2")

@@ -34,6 +34,7 @@
     | CrlfInModule path => path ++# " has CRLF line endings; publish takes LF text only"
     | DuplicateModulePath path => path ++# " is listed twice"
     | NoModules => "the package lists no modules"
+    | BumpTooSmall why => why
 
 := dry_run_error_text (e : dry_run_error) : string =
     ?= e ?|

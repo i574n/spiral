@@ -1,0 +1,4 @@
+:= main () : i32 =
+    := words : list (view::dview view::phrasing) = [ view::erase (view::Text "a"); view::erase (view::el view::SpanTag [ view::Text "b" ]) ]
+    := page : view::view view::flow = view::el view::DivTag [ view::el view::ParaTag [ view::dyn_children words ] ]
+    view::size (view::erase_node page)

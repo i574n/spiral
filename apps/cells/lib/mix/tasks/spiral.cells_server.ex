@@ -8,6 +8,6 @@ defmodule Mix.Tasks.Spiral.CellsServer do
     Mix.Task.run("loadpaths")
     Spiral.Cells.Domain.guard_start()
     Spiral.Cells.Domain.ensure!()
-    Spiral.Cells.Server.serve()
+    Spiral.Cells.Domain.cells_serve("spiral_cells")
   end
 end

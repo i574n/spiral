@@ -1,0 +1,12 @@
+:| counter_message =
+    | Add : i32
+    | Reset
+
+:| logger_message =
+    | Log : string
+
+:= bump (to : erlang_process::subject counter_message) : () = otp_actor::send to (Add 1)
+
+:= note (to : erlang_process::subject logger_message) : () = otp_actor::send to (Log "bumped")
+
+:= main () : i32 = 0

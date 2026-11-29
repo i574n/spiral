@@ -1,0 +1,132 @@
+///- --package .
+:# lisp_eval static =
+    :< testing
+
+:< sm'_operators
+:< lisp_data
+:< lisp_reader
+
+:| ^ value =
+    | VInt : i64
+    | VBool : bool
+    | VFn : list string * form * list (string * value)
+
+:| evaluated =
+    | Value : value
+    | Fault : string
+
+:~ ^ lookup (name : string) (env : list (string * value)) : evaluated =
+    ?= env ?|
+    | (n, v) :: rest => ? n = name ?> Value v |: lookup name rest
+    | [] => Fault ("unbound " ++# name)
+
+:= arith (op : string) (a : i64) (b : i64) : evaluated =
+    ? op = "+"
+    ?> Value (VInt (a + b))
+    |? op = "-"
+    ?> Value (VInt (a - b))
+    |? op = "*"
+    ?> Value (VInt (a * b))
+    |? op = "="
+    ?> Value (VBool (a = b))
+    |? op = "<"
+    ?> Value (VBool (a < b))
+    |: Fault ("not an operator " ++# op)
+
+:= primitive (name : string) : bool = name = "+" || name = "-" || name = "*" || name = "=" || name = "<"
+
+:~ ^ param_names (items : list form) : list string =
+    ?= items ?|
+    | Symbol (n, _) :: rest => n :: param_names rest
+    | _ :: rest => param_names rest
+    | [] => []
+
+:~ ^ eval (env : list (string * value)) (f : form) : evaluated =
+    ?= f ?|
+    | Int (n, _) => Value (VInt n)
+    | Symbol ("true", _) => Value (VBool true)
+    | Symbol ("false", _) => Value (VBool false)
+    | Symbol (name, _) => lookup name env
+    | List ((Symbol ("if", _) :: c :: a :: b :: []), _) => eval_if env c a b
+    | List ((Symbol ("let", _) :: Vector (bindings, _) :: body :: []), _) => eval_let env bindings body
+    | List ((Symbol ("fn", _) :: Vector (params, _) :: body :: []), _) => Value (VFn (param_names params, body, env))
+    | List ((Symbol (op, _) :: a :: b :: []), _) ?& primitive op => eval_arith env op a b
+    | List ((head :: args), _) => eval_call env head args
+    | _ => Fault ("cannot evaluate " ++# printed f)
+
+:& :~ eval_if (env : list (string * value)) (c : form) (a : form) (b : form) : evaluated =
+    ?= eval env c ?|
+    | Value (VBool chosen) => ? chosen ?> eval env a |: eval env b
+    | Value _ => Fault "if needs a boolean"
+    | Fault e => Fault e
+
+:& :~ eval_let (env : list (string * value)) (bindings : list form) (body : form) : evaluated =
+    ?= bindings ?|
+    | Symbol (name, _) :: e :: rest => eval_let_bound env name (eval env e) rest body
+    | [] => eval env body
+    | _ => Fault "let needs name value pairs"
+
+:& :~ eval_let_bound
+    (env : list (string * value)) (name : string) (bound : evaluated) (rest : list form) (body : form)
+    : evaluated
+    =
+    ?= bound ?|
+    | Value v => eval_let ((name, v) :: env) rest body
+    | Fault e => Fault e
+
+:& :~ eval_arith (env : list (string * value)) (op : string) (a : form) (b : form) : evaluated =
+    ?= eval env a, eval env b ?|
+    | Value (VInt x), Value (VInt y) => arith op x y
+    | Fault e, _ => Fault e
+    | _, Fault e => Fault e
+    | _, _ => Fault (op ++# " needs integers")
+
+:& :~ eval_call (env : list (string * value)) (head : form) (args : list form) : evaluated =
+    ?= eval env head ?|
+    | Value (VFn (params, body, captured)) => apply_to env params body captured args
+    | Value _ => Fault "not a function"
+    | Fault e => Fault e
+
+:& :~ apply_to
+    (env : list (string * value)) (params : list string) (body : form) (captured : list (string * value))
+    (args : list form)
+    : evaluated
+    =
+    ?= params, args ?|
+    | (p :: ps), (a :: rest) => apply_bound env ps body captured rest p (eval env a)
+    | [], [] => eval captured body
+    | _, _ => Fault "wrong number of arguments"
+
+:& :~ apply_bound
+    (env : list (string * value)) (params : list string) (body : form) (captured : list (string * value))
+    (args : list form) (name : string) (arg : evaluated)
+    : evaluated
+    =
+    ?= arg ?|
+    | Value v => apply_to env params body ((name, v) :: captured) args
+    | Fault e => Fault e
+
+:= shown (r : evaluated) : string =
+    ?= r ?|
+    | Value (VInt n) => sm'::show n
+    | Value (VBool b) => ? b ?> "true" |: "false"
+    | Value (VFn _) => "#fn"
+    | Fault e => "error: " ++# e
+
+:= run (text : string) : string =
+    ?= read_all text ?|
+    | Forms (f :: []) => shown (eval [] f)
+    | Forms _ => "error: expected one form"
+    | Broken e => "error: " ++# described e
+
+///> gleam
+:# let_binds_and_arithmetic_nests =
+    run "(let [x 2 y 3] (+ x (* y 4)))" |> _assert_eq "14"
+
+///> gleam
+:# closures_capture_and_apply =
+    run "(let [k 10] ((fn [n] (if (< n k) n k)) 5))" |> _assert_eq "5"
+
+///> gleam
+:# faults_are_values_not_crashes =
+    run "(+ 1 nope)" |> _assert_eq "error: unbound nope"

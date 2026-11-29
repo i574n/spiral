@@ -89,6 +89,8 @@
 
 :~ failed (row : json) : bool = row_text "status" row = "failed"
 
+:~ passed (row : json) : bool = row_text "status" row = "passed"
+
 :~ has (key : string) (row : json) : bool = truthy (json_tree::field key row)
 
 :~ keyed (keep : json -> bool) (pick : json -> json) (rows : list json) : json =
@@ -300,26 +302,25 @@
     := escaped = "{\"k\":\"a" ++ bs ++ "nb" ++ bs ++ "tc" ++ bs ++ "u0001" ++ bs ++ bs ++ "d\"}"
     sorted_render escaped |> _assert_eq escaped
 
+:~ failure_fields (rows : list json) : list (string * json) =
+    [
+        ("failed_tests", JArr (rows |> listm'::filter failed |> listm::map (got "name")))
+        ("accept_refused", keyed (has "accept_refused") (got "accept_refused") rows)
+        ("failed_targets", JObj (listm'::collect target_failures (rows |> listm'::filter (\ r => not (passed r)))))
+        ("expected_fail_targets", JObj (listm'::collect target_failures (rows |> listm'::filter passed)))
+        ("failed_messages", keyed (\ r => failed r && has "message" r) (got "message") rows)
+    ]
+
+:~ site_fields (rows : list json) : list (string * json) =
+    [
+        ("mismatches", keyed (\ r => failed r && has "actual" r) mismatch rows)
+        ("accepted_sites", keyed (has "accepted_site") (got "accepted_site") rows)
+        ("unsupported_targets", JObj (listm'::collect target_unsupported rows))
+    ]
+
 :~ summary_fields (rows_json : string) : string =
     := rows = ?= json_tree::parse rows_json ?| Some (JArr items) => items | _ => []
-    := failed_tests = JArr (rows |> listm'::filter failed |> listm::map (got "name"))
-    := refused = keyed (has "accept_refused") (got "accept_refused") rows
-    := targets = JObj (listm'::collect target_failures rows)
-    := messages = keyed (\ r => failed r && has "message" r) (got "message") rows
-    := mismatches = keyed (\ r => failed r && has "actual" r) mismatch rows
-    := sites = keyed (has "accepted_site") (got "accepted_site") rows
-    := unsupported = JObj (listm'::collect target_unsupported rows)
-    json_tree::render
-        (JObj
-            [
-                ("failed_tests", failed_tests)
-                ("accept_refused", refused)
-                ("failed_targets", targets)
-                ("failed_messages", messages)
-                ("mismatches", mismatches)
-                ("accepted_sites", sites)
-                ("unsupported_targets", unsupported)
-            ])
+    json_tree::render (JObj (listm::append (failure_fields rows) (site_fields rows)))
 
 :~ optional_target (optional : list string) (target : json) : bool =
     ?= target ?| JStr t => listm'::exists' (\ o => o = t) optional | _ => !-
@@ -395,14 +396,26 @@
 
 :~ count_of (key : string) (file : json) : i32 = ?= num_text key file ?| Some n => text::parse_i32 n | None => 0i32
 
-:~ total_object (files : list json) : json =
-    := keys = [ "discovered"; "executed"; "passed"; "failed"; "accepted"; "built"; "static"; "preludes"; "skipped"; "unsupported"; "filtered"; "not_run"; "memo_hits" ]
-    := sums = listm::map (\ k => (k, JNum (text::show_i32 (listm::fold (\ n f => n + count_of k f) 0i32 files)))) keys
-    := reason_of (f : json) : list (string * json) = ?= json_tree::field "no_agree_reasons" f ?| Some (JObj m) => m | _ => []
-    := all = listm'::collect reason_of files
+:~ count_keys () : list string =
+    [ "discovered"; "executed"; "passed"; "failed"; "accepted"; "built"; "static"; "preludes"; "skipped"; "unsupported"; "timed_out"; "filtered"; "not_run"; "memo_hits" ]
+
+:~ count_sum (files : list json) (k : string) : string * json = k, JNum (text::show_i32 (listm::fold (\ n f => n + count_of k f) 0i32 files))
+
+:~ reasons_of (f : json) : list (string * json) = ?= json_tree::field "no_agree_reasons" f ?| Some (JObj m) => m | _ => []
+
+:~ json_i32 (v : json) : i32 = ?= v ?| JNum t => text::parse_i32 t | _ => 0i32
+
+:~ reason_count (all : list (string * json)) (k : string) : string * json =
+    k, JNum (text::show_i32 (listm::fold (\ n (k2, v) => ? k2 = k ?> n + json_i32 v |: n) 0i32 all))
+
+:~ merged_reasons (files : list json) : list (string * json) =
+    := all = listm'::collect reasons_of files
     := names = listm::fold (\ acc (k, _) => ? has_text k acc ?> acc |: listm::append acc [ k ]) [] all
-    := merged = listm::map (\ k => (k, JNum (text::show_i32 (listm::fold (\ n (k2, v) => ? k2 = k ?> n + (?= v ?| JNum t => text::parse_i32 t | _ => 0i32) |: n) 0i32 all)))) names
-    JObj (listm::append sums [ ("files", JNum (text::show_i32 (listm::length files))); ("no_agree_reasons", JObj merged) ])
+    listm::map (reason_count all) names
+
+:~ total_object (files : list json) : json =
+    := totals = [ ("files", JNum (text::show_i32 (listm::length files))); ("no_agree_reasons", JObj (merged_reasons files)) ]
+    JObj (listm::append (listm::map (count_sum files) (count_keys ())) totals)
 
 :~ warning_of (warn : string) (f : json) : list string =
     ?= num_text "headroom" f ?|
@@ -438,7 +451,7 @@
 ///> gleam
 :# an_empty_file_summarises_to_empty_fields =
     (summary_fields "[]", summary_fields "")
-    |> _assert_eq ("{\"failed_tests\":[],\"accept_refused\":{},\"failed_targets\":{},\"failed_messages\":{},\"mismatches\":{},\"accepted_sites\":{},\"unsupported_targets\":{}}", "{\"failed_tests\":[],\"accept_refused\":{},\"failed_targets\":{},\"failed_messages\":{},\"mismatches\":{},\"accepted_sites\":{},\"unsupported_targets\":{}}")
+    |> _assert_eq ("{\"failed_tests\":[],\"accept_refused\":{},\"failed_targets\":{},\"expected_fail_targets\":{},\"failed_messages\":{},\"mismatches\":{},\"accepted_sites\":{},\"unsupported_targets\":{}}", "{\"failed_tests\":[],\"accept_refused\":{},\"failed_targets\":{},\"expected_fail_targets\":{},\"failed_messages\":{},\"mismatches\":{},\"accepted_sites\":{},\"unsupported_targets\":{}}")
 
 ///> gleam
 :# summary_fields_keep_failed_rows_messages_with_tabs_targets_and_sites =
@@ -447,13 +460,19 @@
     := c = "{\"name\":\"c\",\"status\":\"accepted\",\"accepted_site\":\"t.spi:4\",\"accept_refused\":null}"
     := d = "{\"name\":\"d\",\"status\":\"failed\",\"accept_refused\":\"exit-code step\",\"message\":null}"
     summary_fields ("[" ++ a ++ "," ++ b ++ "," ++ c ++ "," ++ d ++ "]")
-    |> _assert_eq "{\"failed_tests\":[\"a\",\"d\"],\"accept_refused\":{\"d\":\"exit-code step\"},\"failed_targets\":{\"a\":[\"rust\"]},\"failed_messages\":{\"a\":\"x\\u0009y\\u000az\"},\"mismatches\":{\"a\":{\"actual\":\"1\",\"expected\":\"2\"}},\"accepted_sites\":{\"c\":\"t.spi:4\"},\"unsupported_targets\":{}}"
+    |> _assert_eq "{\"failed_tests\":[\"a\",\"d\"],\"accept_refused\":{\"d\":\"exit-code step\"},\"failed_targets\":{\"a\":[\"rust\"]},\"expected_fail_targets\":{},\"failed_messages\":{\"a\":\"x\\u0009y\\u000az\"},\"mismatches\":{\"a\":{\"actual\":\"1\",\"expected\":\"2\"}},\"accepted_sites\":{\"c\":\"t.spi:4\"},\"unsupported_targets\":{}}"
+
+///> gleam
+:# an_expected_compile_failure_is_reported_apart_from_real_failures =
+    := a = "{\"name\":\"neg\",\"status\":\"passed\",\"targets\":[{\"target\":\"rust\",\"status\":\"failed\"}]}"
+    summary_fields ("[" ++ a ++ "]")
+    |> _assert_eq "{\"failed_tests\":[],\"accept_refused\":{},\"failed_targets\":{},\"expected_fail_targets\":{\"neg\":[\"rust\"]},\"failed_messages\":{},\"mismatches\":{},\"accepted_sites\":{},\"unsupported_targets\":{}}"
 
 ///> gleam
 :# an_unsupported_target_is_named_in_the_summary =
     := a = "{\"name\":\"a\",\"status\":\"unsupported\",\"targets\":[{\"target\":\"cuda\",\"status\":\"unsupported\"},{\"target\":\"rust\",\"status\":\"passed\"}]}"
     summary_fields ("[" ++ a ++ "]")
-    |> _assert_eq "{\"failed_tests\":[],\"accept_refused\":{},\"failed_targets\":{},\"failed_messages\":{},\"mismatches\":{},\"accepted_sites\":{},\"unsupported_targets\":{\"a\":[\"cuda\"]}}"
+    |> _assert_eq "{\"failed_tests\":[],\"accept_refused\":{},\"failed_targets\":{},\"expected_fail_targets\":{},\"failed_messages\":{},\"mismatches\":{},\"accepted_sites\":{},\"unsupported_targets\":{\"a\":[\"cuda\"]}}"
 
 ///> gleam
 :# a_gate_blocks_an_unsupported_target_unless_it_is_listed_optional =

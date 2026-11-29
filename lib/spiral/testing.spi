@@ -57,6 +57,11 @@
         b
         a
 
+///> zig
+:# assert_approx_eq_2 print_code =
+    1f64
+    |> __assert_approx_eq Console (Some 3) 2
+
 := _assert_approx_eq e b a =
     __assert_approx_eq Console e b a
 
@@ -67,11 +72,6 @@
 :# assert_approx_eq =
     12.345f64
     |> _assert_approx_eq (Some 0.0001f64) 12.345f64
-
-///> zig
-:# assert_approx_eq_2 print_code =
-    1f64
-    |> __assert_approx_eq Console (Some 3) 2
 
 ///> zig
 :# assert_approx_eq_3 print_code =
@@ -223,7 +223,7 @@
 := __contains_rust_items \* t u. (a : u) (b : t) : bool =
     ~>
         ?: u ?|
-        | array_base _ => $'!a.borrow().contains(&!b)' : bool
+        | array_base _ => $'!a.sa_with_slice(|s| s.contains(&!b))' : bool
         | _ => $'!a.iter().any(|x| *x == !b)' : bool
 
 := __contains_rust \* t u. (a : u) (b : t) : bool =

@@ -1,7 +1,7 @@
 defmodule Spiral.Cells.FsiSessionTest do
   use ExUnit.Case, async: false
 
-  alias Spiral.Cells.{Domain, FsiChain, FsiSession, Notebook, Runner}
+  alias Spiral.Cells.{Domain, FsiChain, FsiSession, Notebook}
 
   @moduletag timeout: 600_000
 
@@ -76,13 +76,13 @@ defmodule Spiral.Cells.FsiSessionTest do
   test "a submission past its budget kills the fsi process tree and ends the session" do
     {:ok, s} = FsiSession.start()
     os_pid = FsiSession.os_pid(s)
-    assert Runner.os_pid_alive?(os_pid)
+    assert Domain.pid_alive(Integer.to_string(os_pid))
 
     assert {:error, %{reason: :timeout}} =
              FsiSession.submit(s, "System.Threading.Thread.Sleep 60000", timeout: 2_000)
 
     refute FsiSession.alive?(s)
-    assert Spiral.Cells.TestHelpers.wait_until(fn -> not Runner.os_pid_alive?(os_pid) end)
+    assert Spiral.Cells.TestHelpers.wait_until(fn -> not Domain.pid_alive(Integer.to_string(os_pid)) end)
     assert {:error, %{reason: :closed}} = FsiSession.submit(s, "1")
   end
 

@@ -1,0 +1,5 @@
+:< account
+
+:= main () : i32 =
+    := ~amount = 8i32
+    withdraw (opening ()) amount

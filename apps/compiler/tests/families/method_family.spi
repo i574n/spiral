@@ -1,4 +1,9 @@
 ///- --package .
+:# method_family static =
+    :< testing
+
+:< sm'_operators
+
 :! method_array_i32_array = array_base i32
 
 := method_array_create (n : i32) : method_array_i32_array = method_array_i32_array !!!!ArrayCreate(`i32, n)
@@ -16,12 +21,12 @@
 
 ///> c
 ///> zig
-test method_array_returns_zero =
+:# method_array_returns_zero =
     := program () : i32 =
         := ~n = 7i32
         := held = ~~ method_array_pick n
         ? method_array_get held 0i32 =. 7i32 ?> 0i32 |: 1i32
-    ? program () <> 0i32 ?> failwith "method_array"
+    program () |> _assert_eq 0i32
 
 := method_depth_make (n : i32) : i32 -> i32 -> i32 =
     := g (y : i32) : i32 -> i32 =
@@ -32,7 +37,7 @@ test method_array_returns_zero =
 
 ///> c
 ///> zig
-test method_depth_returns_zero =
+:# method_depth_returns_zero =
     := program () : i32 =
         := ~n = 7i32
         := mid = ~~ method_depth_make n
@@ -40,45 +45,45 @@ test method_depth_returns_zero =
         := inner = c 0i32
         := ~e = inner
         ? e 0i32 =. 7i32 ?> 0i32 |: 1i32
-    ? program () <> 0i32 ?> failwith "method_depth"
+    program () |> _assert_eq 0i32
 
 := method_heap_pick (cell : heap { value : i32 }) : heap { value : i32 } = cell
 
 ///> c
 ///> zig
-test method_heap_returns_zero =
+:# method_heap_returns_zero =
     := program () : i32 =
         := ~n = 7i32
         := box = !!!!LayoutToHeap({ value = n })
         := held = ~~ method_heap_pick box
         := opened = !!!!LayoutIndex(held)
-        ? opened.value =. 7i32 ?> 0i32 |: 1i32
-    ? program () <> 0i32 ?> failwith "method_heap"
+        ? opened::value =. 7i32 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
 
 := method_i8_pick (n : i8) : i8 =
     ? n =. 0i8 ?> 1i8 |: n
 
 ///> c
 ///> zig
-test method_i8_returns_zero =
+:# method_i8_returns_zero =
     := program () : i32 =
         := ~n = 100i8
         := got = ~~ method_i8_pick n
         ? got =. 100i8 ?> 0i32 |: 1i32
-    ? program () <> 0i32 ?> failwith "method_i8"
+    program () |> _assert_eq 0i32
 
 := method_mut_pick (cell : mut { q : i32 }) : mut { q : i32 } = cell
 
 ///> c
 ///> zig
-test method_mut_returns_zero =
+:# method_mut_returns_zero =
     := program () : i32 =
         := box = !!!!LayoutToHeapMutable({ q = 1i32 })
         := held = ~~ method_mut_pick box
         held <- { q = 7i32 }
         := opened = !!!!LayoutIndex(held)
-        ? opened.q =. 7i32 ?> 0i32 |: 1i32
-    ? program () <> 0i32 ?> failwith "method_mut"
+        ? opened::q =. 7i32 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
 
 := method_mut_pair_pick (n : i32) (word : string) : mut { value : i32 * string } =
     := pair = n, word
@@ -86,7 +91,7 @@ test method_mut_returns_zero =
 
 ///> c
 ///> zig
-test method_mut_pair_returns_zero =
+:# method_mut_pair_returns_zero =
     := program () : i32 =
         := ~n = 3i32
         := ~word = "no"
@@ -96,16 +101,16 @@ test method_mut_pair_returns_zero =
         := replaced = m, next
         box <- { value = replaced }
         := opened = !!!!LayoutIndex(box)
-        := ~(left, right) = opened.value
+        := ~(left, right) = opened::value
         ? left =. 7i32 && !!!!EQ(right, "hi") ?> 0i32 |: 1i32
-    ? program () <> 0i32 ?> failwith "method_mut_pair"
+    program () |> _assert_eq 0i32
 
 := method_pair_cell_pick (cell : heap { value : i32 }) (extra : i32) : heap { value : i32 } * i32 =
     cell, extra
 
 ///> c
 ///> zig
-test method_pair_cell_returns_zero =
+:# method_pair_cell_returns_zero =
     := program () : i32 =
         := ~a = 3i32
         := ~b = 4i32
@@ -113,8 +118,8 @@ test method_pair_cell_returns_zero =
         := pair = ~~ method_pair_cell_pick cell b
         := ~(left, right) = pair
         := obj = !!!!LayoutIndex(left)
-        ? obj.value +. right =. 7i32 ?> 0i32 |: 1i32
-    ? program () <> 0i32 ?> failwith "method_pair_cell"
+        ? obj::value +. right =. 7i32 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
 
 := method_pair_f64_pick (n : i32) : f64 * f64 =
     ? n =. 0i32 ?>
@@ -124,13 +129,13 @@ test method_pair_cell_returns_zero =
 
 ///> c
 ///> zig
-test method_pair_f64_returns_zero =
+:# method_pair_f64_returns_zero =
     := program () : i32 =
         := ~n = 7i32
         := pair = ~~ method_pair_f64_pick n
         := ~(left, right) = pair
         ? !!!!EQ(left, 1.5f64) && !!!!EQ(right, 2.5f64) ?> 0i32 |: 1i32
-    ? program () <> 0i32 ?> failwith "method_pair_f64"
+    program () |> _assert_eq 0i32
 
 := method_pair_fun_make (n : i32) (m : i32) : (i32 -> i32) * (i32 -> i32) =
     := left (x : i32) : i32 =
@@ -141,7 +146,7 @@ test method_pair_f64_returns_zero =
 
 ///> c
 ///> zig
-test method_pair_fun_returns_zero =
+:# method_pair_fun_returns_zero =
     := program () : i32 =
         := ~n = 3i32
         := ~m = 4i32
@@ -150,7 +155,7 @@ test method_pair_fun_returns_zero =
         := ~p = a
         := ~q = b
         ? p 0i32 +. q 0i32 =. 7i32 ?> 0i32 |: 1i32
-    ? program () <> 0i32 ?> failwith "method_pair_fun"
+    program () |> _assert_eq 0i32
 
 := method_pair_heap_pick
     (left : heap { value : i32 }) (right : heap { value : i32 })
@@ -160,7 +165,7 @@ test method_pair_fun_returns_zero =
 
 ///> c
 ///> zig
-test method_pair_heap_returns_zero =
+:# method_pair_heap_returns_zero =
     := program () : i32 =
         := ~a = 3i32
         := ~b = 4i32
@@ -170,5 +175,203 @@ test method_pair_heap_returns_zero =
         := ~(x, y) = pair
         := ox = !!!!LayoutIndex(x)
         := oy = !!!!LayoutIndex(y)
-        ? ox.value +. oy.value =. 7i32 ?> 0i32 |: 1i32
-    ? program () <> 0i32 ?> failwith "method_pair_heap"
+        ? ox::value +. oy::value =. 7i32 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:= method_pair_mix_pick (n : i32) (word : string) : i32 * string =
+    ? n =. 0i32 ?>
+        0i32, "no"
+    |:
+        n, word
+
+///> c
+///> zig
+:# method_pair_mix_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        := ~word = "hi"
+        := pair = ~~ method_pair_mix_pick n word
+        := ~(left, right) = pair
+        ? left =. 7i32 && !!!!EQ(right, "hi") ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:| method_pair_slot_slot =
+    | MethodPairSlotNone
+    | MethodPairSlotSome : i32
+
+:= method_pair_slot_pick (n : i32) : method_pair_slot_slot * i32 =
+    ? n =. 0i32 ?>
+        MethodPairSlotNone, 0i32
+    |:
+        MethodPairSlotSome n, n
+
+///> c
+///> zig
+:# method_pair_slot_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        := pair = ~~ method_pair_slot_pick n
+        := ~(left, right) = pair
+        ?= left ?|
+        | MethodPairSlotSome value => ? value =. 7i32 && right =. 7i32 ?> 0i32 |: 1i32
+        | MethodPairSlotNone => 1i32
+    program () |> _assert_eq 0i32
+
+:= method_pair_text_pick (n : i32) : string * string =
+    ? n =. 0i32 ?>
+        "no", "no"
+    |:
+        "hi", "yo"
+
+///> c
+///> zig
+:# method_pair_text_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        := pair = ~~ method_pair_text_pick n
+        := ~(left, right) = pair
+        ? !!!!EQ(left, "hi") && !!!!EQ(right, "yo") ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:| method_pair_union_slot =
+    | MethodPairUnionNone
+    | MethodPairUnionSome : i32
+
+:= method_pair_union_pick (n : i32) : method_pair_union_slot * method_pair_union_slot =
+    ? n =. 0i32 ?>
+        MethodPairUnionNone, MethodPairUnionNone
+    |:
+        MethodPairUnionSome n, MethodPairUnionNone
+
+///> c
+///> zig
+:# method_pair_union_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        := pair = ~~ method_pair_union_pick n
+        := ~(left, right) = pair
+        ?= left ?|
+        | MethodPairUnionSome value =>
+            ?= right ?|
+            | MethodPairUnionNone => ? value =. 7i32 ?> 0i32 |: 1i32
+            | MethodPairUnionSome other => 1i32
+        | MethodPairUnionNone => 1i32
+    program () |> _assert_eq 0i32
+
+:| method_pair_union_heap_slot =
+    | MethodPairUnionHeapNone
+    | MethodPairUnionHeapSome : i32
+
+:= method_pair_union_heap_pick (n : i32) (cell : heap { value : i32 }) : method_pair_union_heap_slot * heap { value : i32 } =
+    MethodPairUnionHeapSome n, cell
+
+///> c
+///> zig
+:# method_pair_union_heap_returns_zero =
+    := program () : i32 =
+        := ~n = 3i32
+        := ~m = 4i32
+        := cell = !!!!LayoutToHeap({ value = m })
+        := pair = ~~ method_pair_union_heap_pick n cell
+        := ~(left, right) = pair
+        ?= left ?|
+        | MethodPairUnionHeapSome value =>
+            := obj = !!!!LayoutIndex(right)
+            ? value +. obj::value =. 7i32 ?> 0i32 |: 1i32
+        | MethodPairUnionHeapNone => 1i32
+    program () |> _assert_eq 0i32
+
+:= method_real_pick (n : i32) : f64 =
+    ? n =. 0i32 ?> 0.0f64 |: 1.5f64
+
+///> c
+///> zig
+:# method_real_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        := y = ~~ method_real_pick n
+        ? !!!!EQ(y, 1.5f64) ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:= method_return_make (n : i32) : i32 -> i32 =
+    := g (x : i32) : i32 =
+        ? n =. 0i32 ?> 0i32 |: x +. n
+    g
+
+///> c
+///> zig
+:# method_return_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        := inner = ~~ method_return_make n
+        := ~k = inner
+        ? k 0i32 =. 7i32 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:= method_text_pick (n : i32) : string =
+    ? n =. 0i32 ?> "no" |: "hi"
+
+///> c
+///> zig
+:# method_text_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        := word = ~~ method_text_pick n
+        ? !!!!EQ(word, "hi") ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:= method_text_pair_pick (left : string) (right : string) : string * string =
+    ? !!!!EQ(left, "") ?>
+        "no", "nay"
+    |:
+        left, right
+
+///> c
+///> zig
+:# method_text_pair_returns_zero =
+    := program () : i32 =
+        := ~a = "hi"
+        := ~b = "yo"
+        := pair = ~~ method_text_pair_pick a b
+        := ~(left, right) = pair
+        ? !!!!EQ(left, "hi") && !!!!EQ(right, "yo") ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:| method_union_slot =
+    | MethodUnionNone
+    | MethodUnionSome : i32
+
+:= method_union_pick (z : i32) : method_union_slot =
+    ? z =. 0i32 ?> MethodUnionNone |: MethodUnionSome z
+
+///> c
+///> zig
+:# method_union_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        ?= ~~ method_union_pick n ?|
+        | MethodUnionSome value => ? value =. 7i32 ?> 0i32 |: 1i32
+        | MethodUnionNone => 1i32
+    program () |> _assert_eq 0i32
+
+:| method_union_mix_pair =
+    | MethodUnionMixOne : i32
+    | MethodUnionMixBoth : i32 * string
+
+:= method_union_mix_pick (n : i32) (word : string) : method_union_mix_pair =
+    ? n =. 0i32 ?>
+        MethodUnionMixOne 0i32
+    |:
+        MethodUnionMixBoth (n, word)
+
+///> c
+///> zig
+:# method_union_mix_returns_zero =
+    := program () : i32 =
+        := ~n = 3i32
+        := ~word = "hi"
+        := held = ~~ method_union_mix_pick n word
+        ?= held ?|
+        | MethodUnionMixOne value => 1i32
+        | MethodUnionMixBoth (left, right) => ? left =. 3i32 && !!!!EQ(right, "hi") ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32

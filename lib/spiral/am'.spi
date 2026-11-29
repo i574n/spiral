@@ -219,19 +219,19 @@
     backend_switch {
         Rust = \ () =>
             := vec = ~~ vec
-            $'Rc::new(RefCell::new(!vec))' : array el
+            $'SpiralArray::sa_from_vec(!vec)' : array el
     }
 
 := from_vec_base \* el. (vec : vec el) : array_base el =
     backend_switch {
         Rust = \ () =>
             := vec = ~~ vec
-            $'Rc::new(RefCell::new(!vec))' : array_base el
+            $'SpiralArray::sa_from_vec(!vec)' : array_base el
     }
 
 := to_vec \* t. (ab : array_base t) : vec t =
     backend_switch {
-        Rust = \ () => $'(!ab).borrow().clone()' : vec t
+        Rust = \ () => $'(!ab).sa_to_vec()' : vec t
     }
 
 := to_vec' \* (t : * -> * -> *) u v. (x : t u v) : vec u =
@@ -338,12 +338,12 @@
 
 := vec_ref_to_array \* t. (vec : rust::ref (rust::mut' (vec t))) : array t =
     backend_switch {
-        Rust = \ () => $'Rc::new(RefCell::new((!vec).clone()))' : array t
+        Rust = \ () => $'SpiralArray::sa_from_vec((!vec).clone())' : array t
     }
 
 := vec_extend_from_array \* t. (items : array t) (vec : rust::ref (rust::mut' (vec t))) : () =
     backend_switch {
-        Rust = \ () => $'(!vec).extend_from_slice(&(!items).borrow())' : ()
+        Rust = \ () => $'(!items).sa_with_slice(|s| (!vec).extend_from_slice(s))' : ()
     }
 
 := vec_drain_front \* t. (count : convert::unativeint) (vec : rust::ref (rust::mut' (vec t))) : vec t =
@@ -485,17 +485,6 @@
     ;[ 1.0f64; 2.0f64; 4.5f64 ] |> average |> _assert_eq 2.5f64
 
 := distinct \* el. (a : array el) : array el =
-    := rust () =
-        := a = $'!a ' : array el
-        := r = $'Rc::new(RefCell::new(Vec::with_capacity(!a.borrow().len())))' : array el
-        loop::for' { from = 0; nearTo = length a } \ i =>
-            := x = index i a
-            := n = length r
-            := s = mut { j = 0 }
-            loop::while' (\ () => s::j < n && index s::j r <> x) \ () =>
-                s <- { j = s::j + 1 }
-            ? s::j = n ?> $'!r.borrow_mut().push(!x)' : ()
-        $'!r ' : array el
     := scan () =
         := r = arraym::map id a
         := w = mut { k = 0 }
@@ -511,7 +500,6 @@
         (arraym::init w::k (\ k => index k r) : array el)
     run_target \|
         | Fsharp => \ () => $'!a |> Array.distinct' : array el
-        | Rust => rust
         | _ => scan
 
 := growable \* el. () : array el =
@@ -521,12 +509,12 @@
 
 := push_back \* el. (item : el) (items : array el) : () =
     run_target \|
-        | Rust => \ () => $'(!items).borrow_mut().push(!item)' : ()
+        | Rust => \ () => $'SpiralGrowArray::sa_push(&(!items), !item)' : ()
         | _ => \ () => failwith "push_back: no arm for this backend"
 
 := skip \* el. (n : int) (a : array el) : array el =
     run_target \|
-        | Rust => fun () => $'Rc::new(RefCell::new((!a).borrow().iter().skip((!n) as \
+        | Rust => fun () => $'SpiralArray::sa_from_vec((!a).sa_with_slice(|s| s.iter().skip((!n) as \
             usize).cloned().collect::<Vec<_>>()))' : array el
         | Zig => \ () => $'(spiral_gpa.dupe(`el, (!a)[@@intCast(!n)..]) catch @@panic("out of memory"))' : array el
         | Fsharp => \ () => $'!a |> Array.skip !n '
@@ -542,7 +530,8 @@
     run_target \|
         | Fsharp => \ () => $'!a |> Array.skipWhile !fn ' : array el
         | Rust => \ () =>
-            $'Rc::new(RefCell::new((!a).borrow().iter().skip_while(|x| (!fn)((*x).clone())).cloned().collect::<Vec<_>>()))' : array el
+            $'SpiralArray::sa_from_vec((!a).sa_with_slice(|s| s.iter().skip_while(|x| (!fn)((*x).clone())) \
+                .cloned().collect::<Vec<_>>()))' : array el
         | _ => scan
 
 := to_list_base' \* t. (items : array_base t) : listm'::list' t =
@@ -557,7 +546,7 @@
             $'!r ' : listm'::list' t
         Fsharp = \ () => $'!items |> Array.toList' : listm'::list' t
         Python = \ () => $'list(!items)' : listm'::list' t
-        Rust = \ () => $'Rc::new((!items).borrow().clone())' : listm'::list' t
+        Rust = \ () => $'Rc::new((!items).sa_to_vec())' : listm'::list' t
         TypeScript = \ () => $'[...!items]' : listm'::list' t
         Zig = \ () => $'!items ' : listm'::list' t
     }
@@ -664,9 +653,10 @@
         Rust = \ () =>
             := a = $'!a ' : array el
             := key_fn = ~~ (rust::one_param_fn fn)
-            := r = $'Rc::new(RefCell::new(!a.borrow().clone()))' : array el
+            := r = $'SpiralArray::sa_from_vec(!a.sa_to_vec())' : array el
             := keys =
-                $'Rc::new(RefCell::new(!a.borrow().iter().map(|x| !key_fn(x.clone())).collect::<Vec<_>>()))' : array key
+                $'SpiralArray::sa_from_vec(!a.sa_with_slice(|s| s.iter().map(|x| !key_fn(x.clone())) \
+                    .collect::<Vec<_>>()))' : array key
             loop::for' { from = 1; nearTo = length a } \ i =>
                 := x = index i r
                 := k = index i keys
@@ -680,6 +670,16 @@
                 set keys s::j k
             $'!r ' : array el
     }
+
+///> pascal
+///> lua
+///> rust
+///> zig
+///> c
+///> gleam
+:# sort_by_orders_by_the_key_on_every_backend =
+    := s = sort_by (\ (x : i32) => 0i32 - x) ;[ 3i32; 1i32; 2i32; 1i32 ]
+    (length s, index 0 s, index 1 s, index 2 s, index 3 s) |> _assert_eq (4, 3i32, 2i32, 1i32, 1i32)
 
 := sort \* el. (a : array el) : array el =
     run_target \|
@@ -758,16 +758,6 @@
     := code (i : i32) : i32 = ?= try_item i a ?| | Some x => x | None => -1i32
     (code (-1i32), code 0i32, code 1i32, code 2i32) |> _assert_eq (-1i32, 10i32, 20i32, -1i32)
 
-///> pascal
-///> lua
-///> rust
-///> zig
-///> c
-///> gleam
-:# sort_by_orders_by_the_key_on_every_backend =
-    := s = sort_by (\ (x : i32) => 0i32 - x) ;[ 3i32; 1i32; 2i32; 1i32 ]
-    (length s, index 0 s, index 1 s, index 2 s, index 3 s) |> _assert_eq (4, 3i32, 2i32, 1i32, 1i32)
-
 ///> rust
 ///> zig
 :# try_item_is_none_out_of_bounds =
@@ -786,7 +776,7 @@
 := freeze \* el. (a : array el) : frozen el =
     := reads =
         backend_switch {
-            Rust = \ () => $'std::rc::Rc::<[`el]>::from((!a).borrow().as_slice())' : frozen_reads el
+            Rust = \ () => $'(!a).sa_with_slice(|s| std::rc::Rc::<[`el]>::from(s))' : frozen_reads el
             C = \ () => $'0' : frozen_reads el
         }
     { items = a; reads } |> frozen

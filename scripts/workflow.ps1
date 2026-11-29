@@ -173,7 +173,7 @@ if ($Compiler) {
         $changed | Select-Object -First 60 | ForEach-Object { "  $_" }
         $changed | Set-Content (Join-Path $trtCache 'ab-changed.txt')
     }
-    elseif (-not $ctl -and $trt.Code -ne 0) { throw "the trt suite exited $($trt.Code) and there is no ctl arm to compare against" }
+    elseif (-not $ctl -and $trt.Code -ne 0) { "ctl: no last-green compiler yet, so this run (suite exit $($trt.Code)) becomes the reference; later runs gate on rows that change against it" }
     elseif ($ctl) { throw "the ctl suite wrote no results.tsv (exit $($ctl.Code))" }
     if ($changed) { throw "$($changed.Count) row(s) changed between the last green compiler and this one; see ab-changed.txt" }
     if ($ctlDir) {

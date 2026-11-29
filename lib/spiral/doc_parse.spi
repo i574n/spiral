@@ -18,6 +18,7 @@
     | BulletLine : string
     | NumberLine : i64 * string
     | PlainLine : string
+    | QuoteLine : string
 
 :| pending =
     | Idle
@@ -26,6 +27,7 @@
     | InNumbered : i64 * list (list inline) * string
     | InCode : string * list string
     | InTable : list align * list (list inline) * list (list (list inline))
+    | InQuote : list string
 
 :~ ^ prefix_from (s : string) (prefix : string) (i : i32) : bool =
     ? i >= sm::length prefix ?> !+ |? sm::index s i = sm::index prefix i ?> prefix_from s prefix (i + 1i32) |: !-
@@ -85,6 +87,8 @@
     ?> Fence (trim (run_of s 3i32 (sm::length s)))
     |? s = "---"
     ?> RuleLine
+    |? starts_with s "> "
+    ?> QuoteLine (run_of s 2i32 (sm::length s))
     |: shaped s ld
 
 :~ delimiter_aligns (next : list string) : option (list align) =
@@ -124,6 +128,7 @@
     | InParagraph x => Paragraph (parse_inline x) :: b
     | InBullets u => bullets_of u :: b
     | InNumbered n => numbers_of n :: b
+    | InQuote ls => Quote (listm::rev (listm::map parse_inline ls)) :: b
     | _ => close_block p b
 
 :~ joined_trim (item : string) (s : string) : string = item ++# " " ++# trim s
@@ -160,6 +165,11 @@
     | InNumbered (k, d, l) => InNumbered (k, parse_inline l :: d, item), blocks
     | _ => InNumbered (n, [], item), close state blocks
 
+:~ quote_step (state : pending) (x : string) (blocks : list block) : pending * list block =
+    ?= state ?|
+    | InQuote ls => InQuote (x :: ls), blocks
+    | _ => InQuote [ x ], close state blocks
+
 :~ heading_block (l : level) (title : string) : block = Heading (l, parse_inline title)
 
 :~ resume (r : list string) (next : pending * list block) =
@@ -175,6 +185,7 @@
     ?= l ?|
     | BulletLine x => resume r (bulleted p x b)
     | NumberLine (n, x) => resume r (numbered p n x b)
+    | QuoteLine x => resume r (quote_step p x b)
     | _ => resume r (continued p s b)
 
 :~ ended (l : line) (r : list string) (c : list block) =
@@ -322,3 +333,8 @@
     := ~doc = "a\nb\n# H\nc\n---\nd\n\ne\n```\nx\n```"
     parse_markdown doc
     |> _assert_eq [ Paragraph [ Text "a b" ]; Heading (H1, [ Text "H" ]); Paragraph [ Text "c" ]; Rule; Paragraph [ Text "d" ]; Paragraph [ Text "e" ]; CodeBlock ("", [ "x" ]) ]
+
+///> rust
+///> gleam
+:# quoted_lines_parse_into_one_quote_block =
+    parse_markdown "> a *b*\n> c\n\nd" |> _assert_eq [ Quote [ [ Text "a "; Emph [ Text "b" ] ]; [ Text "c" ] ]; Paragraph [ Text "d" ] ]

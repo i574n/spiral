@@ -2,7 +2,7 @@
 
 ```elixir
 Mix.install([
-  {:spiral_cells, path: Path.join(__DIR__, "..")}
+  {:spiral_cells_livebook, path: Path.join(__DIR__, "../addons/livebook")}
 ])
 ```
 

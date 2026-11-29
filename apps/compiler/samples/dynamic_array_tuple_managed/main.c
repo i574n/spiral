@@ -51,7 +51,7 @@ static inline Tuple0 TupleCreate0(Array0 * v0, Array0 * v1){
     return x;
 }
 static Tuple0 method2(Array0 * v0){
-    (v0)->refc++;
+    if ((v0) != NULL) { (v0)->refc++; }
     return TupleCreate0(v0, v0);
 }
 static int32_t method5(Array0 * v0, Array0 * v1){
@@ -65,7 +65,7 @@ static int32_t method5(Array0 * v0, Array0 * v1){
 }
 static int32_t method4(Array0 * v0, Array0 * v1){
     int32_t v2 = DynamicArrayCapacity0(v1);
-    (v0)->refc++;
+    if ((v0) != NULL) { (v0)->refc++; }
     int32_t v3 = method5(v0, v1);
     ArrayDecref0(v0); ArrayDecref0(v1);
     int32_t v4 = v2 + v3;
@@ -79,26 +79,31 @@ static int32_t method6(Array0 * v0){
     ArrayDecref0(v0);
     return v1;
 }
-int32_t main(){
-    int32_t v0 = 1l;
-    Array0 * v1 = ArrayCreate0(v0, true);
-    AssignArray0(&(v1->ptr[0l]), 7l);
-    (v1)->refc++;
-    method0(v1);
-    (v1)->refc++;
-    int32_t v2 = method1(v1);
-    (v1)->refc++;
-    Array0 * v3; Array0 * v4;
-    Tuple0 tmp0 = method2(v1);
-    v3 = tmp0.v0; v4 = tmp0.v1;
-    (v3)->refc++; (v4)->refc++;
-    int32_t v5 = method3(v3, v4);
-    (v1)->refc++;
-    ArrayDecref0(v3); ArrayDecref0(v4);
-    int32_t v6 = method6(v1);
-    ArrayDecref0(v1);
-    int32_t v7 = v5 + v2;
-    int32_t v8 = v7 + v6;
-    int32_t v9 = v8 - 29l;
+static int32_t spiral_int_main(void){
+    int32_t n_v0 = 1l;
+    Array0 * xs_v1 = ArrayCreate0(n_v0, true);
+    AssignArray0(&(xs_v1->ptr[0l]), 7l);
+    if ((xs_v1) != NULL) { (xs_v1)->refc++; }
+    method0(xs_v1);
+    if ((xs_v1) != NULL) { (xs_v1)->refc++; }
+    int32_t refs_before_v2 = method1(xs_v1);
+    if ((xs_v1) != NULL) { (xs_v1)->refc++; }
+    Array0 * pair_v3; Array0 * pair_v4;
+    Tuple0 tmp0 = method2(xs_v1);
+    pair_v3 = tmp0.v0; pair_v4 = tmp0.v1;
+    if ((pair_v3) != NULL) { (pair_v3)->refc++; } if ((pair_v4) != NULL) { (pair_v4)->refc++; }
+    int32_t observed_v5 = method3(pair_v3, pair_v4);
+    if ((xs_v1) != NULL) { (xs_v1)->refc++; }
+    ArrayDecref0(pair_v3); ArrayDecref0(pair_v4);
+    int32_t refs_after_v6 = method6(xs_v1);
+    ArrayDecref0(xs_v1);
+    int32_t v7 = observed_v5 + refs_before_v2;
+    int32_t v8 = v7 + refs_after_v6;
+    int32_t v9 = v8 - 28l;
     return v9;
+}
+int32_t main(){
+    int32_t spiral_result = spiral_int_main();
+    if (fflush(stdout) != 0 || ferror(stdout)) { return 1; }
+    return spiral_result;
 }

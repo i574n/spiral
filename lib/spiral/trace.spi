@@ -89,6 +89,15 @@
         repl_start = repl_start |> optionm'::box
     } : trace_state
 
+:~ rust_trace_hold_global () : () =
+    global """
+        fn spiral_trace_hold<T: Clone>(fresh: &std::rc::Rc<dyn Fn() -> T>) -> T {
+            use std::sync::OnceLock;
+            static SLOT: OnceLock<usize> = OnceLock::new();
+            let raw = *SLOT.get_or_init(|| Box::into_raw(Box::new((*fresh)())) as usize);
+            unsafe { (*(raw as *const T)).clone() }
+        }
+        """
 := init_trace_state trace_level : () =
     := trace_level = trace_level |> optionm'::default_value Verbose
     backend_switch {
@@ -134,14 +143,7 @@
                     $'spiral_trace_state = !trace_state ' : ()
             |> exec_unit
         Rust = \ () =>
-            global """
-                fn spiral_trace_hold<T: Clone>(fresh: &std::rc::Rc<dyn Fn() -> T>) -> T {
-                    use std::sync::OnceLock;
-                    static SLOT: OnceLock<usize> = OnceLock::new();
-                    let raw = *SLOT.get_or_init(|| Box::into_raw(Box::new((*fresh)())) as usize);
-                    unsafe { (*(raw as *const T)).clone() }
-                }
-                """
+            rust_trace_hold_global ()
             := fresh = \ () => new_trace_state trace_level
             :< rust_operators
             !\\(fresh, $'"{ let _ = spiral_trace_hold(&$0); }"') : ()
@@ -163,14 +165,7 @@
         TypeScript = \ () =>
             $'spiral_trace_state' : trace_state
         Rust = \ () =>
-            global """
-                fn spiral_trace_hold<T: Clone>(fresh: &std::rc::Rc<dyn Fn() -> T>) -> T {
-                    use std::sync::OnceLock;
-                    static SLOT: OnceLock<usize> = OnceLock::new();
-                    let raw = *SLOT.get_or_init(|| Box::into_raw(Box::new((*fresh)())) as usize);
-                    unsafe { (*(raw as *const T)).clone() }
-                }
-                """
+            rust_trace_hold_global ()
             := level' = trace_level |> optionm'::default_value Verbose
             := fresh = \ () => new_trace_state level'
             :< rust_operators

@@ -12,6 +12,9 @@
 
 :~ one (s : string) (i : i32) : string = text::slice_len s i 1i32
 
+:~ ^ scan_with (step : string -> i32 -> option (i32 * string)) (s : string) (i : i32) (acc : string) : string =
+    ? i >= text::length s ?> acc |: ?= step s i ?| Some (next, piece) => scan_with step s next (acc ++ piece) | None => scan_with step s (i + 1i32) (acc ++ one s i)
+
 :~ boundary (s : string) (i : i32) : bool = i <= 0i32 || not (word (at s (i - 1i32)))
 
 :~ after_open (s : string) (i : i32) : bool =
@@ -31,16 +34,17 @@
         := hit = after_open s i && at s i = 'v' && d > i + 1i32 && d < text::length s && at s d = '='
         ? hit ?> vnames s (d + 1i32) acc |: vnames s (i + 1i32) (acc ++ one s i)
 
-:~ ^ quotes (s : string) (i : i32) (acc : string) : string =
-    ? i >= text::length s
-    ?> acc
-    |:
-        := close = ? after_open s i && at s i = '\'' ?> find_char s (i + 1i32) '\'' |: -1i32
-        ? close > i ?> quotes s (close + 1i32) (acc ++ text::slice_len s (i + 1i32) (close - i - 1i32)) |: quotes s (i + 1i32) (acc ++ one s i)
+:~ quote_step (s : string) (i : i32) : option (i32 * string) =
+    := close = ? after_open s i && at s i = '\'' ?> find_char s (i + 1i32) '\'' |: -1i32
+    ? close > i ?> Some (close + 1i32, text::slice_len s (i + 1i32) (close - i - 1i32)) |: None
+
+:~ quotes (s : string) (i : i32) (acc : string) : string = scan_with quote_step s i acc
+
+:~ union_tagged (s : string) (i : i32) : bool = i + 1i32 < text::length s && at s i = 'U' && text::has_char "SsHh" 0i32 (at s (i + 1i32))
 
 :~ union_name_end (s : string) (i : i32) : i32 =
     := n = text::length s
-    := tagged = i + 1i32 < n && at s i = 'U' && text::has_char "SsHh" 0i32 (at s (i + 1i32))
+    := tagged = union_tagged s i
     := d = ? tagged ?> digits_to s (i + 2i32) |: i
     := u = ? d < n && at s d = '_' ?> d + 1i32 |: d
     ? tagged && boundary s i && d > i + 2i32 && u < n && upper (at s u) ?> words_to s u |: -1i32
@@ -58,66 +62,61 @@
 :~ ^ token_to (s : string) (i : i32) : i32 =
     ? i < text::length s && not (text::is_space (at s i)) && not (text::has_char "(),{}" 0i32 (at s i)) ?> token_to s (i + 1i32) |: i
 
+:~ union_name (s : string) (i : i32) (e : i32) : string = ? e > i ?> text::slice_len s (union_name_start s i) (e - union_name_start s i) |: ""
+
+:~ pair_step (s : string) (i : i32) (e : i32) (c1 : char) (c2 : char) (out : string) : i32 * string =
+    ? e > i && e + 1i32 < text::length s && at s e = c1 && at s (e + 1i32) = c2 ?> (e + 2i32, out) |: (i + 1i32, one s i)
+
+:~ token_step (s : string) (i : i32) (e : i32) (name : string) : i32 * string =
+    := t = token_to s (e + 1i32)
+    ? e > i && e < text::length s && at s e = ' ' && t > e + 1i32 ?> (t, name ++ "(" ++ text::slice_len s (e + 1i32) (t - e - 1i32) ++ ")") |: (i + 1i32, one s i)
+
+:~ union_step (s : string) (mode : union_mode) (i : i32) (e : i32) (name : string) : i32 * string =
+    ?= mode ?|
+    | EmptyArgs => pair_step s i e '(' ')' name
+    | SpaceParen => pair_step s i e ' ' '(' (name ++ "(")
+    | SpaceToken => token_step s i e name
+    | Bare => ? e > i ?> (e, name) |: (i + 1i32, one s i)
+
 :~ ^ union_pass (s : string) (mode : union_mode) (i : i32) (acc : string) : string =
     ? i >= text::length s
     ?> acc
     |:
         := e = union_name_end s i
-        := name = ? e > i ?> text::slice_len s (union_name_start s i) (e - union_name_start s i) |: ""
-        := n = text::length s
-        ?= mode ?|
-        | EmptyArgs =>
-            ? e > i && e + 1i32 < n && at s e = '(' && at s (e + 1i32) = ')' ?> union_pass s mode (e + 2i32) (acc ++ name) |: union_pass s mode (i + 1i32) (acc ++ one s i)
-        | SpaceParen =>
-            ? e > i && e + 1i32 < n && at s e = ' ' && at s (e + 1i32) = '(' ?> union_pass s mode (e + 2i32) (acc ++ name ++ "(") |: union_pass s mode (i + 1i32) (acc ++ one s i)
-        | SpaceToken =>
-            := t = token_to s (e + 1i32)
-            ? e > i && e < n && at s e = ' ' && t > e + 1i32
-            ?> union_pass s mode t (acc ++ name ++ "(" ++ text::slice_len s (e + 1i32) (t - e - 1i32) ++ ")")
-            |: union_pass s mode (i + 1i32) (acc ++ one s i)
-        | Bare => ? e > i ?> union_pass s mode e (acc ++ name) |: union_pass s mode (i + 1i32) (acc ++ one s i)
+        := next, piece = union_step s mode i e (union_name s i e)
+        union_pass s mode next (acc ++ piece)
 
-:~ ^ empty_ctor (s : string) (i : i32) (acc : string) : string =
-    ? i >= text::length s
-    ?> acc
-    |:
-        := e = words_to s i
-        := hit = boundary s i && upper (at s i) && e + 1i32 < text::length s && at s e = '(' && at s (e + 1i32) = ')'
-        ? hit ?> empty_ctor s (e + 2i32) (acc ++ text::slice_len s i (e - i)) |: empty_ctor s (i + 1i32) (acc ++ one s i)
+:~ ctor_step (s : string) (i : i32) : option (i32 * string) =
+    := e = words_to s i
+    ? boundary s i && upper (at s i) && e + 1i32 < text::length s && at s e = '(' && at s (e + 1i32) = ')' ?> Some (e + 2i32, text::slice_len s i (e - i)) |: None
+
+:~ empty_ctor (s : string) (i : i32) (acc : string) : string = scan_with ctor_step s i acc
 
 :~ canonical_unions (line : string) : string =
     := a = quotes (vnames line 0i32 "") 0i32 ""
     := b = union_pass (union_pass (union_pass (union_pass a EmptyArgs 0i32 "") SpaceParen 0i32 "") SpaceToken 0i32 "") Bare 0i32 ""
     empty_ctor b 0i32 ""
 
-:~ ^ struct_open (s : string) (i : i32) (acc : string) : string =
-    ? i >= text::length s
-    ?> acc
-    |? boundary s i && text::starts_at s i "struct ("
-    ?> struct_open s (i + 8i32) (acc ++ "(")
-    |? text::starts_at s i "#("
-    ?> struct_open s (i + 2i32) (acc ++ "(")
-    |: struct_open s (i + 1i32) (acc ++ one s i)
+:~ struct_step (s : string) (i : i32) : option (i32 * string) =
+    ? boundary s i && text::starts_at s i "struct (" ?> Some (i + 8i32, "(") |? text::starts_at s i "#(" ?> Some (i + 2i32, "(") |: None
+
+:~ struct_open (s : string) (i : i32) (acc : string) : string = scan_with struct_step s i acc
 
 :~ ^ blank_to (s : string) (i : i32) : i32 = ? i < text::length s && text::is_space (at s i) ?> blank_to s (i + 1i32) |: i
 
-:~ ^ empty_array (s : string) (i : i32) (acc : string) : string =
-    ? i >= text::length s
-    ?> acc
-    |:
-        := b = blank_to s (i + 2i32)
-        ? text::starts_at s i "[|" && text::starts_at s b "|]" ?> empty_array s (b + 2i32) (acc ++ "[]") |: empty_array s (i + 1i32) (acc ++ one s i)
+:~ empty_array_step (s : string) (i : i32) : option (i32 * string) =
+    := b = blank_to s (i + 2i32)
+    ? text::starts_at s i "[|" && text::starts_at s b "|]" ?> Some (b + 2i32, "[]") |: None
+
+:~ empty_array (s : string) (i : i32) (acc : string) : string = scan_with empty_array_step s i acc
 
 :~ joined (parts : list string) : string = sm'::concat_list ", " (listm::map (\ (p : string) => text::utrim p) parts)
 
-:~ ^ bar_array (s : string) (i : i32) (acc : string) : string =
-    ? i >= text::length s
-    ?> acc
-    |:
-        := close = ? text::starts_at s i "[|" ?> text::find_from s "|]" (i + 2i32) |: -1i32
-        ? close >= 0i32
-        ?> bar_array s (close + 2i32) (acc ++ "[" ++ joined (sm'::split_list ";" (text::slice_len s (i + 2i32) (close - i - 2i32))) ++ "]")
-        |: bar_array s (i + 1i32) (acc ++ one s i)
+:~ bar_step (s : string) (i : i32) : option (i32 * string) =
+    := close = ? text::starts_at s i "[|" ?> text::find_from s "|]" (i + 2i32) |: -1i32
+    ? close >= 0i32 ?> Some (close + 2i32, "[" ++ joined (sm'::split_list ";" (text::slice_len s (i + 2i32) (close - i - 2i32))) ++ "]") |: None
+
+:~ bar_array (s : string) (i : i32) (acc : string) : string = scan_with bar_step s i acc
 
 :~ ^ plain_to (s : string) (i : i32) : i32 = ? i < text::length s && not (text::has_char "[],();|" 0i32 (at s i)) ?> plain_to s (i + 1i32) |: i
 
@@ -128,28 +127,24 @@
     ?> spaced_words s (i + 1i32) "" (? cur = "" ?> acc |: cur :: acc)
     |: spaced_words s (i + 1i32) (cur ++ one s i) acc
 
-:~ ^ space_array (s : string) (i : i32) (acc : string) : string =
-    ? i >= text::length s
-    ?> acc
-    |:
-        := e = plain_to s (i + 1i32)
-        ? at s i = '[' && e < text::length s && at s e = ']'
-        ?> space_array s (e + 1i32) (acc ++ "[" ++ sm'::concat_list ", " (spaced_words (text::slice_len s (i + 1i32) (e - i - 1i32)) 0i32 "" []) ++ "]")
-        |: space_array s (i + 1i32) (acc ++ one s i)
+:~ space_items (s : string) (i : i32) (e : i32) : string = "[" ++ sm'::concat_list ", " (spaced_words (text::slice_len s (i + 1i32) (e - i - 1i32)) 0i32 "" []) ++ "]"
+
+:~ space_step (s : string) (i : i32) : option (i32 * string) =
+    := e = plain_to s (i + 1i32)
+    ? at s i = '[' && e < text::length s && at s e = ']' ?> Some (e + 1i32, space_items s i e) |: None
+
+:~ space_array (s : string) (i : i32) (acc : string) : string = scan_with space_step s i acc
 
 :~ canonical_collections (line : string) : string = space_array (bar_array (empty_array (struct_open line 0i32 "") 0i32 "") 0i32 "") 0i32 ""
 
 :~ ^ ansi_end (s : string) (i : i32) : i32 =
     ? i < text::length s && (text::digit_val (at s i) >= 0i32 || at s i = ';') ?> ansi_end s (i + 1i32) |: i
 
-:~ ^ without_ansi (s : string) (i : i32) (acc : string) : string =
-    ? i >= text::length s
-    ?> acc
-    |:
-        := e = ansi_end s (i + 2i32)
-        ? text::byte_at s i = 27i32 && i + 1i32 < text::length s && at s (i + 1i32) = '[' && e < text::length s && at s e = 'm'
-        ?> without_ansi s (e + 1i32) acc
-        |: without_ansi s (i + 1i32) (acc ++ one s i)
+:~ ansi_step (s : string) (i : i32) : option (i32 * string) =
+    := e = ansi_end s (i + 2i32)
+    ? text::byte_at s i = 27i32 && i + 1i32 < text::length s && at s (i + 1i32) = '[' && e < text::length s && at s e = 'm' ?> Some (e + 1i32, "") |: None
+
+:~ without_ansi (s : string) (i : i32) (acc : string) : string = scan_with ansi_step s i acc
 
 :~ unwrapped (line : string) : string =
     := n = text::length line
@@ -159,17 +154,23 @@
 
 :~ two_digits_at (s : string) (i : i32) : bool = i + 1i32 < text::length s && text::digit_val (at s i) >= 0i32 && text::digit_val (at s (i + 1i32)) >= 0i32
 
+:~ hms_at (s : string) : bool = two_digits_at s 0i32 && text::starts_at s 2i32 ":" && two_digits_at s 3i32 && text::starts_at s 5i32 ":" && two_digits_at s 6i32
+
 :~ clock_line (s : string) : bool =
     := d = digits_to s 9i32
-    two_digits_at s 0i32 && text::starts_at s 2i32 ":" && two_digits_at s 3i32 && text::starts_at s 5i32 ":" && two_digits_at s 6i32
-    && text::starts_at s 8i32 " " && d > 9i32 && d < text::length s && text::is_letter (at s d) && text::starts_at s (d + 1i32) " "
+    hms_at s && text::starts_at s 8i32 " " && d > 9i32 && d < text::length s && text::is_letter (at s d) && text::starts_at s (d + 1i32) " "
+
+:~ fs_paren (s : string) (k : i32) : i32 =
+    ? k >= 0i32 && text::starts_at s (k + 3i32) "x(" ?> k + 5i32 |? k >= 0i32 && text::starts_at s (k + 3i32) "(" ?> k + 4i32 |: -1i32
+
+:~ fs_code_end (s : string) (p : i32) : i32 * i32 =
+    := a = ? p >= 0i32 ?> digits_to s p |: -1i32
+    := b = ? a > p && text::starts_at s a "," ?> digits_to s (a + 1i32) |: -1i32
+    (b, ? b > a + 1i32 && text::starts_at s b "): warning FS" ?> digits_to s (b + 13i32) |: -1i32)
 
 :~ ^ fs_warning_from (s : string) (at_i : i32) : bool =
     := k = text::find_from s ".fs" at_i
-    := p = ? k >= 0i32 && text::starts_at s (k + 3i32) "x(" ?> k + 5i32 |? k >= 0i32 && text::starts_at s (k + 3i32) "(" ?> k + 4i32 |: -1i32
-    := a = ? p >= 0i32 ?> digits_to s p |: -1i32
-    := b = ? a > p && text::starts_at s a "," ?> digits_to s (a + 1i32) |: -1i32
-    := c = ? b > a + 1i32 && text::starts_at s b "): warning FS" ?> digits_to s (b + 13i32) |: -1i32
+    := b, c = fs_code_end s (fs_paren s k)
     ? k < 0i32 ?> !- |? c > b + 13i32 && text::starts_at s c ":" ?> !+ |: fs_warning_from s (k + 1i32)
 
 :~ trace_line (s : string) : bool = clock_line s || text::starts_with s "at " || fs_warning_from s 0i32
@@ -187,10 +188,11 @@
     | "0" :: [] => []
     | x :: rest => x :: without_last_zero rest
 
+:~ tidy_line (line : string) : string = canonical_collections (canonical_unions (text::replace (text::replace line "\\\"" "") "\"" ""))
+
 :~ shown_lines (stdout : string) : string =
     := lines = without_last_zero (kept_lines (sm'::split_list "\n" (text::replace stdout "\r\n" "\n")) [])
-    := tidy = \ (line : string) => canonical_collections (canonical_unions (text::replace (text::replace line "\\\"" "") "\"" ""))
-    sm'::concat_list "\n" (listm::map tidy lines)
+    sm'::concat_list "\n" (listm::map tidy_line lines)
 
 :~ ^ last_at (s : string) (pat : string) (at : i32) (best : i32) : i32 =
     := k = text::find_from s pat at
@@ -205,27 +207,29 @@
 
 :~ folded (b : i32) : i32 = ? b >= 65i32 && b <= 90i32 ?> b + 32i32 |: b
 
+:~ byte_matches (sb : i32) (pb : i32) : bool = ? pb = 47i32 ?> sb = 47i32 || sb = 92i32 |: folded sb = folded pb
+
 :~ ^ prefix_end (s : string) (p : string) (i : i32) (j : i32) : i32 =
     ? j >= text::length p
     ?> i
     |? i >= text::length s
     ?> -1i32
-    |:
-        := sb = text::byte_at s i
-        := pb = text::byte_at p j
-        := ok = ? pb = 47i32 ?> sb = 47i32 || sb = 92i32 |: folded sb = folded pb
-        ? ok ?> prefix_end s p (i + 1i32) (j + 1i32) |: -1i32
+    |? byte_matches (text::byte_at s i) (text::byte_at p j)
+    ?> prefix_end s p (i + 1i32) (j + 1i32)
+    |: -1i32
 
 :~ slash_after (s : string) (e : i32) : i32 =
     ? e < text::length s && (text::byte_at s e = 47i32 || text::byte_at s e = 92i32) ?> e + 1i32 |: e
+
+:~ path_end (s : string) (p : string) (i : i32) : i32 =
+    := with_scheme = ? prefix_end s "file:///" i 0i32 >= 0i32 ?> prefix_end s p (i + 8i32) 0i32 |: -1i32
+    ? with_scheme >= 0i32 ?> with_scheme |: prefix_end s p i 0i32
 
 :~ ^ cleaned_from (s : string) (p : string) (i : i32) (acc : string) : string =
     ? i >= text::length s
     ?> acc
     |:
-        := with_scheme = ? prefix_end s "file:///" i 0i32 >= 0i32 ?> prefix_end s p (i + 8i32) 0i32 |: -1i32
-        := bare = prefix_end s p i 0i32
-        := e = ? with_scheme >= 0i32 ?> with_scheme |: bare
+        := e = path_end s p i
         ? p <> "" && e >= 0i32 ?> cleaned_from s p (slash_after s e) acc |: cleaned_from s p (i + 1i32) (acc ++ one s i)
 
 :~ clean_paths (output : string) (dir : string) : string = text::utrim (cleaned_from output dir 0i32 "")
@@ -238,6 +242,12 @@
     (canonical_unions "US0_Some(v0=1.0)", canonical_unions "US1_Some 1.0", canonical_unions "Us0Some(1.0)") |> _assert_eq ("Some(1.0)", "Some(1.0)", "Some(1.0)")
     (canonical_unions "US0_None()", canonical_unions "US0_None", canonical_unions "Us0None", canonical_unions "Some()") |> _assert_eq ("None", "None", "None", "Some")
     (canonical_unions "US0_Some(v0='')", canonical_unions "Us0Some()", canonical_unions "XUS0_Some 1", canonical_unions "US0_some 1") |> _assert_eq ("Some", "Some", "XUS0_Some 1", "US0_some 1")
+
+///> gleam
+:# canonical_forms_keep_payloads_and_lengths_apart =
+    (canonical_unions "US0_Some(v0=1.0)" = canonical_unions "US1_Some 2.0", canonical_collections "[|0; 2|]" = canonical_collections "[0 3]")
+    |> _assert_eq (!-, !-)
+    (canonical_collections "[|0; 2|]" = canonical_collections "[0 2 4]") |> _assert_eq !-
 
 ///> gleam
 :# arrays_and_tuples_reach_one_canonical_form_like_the_elixir_regexes =

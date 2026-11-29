@@ -1,0 +1,67 @@
+///- --package .
+:# target_run static =
+    :< testing
+
+:| run_plan =
+    | RunIn : option string
+    | NotFound : string
+
+:~ last_or (args : list string) : string = listm::fold (\ (_acc : string) (a : string) => a) "" args
+
+:~ is_some (o : option string) : bool = ?= o ?| Some _ => !+ | None => !-
+
+:~ notebook_dir (root : option string) : bool = ?= root ?| Some r => erlang_file::is_directory r | None => !-
+
+:~ chosen_dir (choice : i32) (root : option string) (cwd : option string) (exe : string) (last : string) : option string =
+    ? choice = 0i32 ?> root
+    |? choice = 1i32 ?> None
+    |? choice = 2i32 ?> cwd
+    |? choice = 4i32 ?> Some (erlang_file::dir_name last)
+    |: Some (erlang_file::dir_name exe)
+
+:~ runnable (exe : string) : bool = erlang_file::regular_file exe || erlang_file::find_executable exe <> ""
+
+:~ run_in (exe : string) (args : list string) (root : option string) (cwd : option string) (spiral : bool) : run_plan =
+    := last = last_or args
+    := last_regular = last <> "" && erlang_file::regular_file last
+    := choice = targets::run_cwd_choice spiral (notebook_dir root) (is_some cwd) (listm::length args = 0i32) last_regular
+    RunIn (chosen_dir choice root cwd exe last)
+
+:~ plan_of (exe : option string) (shown : string) (args : list string) (root : option string) (cwd : option string) (spiral : bool) : run_plan =
+    ?= exe ?|
+    | None => NotFound ("`" ^^ shown ^^ "` was not found")
+    | Some e => ? runnable e ?> run_in e args root cwd spiral |: NotFound ("`" ^^ shown ^^ "` was not found at " ^^ e)
+
+:~ plan_missing (p : run_plan) : string = ?= p ?| NotFound m => m | RunIn _ => ""
+
+:~ plan_dir (p : run_plan) : option string = ?= p ?| RunIn d => d | NotFound _ => None
+
+:~ start_failed_text (shown : string) (reason : string) : string = "could not start `" ^^ shown ^^ "`: " ^^ reason
+
+:~ builder_unrun_text (reason : string) : string = "could not run the builder: " ^^ reason
+
+:~ timeout_text (budget : i32) : string = targets::cell_timeout_text "Spiral" budget (directives::scale_note ()) ""
+
+:~ normalized_text (present : bool) (output : string) : string = ? present ?> builder_output::present output |: output
+
+:~ builder_failed (status : i32) (output : string) : string = targets::builder_failed_text (text::show_i32 status) output
+
+///> gleam
+:# a_missing_exe_is_not_found_before_any_run =
+    (plan_missing (plan_of None "zig" [] None None !-), plan_missing (plan_of (Some "spiral_no_such_exe_here") "zig" [] None None !-))
+    |> _assert_eq ("`zig` was not found", "`zig` was not found at spiral_no_such_exe_here")
+
+///> gleam
+:# the_run_dir_follows_the_cwd_choice =
+    (chosen_dir 0i32 (Some "r") (Some "c") "e/x" "a/b.txt", chosen_dir 1i32 (Some "r") (Some "c") "e/x" "a/b.txt", chosen_dir 2i32 (Some "r") (Some "c") "e/x" "a/b.txt")
+    |> _assert_eq (Some "r", None, Some "c")
+
+///> gleam
+:# the_run_dir_falls_back_to_the_exe_or_the_last_argument_dir =
+    (chosen_dir 3i32 None None "e/x" "a/b.txt", chosen_dir 4i32 None None "e/x" "a/b.txt", last_or [ "p"; "q" ], last_or [])
+    |> _assert_eq (Some "e", Some "a", "q", "")
+
+///> gleam
+:# the_failure_texts_name_the_tool =
+    (start_failed_text "zig" ":enoent", builder_unrun_text "boom", normalized_text !- "raw")
+    |> _assert_eq ("could not start `zig`: :enoent", "could not run the builder: boom", "raw")

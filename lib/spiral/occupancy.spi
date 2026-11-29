@@ -43,6 +43,10 @@
     | CcMajor => 75
     | CcMinor => 76
 
+///> c
+:# each_attribute_asks_its_own_cuda_code =
+    (cuda_code Sms, cuda_code BlocksPerSm, cuda_code SmemReserved) |> _assert_eq (16i32, 106i32, 111i32)
+
 := per_sm_from (query : attribute -> i32) : per_sm =
     { threads = query ThreadsPerSm; blocks = query BlocksPerSm; regs = query RegsPerSm; smem = query SmemPerSm }
 
@@ -152,6 +156,14 @@
     := q = cuda_query ordinal
     ? q Sms > 0 ?> Some (device_from (filled q)) |: None
 
+///> c
+:# a_gauge_finds_no_device_without_a_driver_and_whole_sms_with_one =
+    := ok =
+        ?= gauged 0 ?|
+        | None => !+
+        | Some d => d::sms > 0 && d::per_sm::threads >= 32 && d::per_sm::regs > 0
+    ok |> _assert_eq !+
+
 := least (a : i32) (b : i32) : i32 = ? a < b ?> a |: b
 
 := round_up (unit : i32) (n : i32) : i32 = (n + unit - 1) / unit * unit
@@ -174,10 +186,27 @@
     := s = d::per_sm
     ? fits d k ?> least s::blocks (least (by_threads s k) (least (by_regs s k) (by_smem d k))) |: 0
 
+///> c
+:# registers_are_allocated_per_warp_in_units_of_256 =
+    blocks_per_sm (rtx4060 ()) { threads = 128; regs = 42; smem = 0 } |> _assert_eq 10i32
+
+///> c
+:# a_block_over_the_shared_memory_limit_cannot_launch =
+    blocks_per_sm (rtx4060 ()) { threads = 128; regs = 32; smem = 102400 } |> _assert_eq 0i32
+
 := occupancy_percent (d : device) (k : kernel) : i32 =
     blocks_per_sm d k * warps k * 32 * 100 / d::per_sm::threads
 
+///> c
+:# h100_with_48_kb_of_shared_memory_keeps_4_blocks_and_half_occupancy =
+    := k = { threads = 256; regs = 64; smem = 49152 }
+    (blocks_per_sm (h100_sxm ()) k, occupancy_percent (h100_sxm ()) k) |> _assert_eq (4i32, 50i32)
+
 := grid (d : device) (k : kernel) : i32 = d::sms * blocks_per_sm d k
+
+///> c
+:# a_persistent_grid_fills_every_sm =
+    grid (l40s ()) { threads = 256; regs = 32; smem = 0 } |> _assert_eq 852i32
 
 :== launch = { blocks_per_sm : i32; grid : i32; occupancy : i32 }
 
@@ -192,23 +221,6 @@
 
 := described (l : launch) : string =
     "blocks/sm " ++#? l::blocks_per_sm ++# ", grid " ++#? l::grid ++# ", occupancy " ++#? l::occupancy ++# "%"
-
-///> c
-:# h100_with_48_kb_of_shared_memory_keeps_4_blocks_and_half_occupancy =
-    := k = { threads = 256; regs = 64; smem = 49152 }
-    (blocks_per_sm (h100_sxm ()) k, occupancy_percent (h100_sxm ()) k) |> _assert_eq (4i32, 50i32)
-
-///> c
-:# registers_are_allocated_per_warp_in_units_of_256 =
-    blocks_per_sm (rtx4060 ()) { threads = 128; regs = 42; smem = 0 } |> _assert_eq 10i32
-
-///> c
-:# a_block_over_the_shared_memory_limit_cannot_launch =
-    blocks_per_sm (rtx4060 ()) { threads = 128; regs = 32; smem = 102400 } |> _assert_eq 0i32
-
-///> c
-:# a_persistent_grid_fills_every_sm =
-    grid (l40s ()) { threads = 256; regs = 32; smem = 0 } |> _assert_eq 852i32
 
 ///> c
 :# a_plan_at_its_target_carries_blocks_grid_and_occupancy =
@@ -243,18 +255,6 @@
     := d = device_from rtx4060_answers
     (d = rtx4060 (), described (launch d { threads = 128; regs = 42; smem = 0 }))
     |> _assert_eq (!+, "blocks/sm 10, grid 240, occupancy 83%")
-
-///> c
-:# a_gauge_finds_no_device_without_a_driver_and_whole_sms_with_one =
-    := ok =
-        ?= gauged 0 ?|
-        | None => !+
-        | Some d => d::sms > 0 && d::per_sm::threads >= 32 && d::per_sm::regs > 0
-    ok |> _assert_eq !+
-
-///> c
-:# each_attribute_asks_its_own_cuda_code =
-    (cuda_code Sms, cuda_code BlocksPerSm, cuda_code SmemReserved) |> _assert_eq (16i32, 106i32, 111i32)
 
 := k1100m_answers (a : attribute) : i32 =
     ?= a ?|

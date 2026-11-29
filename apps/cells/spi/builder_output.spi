@@ -11,19 +11,21 @@
     (b1 = 128i32 && ((b2 >= 128i32 && b2 <= 138i32) || b2 = 168i32 || b2 = 169i32 || b2 = 175i32))
     || (b1 = 129i32 && b2 = 159i32)
 
+:~ pcre_space (b : i32) : bool = b = 32i32 || (b >= 9i32 && b <= 13i32)
+
+:~ wide_space (b : i32) (b1 : i32) (b2 : i32) : bool =
+    (b = 225i32 && b1 = 154i32 && b2 = 128i32)
+    || (b = 226i32 && space3 b1 b2)
+    || (b = 227i32 && b1 = 128i32 && b2 = 128i32)
+
 :~ space_width (s : string) (i : i32) : i32 =
     := b = at s i
     := b1 = at s (i + 1i32)
-    := b2 = at s (i + 2i32)
-    ? b = 32i32 || (b >= 9i32 && b <= 13i32)
+    ? pcre_space b
     ?> 1i32
     |? b = 194i32 && (b1 = 133i32 || b1 = 160i32)
     ?> 2i32
-    |? b = 225i32 && b1 = 154i32 && b2 = 128i32
-    ?> 3i32
-    |? b = 226i32 && space3 b1 b2
-    ?> 3i32
-    |? b = 227i32 && b1 = 128i32 && b2 = 128i32
+    |? wide_space b b1 (at s (i + 2i32))
     ?> 3i32
     |: 0i32
 
@@ -54,8 +56,6 @@
     ?= parse s ?|
     | Some v => ? has "output" v || has "command_result" v ?> Some v |: None
     | None => None
-
-:~ pcre_space (b : i32) : bool = b = 32i32 || (b >= 9i32 && b <= 13i32)
 
 :~ ^ last_content (s : string) (i : i32) : i32 = ? i >= 0i32 && pcre_space (at s i) ?> last_content s (i - 1i32) |: i
 
@@ -91,11 +91,13 @@
     := b = at s i
     ? is_digit b || b = 59i32 ?> params_end s (i + 1i32) |: i
 
+:~ ansi_at (s : string) (i : i32) (j : i32) : bool = at s i = 27i32 && at s (i + 1i32) = 91i32 && at s j = 109i32
+
 :~ ^ ansi_from (s : string) (i : i32) (start : i32) (acc : string) : string =
     := j = params_end s (i + 2i32)
     ? i >= text::length s
     ?> acc ++ text::slice_len s start (i - start)
-    |? at s i = 27i32 && at s (i + 1i32) = 91i32 && at s j = 109i32
+    |? ansi_at s i j
     ?> ansi_from s (j + 1i32) (j + 1i32) (acc ++ text::slice_len s start (i - start))
     |: ansi_from s (i + 1i32) start acc
 
@@ -178,3 +180,44 @@
     present "plain text" |> _assert_eq "plain text"
     failure_trace "compile ERROR at 3\n{\"output\":\"\"}" |> _assert_eq "compile ERROR at 3"
     failure_trace "{\"output\":\"ok\"}" |> _assert_eq ""
+
+:~ keep_name (test : string) (output : string) (stamp : string) : string =
+    := base = erlang_file::base_name output
+    := ext = text::drop base (text::find_char base 0i32 '.')
+    (? test = "" ?> "cell-" ++ stamp |: test) ++ ext
+
+:~ keep_emitted_in (dir : string) (output : string) (test : string) : bool =
+    ? dir = "" || not (erlang_file::regular_file output)
+    ?> !-
+    |:
+        erlang_file::make_dir_all dir |> ignore
+        := stamp = sm'::obj_to_string (erlang_process::monotonic_ms ())
+        erlang_file::copy_file output (erlang_file::joined_path dir (keep_name test output stamp))
+
+:~ keep_emitted (output : string) (test : string) : bool =
+    keep_emitted_in (toolchain::beam_env "SPIRAL_CELLS_KEEP_DIR") output test
+
+///> gleam
+:# a_kept_source_is_named_by_its_test_or_by_a_cell_stamp =
+    (
+        keep_name "golden_seed" "/t/x/main.lean" "1",
+        keep_name "" "/t/x/main.zig" "7",
+        keep_name "t" "/t/x/gleam/src/main.gleam" "2"
+    )
+    |> _assert_eq ("golden_seed.lean", "cell-7.zig", "t.gleam")
+
+///> gleam
+:# the_emitted_file_is_copied_into_the_keep_dir_only_when_one_is_set =
+    := root = erlang_file::test_cache_file "keep_emitted"
+    erlang_file::remove_tree root |> ignore
+    erlang_file::make_dir_all root |> ignore
+    := src = erlang_file::joined_path root "main.lean"
+    erlang_file::file_written src "def x := 1" |> ignore
+    := kept = erlang_file::joined_path root "kept"
+    (
+        keep_emitted_in "" src "t",
+        keep_emitted_in kept src "t",
+        erlang_file::file_text (erlang_file::joined_path kept "t.lean"),
+        keep_emitted_in kept (erlang_file::joined_path root "missing.lean") "t"
+    )
+    |> _assert_eq (!-, !+, "def x := 1", !-)

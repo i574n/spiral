@@ -1,0 +1,14 @@
+:! metres = ()
+
+:! seconds = ()
+
+:! quantity unit = f64
+
+:= amount \* unit. ((quantity x) : quantity unit) : f64 = x
+
+:= plus \* unit. (a : quantity unit) (b : quantity unit) : quantity unit = quantity (amount a + amount b)
+
+:= main () : i32 =
+    := walk : quantity metres = quantity 3.0
+    := run : quantity seconds = quantity 4.5
+    ? amount (plus walk run) > 7.0 ?> 1 |: 0

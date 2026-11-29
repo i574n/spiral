@@ -18,7 +18,7 @@
 
 :== det_row = { group : string; target : string; file : string; line : i32 }
 
-:== report = { b3_precision : f64; b3_recall : f64; b3_f1 : f64; items : i32; pair_precision : f64; pair_recall : f64; lib_ok : i32; lib_total : i32; negatives : i32; gate_ready : bool }
+:== report = { b3_precision : f64; b3_recall : f64; b3_f1 : f64; items : i32; pair_precision : f64; pair_recall : f64; lib_ok : i32; lib_total : i32; negatives : i32; check_ready : bool }
 
 :~ group_of (v : verdict) : i32 =
     ?= v ?|
@@ -159,7 +159,7 @@
         lib_ok = lib_ok
         lib_total = listm::length libs
         negatives = negatives
-        gate_ready = p >= 0.95 && negatives = 0
+        check_ready = p >= 0.95 && negatives = 0
     }
 
 :~ report_lines (x : report) : list string =
@@ -173,7 +173,7 @@
         "pair_recall " ++# f x.pair_recall
         "lib_target_accuracy " ++# f (ratio x.lib_ok x.lib_total) ++# " (" ++# sm'.show x.lib_ok ++# "/" ++# sm'.show x.lib_total ++# ")"
         "negatives_flagged " ++# sm'.show x.negatives
-        "gate_ready " ++# (? x.gate_ready ?> "yes" |: "no")
+        "check_ready " ++# (? x.check_ready ?> "yes" |: "no")
     ]
 
 :~ sample_gold () : list gold_row =
@@ -193,19 +193,19 @@
 ///> rust
 ///> fsharp
 ///> gleam
-:# a_perfect_detector_is_gate_ready =
+:# a_perfect_detector_is_check_ready =
     := d = [ det "x" "-" "a.spi" 1; det "x" "-" "b.spi" 1; det "x" "-" "c.spi" 1; det "y" "lib::atom" "a.spi" 5; det "y" "lib::atom" "b.spi" 5 ]
     := r = score (sample_gold ()) d
-    (sm'.format_fixed 4 r.b3_precision, sm'.format_fixed 4 r.b3_recall, r.lib_ok, r.negatives, r.gate_ready)
+    (sm'.format_fixed 4 r.b3_precision, sm'.format_fixed 4 r.b3_recall, r.lib_ok, r.negatives, r.check_ready)
     |> _assert_eq ("1.0000", "1.0000", 2, 0, true)
 
 ///> rust
 ///> fsharp
 ///> gleam
-:# merging_a_name_collision_costs_precision_and_blocks_the_gate =
+:# merging_a_name_collision_costs_precision_and_blocks_the_check =
     := d = [ det "x" "-" "a.spi" 1; det "x" "-" "b.spi" 1; det "x" "-" "c.spi" 1; det "y" "lib::atom" "a.spi" 5; det "y" "lib::atom" "b.spi" 5; det "z" "-" "a.spi" 9; det "z" "-" "b.spi" 9 ]
     := r = score (sample_gold ()) d
-    (sm'.format_fixed 4 r.b3_precision, r.negatives, r.gate_ready, sm'.format_fixed 4 r.pair_precision)
+    (sm'.format_fixed 4 r.b3_precision, r.negatives, r.check_ready, sm'.format_fixed 4 r.pair_precision)
     |> _assert_eq ("0.8571", 2, false, "0.8000")
 
 ///> rust
@@ -223,5 +223,5 @@
 :# a_domain_alias_with_a_lib_target_counts_as_a_flagged_negative =
     := d = [ det "w" "lib::term" "c.spi" 9 ]
     := r = score (sample_gold ()) d
-    (r.negatives, r.gate_ready)
+    (r.negatives, r.check_ready)
     |> _assert_eq (1, false)

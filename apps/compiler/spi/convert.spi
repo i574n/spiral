@@ -1,0 +1,219 @@
+///- --package .
+:< sm'_operators
+
+:# convert static =
+    :< testing
+
+:| spelling = Words | Symbols
+
+:| line_conversion =
+    | Unchanged
+    | Converted : string
+    | Rejected : string
+
+:~ symbol_of (k : tokens::token_keyword) : option string =
+    ?= k ?|
+    | tokens::SpecInl => Some ":="
+    | tokens::SpecLet => Some ":~"
+    | tokens::SpecRec => Some "^"
+    | tokens::SpecAnd => Some ":&"
+    | tokens::SpecIn => Some ";;"
+    | tokens::SpecFun => Some "\\"
+    | tokens::SpecFunction => Some "\\|"
+    | tokens::SpecForall => Some "\\*"
+    | tokens::SpecExists => Some "\\?"
+    | tokens::SpecIf => Some "?"
+    | tokens::SpecThen => Some "?>"
+    | tokens::SpecElif => Some "|?"
+    | tokens::SpecElse => Some "|:"
+    | tokens::SpecMatch => Some "?="
+    | tokens::SpecTypecase => Some "?:"
+    | tokens::SpecWith => Some "?|"
+    | tokens::SpecWithout => Some "-|"
+    | tokens::SpecAs => Some "&="
+    | tokens::SpecWhen => Some "?&"
+    | tokens::SpecType => Some ":=="
+    | tokens::SpecNominal => Some ":!"
+    | tokens::SpecUnion => Some ":|"
+    | tokens::SpecPrototype => Some ":?"
+    | tokens::SpecInstance => Some ":+"
+    | tokens::SpecOpen => Some ":<"
+    | tokens::SpecReal => Some "~>"
+    | tokens::SpecJoin => Some "~~"
+    | tokens::SpecJoinBackend => Some "~~>"
+    | _ => None
+
+:~ word_of (k : tokens::token_keyword) : string =
+    ?= k ?|
+    | tokens::SpecIn => "in"
+    | tokens::SpecAnd => "and"
+    | tokens::SpecFun => "fun"
+    | tokens::SpecMatch => "match"
+    | tokens::SpecTypecase => "typecase"
+    | tokens::SpecFunction => "function"
+    | tokens::SpecWith => "with"
+    | tokens::SpecWithout => "without"
+    | tokens::SpecAs => "as"
+    | tokens::SpecWhen => "when"
+    | tokens::SpecInl => "inl"
+    | tokens::SpecForall => "forall"
+    | tokens::SpecExists => "exists"
+    | tokens::SpecLet => "let"
+    | tokens::SpecInm => "inm"
+    | tokens::SpecInb => "inb"
+    | tokens::SpecRec => "rec"
+    | tokens::SpecIf => "if"
+    | tokens::SpecThen => "then"
+    | tokens::SpecElif => "elif"
+    | tokens::SpecElse => "else"
+    | tokens::SpecJoin => "join"
+    | tokens::SpecJoinBackend => "join_backend"
+    | tokens::SpecType => "type"
+    | tokens::SpecNominal => "nominal"
+    | tokens::SpecReal => "real"
+    | tokens::SpecUnion => "union"
+    | tokens::SpecOpen => "open"
+    | tokens::SpecWildcard => "_"
+    | tokens::SpecPrototype => "prototype"
+    | tokens::SpecInstance => "instance"
+
+:~ is_word_text (s : string) : bool =
+    ? (sm'::length s : i32) = 0 ?> !-
+    |:
+        := c = sm'::index 0i32 s
+        tokens::is_letter c || tokens::is_digit c || c = '_'
+
+:~ is_sigil (c : char) : bool = c = '@' || c = '#' || c = '$'
+
+:~ is_some_text (x : option string) : bool = ?= x ?| Some _ => !+ | None => !-
+
+:~ respell_plain (target : spelling) (x : lexed::lexeme) : option string =
+    := t = x::text
+    := word = is_word_text t
+    ?= target, x::token ?|
+    | Symbols, tokens::TokKeyword k ?& word => symbol_of k
+    | Symbols, tokens::TokValue (tokens::LitBool v) ?& word => Some (? v ?> "!+" |: "!-")
+    | Words, tokens::TokKeyword k ?& word = !- => Some (word_of k)
+    | Words, tokens::TokValue (tokens::LitBool v) ?& word = !- => Some (? v ?> "true" |: "false")
+    | Symbols, tokens::TokSymbol _ ?& sm'::starts_with "." t => Some ("::" ++# sm'::slice_or_empty 1 (sm'::length t) t)
+    | Words, tokens::TokSymbol _ ?& sm'::starts_with "::" t => Some ("." ++# sm'::slice_or_empty 2 (sm'::length t) t)
+    | _ => None
+
+:~ respell (target : spelling) (x : lexed::lexeme) : option string =
+    := t = x::text
+    ?= target, x::token ?|
+    | Symbols, tokens::TokUnescapedChar c ?& is_sigil c && t = ("\\" ++# sm'::of_char c) => Some (sm'::of_char c ++# sm'::of_char c)
+    | Words, tokens::TokUnescapedChar c ?& is_sigil c && t = (sm'::of_char c ++# sm'::of_char c) => Some ("\\" ++# sm'::of_char c)
+    | _ ?& x::inside_macro => None
+    | _ => respell_plain target x
+
+:~ is_var_named (name : string) (t : tokens::spiral_token) : bool =
+    ?= t ?|
+    | tokens::TokVar (n, _) => n = name
+    | _ => !-
+
+:~ is_keyword (k : tokens::token_keyword) (t : tokens::spiral_token) : bool =
+    ?= t ?|
+    | tokens::TokKeyword x => x = k
+    | _ => !-
+
+:~ is_union_before (o : option tokens::spiral_token) : bool = ?= o ?| Some q => is_keyword tokens::SpecUnion q | None => !-
+
+:~ seals (before2 : option tokens::spiral_token) (before1 : option tokens::spiral_token) (t : tokens::spiral_token) : bool =
+    ?= before1 ?|
+    | Some p => is_var_named "private" t && (is_keyword tokens::SpecNominal p || is_keyword tokens::SpecUnion p || (is_keyword tokens::SpecRec p && is_union_before before2))
+    | None => !-
+
+:~ respell_at (target : spelling) (before2 : option tokens::spiral_token) (before1 : option tokens::spiral_token) (x : lexed::lexeme) : option string =
+    := sealed = seals before2 before1 x::token
+    ?= target ?|
+    | Symbols ?& sealed && is_word_text x::text => Some "!!"
+    | Words ?& sealed && is_word_text x::text = !- => Some "private"
+    | _ => respell target x
+
+:~ header_spelling (target : spelling) (text : string) : option string =
+    ?= target ?|
+    | Symbols ?& text = "test" => Some ":#"
+    | Words ?& text = ":#" => Some "test"
+    | _ => None
+
+:~ ^ spellings (target : spelling) (header : bool) (xs : list lexed::lexeme) (before2 : option tokens::spiral_token) (before1 : option tokens::spiral_token) (index : i32) (acc : list (lexed::lexeme * option string)) : list (lexed::lexeme * option string) =
+    ?= xs ?|
+    | [] => listm::rev acc
+    | x :: rest =>
+        := spelled = ? header = !- ?> respell_at target before2 before1 x |? index = 0 ?> header_spelling target x::text |: None
+        spellings target header rest before1 (Some x::token) (index + 1) ((x, spelled) :: acc)
+
+:~ fuses (left : string) (right : string) : bool =
+    := last = sm'::index ((sm'::length left : i32) - 1) left
+    := first = sm'::index 0i32 right
+    (tokens::is_var_char last && tokens::is_var_char first) || (tokens::is_operator_char last && tokens::is_operator_char first && first <> ',')
+
+:~ gap_before (guarded : bool) (x : lexed::lexeme) (spelled : option string) (text : string) (previous_spelled : option string) (previous_text : string) : string =
+    ?= x::before ?|
+    | lexed::Embedded e => e
+    | lexed::Whitespace w =>
+        := needs = guarded && w = 0 && (is_some_text spelled || is_some_text previous_spelled) && fuses previous_text text
+        sm'::replicate (? needs ?> 1 |: w) " "
+
+:~ ^ spell_from (guarded : bool) (xs : list (lexed::lexeme * option string)) (previous : option (option string * string)) (acc : string) : string =
+    ?= xs ?|
+    | [] => acc
+    | (x, spelled) :: rest =>
+        := text = ?= spelled ?| Some v => v | None => x::text
+        := gap = ?= previous ?| Some (previous_spelled, previous_text) => gap_before guarded x spelled text previous_spelled previous_text | None => ""
+        spell_from guarded rest (Some (spelled, text)) (acc ++# gap ++# text)
+
+:~ same_token (a : tokens::spiral_token) (b : tokens::spiral_token) : bool =
+    ?= a, b ?|
+    | tokens::TokOperator (x, _), tokens::TokOperator (y, _) => x = y
+    | tokens::TokUnaryOperator (x, _), tokens::TokUnaryOperator (y, _) => x = y
+    | _ => a = b
+
+:~ ^ same_tokens (a : list lexed::lexeme) (b : list lexed::lexeme) : bool =
+    ?= a, b ?|
+    | [], [] => !+
+    | (x :: xs), (y :: ys) => ? same_token x::token y::token ?> same_tokens xs ys |: !-
+    | _ => !-
+
+:~ keeps_tokens (attempted : string) (original : list lexed::lexeme) : bool =
+    ?= fst (lexed::lex_line (tokens::lex_state_init ()) attempted) ?|
+    | lexed::Code (_, relexed, _) => same_tokens relexed original
+    | _ => !-
+
+:~ is_header (indent : i32) (items : list lexed::lexeme) : bool =
+    ?= items ?|
+    | x :: _ => indent = 0 && (x::text = "test" || x::text = ":#")
+    | [] => !-
+
+:~ any_spelled (pieces : list (lexed::lexeme * option string)) : bool = listm::fold (\ (any : bool) ((_, s) : lexed::lexeme * option string) => any || is_some_text s) !- pieces
+
+:~ convert_line (target : spelling) (l : lexed::line) : line_conversion =
+    ?= l::shape ?|
+    | lexed::Code (indent, items, tail) =>
+        := pieces = spellings target (is_header indent items) items None None 0 []
+        ? any_spelled pieces = !- ?> Unchanged
+        |:
+            := tight = sm'::replicate indent " " ++# spell_from !- pieces None "" ++# tail
+            ? keeps_tokens tight items ?> Converted tight
+            |:
+                := spaced = sm'::replicate indent " " ++# spell_from !+ pieces None "" ++# tail
+                ? keeps_tokens spaced items ?> Converted spaced |: Rejected spaced
+    | _ => Unchanged
+
+:~ text_of (c : line_conversion) : string =
+    ?= c ?|
+    | Unchanged => "="
+    | Converted t => "C:" ++# t
+    | Rejected t => "R:" ++# t
+
+:~ converted_first (target : spelling) (text : string) : string =
+    ?= lexed::lex_text text ?|
+    | l :: _ => text_of (convert_line target l)
+    | [] => "none"
+
+///> rust
+:# keywords_and_bools_respell_both_ways_and_keep_their_tokens =
+    [ converted_first Symbols "inl x = true"; converted_first Words ":= x = !+"; converted_first Symbols "x |> f" ]
+    |> sm'::concat_list ","
+    |> _assert_eq "C::= x = !+,C:inl x = true,="

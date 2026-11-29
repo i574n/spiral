@@ -1,0 +1,5 @@
+:= main () : i32 =
+    := ~balance = 50i32
+    := ~amount = 8i32
+    := after = !!!!Sub(balance, amount)
+    ? !!!!LT(after, 0i32) ?> 0i32 |: after

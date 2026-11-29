@@ -184,8 +184,16 @@
     := key = "|" ++# sm'::to_lower label ++# "|"
     tld_chunks () |> listm'::exists' (\ c => sm'::contains key c)
 
+:~ tld_labels () : list string =
+    tld_chunks () |> listm::fold (\ (acc : list string) (c : string) => listm::append acc (sm'::split_list "|" c)) [] |> listm'::filter (\ (s : string) => s <> "")
+
 ///> rust
 ///> gleam
 :# common_and_generic_tlds_are_known =
     := ~label = "map"
     (is_tld label, is_tld "IO", is_tld "dev", is_tld "head", is_tld "") |> _assert_eq (!+, !+, !+, !-, !-)
+
+///> rust
+///> gleam
+:# the_tld_set_stays_pinned_to_the_1286_line_iana_copy =
+    (listm::length (tld_labels ()), is_tld "aaa", is_tld "zw", is_tld "zuerich") |> _assert_eq (1286i32, !+, !+, !+)

@@ -1,0 +1,102 @@
+:< sm'_operators
+:< rust_operators
+:< unsupported
+
+:# file_system_rust static =
+    :< testing
+
+:= write_bytes (path : string) (b : array u8) : () =
+    := v = b |> am'::base |> am'::to_vec
+    $'std::fs::write(&*!path, &*!v).unwrap()' : ()
+
+:! fs_permissions = $'std::fs::Permissions'
+
+:= permissions (path : string) : optionm'::option' fs_permissions =
+    $'std::fs::metadata(&*!path).ok().map(|m| m.permissions())' : optionm'::option' fs_permissions
+
+:= permissions_set (path : string) (read_only : bool) (mode : fs_permissions) : bool =
+    := mode = mode
+    mode |> rust::to_mut
+    $'!mode.set_readonly(!read_only)' : ()
+    $'std::fs::set_permissions(&*!path, !mode).is_ok()' : bool
+
+:! metadata_found = $'std::io::Result<std::fs::Metadata>'
+
+:! metadata = $'std::fs::Metadata'
+
+:! modified_found = $'std::io::Result<std::time::SystemTime>'
+
+:! system_time = $'std::time::SystemTime'
+
+:! elapsed = $'std::time::Duration'
+
+:! file_opened = $'std::io::Result<std::fs::File>'
+
+:! open_file = $'std::fs::File'
+
+:! io_done = $'std::io::Result<()>'
+
+:= metadata_of (path : string) : metadata_found = $'std::fs::metadata(&*!path)'
+
+:= metadata_ok (r : metadata_found) : bool = $'!r.is_ok()'
+
+:= metadata_value (r : metadata_found) : metadata = $'!r.unwrap()'
+
+:= modified_of (m : metadata) : modified_found = $'!m.modified()'
+
+:= modified_ok (r : modified_found) : bool = $'!r.is_ok()'
+
+:= modified_value (r : modified_found) : system_time = $'!r.unwrap()'
+
+:= since_epoch (t : system_time) : elapsed = $'!t.duration_since(std::time::UNIX_EPOCH).unwrap_or_defau\
+    lt()'
+
+:= elapsed_ms (d : elapsed) : u64 = ($'!d.as_secs()' : u64) * 1000u64 + conv ($'!d.subsec_millis()' : u32)
+
+:= last_write_ms (path : string) : u64 =
+    := found = metadata_of path
+    ? metadata_ok found |> not
+    ?> 0u64
+    |:
+        := modified = found |> metadata_value |> modified_of
+        ? modified_ok modified ?> modified |> modified_value |> since_epoch |> elapsed_ms |: 0u64
+
+:= metadata_len (m : metadata) : u64 = $'!m.len()'
+
+:= symlink_metadata_of (path : string) : metadata_found = $'std::fs::symlink_metadata(&*!path)'
+
+:= metadata_is_symlink (m : metadata) : bool = $'!m.file_type().is_symlink()'
+
+:= file_length (path : string) : i64 =
+    := found = metadata_of path
+    ? metadata_ok found |> not ?> 0i64 |: found |> metadata_value |> metadata_len |> conv
+
+:= is_symlink (path : string) : bool =
+    := found = symlink_metadata_of path
+    ? metadata_ok found |> not ?> !- |: found |> metadata_value |> metadata_is_symlink
+
+:= append_opened (path : string) : file_opened = $'std::fs::OpenOptions::new().create(true).append(true).ope\
+    n(&*!path)'
+
+:= file_opened_ok (r : file_opened) : bool = $'!r.is_ok()'
+
+:= file_of (r : file_opened) : open_file = $'!r.unwrap()'
+
+:= written_all (f : open_file) (text : string) : io_done = $'std::io::Write::write_all(&mut !f, \
+    (!text).as_bytes())'
+
+:= io_ok (r : io_done) : bool = $'!r.is_ok()'
+
+:= append_text (path : string) (text : string) : () =
+    := opened = append_opened path
+    ? file_opened_ok opened |> not ?> failwith "file_system.append_all_text: the file could not be opened"
+    := file = file_of opened
+    ? written_all file text |> io_ok |> not ?> failwith "file_system.append_all_text: the write failed"
+
+:= try_append_text (path : string) (text : string) : result () string =
+    := opened = append_opened path
+    ? file_opened_ok opened |> not
+    ?> Error "the file could not be opened"
+    |:
+        := file = file_of opened
+        ? written_all file text |> io_ok ?> Ok () |: Error "the write failed"

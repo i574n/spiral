@@ -206,13 +206,13 @@ defmodule Spiral.Cells.DocumentTest do
   end
 
   @tag :alphabet_corpus
-  test "alphabet: documents is a .spi source that writes back byte for byte" do
+  test "alphabet: book is a .spi source that writes back byte for byte" do
     alphabet = Path.join(Spiral.Cells.TestHelpers.alphabet_root(), "apps")
-    documents_source = File.read!(Path.join(alphabet, "documents/documents.spi"))
-    documents = Domain.parse_spi_doc(documents_source, "")
+    book_source = File.read!(Path.join(alphabet, "book/book.spi"))
+    book = Domain.parse_spi_doc(book_source, "")
 
-    assert Domain.to_spi_tested_doc(documents) == documents_source
-    assert length(Domain.tests_doc(documents)) >= 2
+    assert Domain.to_spi_tested_doc(book) == book_source
+    assert length(Domain.tests_doc(book)) >= 2
   end
 
   test "test cells export as test blocks that load back as the same test cells" do

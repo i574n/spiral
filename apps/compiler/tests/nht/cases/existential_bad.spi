@@ -1,0 +1,10 @@
+:| hidden =
+    | Hidden :: (\? t. t * (t -> i32)) -> hidden
+
+:= open_hidden (h : hidden) : i32 =
+    ?= h ?|
+    | Hidden pair =>
+        := \? t. value, read = pair
+        value + 1i32
+
+:= main () : i32 = open_hidden (Hidden (\? (41i32, \ (x : i32) => x + 1i32)))

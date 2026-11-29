@@ -256,7 +256,10 @@ inl unit_join (panic_code : string) : string = """
     := textn = text::replace rust "\r\n" "\n"
     := collapsed = text::collapse_newlines (join_lines (read_lines textn))
     := unwrapped = "std::process::exit(main.join().unwrap());"
-    patch_join_exit (text::replace collapsed unwrapped (exit_for show)) show
+    := main_at = text::find_from collapsed "\nfn main() {" 0i32
+    ? main_at < 0i32
+    ?> patch_join_exit (text::replace collapsed unwrapped (exit_for show)) show
+    |: text::take collapsed main_at ++ patch_join_exit (text::replace (text::drop collapsed main_at) unwrapped (exit_for show)) show
 
 :~ panic_thread_open () : string = "thread '"
 :~ panic_id_open () : string = "' ("
@@ -435,3 +438,11 @@ inl unit_join (panic_code : string) : string = """
 :# unit_result_recognizes_a_unit_unification_failure =
     [ unit_result "Unification failure.\nGot:      ()\nExpected: i32"; unit_result "Got:      ()\nExpected: i32\")]"; unit_result "Unification failure.\nGot:      i32 -> i32\nExpected: i32 -> ()"; unit_result "Got:      i32\nExpected: string" = !-; unit_result "Got:      () -> string\nExpected: () -> i32" = !- ]
     |> _assert_eq [ !+; !+; !+; !+; !+ ]
+
+///> gleam
+:# the_main_patch_skips_a_string_literal_that_spells_the_main_footer =
+    := lit = "    let s = \"std::process::exit(match main.join() { Ok(code) => code, Err(_) => 1 });\";"
+    := rust = "fn spiral_main() -> i32 {\n" ++ lit ++ "\n    0\n}\nfn main() {\n    std::process::exit(match main.join() { Ok(code) => code, Err(_) => 101 });\n}\n"
+    := shown = patch_rust rust ShowValue
+    [ text::contains shown lit; text::contains shown "Ok(spiral_cells_value) => { println!(\"SPIRAL_CELLS_VALUE:{}\", spiral_cells_value); std::process::exit(0) }" ]
+    |> _assert_eq [ !+; !+ ]

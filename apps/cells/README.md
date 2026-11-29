@@ -27,7 +27,7 @@ Add the package to a notebook's setup cell:
 
 ```elixir
 Mix.install([
-  {:spiral_cells, path: "<your spiral checkout>/apps/cells"}
+  {:spiral_cells_livebook, path: "<your spiral checkout>/apps/cells/addons/livebook"}
 ])
 ```
 
@@ -95,9 +95,9 @@ Kernel directives in the source:
 2. A temp package is written (`package.spiproj`, `console.spi`, `main.spi`) under `System.tmp_dir()/spiral_cells`.
 3. `dotnet SpiralCompiler.dll --backend Rust main.spi main.rs` runs with `SPIRAL_WORKSPACE_ROOT` and
    `SPIRAL_COMPILER_PACKAGE_DIR` set.
-4. Statement-form `__spiral_emit_rust` calls (the former `Fable.Core.RustInterop.emitRustExpr` spelling too) are
-   inlined, and `std::process::exit(main.join().unwrap())` is rewritten so the `i32` is printed as
-   `SPIRAL_CELLS_VALUE:<n>` and the process exits 0.
+4. The compiler has already inlined statement-form `__spiral_emit_rust` calls (its `inlineRustEmits` pass), so Cells only
+   rejects output that still holds a marker. `std::process::exit(main.join().unwrap())` is rewritten so the `i32` is
+   printed as `SPIRAL_CELLS_VALUE:<n>` and the process exits 0.
 5. `rustc --edition 2021 -o cell.exe main.rs` builds the file, and the binary runs in that directory.
 6. The temp directory is removed unless `keep_files: true`.
 

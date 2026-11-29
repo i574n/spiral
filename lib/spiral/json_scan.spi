@@ -186,6 +186,13 @@
     ?> ""
     |: unescape_from s (closing_quote s (at + 1i32) (sm::length s)) ("", at + 1i32)
 
+///> rust
+///> gleam
+///> c
+:# parse_string_keeps_a_malformed_unicode_escape =
+    := ~s = "\"a\\u12zz\""
+    parse_string s 0i32 |> _assert_eq "a\\u12zz"
+
 :~ parse_bool (s : string) (at : i32) : bool = at >= 0i32 && sm::index s at = 't'
 
 :~ ^ object_end (s : string) (at : i32) (n : i32) (depth : i32) : i32 =
@@ -254,6 +261,11 @@
     ?> 0u32
     |: conv (digits64 s (skip_spaces s at) (sm::length s) 0i64) : u32
 
+
+///> rust
+:# numbers_parse_as_f64_and_u32_up_to_their_span =
+    (parse_f64 "{\"a\":1.5e-3,\"b\":7}" 5i32, parse_u32 "[4000000000]" 1i32, number_end "-2.5]" 0i32 5i32)
+    |> _assert_eq (0.0015, 4000000000u32, 4i32)
 
 :~ has_items (s : string) (at : i32) : bool =
     at >= 0i32 && sm::index s at = '[' && sm::index s (skip_spaces s (at + 1i32)) <> ']'
@@ -327,15 +339,3 @@
 :# parse_string_decodes_unicode_escapes =
     := ~s = "\"caf\\u00e9 \\ud83d\\ude00 \\ud800 x\\n\""
     parse_string s 0i32 |> _assert_eq (unicode_escapes_decoded ())
-
-///> rust
-///> gleam
-///> c
-:# parse_string_keeps_a_malformed_unicode_escape =
-    := ~s = "\"a\\u12zz\""
-    parse_string s 0i32 |> _assert_eq "a\\u12zz"
-
-///> rust
-:# numbers_parse_as_f64_and_u32_up_to_their_span =
-    (parse_f64 "{\"a\":1.5e-3,\"b\":7}" 5i32, parse_u32 "[4000000000]" 1i32, number_end "-2.5]" 0i32 5i32)
-    |> _assert_eq (0.0015, 4000000000u32, 4i32)

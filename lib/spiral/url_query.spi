@@ -54,6 +54,18 @@
 := url_decoded (s : string) : string =
     points_of (url_units (unicode::code_points s) []) [] |> listm::map unicode::char_of |> sm'::concat_list ""
 
+///> rust
+///> gleam
+:# percent_escapes_and_plus_decode_to_utf8_text =
+    := ~raw = "caf%C3%A9+%E2%82%AC%41%zz%2"
+    url_decoded raw |> _assert_eq ("caf" ++# unicode::char_of 233i32 ++# " " ++# unicode::char_of 8364i32 ++# "A%zz%2")
+
+///> rust
+///> gleam
+:# a_stray_continuation_byte_becomes_the_replacement_character =
+    := ~raw = "a%80b"
+    url_decoded raw |> _assert_eq ("a" ++# unicode::char_of 65533i32 ++# "b")
+
 := key_and_value (item : string) : string * string =
     := at = sm'::index_of "=" item
     ? at < 0i32
@@ -72,18 +84,6 @@
     | [] => ""
 
 := query_value (name : string) (query : string) : string = first_value name (query_items query)
-
-///> rust
-///> gleam
-:# percent_escapes_and_plus_decode_to_utf8_text =
-    := ~raw = "caf%C3%A9+%E2%82%AC%41%zz%2"
-    url_decoded raw |> _assert_eq ("caf" ++# unicode::char_of 233i32 ++# " " ++# unicode::char_of 8364i32 ++# "A%zz%2")
-
-///> rust
-///> gleam
-:# a_stray_continuation_byte_becomes_the_replacement_character =
-    := ~raw = "a%80b"
-    url_decoded raw |> _assert_eq ("a" ++# unicode::char_of 65533i32 ++# "b")
 
 ///> rust
 ///> gleam

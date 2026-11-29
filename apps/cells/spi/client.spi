@@ -80,23 +80,11 @@
     | Error f => (?= f ?| Unreachable _ => !+ | _ => !-)
     | Ok _ => !-
 
-:~ failure_wire (f : client_failure) : string =
-    ?= f ?|
-    | Stale => "stale"
-    | WaitedOut => "waited"
-    | Unreachable why => "unreachable\t" ++ why
-    | Lost why => "lost\t" ++ why
-
-:~ exchange_wire (outcome : result daemon::compile_reply client_failure) : string =
-    ?= outcome ?|
-    | Ok reply => "line\t" ++ daemon::compile_text reply
-    | Error f => failure_wire f
-
 :~ compile_exchange
     (port : i32) (stamp : string) (fields : string * string * string * string * string * string * string * string)
-    : string
+    : result daemon::compile_reply client_failure
     =
-    exchange_wire (transact port stamp (Compile (daemon::ask_of fields)))
+    transact port stamp (Compile (daemon::ask_of fields))
 
 :~ ping_line (port : i32) (line : string) : option string =
     ?= erlang_tcp::connect_local port 300i32 ?|
@@ -107,15 +95,15 @@
         erlang_tcp::close s
         ?= got ?| Ok l => Some l | Error _ => Some ""
 
-:~ ^ live_from (base : i32) (offset : i32) (acc : list string) : list string =
+:~ ^ live_from (base : i32) (offset : i32) (acc : list (i32 * daemon::status_reply)) : list (i32 * daemon::status_reply) =
     ? offset >= 16i32
     ?> listm::rev acc
     |:
         ?= ping_line (base + offset) "status" ?|
-        | Some line => live_from base (offset + 1i32) ((text::show_i32 (base + offset) ++ "\t" ++ line) :: acc)
+        | Some line => live_from base (offset + 1i32) ((base + offset, daemon::status_of line) :: acc)
         | None => live_from base (offset + 1i32) acc
 
-:~ live_status (base : i32) : string = sm'::concat_list "\n" (live_from base 0i32 [])
+:~ live_status (base : i32) : list (i32 * daemon::status_reply) = live_from base 0i32 []
 
 :~ pool_reading (line : option string) : option daemon::pool_reply =
     ?= line ?|
@@ -136,17 +124,17 @@
     | Some x, None => Some x
     | None, y => y
 
-:~ pool_total (ps : list daemon::pool_reply) : string =
+:~ pool_total (ps : list daemon::pool_reply) : daemon::pool_reply =
     := served = ps |> listm::fold (\ (n : i32) (p : daemon::pool_reply) => n + p::served) 0i32
     := refused = ps |> listm::fold (\ (n : i32) (p : daemon::pool_reply) => n + p::refused) 0i32
     := peak = ps |> listm::fold (\ (n : i32) (p : daemon::pool_reply) => ? p::peak > n ?> p::peak |: n) 0i32
     := free = ps |> listm::fold (\ (m : option i32) (p : daemon::pool_reply) => lower_free m p::free_mb) None
-    daemon::tabbed [ text::show_i32 served; text::show_i32 refused; text::show_i32 peak; daemon::free_text free ]
+    { served = served; refused = refused; peak = peak; free_mb = free }
 
-:~ pool_summary (base : i32) (size : i32) : string =
+:~ pool_summary (base : i32) (size : i32) : option daemon::pool_reply =
     ?= pools_from base 0i32 size [] ?|
-    | [] => ""
-    | ps => pool_total ps
+    | [] => None
+    | ps => Some (pool_total ps)
 
 :~ ^ without_trailing_slash (path : string) : string =
     := n = text::length path
@@ -203,42 +191,6 @@
     | NeverStarted : string
     | GaveUp : string
 
-:~ up_step_of (port : i32) (reply : string) (stamp : string) (late : bool) : up_step =
-    := on_port = " on port " ++ text::show_i32 port
-    := detail = text::drop reply (text::length "occupied\t")
-    ? reply = "down" && late
-    ?> NeverStarted ("compiler" ++ on_port ++ " did not start")
-    |? reply = "down"
-    ?> Retry
-    |? text::starts_with reply ("ok\t" ++ stamp ++ "\t")
-    ?> Up
-    |? text::starts_with reply "ok\t" && late
-    ?> GaveUp ("compiler" ++ on_port ++ " started with a different build")
-    |? text::starts_with reply "ok\t"
-    ?> Retry
-    |? (detail = ":timeout" || detail = ":closed") && not late
-    ?> Retry
-    |: GaveUp ("port " ++ text::show_i32 port ++ " is already used by another program (" ++ detail ++ ")")
-
-:~ up_step_wire (port : i32) (reply : string) (stamp : string) (late : bool) : string =
-    ?= up_step_of port reply stamp late ?|
-    | Up => "up"
-    | Retry => "retry"
-    | NeverStarted why => "down\t" ++ why
-    | GaveUp why => "fail\t" ++ why
-///> gleam
-:# a_startup_wait_is_up_only_on_this_build_and_retries_until_late =
-    up_step_wire 9i32 "ok\t17\t300" "17" true |> _assert_eq "up"
-    up_step_wire 9i32 "ok\t170\t300" "17" false |> _assert_eq "retry"
-    up_step_wire 9i32 "ok\t170\t300" "17" true |> _assert_eq "fail\tcompiler on port 9 started with a different build"
-    up_step_wire 9i32 "down" "17" false |> _assert_eq "retry"
-    up_step_wire 9i32 "down" "17" true |> _assert_eq "down\tcompiler on port 9 did not start"
-///> gleam
-:# an_occupied_port_waits_only_for_a_pending_handshake =
-    up_step_wire 9i32 "occupied\t:timeout" "17" false |> _assert_eq "retry"
-    up_step_wire 9i32 "occupied\t:closed" "17" true |> _assert_eq "fail\tport 9 is already used by another program (:closed)"
-    up_step_wire 9i32 "occupied\tHTTP/1.1 400" "17" false |> _assert_eq "fail\tport 9 is already used by another program (HTTP/1.1 400)"
-
 :| hello_probe =
     | ProbeDown
     | ProbeRefused : string
@@ -260,31 +212,79 @@
         | Error f => ProbeSilent (tcp_text f)
 
 
-:~ ping_of (probe : hello_probe) : string =
+:| ping =
+    | PingDown
+    | PingOk : string * string
+    | PingOccupied : string
+
+:~ ping_reading (probe : hello_probe) : ping =
     ?= probe ?|
-    | ProbeDown => "down"
-    | ProbeRefused why => "occupied\t" ++ why
-    | ProbeSilent why => "occupied\t" ++ why
+    | ProbeDown => PingDown
+    | ProbeRefused why => PingOccupied why
+    | ProbeSilent why => PingOccupied why
     | ProbeLine line =>
         ?= sm'::split_list "\t" (daemon::hello_row line) ?|
-        | kind :: pid :: stamp :: _ ?& kind = "banner" || kind = "legacy" => "ok\t" ++ stamp ++ "\t" ++ pid
-        | "other" :: _ => "occupied\t" ++ line
-        | _ => "occupied\tunreadable banner"
+        | kind :: pid :: stamp :: _ ?& kind = "banner" || kind = "legacy" => PingOk (stamp, pid)
+        | "other" :: _ => PingOccupied line
+        | _ => PingOccupied "unreadable banner"
 
-:~ banner_dll_of (probe : hello_probe) : string =
+:| banner_dll =
+    | DllTag : string
+    | DllDown
+    | DllOther
+    | DllLegacy
+
+:~ banner_dll_reading (probe : hello_probe) : banner_dll =
     ?= probe ?|
-    | ProbeDown => "down"
-    | ProbeRefused _ => "down"
-    | ProbeSilent _ => "other"
+    | ProbeDown => DllDown
+    | ProbeRefused _ => DllDown
+    | ProbeSilent _ => DllOther
     | ProbeLine line =>
         ?= sm'::split_list "\t" (daemon::hello_row line) ?|
-        | "banner" :: _ :: _ :: tag :: _ => "dll\t" ++ tag
-        | "other" :: _ => "other"
-        | _ => "legacy"
+        | "banner" :: _ :: _ :: tag :: _ => DllTag tag
+        | "other" :: _ => DllOther
+        | _ => DllLegacy
 
-:~ ping_wire (port : i32) : string = ping_of (hello_probe_of port 5000i32)
+:~ up_step_from (port : i32) (reply : ping) (stamp : string) (late : bool) : up_step =
+    := on_port = " on port " ++ text::show_i32 port
+    ?= reply ?|
+    | PingDown => ? late ?> NeverStarted ("compiler" ++ on_port ++ " did not start") |: Retry
+    | PingOk (got, _) => ? got = stamp ?> Up |? late ?> GaveUp ("compiler" ++ on_port ++ " started with a different build") |: Retry
+    | PingOccupied detail => ? (detail = ":timeout" || detail = ":closed") && not late ?> Retry |: GaveUp ("port " ++ text::show_i32 port ++ " is already used by another program (" ++ detail ++ ")")
 
-:~ banner_dll_wire (port : i32) : string = banner_dll_of (hello_probe_of port 5000i32)
+:~ ping_at (port : i32) : ping = ping_reading (hello_probe_of port 5000i32)
+
+:~ banner_dll_at (port : i32) : banner_dll = banner_dll_reading (hello_probe_of port 5000i32)
+
+:~ ^ pick_slot_from (first : i32) (mine : string) (tries : i32) (probe : i32 -> banner_dll) : i32 =
+    := port = daemon::slot_port first tries
+    := last = daemon::build_slots () - 1i32
+    ?= probe port ?|
+    | DllTag tag ?& tag <> mine && tries < last => pick_slot_from first mine (tries + 1i32) probe
+    | DllTag tag ?& tag <> mine => first
+    | _ => port
+
+:~ pick_slot (first : i32) (mine : string) : i32 = pick_slot_from first mine 0i32 banner_dll_at
+
+///> gleam
+:# a_client_on_another_build_moves_to_the_next_slot_and_keeps_its_own =
+    := first = 13905i32 + 8i32 * 3i32
+    := other_build = \ port => ? port = first ?> DllTag "111-222" |: DllDown
+    (pick_slot_from first "333-444" 0i32 other_build, pick_slot_from first "333-444" 0i32 (\ _ => DllTag "333-444")) |> _assert_eq (13905i32 + 8i32 * 4i32, first)
+    (pick_slot_from first "333-444" 0i32 (\ _ => DllLegacy), pick_slot_from first "333-444" 0i32 (\ _ => DllTag "111-222")) |> _assert_eq (first, first)
+
+:~ up_step_at (port : i32) (stamp : string) (late : bool) : up_step = up_step_from port (ping_at port) stamp late
+
+///> gleam
+:# a_startup_wait_is_up_only_on_this_build_and_retries_until_late =
+    (up_step_from 9i32 (PingOk ("17", "300")) "17" true, up_step_from 9i32 (PingOk ("170", "300")) "17" false, up_step_from 9i32 (PingOk ("170", "300")) "17" true)
+    |> _assert_eq (Up, Retry, GaveUp "compiler on port 9 started with a different build")
+    (up_step_from 9i32 PingDown "17" false, up_step_from 9i32 PingDown "17" true) |> _assert_eq (Retry, NeverStarted "compiler on port 9 did not start")
+
+///> gleam
+:# an_occupied_port_waits_only_for_a_pending_handshake =
+    (up_step_from 9i32 (PingOccupied ":timeout") "17" false, up_step_from 9i32 (PingOccupied ":closed") "17" true, up_step_from 9i32 (PingOccupied "HTTP/1.1 400") "17" false)
+    |> _assert_eq (Retry, GaveUp "port 9 is already used by another program (:closed)", GaveUp "port 9 is already used by another program (HTTP/1.1 400)")
 
 :~ compiler_session
     (port : i32) (wait_ms : i32) (backend : string) (input : string) (output : string) (test_name : string)
@@ -362,25 +362,27 @@
     | Error _ => failwith "status transact failed"
 
 ///> gleam
-:# a_compile_exchange_hands_back_the_reply_line_or_a_tagged_failure =
+:# a_compile_exchange_hands_back_the_typed_reply_or_the_failure =
     := fields = ("rust", "a.spi", "a.rs", "-1", "17", "42", "", "t")
     := ok = compile_exchange (erlang_tcp::listener_port (fake_daemon "spiral-cells\t1\t9\t42" "ok\tr7\t3")) "42" fields
     := failed = compile_exchange (erlang_tcp::listener_port (fake_daemon "spiral-cells\t1\t9\t42" "error\t5\tno\tmain")) "42" fields
     := stale = compile_exchange (erlang_tcp::listener_port (fake_daemon "spiral-cells\t1\t9\t41" "ok\tr7")) "42" fields
-    (ok, failed, stale) |> _assert_eq ("line\tok\tr7\t3", "line\terror\t5\tno\tmain", "stale")
+    (ok, failed, stale) |> _assert_eq (Ok (daemon::Compiled ("r7", Some 3i32)), Ok (daemon::CompileFailed (Some 5i32, "no\tmain")), Error Stale)
 
 ///> gleam
 :# pool_totals_sum_served_and_refused_and_keep_the_peak_and_the_lowest_free =
     := a : daemon::pool_reply = { served = 12i32; refused = 1i32; peak = 3i32; free_mb = Some 2048i32 }
     := b : daemon::pool_reply = { served = 5i32; refused = 0i32; peak = 4i32; free_mb = None }
     := c : daemon::pool_reply = { served = 1i32; refused = 2i32; peak = 1i32; free_mb = Some 512i32 }
-    (pool_total [ a; b; c ], pool_total [ b ]) |> _assert_eq ("18\t3\t4\t512", "5\t0\t4\t-")
+    := both : daemon::pool_reply = { served = 18i32; refused = 3i32; peak = 4i32; free_mb = Some 512i32 }
+    (pool_total [ a; b; c ], pool_total [ b ]) |> _assert_eq (both, b)
 
 ///> gleam
 :# pings_read_one_reply_line_or_report_no_daemon =
     := l = fake_status "pool\t12\t1\t3\t2048"
     := port = erlang_tcp::listener_port l
-    (pool_summary port 1i32, pool_reading (Some "status\t1")) |> _assert_eq ("12\t1\t3\t2048", None)
+    := read : daemon::pool_reply = { served = 12i32; refused = 1i32; peak = 3i32; free_mb = Some 2048i32 }
+    (pool_summary port 1i32, pool_reading (Some "status\t1")) |> _assert_eq (Some read, None)
 
 ///> gleam
 :# a_daemon_with_another_code_stamp_is_stale =
@@ -415,14 +417,14 @@
 
 ///> gleam
 :# hello_probes_read_ping_and_dll_replies_like_the_elixir_client =
-    := ping = ping_wire (erlang_tcp::listener_port (fake_daemon "spiral-cells\t1\t77\t5\tbun" ""))
-    := dll = banner_dll_wire (erlang_tcp::listener_port (fake_daemon "spiral-cells\t1\t77\t5\tbun" ""))
-    := other = ping_wire (erlang_tcp::listener_port (fake_daemon "nginx ready" ""))
-    (ping, dll, other) |> _assert_eq ("ok\t5\t77", "dll\tbun", "occupied\tnginx ready")
-    (ping_of (ProbeLine "spiral-cells\t1\t77\tx"), ping_of (ProbeLine "spiral-cells\t1\t77\t5"), ping_of (ProbeSilent ":timeout"), ping_of (ProbeRefused ":eacces"), ping_of ProbeDown)
-    |> _assert_eq ("occupied\tunreadable banner", "ok\t5\t77", "occupied\t:timeout", "occupied\t:eacces", "down")
-    (banner_dll_of (ProbeLine "spiral-cells\t1\t77\t5"), banner_dll_of (ProbeLine "spiral-cells\t1\t77\tx"), banner_dll_of (ProbeLine "nginx"), banner_dll_of (ProbeSilent ":timeout"), banner_dll_of (ProbeRefused ":eacces"))
-    |> _assert_eq ("legacy", "legacy", "other", "other", "down")
+    := ping = ping_at (erlang_tcp::listener_port (fake_daemon "spiral-cells\t1\t77\t5\tbun" ""))
+    := dll = banner_dll_at (erlang_tcp::listener_port (fake_daemon "spiral-cells\t1\t77\t5\tbun" ""))
+    := other = ping_at (erlang_tcp::listener_port (fake_daemon "nginx ready" ""))
+    (ping, dll, other) |> _assert_eq (PingOk ("5", "77"), DllTag "bun", PingOccupied "nginx ready")
+    (ping_reading (ProbeLine "spiral-cells\t1\t77\tx"), ping_reading (ProbeLine "spiral-cells\t1\t77\t5"), ping_reading (ProbeSilent ":timeout"), ping_reading (ProbeRefused ":eacces"), ping_reading ProbeDown)
+    |> _assert_eq (PingOccupied "unreadable banner", PingOk ("5", "77"), PingOccupied ":timeout", PingOccupied ":eacces", PingDown)
+    (banner_dll_reading (ProbeLine "spiral-cells\t1\t77\t5"), banner_dll_reading (ProbeLine "spiral-cells\t1\t77\tx"), banner_dll_reading (ProbeLine "nginx"), banner_dll_reading (ProbeSilent ":timeout"), banner_dll_reading (ProbeRefused ":eacces"))
+    |> _assert_eq (DllLegacy, DllLegacy, DllOther, DllOther, DllDown)
     (down_failure Refused, down_failure TimedOut, down_failure Closed, down_failure (Failed ":eacces")) |> _assert_eq (!+, !+, !+, !-)
 
 ///> gleam

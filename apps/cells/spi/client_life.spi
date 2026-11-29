@@ -1,0 +1,213 @@
+///- --package .
+:# client_life static =
+    :< testing
+
+:= (++) (left : string) (right : string) : string = left ^^ right
+
+:| client_outcome =
+    | Compiled : string
+    | TimedOut
+    | Failed : string
+    | Stale
+    | Unreachable : string
+    | Lost : string
+    | NotStarted : string
+
+:== life_ops = { ping : i32 -> client::ping; stamp : string; foreign : i32 -> bool; foreign_text : i32 -> string; spawn : i32 -> result () string; locked : string -> i32 -> (() -> result () string) -> result () string; retire_call : i32 -> (); kill : string -> (); now : () -> i64; sleep : i32 -> (); up_step : i32 -> bool -> client::up_step; log_tail : i32 -> string; transact : i32 -> client_outcome; queued : i64 -> () }
+
+:~ port_text (port : i32) : string = text::show_i32 port
+
+:~ occupied_text (port : i32) (detail : string) : string = "port " ++ port_text port ++ " is already used by another program (" ++ detail ++ ")"
+
+:~ silent_text (port : i32) (detail : string) : string = "port " ++ port_text port ++ " accepts connections but never answers the handshake (" ++ detail ++ ")"
+
+:~ pending (detail : string) : bool = detail = ":timeout" || detail = ":closed"
+
+:~ ^ wait_up (o : life_ops) (port : i32) (deadline : i64) : result () string =
+    ?= o::up_step port (o::now () > deadline) ?|
+    | (client::Up) => Ok ()
+    | (client::Retry) =>
+        o::sleep 100i32
+        wait_up o port deadline
+    | client::NeverStarted why => Error (why ++ "\n" ++ o::log_tail port)
+    | client::GaveUp why => Error why
+
+:~ ^ wait_down (o : life_ops) (port : i32) (deadline : i64) : () =
+    ?= o::ping port ?|
+    | (client::PingDown) => ()
+    | _ ?& o::now () > deadline => ()
+    | _ =>
+        o::sleep 50i32
+        wait_down o port deadline
+
+:~ retire (o : life_ops) (port : i32) (pid : string) : () =
+    o::retire_call port
+    wait_down o port (o::now () + 10000i64)
+    ?= o::ping port ?|
+    | client::PingOk _ =>
+        o::kill pid
+        wait_down o port (o::now () + 10000i64)
+    | _ => ()
+
+:~ launch (o : life_ops) (port : i32) : result () string =
+    ?= o::spawn port ?|
+    | Ok () => wait_up o port (o::now () + 180000i64)
+    | Error why => Error why
+
+:~ current_or_relaunch (o : life_ops) (port : i32) (stamp : string) (pid : string) : result () string =
+    ? stamp = o::stamp
+    ?> Ok ()
+    |:
+        retire o port pid
+        launch o port
+
+:~ ^ settle (o : life_ops) (port : i32) (deadline : i64) : result () string =
+    ?= o::ping port ?|
+    | client::PingOk (stamp, pid) => current_or_relaunch o port stamp pid
+    | (client::PingDown) => launch o port
+    | client::PingOccupied detail ?& not (pending detail) => Error (occupied_text port detail)
+    | client::PingOccupied detail ?& o::now () > deadline => Error (silent_text port detail)
+    | client::PingOccupied _ =>
+        o::sleep 100i32
+        settle o port deadline
+
+:~ start_locked (o : life_ops) (port : i32) : result () string =
+    ?= o::ping port ?|
+    | client::PingOk (stamp, pid) => current_or_relaunch o port stamp pid
+    | (client::PingDown) => launch o port
+    | client::PingOccupied detail ?& pending detail => settle o port (o::now () + 30000i64)
+    | client::PingOccupied detail => Error (occupied_text port detail)
+
+:~ under_lock (o : life_ops) (verb : string) (port : i32) : result () string = o::locked verb port (\ () => start_locked o port)
+
+:~ ensure (o : life_ops) (port : i32) : result () string =
+    ?= o::ping port ?|
+    | client::PingOk (stamp, _) ?& stamp <> o::stamp => under_lock o "replace" port
+    | client::PingOk _ ?& o::foreign port => Error (o::foreign_text port)
+    | client::PingOk _ => Ok ()
+    | (client::PingDown) => under_lock o "start" port
+    | client::PingOccupied detail ?& pending detail => under_lock o "start" port
+    | client::PingOccupied detail => Error (occupied_text port detail)
+
+:~ starts_any (s : string) (prefixes : list string) : bool = listm::fold (\ (hit : bool) (p : string) => hit || text::starts_with s p) !- prefixes
+
+:~ contains_any (s : string) (parts : list string) : bool = listm::fold (\ (hit : bool) (p : string) => hit || text::contains s p) !- parts
+
+:~ lost_text (why : string) : bool = starts_any why [ "compiler connection failed: "; "compiler worker failed: {:noproc,"; "compiler worker failed: {:normal," ]
+
+:~ connection_lost (out : client_outcome) : bool =
+    ?= out ?|
+    | Failed why => lost_text why
+    | Lost why => lost_text why
+    | Unreachable why => contains_any why [ "could not connect to the compiler"; "compiler worker failed: {:noproc,"; "compiler worker failed: {:normal," ]
+    | _ => !-
+
+:~ relaunch (o : life_ops) (port : i32) : client_outcome =
+    ?= ensure o port ?|
+    | Ok () => o::transact port
+    | Error why => NotStarted why
+
+:~ exchange (o : life_ops) (port : i32) (restart : bool) : client_outcome =
+    := started = o::now ()
+    := first = o::transact port
+    ?= first ?|
+    | Stale ?& restart => relaunch o port
+    | out ?& connection_lost out =>
+        o::queued (o::now () - started)
+        ? restart ?> relaunch o port |: o::transact port
+    | out => out
+
+:~ owned_compile (o : life_ops) (port : i32) : client_outcome =
+    ?= ensure o port ?|
+    | Ok () => exchange o port !+
+    | Error why => NotStarted why
+
+:~ compile_on (o : life_ops) (port : i32) (owned : bool) : client_outcome = ? owned ?> owned_compile o port |: exchange o port !-
+
+:~ outcome_of (r : result daemon::compile_reply client::client_failure) : client_outcome * option i32 =
+    ?= r ?|
+    | Ok (daemon::Compiled (revision, queue)) => (Compiled revision, queue)
+    | Ok (daemon::CompileTimedOut queue) => (TimedOut, queue)
+    | Ok (daemon::CompileFailed (queue, message)) => (Failed message, queue)
+    | Error (client::Stale) => (Stale, None)
+    | Error (client::WaitedOut) => (TimedOut, None)
+    | Error (client::Unreachable why) => (Unreachable why, None)
+    | Error (client::Lost why) => (Lost why, None)
+
+:~ retire_if_up (o : life_ops) (port : i32) : () =
+    ?= o::ping port ?|
+    | client::PingOk (_, pid) => retire o port pid
+    | _ => ()
+
+:~ prestart (o : life_ops) (port : i32) : () =
+    ?= o::ping port ?|
+    | (client::PingDown) => o::spawn port |> ignore
+    | _ => ()
+
+:~ fake_state () : erlang_ets::ets_table string i64 = erlang_ets::ets_new () |> erlang_ets::ets_insert "now" 0i64 |> erlang_ets::ets_insert "retired" 0i64 |> erlang_ets::ets_insert "transacts" 0i64
+
+:~ fake_log () : erlang_ets::ets_table string (list string) = erlang_ets::ets_new () |> erlang_ets::ets_insert "log" []
+
+:~ read_of (s : erlang_ets::ets_table string i64) (key : string) : i64 = ?= erlang_ets::ets_lookup key s ?| Some v => v | None => 0i64
+
+:~ bump (s : erlang_ets::ets_table string i64) (key : string) (by : i64) : i64 =
+    := v = read_of s key + by
+    erlang_ets::ets_insert key v s |> ignore
+    v
+
+:~ logged (l : erlang_ets::ets_table string (list string)) (line : string) : () =
+    := old = ?= erlang_ets::ets_lookup "log" l ?| Some xs => xs | None => []
+    erlang_ets::ets_insert "log" (line :: old) l |> ignore
+
+:~ log_of (l : erlang_ets::ets_table string (list string)) : list string = ?= erlang_ets::ets_lookup "log" l ?| Some xs => listm::rev xs | None => []
+
+:~ fake_ping (s : erlang_ets::ets_table string i64) (up : client::ping) (port : i32) : client::ping = ? read_of s "retired" > 0i64 ?> client::PingDown |: up
+
+:~ fake_spawn (l : erlang_ets::ets_table string (list string)) (port : i32) : result () string =
+    logged l ("spawn " ++ port_text port)
+    Ok ()
+
+:~ fake_locked (l : erlang_ets::ets_table string (list string)) (verb : string) (port : i32) (body : () -> result () string) : result () string =
+    logged l ("lock " ++ verb)
+    body ()
+
+:~ fake_retire (s : erlang_ets::ets_table string i64) (l : erlang_ets::ets_table string (list string)) (port : i32) : () =
+    logged l ("retire " ++ port_text port)
+    bump s "retired" 1i64 |> ignore
+
+:~ fake_kill (l : erlang_ets::ets_table string (list string)) (pid : string) : () = logged l ("kill " ++ pid)
+
+:~ fake_queued (l : erlang_ets::ets_table string (list string)) (ms : i64) : () = logged l "queued"
+
+:~ fake_transact (s : erlang_ets::ets_table string i64) (first : client_outcome) (port : i32) : client_outcome = ? bump s "transacts" 1i64 = 1i64 ?> first |: Compiled "r2"
+
+:~ fake_ops (s : erlang_ets::ets_table string i64) (l : erlang_ets::ets_table string (list string)) (up : client::ping) (foreign : bool) (first : client_outcome) : life_ops =
+    { ping = fake_ping s up; stamp = "new"; foreign = \ _ => foreign; foreign_text = \ port => "foreign " ++ port_text port; spawn = fake_spawn l; locked = fake_locked l; retire_call = fake_retire s l; kill = fake_kill l; now = \ () => bump s "now" 1000i64; sleep = \ _ => (); up_step = \ _ _ => client::Up; log_tail = \ _ => ""; transact = fake_transact s first; queued = fake_queued l }
+
+///> gleam
+:# a_down_daemon_is_launched_and_a_current_one_is_left_alone =
+    := s, l = fake_state (), fake_log ()
+    (ensure (fake_ops s l client::PingDown !- (Compiled "r1")) 13905i32, log_of l) |> _assert_eq (Ok (), [ "lock start"; "spawn 13905" ])
+    := s2, l2 = fake_state (), fake_log ()
+    (ensure (fake_ops s2 l2 (client::PingOk ("new", "7")) !- (Compiled "r1")) 13905i32, log_of l2) |> _assert_eq (Ok (), [])
+
+///> gleam
+:# an_old_build_is_retired_under_the_lock_then_relaunched =
+    := s, l = fake_state (), fake_log ()
+    (ensure (fake_ops s l (client::PingOk ("old", "7")) !- (Compiled "r1")) 13905i32, log_of l)
+    |> _assert_eq (Ok (), [ "lock replace"; "retire 13905"; "spawn 13905" ])
+
+///> gleam
+:# a_foreign_toolchain_or_another_program_on_the_port_is_refused =
+    := s, l = fake_state (), fake_log ()
+    ensure (fake_ops s l (client::PingOk ("new", "7")) !+ (Compiled "r1")) 13905i32 |> _assert_eq (Error "foreign 13905")
+    ensure (fake_ops s l (client::PingOccupied "http") !- (Compiled "r1")) 13905i32 |> _assert_eq (Error "port 13905 is already used by another program (http)")
+
+///> gleam
+:# a_lost_connection_relaunches_once_and_retries_the_compile =
+    := s, l = fake_state (), fake_log ()
+    (compile_on (fake_ops s l client::PingDown !- (Lost "compiler connection failed: closed")) 13905i32 !+, log_of l)
+    |> _assert_eq (Compiled "r2", [ "lock start"; "spawn 13905"; "queued"; "lock start"; "spawn 13905" ])
+    := s2, l2 = fake_state (), fake_log ()
+    compile_on (fake_ops s2 l2 client::PingDown !- (Failed "type error")) 13905i32 !- |> _assert_eq (Failed "type error")
+    (connection_lost (Unreachable "could not connect to the compiler on port 1: refused"), connection_lost Stale) |> _assert_eq (!+, !-)

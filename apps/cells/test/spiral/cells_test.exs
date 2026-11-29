@@ -382,7 +382,7 @@ defmodule Spiral.CellsTest do
 
     assert File.regular?(Path.join(dice, "lib/dice.spi"))
     assert_received {:kino_mount, mount}
-    Spiral.Cells.Mounts.remove!(mount)
+    Spiral.Cells.Domain.mounts_remove(mount)
     File.rm_rf!(parent)
   end
 
@@ -392,16 +392,16 @@ defmodule Spiral.CellsTest do
     File.write!(Path.join(target, "a.spi"), "inl one () = 1i32\n")
     entries = [%{name: "mount_ready_pkg", target: target, kind: :link}]
 
-    assert {:ok, mount} = Spiral.Cells.Mounts.ensure(entries)
+    assert {:ok, mount} = Spiral.Cells.Domain.mounts_ensure(entries)
     lock = mount <> ".lock"
     File.write!(lock, System.pid())
 
     try do
-      task = Task.async(fn -> Spiral.Cells.Mounts.ensure(entries) end)
+      task = Task.async(fn -> Spiral.Cells.Domain.mounts_ensure(entries) end)
       assert {:ok, ^mount} = Task.await(task, 5_000)
     after
       File.rm(lock)
-      Spiral.Cells.Mounts.remove!(mount)
+      Spiral.Cells.Domain.mounts_remove(mount)
     end
   end
 
@@ -417,21 +417,12 @@ defmodule Spiral.CellsTest do
     top = {Path.join(root, "top"), "top"}
 
     try do
-      assert Enum.map(Spiral.Cells.Mounts.dependency_closure([top]), &elem(&1, 1)) == ["middle", "flat", "leaf"]
-      assert Spiral.Cells.Mounts.qualified_imports([top]) == ["middle", "flat-"]
+      assert Enum.map(Spiral.Cells.Domain.mounts_closure_of([top]), &elem(&1, 1)) == ["middle", "flat", "leaf"]
+      assert Spiral.Cells.Domain.mounts_imports_of([top]) == ["middle", "flat-"]
     after
       File.rm_rf!(root)
     end
   end
-  test "a notebook lists its own package first and its dependency imports in declared order after it" do
-    lines = Spiral.Cells.notebook_package_text(["spi"], ["spiral-", "client-"], "../packages") |> String.split("\n") |> Enum.map(&String.trim/1)
-    at = fn wanted -> Enum.find_index(lines, &(&1 == wanted)) || flunk("#{wanted} is not a line of the package text") end
-    assert at.("|core-") < at.("spi-")
-    assert at.("spi-") < at.("spiral-")
-    assert at.("spiral-") < at.("client-")
-    assert at.("client-") < at.("modules:")
-  end
-
   test "two cells share one package directory" do
     root = Path.expand("../fixtures", __DIR__)
     parent = self()
@@ -524,66 +515,6 @@ defmodule Spiral.CellsTest do
              )
   end
 
-  test "target outputs compare after matrix wrappers and number formatting are normalized" do
-    chunk = fn stdout -> %{stdout: stdout, value: nil} end
-    lua = chunk.("String(\"__assert_eq { expected = 1.5707963267949 }\")\n")
-    fsharp = chunk.("__assert_eq { expected = +1.570796 }\n")
-    cuda = chunk.("__assert_eq { expected = 1.570796 }\n0\n")
-    assert Spiral.Cells.shown(lua) == Spiral.Cells.shown(fsharp)
-    assert Spiral.Cells.shown(fsharp) == Spiral.Cells.shown(cuda)
-    refute Spiral.Cells.shown(chunk.("__assert_eq { expected = 1.6 }")) == Spiral.Cells.shown(fsharp)
-    assert Spiral.Cells.shown(chunk.("\n")) == ""
-    traced = chunk.("22:18:21 1w common.retry_fn / { retry = 0 }\nat FSI_1.closure1(x)\n\e[90mvalue\e[0m\n")
-    assert Spiral.Cells.shown(traced) == "value"
-    assert Spiral.Cells.shown(chunk.("c:\\x\\main.fsx(436,54): warning FS3884: This expression is a function value.\nvalue")) == "value"
-    assert Spiral.Cells.shown(chunk.(~s(__assert_eq' { expected = "0.0-1.0" }))) == Spiral.Cells.shown(chunk.("__assert_eq' { expected = 0.0-1.0 }"))
-    assert Spiral.Cells.shown(chunk.("__assert_eq { expected = 12...67 }")) =~ "...67"
-    refute Spiral.Cells.shown(chunk.("__assert_eq { expected = 12...67 }")) == Spiral.Cells.shown(chunk.("__assert_eq { expected = 12..67 }"))
-    assert Spiral.Cells.shown(chunk.("1.")) == Spiral.Cells.shown(chunk.("1.0"))
-  end
-  test "union constructors compare in one canonical form, payload values still count" do
-    canonical = &Spiral.Cells.canonical_unions/1
-    python = "__assert_eq { expected = UH0_Cons(v0='a', v1=UH0_Cons(v0='b', v1=UH0_Nil())) }"
-    fsharp = "__assert_eq { expected = UH0_Cons (a, UH0_Cons (b, UH0_Nil)) }"
-    assert canonical.(python) == canonical.(fsharp)
-    assert canonical.(fsharp) == "__assert_eq { expected = Cons(a, Cons(b, Nil)) }"
-    assert canonical.("US0_Some(v0=1.0)") == canonical.("US1_Some 1.0")
-    assert canonical.("US1_Some 1.0") == canonical.("Us0Some(1.0)")
-    assert canonical.("US0_None()") == canonical.("US0_None")
-    assert canonical.("Us0None") == "None"
-    assert canonical.("US0_Some(v0='')") == canonical.("Us0Some()")
-    assert canonical.("Some()") == "Some"
-    refute canonical.("US0_Some(v0=1.0)") == canonical.("US1_Some 2.0")
-    chunk = fn stdout -> %{stdout: stdout, value: nil} end
-    refute Spiral.Cells.shown(chunk.("US0_Some(v0=1)")) == Spiral.Cells.shown(chunk.("US1_Some 2"))
-    assert Spiral.Cells.shown(chunk.("US0_Some(v0=1)")) == Spiral.Cells.shown(chunk.("Us0Some(1)"))
-    assert Spiral.Cells.shown(chunk.("{ expected = 3un }")) == Spiral.Cells.shown(chunk.("{ expected = 3.0 }"))
-    assert Spiral.Cells.shown(chunk.("{ expected = Some  }")) == Spiral.Cells.shown(chunk.("{ expected = Some }"))
-    refute Spiral.Cells.shown(chunk.("{ expected = 3un }")) == Spiral.Cells.shown(chunk.("{ expected = 4 }"))
-  end
-  test "integers beyond 2^53 compare exactly; integral floats beyond 2^53 match their integer text" do
-    chunk = fn stdout -> %{stdout: stdout, value: nil} end
-    refute Spiral.Cells.shown(chunk.("9007199254740993")) == Spiral.Cells.shown(chunk.("9007199254740992"))
-    assert Spiral.Cells.shown(chunk.("{ a = 9007199254740993 }")) == "{ a = 9007199254740993 }"
-    assert Spiral.Cells.shown(chunk.("18446744073709551615UL")) == Spiral.Cells.shown(chunk.("18446744073709551615"))
-    assert Spiral.Cells.shown(chunk.("-9223372036854775808L")) == "-9223372036854775808"
-    assert Spiral.Cells.shown(chunk.("9007199254740994.0")) == Spiral.Cells.shown(chunk.("9007199254740994"))
-    assert Spiral.Cells.shown(chunk.("3")) == Spiral.Cells.shown(chunk.("3.0"))
-  end
-  test "arrays and tuples compare in one canonical form; values and lengths still count" do
-    canonical = &Spiral.Cells.canonical_collections/1
-    assert canonical.("[|0; 2; 4|]") == "[0, 2, 4]"
-    assert canonical.("[0 2 4]") == "[0, 2, 4]"
-    assert canonical.("[0, 2, 4]") == "[0, 2, 4]"
-    assert canonical.("[||]") == "[]"
-    assert canonical.("[1 -2]") == "[1, -2]"
-    assert canonical.("a, #(1, b)") == canonical.("a, (1, b)")
-    assert canonical.("[|struct (0, 0); struct (1, 2)|]") == canonical.("[(0, 0), (1, 2)]")
-    refute canonical.("[|0; 2|]") == canonical.("[0 3]")
-    refute canonical.("[|0; 2|]") == canonical.("[0 2 4]")
-    chunk = fn stdout -> %{stdout: stdout, value: nil} end
-    assert Spiral.Cells.shown(chunk.("__assert_eq { expected = [|0.0; 2.0|] }")) == Spiral.Cells.shown(chunk.("__assert_eq { expected = [0. 2.] }"))
-  end
   test "each builder compiles once and the outputs are labeled" do
     {:ok, agent} = Agent.start_link(fn -> [] end)
 
@@ -650,19 +581,19 @@ defmodule Spiral.CellsTest do
     test "prints stdout and returns the result" do
       output =
         capture_io(fn ->
-          assert %{type: :terminal_text, text: "49"} =
-                   Kino.Render.to_livebook(Spiral.Cells.eval!("///> rust\nsquare 7i32",
+          assert "49" =
+                   Spiral.Cells.eval!("///> rust\nsquare 7i32",
                      compile: &compile_ok/1,
                      rustc: &rustc_ok/1,
                      execute: run_value("Hello from Spiral!\nSPIRAL_CELLS_VALUE:49\n")
-                   ))
+                   )
         end)
 
       assert output == "Hello from Spiral!\n"
     end
 
-    test "returns Kino.nothing() for empty code and for a unit cell" do
-      assert Spiral.Cells.eval!("   \n") == Kino.nothing()
+    test "returns nothing for empty code and for a unit cell" do
+      assert Spiral.Cells.eval!("   \n") == nil
 
       compile = fn %{source: source} ->
         if String.contains?(source, "0i32"),
@@ -675,7 +606,7 @@ defmodule Spiral.CellsTest do
                  compile: compile,
                  rustc: &rustc_ok/1,
                  execute: run_value("hi\n")
-               ) == Kino.nothing()
+               ) == nil
       end)
     end
 

@@ -1,0 +1,53 @@
+:< sm'_operators
+
+:! user = ()
+
+:! order = ()
+
+:! name = string
+
+:! age = i32
+
+:! email = string
+
+:! total = i32
+
+:| field e t =
+    | Name :: field user name
+    | Age :: field user age
+    | Email :: field user email
+    | Total :: field order total
+
+:| selection e r =
+    | Pick2 :: \* e a b. field e a * field e b -> selection e (a * b)
+
+:| member r t =
+    | First :: \* a b. member (a * b) a
+    | Second :: \* a b. member (a * b) b
+
+:= get \* r t. (m : member r t) (row : r) : t =
+    ?= m ?|
+    | First => fst row
+    | Second => snd row
+
+:== user_raw = { raw_name : string; raw_age : i32; raw_email : string }
+
+:= cell_of \* t. (f : field user t) (u : user_raw) : t =
+    ?= f ?|
+    | Name => name u.raw_name
+    | Age => age u.raw_age
+    | Email => email u.raw_email
+
+:= run_users \* r. (s : selection user r) (rows : list user_raw) : list r =
+    ?= s ?|
+    | Pick2 (fa, fb) => listm.map (\ (u : user_raw) => (cell_of fa u, cell_of fb u)) rows
+
+:= main () : i32 =
+    := rows = [ { raw_name = "ana"; raw_age = 31i32; raw_email = "a@x" }; { raw_name = "bo"; raw_age = 11i32; raw_email = "b@x" } ]
+    := picked = run_users (Pick2 (Name, Total)) rows
+    ?= picked ?|
+    | row :: _ =>
+        := (name n) = get First row
+        := (total a) = get Second row
+        sm'.length n + a
+    | [] => 0i32

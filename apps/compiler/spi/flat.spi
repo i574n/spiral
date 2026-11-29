@@ -1,0 +1,82 @@
+///- --package .
+:< sm'_operators
+
+:# flat static =
+    :< testing
+
+:| unflattenable = MultilineLiteralOrComment | CommentWithDelimiters | IndentationBelowBlock
+
+:| opening = BodyOpening | ItemsOpening | GroupOpening | NoOpening
+
+:| separator = Space | Field | In | Dot
+
+:| ^ piece =
+    | Atom : string
+    | Sep : separator
+    | Paren : list piece
+
+:== line_start = { text : string; starts_line : bool }
+
+:== source_line = { indent : i32; written : option string; leading : list string }
+
+:| flat_line =
+    | Kept : string
+    | Joined : list piece * list line_start * list source_line
+
+:| flat_block =
+    | Flattened : list flat_line * list string
+    | Refused : unflattenable * i32 * list string
+
+:~ separator_text (s : separator) : string =
+    ?= s ?|
+    | Space => " "
+    | Field => "; "
+    | In => " in "
+    | Dot => " . "
+
+:~ ^ render (pieces : list piece) : string =
+    ?= pieces ?|
+    | [] => ""
+    | (Atom text) :: rest => text ++# render rest
+    | (Sep s) :: rest => separator_text s ++# render rest
+    | (Paren inner) :: rest => "(" ++# render inner ++# ")" ++# render rest
+
+:~ cause_text (c : unflattenable) : string =
+    ?= c ?|
+    | MultilineLiteralOrComment => "multiline-literal-or-comment"
+    | CommentWithDelimiters => "comment-with-delimiters"
+    | IndentationBelowBlock => "indentation-below-block"
+
+:~ line_row (l : flat_line) : string =
+    ?= l ?|
+    | Kept text => "kept\t" ++# text
+    | Joined (pieces, _, _) => "joined\t" ++# render pieces
+
+:~ block_rows (b : flat_block) : list string =
+    ?= b ?|
+    | Flattened (lines, _) => listm::map line_row lines
+    | Refused (cause, first, _) => ["refused\t" ++# cause_text cause ++# "\t" ++# sm'::format first]
+
+///> rust
+///> fsharp
+///> gleam
+:# separators_render_as_the_formatter_joins_them =
+    render [Atom "a"; Sep Space; Atom "b"; Sep Field; Atom "c"; Sep In; Atom "d"; Sep Dot; Atom "e"] |> _assert_eq "a b; c in d . e"
+
+///> rust
+///> fsharp
+///> gleam
+:# an_opener_group_wraps_the_rest_in_parentheses =
+    render [Atom "f "; Paren [Atom "x"; Sep Space; Atom "y"]; Sep Space; Atom "z"] |> _assert_eq "f (x y) z"
+
+///> rust
+///> fsharp
+///> gleam
+:# nested_groups_close_inside_out =
+    render [Atom "if c then "; Paren [Atom "g "; Paren [Atom "h x"]]] |> _assert_eq "if c then (g (h x))"
+
+///> rust
+///> fsharp
+///> gleam
+:# a_refused_block_is_one_row_with_its_cause_and_line =
+    block_rows (Refused (CommentWithDelimiters, 12i32, [])) |> _assert_eq ["refused\tcomment-with-delimiters\t12"]

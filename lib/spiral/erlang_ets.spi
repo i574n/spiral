@@ -1,0 +1,41 @@
+:< sm'_operators
+
+:# erlang_ets static =
+    :< testing
+
+:! ets_table k v = erlang_term::term
+
+:= table_term \* k v. (t : ets_table k v) : erlang_term::term = ?= t ?| ets_table x => x
+
+:= ets_options () : erlang_term::term = erlang_term::list_term [ erlang_term::atom "set"; erlang_term::atom "public" ]
+
+:= ets_new \* k v. () : ets_table k v =
+    ets_table (erlang_term::apply "ets" "new" [ erlang_term::atom "spiral_ets"; ets_options () ])
+
+:= ets_insert \* k v. (key : k) (value : v) (t : ets_table k v) : ets_table k v =
+    := row = erlang_term::tuple [ erlang_term::of key; erlang_term::of value ]
+    erlang_term::apply "ets" "insert" [ table_term t; row ] |> ignore
+    t
+
+:= ets_lookup \* k v. (key : k) (t : ets_table k v) : option v =
+    ?= erlang_term::apply "ets" "lookup" [ table_term t; erlang_term::of key ] |> erlang_term::items_of ?|
+    | row :: _ => Some (erlang_term::apply "erlang" "element" [ erlang_term::of 2i32; row ] |> erlang_term::cast)
+    | [] => None
+
+:= ets_delete \* k v. (key : k) (t : ets_table k v) : ets_table k v =
+    erlang_term::apply "ets" "delete" [ table_term t; erlang_term::of key ] |> ignore
+    t
+
+///> gleam
+:# a_typed_table_answers_what_it_was_given =
+    ets_new () |> ets_insert "a" 1i32 |> ets_lookup "a" |> _assert_eq (Some 1i32)
+
+///> gleam
+:# a_missing_key_is_none =
+    (ets_new () |> ets_insert "a" 1i32 |> ets_lookup "b" : option i32) |> _assert_eq None
+
+///> gleam
+:# a_later_insert_replaces_and_a_delete_removes =
+    := t = ets_new () |> ets_insert "k" 1i32 |> ets_insert "k" 2i32
+    := replaced = ets_lookup "k" t
+    (replaced, ets_delete "k" t |> ets_lookup "k") |> _assert_eq (Some 2i32, None)

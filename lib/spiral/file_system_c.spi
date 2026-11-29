@@ -1,0 +1,215 @@
+:< sm'_operators
+:< rust_operators
+:< unsupported
+
+:# file_system_c static =
+    :< testing
+
+:= read_file_global () : () =
+    global "#include <stdint.h>"
+    global "#include <stdio.h>"
+    global (
+        "static long spiral_read_file(const char * path, uint8_t * dst, long cap) { FILE * f = fopen(path, \"rb\"); "
+        ^^ "if (!f) return -1; if (!dst) { fseek(f, 0, SEEK_END); long n = ftell(f); fclose(f); return n; } "
+        ^^ "long n = (long)fread(dst, 1, (size_t)cap, f); fclose(f); return n; }"
+    )
+
+:= read_bytes (path : string) : array u8 =
+    read_file_global ()
+    := size : i32 = $'(int32_t)spiral_read_file(!path->ptr, NULL, 0)' : i32
+    ? size < 0 ?> failwith "file_system.read_bytes / cannot open the file"
+    := bytes : array u8 = create size
+    := read : i32 = $'(int32_t)spiral_read_file(!path->ptr, !bytes->ptr, !bytes->len)' : i32
+    ? read <> size ?> failwith "file_system.read_bytes / short read"
+    bytes
+
+:= stdio () : () = global "#include <stdio.h>"
+
+:= open_at () : () =
+    stdio ()
+    global (
+        "static FILE * spiral_open_at(const char * p, long at) { FILE * f = fopen(p, \"rb\"); "
+        ^^ "if (f && fseek(f, at, SEEK_SET)) { fclose(f); f = NULL; } return f; }"
+    )
+
+:= read_open () : () =
+    stdio ()
+    global (
+        "static long spiral_read_open(FILE * f, void * d, long n) { "
+        ^^ "long r = f ? (long)fread(d, 1, (size_t)n, f) : -1; if (f) fclose(f); return r; }"
+    )
+
+:= read_region_global () : () =
+    open_at ()
+    read_open ()
+    global (
+        "static long spiral_read_region(const char * p, long at, void * d, long n) { "
+        ^^ "return spiral_read_open(spiral_open_at(p, at), d, n); }"
+    )
+
+:= read_region \* el. (path : string) (at : i32) (out : array el) (bytes : i32) : i32 =
+    read_region_global ()
+    $'(int32_t)spiral_read_region(!path->ptr, !at, !out->ptr, !bytes)' : i32
+
+:= read_into \* el. (path : string) (at : i32) (out : array el) (size : i32) : array el =
+    := bytes = size * length out
+    ? read_region path at out bytes <> bytes ?> failwith "file_system.read_region / short read"
+    out
+
+:= map_includes () : () =
+    global "#include <stdint.h>"
+    global (
+        "#ifdef _WIN32\n#include <windows.h>\n#else\n#include <sys/mman.h>\n"
+        ^^ "#include <fcntl.h>\n#include <unistd.h>\n#endif"
+    )
+
+:= open_win () : () =
+    global (
+        "#ifdef _WIN32\nstatic HANDLE spiral_open_win(const char * p) { "
+        ^^ "return CreateFileA(p, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL); }\n#endif"
+    )
+
+:= sized_win () : () =
+    global (
+        "#ifdef _WIN32\nstatic HANDLE spiral_sized_win(const char * p, long * n) { HANDLE f = spiral_open_win(p); "
+        ^^ "LARGE_INTEGER s; *n = GetFileSizeEx(f, &s) ? (long)s.QuadPart : -1; return f; }\n#endif"
+    )
+
+:= mapping_win () : () =
+    global (
+        "#ifdef _WIN32\nstatic HANDLE spiral_mapping_win(HANDLE f, long n) { HANDLE m = n < 0 ? NULL : "
+        ^^ "CreateFileMappingA(f, NULL, PAGE_WRITECOPY, 0, 0, NULL); CloseHandle(f); return m; }\n#endif"
+    )
+
+:= view_win () : () =
+    global (
+        "#ifdef _WIN32\nstatic char * spiral_view_win(HANDLE m) { "
+        ^^ "char * r = m ? (char *)MapViewOfFile(m, FILE_MAP_COPY, 0, 0, 0) : NULL; "
+        ^^ "if (m) CloseHandle(m); return r; }\n#endif"
+    )
+
+:= map_private_win () : () =
+    global (
+        "#ifdef _WIN32\nstatic char * spiral_map_private(const char * p, long * n) { "
+        ^^ "HANDLE f = spiral_sized_win(p, n); return spiral_view_win(spiral_mapping_win(f, *n)); }\n#endif"
+    )
+
+:= open_sized () : () =
+    global (
+        "#ifndef _WIN32\nstatic int spiral_open_sized(const char * p, long * n) { int fd = open(p, O_RDONLY); "
+        ^^ "if (fd >= 0) *n = (long)lseek(fd, 0, SEEK_END); return fd; }\n#endif"
+    )
+
+:= mmap () : () =
+    global (
+        "#ifndef _WIN32\nstatic char * spiral_mmap(int fd, long n) { void * r = mmap(NULL, n, PROT_READ | PROT_WRITE, "
+        ^^ "MAP_PRIVATE, fd, 0); close(fd); return r == MAP_FAILED ? NULL : (char *)r; }\n#endif"
+    )
+
+:= map_private_posix () : () =
+    global (
+        "#ifndef _WIN32\nstatic char * spiral_map_private(const char * p, long * n) { "
+        ^^ "int fd = spiral_open_sized(p, n); return fd < 0 ? NULL : spiral_mmap(fd, *n); }\n#endif"
+    )
+
+:= map_private_global () : () =
+    map_includes ()
+    open_win ()
+    sized_win ()
+    mapping_win ()
+    view_win ()
+    map_private_win ()
+    open_sized ()
+    mmap ()
+    map_private_posix ()
+
+:= pin_header () : () =
+    global (
+        "static void * spiral_pin_header(char * h, long count) { "
+        ^^ "((int32_t *)h)[0] = 1 << 30; ((uint32_t *)h)[1] = (uint32_t)count; return h; }"
+    )
+
+:= view_f32s () : () =
+    pin_header ()
+    global (
+        "static void * spiral_view_f32s(char * m, long n, long at, long count) { "
+        ^^ "return !m || at < 8 || (at - 8) % 4 || at + 4 * count > n ? NULL : spiral_pin_header(m + at - 8, count); }"
+    )
+
+:= localize () : () =
+    global (
+        "#ifdef _WIN32\nstatic char * spiral_localize(char * m, long n) { (void)n; return m; }\n#else\n"
+        ^^ "#include <sys/syscall.h>\n#include <string.h>\n"
+        ^^ "long syscall(long, ...);\nint madvise(void *, size_t, int);\n#ifndef MADV_HUGEPAGE\n#define MADV_HUGEPAGE 14\n#endif\n"
+        ^^ "static int spiral_page_node(void * p) { int node = -1; "
+        ^^ "return syscall(SYS_get_mempolicy, &node, NULL, 0UL, p, 3UL) == 0 ? node : -1; }\n"
+        ^^ "static int spiral_cpu_node(void) { unsigned cpu = 0, node = 0; "
+        ^^ "return syscall(SYS_getcpu, &cpu, &node, NULL) == 0 ? (int)node : -1; }\n"
+        ^^ "static int spiral_maps_node(char * m) { char want[32]; "
+        ^^ "snprintf(want, sizeof want, \"%lx \", (unsigned long)m); "
+        ^^ "FILE * f = fopen(\"/proc/self/numa_maps\", \"r\"); if (!f) return -1; "
+        ^^ "char line[4096]; int best = -1; long most = 0; "
+        ^^ "while (fgets(line, sizeof line, f)) { if (strncmp(line, want, strlen(want))) continue; "
+        ^^ "for (char * s = strstr(line, \" N\"); s; s = strstr(s + 1, \" N\")) { int node; long cnt; "
+        ^^ "if (sscanf(s, \" N%d=%ld\", &node, &cnt) == 2 && cnt > most) { most = cnt; best = node; } } break; } "
+        ^^ "fclose(f); return best; }\n"
+        ^^ "static int spiral_pages_remote(char * m, long n) { int cn = spiral_cpu_node(), unknown = 0, remote = 0; "
+        ^^ "for (int k = 1; k <= 8; k++) { char * p = m + (n / 9) * k; volatile char t = *p; (void)t; "
+        ^^ "int pn = spiral_page_node(p); if (pn < 0) unknown = 1; else if (pn != cn) remote = 1; } "
+        ^^ "if (unknown) { int mn = spiral_maps_node(m); if (mn < 0) return 1; remote = mn != cn; } "
+        ^^ "return cn < 0 || remote; }\n"
+        ^^ "static int spiral_thp_on(void) { char b[128] = {0}; "
+        ^^ "FILE * f = fopen(\"/sys/kernel/mm/transparent_hugepage/enabled\", \"r\"); if (!f) return 0; "
+        ^^ "if (!fgets(b, sizeof b, f)) b[0] = 0; fclose(f); "
+        ^^ "return strstr(b, \"[always]\") != NULL || strstr(b, \"[madvise]\") != NULL; }\n"
+        ^^ "static char * spiral_localize(char * m, long n) { "
+        ^^ "const char * opt = getenv(\"SPIRAL_WEIGHTS_MAP\"); if (!m || n <= 0 || (opt && opt[0] == '1')) return m; "
+        ^^ "long l3 = sysconf(_SC_LEVEL3_CACHE_SIZE); if (l3 <= 0) l3 = 32L << 20; "
+        ^^ "int thp = spiral_thp_on(); "
+        ^^ "if (!thp && (n > 2 * l3 || !spiral_pages_remote(m, n))) return m; "
+        ^^ "size_t H = (size_t)2 << 20; size_t sz = ((size_t)n + 3 * H) & ~(H - 1); "
+        ^^ "char * r = (char *)mmap(NULL, sz, PROT_READ | PROT_WRITE, "
+        ^^ "MAP_PRIVATE | MAP_ANONYMOUS | (thp ? 0 : MAP_POPULATE), -1, 0); "
+        ^^ "if (r == MAP_FAILED) return m; "
+        ^^ "if (thp) madvise(r, sz, MADV_HUGEPAGE); "
+        ^^ "char * b = (char *)(((uintptr_t)r + H - 1) & ~(uintptr_t)(H - 1)) + 36; "
+        ^^ "long blocks = (n + (long)H - 1) / (long)H; "
+        ^^ "_Pragma(\"omp parallel for schedule(static)\") for (long k = 0; k < blocks; k++) { "
+        ^^ "long at = k * (long)H; memcpy(b + at, m + at, (size_t)(n - at < (long)H ? n - at : (long)H)); } "
+        ^^ "munmap(m, (size_t)n); return b; }\n#endif"
+    )
+
+:= map_f32s_global () : () =
+    localize ()
+    global (
+        "__attribute__((noinline)) static void * spiral_map_f32s(const char * p, long at, long count) { "
+        ^^ "long n = 0; char * mapped = spiral_map_private(p, &n); char * m = spiral_localize(mapped, n); "
+        ^^ "return spiral_view_f32s(m, n, at, count); }"
+    )
+
+:= map_global () : () =
+    map_private_global ()
+    view_f32s ()
+    map_f32s_global ()
+
+:= map_header (path : string) (at : i32) (count : i32) : u64 =
+    map_global ()
+    := h : u64 = $'(uint64_t)(uintptr_t)spiral_map_f32s(!path->ptr, !at, !count)' : u64
+    ? h = 0u64 ?> failwith "file_system.map_f32s / cannot map that range"
+    h
+
+:= map_f32s (path : string) (at : i32) (count : i32) : array f32 =
+    := shape : array f32 = create 0
+    := h = map_header path at count
+    $'(__typeof__(!shape))(uintptr_t)!h' : array f32
+
+:= write_bytes_global () : () =
+    stdio ()
+    global (
+        "static void spiral_write_bytes(const char * p, const void * b, long n) { "
+        ^^ "FILE * f = fopen(p, \"wb\"); fwrite(b, 1, (size_t)n, f); fclose(f); }"
+    )
+
+:= write_bytes (path : string) (b : array u8) : () =
+    write_bytes_global ()
+    $'spiral_write_bytes(!path->ptr, !b->ptr, !b->len)' : ()

@@ -19,17 +19,6 @@
     := ps = sm'::split "/" path
     count rs = count ps && fits_from rs ps 0i32
 
-:~ ^ named_from (rs : parts) (ps : parts) (needle : string) (i : i32) : string =
-    ? i >= count rs ?> "" |? part i rs = needle ?> part i ps |: named_from rs ps needle (i + 1i32)
-
-:= segment (route : string) (path : string) (name : string) : string =
-    named_from (sm'::split "/" route) (sm'::split "/" path) (":" ++# name) 0i32
-
-:= i32_of (text : string) : i32 =
-    ?= (convert::try_convert text : option i32) ?|
-    | Some n => n
-    | None => -1i32
-
 ///> rust
 ///> gleam
 :# a_path_fits_when_literals_agree_and_params_are_filled =
@@ -41,10 +30,21 @@
 :# a_path_with_another_literal_or_length_does_not_fit =
     (fits "/api/profiles/:name/follow" "/api/articles/x/follow", fits "/api/tags" "/api/tags/x") |> _assert_eq (!-, !-)
 
+:~ ^ named_from (rs : parts) (ps : parts) (needle : string) (i : i32) : string =
+    ? i >= count rs ?> "" |? part i rs = needle ?> part i ps |: named_from rs ps needle (i + 1i32)
+
+:= segment (route : string) (path : string) (name : string) : string =
+    named_from (sm'::split "/" route) (sm'::split "/" path) (":" ++# name) 0i32
+
 ///> rust
 ///> gleam
 :# a_segment_is_read_by_its_param_name =
     (segment "/a/:slug/c/:id" "/a/hi/c/7" "slug", segment "/a/:slug/c/:id" "/a/hi/c/7" "id") |> _assert_eq ("hi", "7")
+
+:= i32_of (text : string) : i32 =
+    ?= (convert::try_convert text : option i32) ?|
+    | Some n => n
+    | None => -1i32
 
 ///> rust
 ///> gleam

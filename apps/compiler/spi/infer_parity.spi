@@ -1,0 +1,170 @@
+///- --package .
+:< sm'_operators
+
+:# infer_parity static =
+    :< testing
+
+///> rust
+:# parity_contract_identity =
+    infer_core::rows_of_lines [ ":= identity x = x"; ":= main () : string = identity \"sample-derived\"" ]
+    |> _assert_eq [ "term.identity\tforall 'a. 'a -> 'a"; "term.main\t() -> string" ]
+
+///> rust
+:# parity_static_string =
+    infer_core::rows_of_lines [ ":= same ~x ~y = x =. y"; ""; ":= main () : i32 ="; "    := ~text = \"spiral\""; "    ? ~~ same text text ?> 0i32 |: 1i32" ]
+    |> _assert_eq [ "term.same\tforall 'a. 'a -> 'a -> bool"; "term.main\t() -> i32" ]
+
+///> rust
+:# parity_function_call =
+    infer_core::rows_of_lines [ ":= add ~a ~b = a +. b"; ""; ":= main () : i32 ="; "    := ~x = 20i32"; "    := ~y = 22i32"; "    ~~ add x y -. 42i32" ]
+    |> _assert_eq [ "term.add\tforall 'a. 'a -> 'a -> 'a"; "term.main\t() -> i32" ]
+
+///> rust
+:# parity_tuple_pair =
+    infer_core::rows_of_lines [ ":= make_pair ~x ~y = x, y"; ""; ":= sum_pair ~(x, y) = x +. y"; ""; ":= main () : i32 ="; "    := ~x = 20i32"; "    := ~y = 22i32"; "    := pair = ~~ make_pair x y"; "    := result = ~~ sum_pair pair"; "    result -. 42i32" ]
+    |> _assert_eq [ "term.make_pair\tforall 'a 'b. 'a -> 'b -> 'a * 'b"; "term.sum_pair\tforall 'a. 'a * 'a -> 'a"; "term.main\t() -> i32" ]
+
+///> rust
+:# parity_native_closure_capture =
+    infer_core::rows_of_lines [ ":= add (a : i32) (b : i32) : i32 = a +. b"; ""; ":= main () : i32 ="; "    := ~x = 1i32"; "    := ~y = 2i32"; "    := f (z : i32) : i32 = add x y +. z"; "    := ~g = f"; "    g 39i32" ]
+    |> _assert_eq [ "term.add\ti32 -> i32 -> i32"; "term.main\t() -> i32" ]
+
+///> rust
+:# parity_unsigned_mod =
+    infer_core::rows_of_lines [ ":= valid ~(x : u32) ="; "    (x +. 5u32) %. 4u32 =. 0u32"; ""; ":= main () : i32 ="; "    := ~x = 7u32"; "    ? ~~ valid x ?> 0i32 |: 1i32" ]
+    |> _assert_eq [ "term.valid\tu32 -> bool"; "term.main\t() -> i32" ]
+
+///> rust
+:# parity_method_i8 =
+    infer_core::rows_of_lines [ ":= pick (n : i8) : i8 ="; "    ? n =. 0i8 ?> 1i8 |: n"; ""; ":= main () : i32 ="; "    := ~n = 100i8"; "    := got = ~~ pick n"; "    ? got =. 100i8 ?> 0i32 |: 1i32" ]
+    |> _assert_eq [ "term.pick\ti8 -> i8"; "term.main\t() -> i32" ]
+
+///> rust
+:# parity_float_math =
+    infer_core::rows_of_lines [ ":= scale ~x ~y = x *. y +. 0.5f32"; ""; ":= main () : i32 ="; "    := ~x = 1.5f32"; "    := ~y = 2.0f32"; "    := result = ~~ scale x y"; "    ? result >= 3.5f32 ?> 0i32 |: 1i32" ]
+    |> _assert_eq [ "term.scale\tf32 -> f32 -> f32"; "term.main\t() -> i32" ]
+
+///> rust
+:# parity_predicate_call =
+    infer_core::rows_of_lines [ ":= is_answer ~x = ~~ (x =. 42i32)"; ""; ":= main () : i32 ="; "    := ~x = 42i32"; "    ? ~~ is_answer x ?> 0i32 |: 1i32" ]
+    |> _assert_eq [ "term.is_answer\ti32 -> bool"; "term.main\t() -> i32" ]
+
+///> rust
+:# parity_ebpf_uacc =
+    infer_core::rows_of_lines [ ":= ^ grow ~n ~acc ="; "    ? n =. 0i32 ?> acc |:"; "        ~~ grow (n -. 1i32) (acc +. 3000000000u32)"; ""; ":= main () : i32 ="; "    := ~n = 2i32"; "    := ~acc = 0u32"; "    := s = ~~ grow n acc"; "    ? s =. 1705032704u32 ?> 0i32 |: 1i32" ]
+    |> _assert_eq [ "term.grow\ti32 -> u32 -> u32"; "term.main\t() -> i32" ]
+
+///> rust
+:# parity_ebpf_facc =
+    infer_core::rows_of_lines [ ":= ^ addf ~n ~acc ="; "    ? n =. 0i32 ?> acc |:"; "        ~~ addf (n -. 1i32) (acc +. 1.5f32)"; ""; ":= main () : i32 ="; "    := ~n = 4i32"; "    := ~acc = 0.0f32"; "    := s = ~~ addf n acc"; "    ? s =. 6.0f32 ?> 0i32 |: 1i32" ]
+    |> _assert_eq [ "term.addf\ti32 -> f32 -> f32"; "term.main\t() -> i32" ]
+
+///> rust
+:# parity_method_return =
+    infer_core::rows_of_lines [ ":= make (n : i32) : i32 -> i32 ="; "    := g (x : i32) : i32 ="; "        ? n =. 0i32 ?> 0i32 |: x +. n"; "    g"; ""; ":= main () : i32 ="; "    := ~n = 7i32"; "    := inner = ~~ make n"; "    := ~k = inner"; "    ? k 0i32 =. 7i32 ?> 0i32 |: 1i32" ]
+    |> _assert_eq [ "term.make\ti32 -> i32 -> i32"; "term.main\t() -> i32" ]
+
+///> rust
+:# parity_native_closure_reuse =
+    infer_core::rows_of_lines [ ":= add (a : i32) (b : i32) : i32 = a +. b"; ""; ":= main () : i32 ="; "    := ~x = 1i32"; "    := ~y = 2i32"; "    := f (z : i32) : i32 = add x y +. z"; "    := ~g = f"; "    := a = g 10i32"; "    := b = g 20i32"; "    := c = g 3i32"; "    a +. b +. c" ]
+    |> _assert_eq [ "term.add\ti32 -> i32 -> i32"; "term.main\t() -> i32" ]
+
+///> rust
+:# parity_ts_closure_capture =
+    infer_core::rows_of_lines [ ":= add (a : i32) (b : i32) : i32 = a +. b"; ""; ":= main () : i32 ="; "    := ~x = 1i32"; "    := ~y = 2i32"; "    := f (z : i32) : i32 = add x y +. z"; "    := ~g = f"; "    g 39i32" ]
+    |> _assert_eq [ "term.add\ti32 -> i32 -> i32"; "term.main\t() -> i32" ]
+
+///> rust
+:# parity_ebpf_t3 =
+    infer_core::rows_of_lines [ ":= ^ step ~n ~a ~b ~c ="; "    ? n =. 0i32 ?> a, b, c |:"; "        ~~ step (n -. 1i32) (a +. 1i32) (b +. 2i32) (c +. 3i32)"; ""; ":= read ~(a, b, c) : i32 ="; "    ? a =. 3i32 && b =. 6i32 && c =. 9i32 ?> 0i32 |: 1i32"; ""; ":= main () : i32 ="; "    := ~n = 3i32"; "    ~~ read (~~ step n 0i32 0i32 0i32)" ]
+    |> _assert_eq [ "term.step\ti32 -> i32 -> i32 -> i32 -> i32 * i32 * i32"; "term.read\ti32 * i32 * i32 -> i32"; "term.main\t() -> i32" ]
+
+///> rust
+:# parity_rec_inferred_self =
+    infer_core::rows_of_lines [ ":= count_down (n : i32) : i32 ="; "    ? n = 0 ?> 17 |: count_down (n - 1)"; ""; ":= main () : i32 = count_down 5" ]
+    |> _assert_eq [ "term.count_down\ti32 -> i32"; "term.main\t() -> i32" ]
+
+///> rust
+:# parity_recur_sum =
+    infer_core::rows_of_lines [ ":~ ^ sum (n : i32) : i32 ="; "    ? n < 1i32 ?> 0i32 |: n +. sum (n -. 1i32)"; ""; ":= main () : i32 ="; "    ? sum 4i32 =. 10i32 ?> 0i32 |: 1i32" ]
+    |> _assert_eq [ "term.sum\ti32 -> i32"; "term.main\t() -> i32" ]
+
+///> rust
+:# parity_frontier_fib =
+    infer_core::rows_of_lines [ ":~ ^ fib (n : i32) : i32 ="; "    ? n <= 1 ?> n"; "    |: fib (n - 1) + fib (n - 2)"; ""; ":= main () : i32 ="; "    := ~n = 10i32"; "    fib n - 55" ]
+    |> _assert_eq [ "term.fib\ti32 -> i32"; "term.main\t() -> i32" ]
+
+///> rust
+:# parity_tail_loop =
+    infer_core::rows_of_lines [ ":= ^ sum_down ~n ~acc ="; "    ? n =. 0i32 ?> acc"; "    |: ~~ sum_down (n -. 1i32) (acc +. n)"; ""; ":= main () : i32 ="; "    := ~n = 10i32"; "    ~~ sum_down n 0i32 -. 55i32" ]
+    |> _assert_eq [ "term.sum_down\ti32 -> i32 -> i32"; "term.main\t() -> i32" ]
+
+///> rust
+:# parity_ts_tail_loop =
+    infer_core::rows_of_lines [ ":= ^ sum_down ~n ~acc ="; "    ? n =. 0i32 ?> acc"; "    |: ~~ sum_down (n -. 1i32) (acc +. n)"; ""; ":= main () : i32 ="; "    := ~n = 10i32"; "    ~~ sum_down n 0i32 -. 55i32" ]
+    |> _assert_eq [ "term.sum_down\ti32 -> i32 -> i32"; "term.main\t() -> i32" ]
+
+///> rust
+:# parity_native_tail_recursion =
+    infer_core::rows_of_lines [ ":= ^ countdown ~n ="; "    ? n =. 0i32 ?> 0i32"; "    |: ~~ countdown (n -. 1i32)"; ""; ":= main () : i32 ="; "    := ~n = 1000000i32"; "    ~~ countdown n" ]
+    |> _assert_eq [ "term.countdown\ti32 -> i32"; "term.main\t() -> i32" ]
+
+///> rust
+:# parity_rec_inferred_mutual =
+    infer_core::rows_of_lines [ ":= is_even (n : i32) : bool ="; "    ? n = 0 ?> !+ |: is_odd (n - 1)"; ""; ":= is_odd (n : i32) : bool ="; "    ? n = 0 ?> !- |: is_even (n - 1)"; ""; ":= main () : i32 ="; "    ? is_even 10 ?> 42 |: 0" ]
+    |> _assert_eq [ "term.is_even\ti32 -> bool"; "term.is_odd\ti32 -> bool"; "term.main\t() -> i32" ]
+
+///> rust
+:# parity_frontier_hopacsota_mutual_pending =
+    infer_core::rows_of_lines [ ":~ ^ is_even (n : i32) : bool ="; "    ? n = 0i32 ?> !+"; "    |: is_odd (n - 1i32)"; ":& :~ is_odd (n : i32) : bool ="; "    ? n = 0i32 ?> !-"; "    |: is_even (n - 1i32)"; ""; ":= main () : i32 ="; "    := ~n = 10i32"; "    ? is_even n ?> 0i32 |: 1i32" ]
+    |> _assert_eq [ "term.is_even\ti32 -> bool"; "term.is_odd\ti32 -> bool"; "term.main\t() -> i32" ]
+
+///> rust
+:# parity_rec_inferred_mutual_with_between =
+    infer_core::rows_of_lines [ ":= is_even (n : i32) : bool ="; "    ? n = 0 ?> !+ |: is_odd (n - 1)"; ""; ":= decrement (n : i32) : i32 = n - 1"; ""; ":= is_odd (n : i32) : bool ="; "    ? n = 0 ?> !- |: is_even (decrement n)"; ""; ":= main () : i32 ="; "    ? is_odd 7 ?> 42 |: 0" ]
+    |> _assert_eq [ "term.is_even\ti32 -> bool"; "term.decrement\ti32 -> i32"; "term.is_odd\ti32 -> bool"; "term.main\t() -> i32" ]
+
+///> rust
+:# parity_ebpf_tacc =
+    infer_core::rows_of_lines [ ":= ^ step ~n ~acc ~extra ="; "    ? n =. 0i32 ?> acc, extra |:"; "        ~~ step (n -. 1i32) (acc +. 1i32) (extra +. 2i32)"; ""; ":= read ~(acc, extra) : i32 ="; "    ? acc =. 4i32 && extra =. 8i32 ?> 0i32 |: 1i32"; ""; ":= main () : i32 ="; "    := ~n = 4i32"; "    ~~ read (~~ step n 0i32 0i32)" ]
+    |> _assert_eq [ "term.step\ti32 -> i32 -> i32 -> i32 * i32"; "term.read\ti32 * i32 -> i32"; "term.main\t() -> i32" ]
+
+///> rust
+:# parity_record_value =
+    infer_core::rows_of_lines [ ":= make ~x = { left = x; right = x +. 2i32; active = x > 0i32 }"; ""; ":= score ~{ left right active } : i32 ="; "    ? active ?> left +. right -. 4i32 |: 1i32"; ""; ":= main () : i32 ="; "    := ~x = 1i32"; "    := state = ~~ make x"; "    ~~ score state" ]
+    |> _assert_eq [ "term.make\ti32 -> {left : i32; right : i32; active : bool}"; "term.score\t{left : i32; right : i32; active : bool} -> i32"; "term.main\t() -> i32" ]
+
+///> rust
+:# parity_jp_aliased_record_state_single_copy =
+    infer_core::rows_of_lines [ ":~ ^ walk (n : i32) (s : { at : i32; spawn : i32 }) : i32 ="; "    ? n < 1i32 ?> s.at +. s.spawn |: walk (n -. 1i32) { at = s.at +. n; spawn = s.spawn *. 2i32 }"; ""; ":= main () : i32 ="; "    := ~x = 1i32"; "    := ~k = 10i32"; "    walk k { at = x; spawn = x } -. 1080i32" ]
+    |> _assert_eq [ "term.walk\ti32 -> {at : i32; spawn : i32} -> i32"; "term.main\t() -> i32" ]
+
+///> rust
+:# parity_union_i8 =
+    infer_core::rows_of_lines [ ":| slot ="; "    | Missing"; "    | Held : i8"; ""; ":= main () : i32 ="; "    := ~n = 100i8"; "    := ~flag = !+"; "    := box = ? flag ?> Held n |: Missing"; "    ?= box ?|"; "    | Held value => ? value =. 100i8 ?> 0i32 |: 1i32"; "    | Missing => 1i32" ]
+    |> _assert_eq [ "term.Missing\t(slot : *)"; "term.Held\ti8 -> slot"; "term.main\t() -> i32" ]
+
+///> rust
+:# parity_closure_union =
+    infer_core::rows_of_lines [ ":| slot ="; "    | None"; "    | Some : i32"; ""; ":= main () : i32 ="; "    := ~n = 7i32"; "    := f (z : i32) : slot ="; "        ? z =. 0i32 ?> None |: Some n"; "    := ~g = f"; "    ?= g 1i32 ?|"; "    | Some value => ? value =. 7i32 ?> 0i32 |: 1i32"; "    | None => 1i32" ]
+    |> _assert_eq [ "term.None\t(slot : *)"; "term.Some\ti32 -> slot"; "term.main\t() -> i32" ]
+
+///> rust
+:# parity_method_union =
+    infer_core::rows_of_lines [ ":| slot ="; "    | None"; "    | Some : i32"; ""; ":= pick (z : i32) : slot ="; "    ? z =. 0i32 ?> None |: Some z"; ""; ":= main () : i32 ="; "    := ~n = 7i32"; "    ?= ~~ pick n ?|"; "    | Some value => ? value =. 7i32 ?> 0i32 |: 1i32"; "    | None => 1i32" ]
+    |> _assert_eq [ "term.None\t(slot : *)"; "term.Some\ti32 -> slot"; "term.pick\ti32 -> slot"; "term.main\t() -> i32" ]
+
+///> rust
+:# parity_union_call =
+    infer_core::rows_of_lines [ ":| slot ="; "    | Missing"; "    | Call : (i32 -> i32)"; ""; ":= main () : i32 ="; "    := ~n = 3i32"; "    := f (z : i32) : i32 = z +. n"; "    := ~g = f"; "    := ~flag = !+"; "    := box = ? flag ?> Call g |: Missing"; "    ?= box ?|"; "    | Call call => ? call 4i32 =. 7i32 ?> 0i32 |: 1i32"; "    | Missing => 1i32" ]
+    |> _assert_eq [ "term.Missing\t(slot : *)"; "term.Call\t(i32 -> i32) -> slot"; "term.main\t() -> i32" ]
+
+///> rust
+:# parity_ts_union_scalar =
+    infer_core::rows_of_lines [ ":| outcome ="; "    | Hit : i32"; "    | Miss : i32"; ""; ":~ score x : i32 ="; "    ?= x ?|"; "    | Hit value => value"; "    | Miss value => 0i32 -. value"; ""; ":= main () ="; "    := ~flag = !+"; "    := value = ? flag ?> Hit 7i32 |: Miss 3i32"; "    score value -. 7i32" ]
+    |> _assert_eq [ "term.Hit\ti32 -> outcome"; "term.Miss\ti32 -> outcome"; "term.score\toutcome -> i32"; "term.main\t() -> i32" ]
+
+///> rust
+:# parity_tagged_union_scalar =
+    infer_core::rows_of_lines [ ":| outcome ="; "    | Hit : i32"; "    | Miss : i32"; ""; ":~ score x : i32 ="; "    ?= x ?|"; "    | Hit value => value"; "    | Miss value => 0i32 -. value"; ""; ":= main () ="; "    := ~flag = !+"; "    := value = ? flag ?> Hit 7i32 |: Miss 3i32"; "    score value -. 7i32" ]
+    |> _assert_eq [ "term.Hit\ti32 -> outcome"; "term.Miss\ti32 -> outcome"; "term.score\toutcome -> i32"; "term.main\t() -> i32" ]

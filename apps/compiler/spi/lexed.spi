@@ -1,0 +1,139 @@
+///- --package .
+:< sm'_operators
+
+:# lexed static =
+    :< testing
+
+:| gap =
+    | Whitespace : i32
+    | Embedded : string
+
+:== lexeme = { token : tokens::spiral_token; text : string; inside_macro : bool; before : gap; from : i32 }
+
+:| opaque_cause = InComment | InString | InMacro | Unlexable
+
+:| line_shape =
+    | Blank
+    | Code : i32 * list lexeme * string
+    | Opaque : string * opaque_cause
+    | Remark : string
+
+:== line = { number : i32; shape : line_shape }
+
+:~ is_macro_open (token : tokens::spiral_token) : bool =
+    ?= token ?|
+    | tokens::TokMacroOpen => !+
+    | _ => !-
+
+:~ is_macro_close (token : tokens::spiral_token) : bool =
+    ?= token ?|
+    | tokens::TokMacroClose => !+
+    | _ => !-
+
+:~ piece (text : string) (from : i32) (near_to : i32) : string =
+    ? near_to <= from ?> "" |: sm::slice text { from = from; to = near_to - 1 }
+
+:~ ^ lexemes_of (text : string) (rows : list tokens::token_row) (depth : i32) (previous : i32) (acc : list lexeme) : list lexeme * i32 =
+    ?= rows ?|
+    | [] => listm::rev acc, previous
+    | (range, token) :: rest =>
+        := opened = ? is_macro_open token ?> depth + 1 |: depth
+        := closed = ? is_macro_close token ?> opened - 1 |: opened
+        := between = piece text previous range::from
+        := gap = ? sm'::trim between = "" ?> Whitespace (sm::length between) |: Embedded between
+        := item = { token = token; text = piece text range::from range::near_to; inside_macro = opened > 0; before = gap; from = range::from }
+        lexemes_of text rest closed range::near_to (item :: acc)
+
+:~ lex_line (state : tokens::lex_state) (text : string) : line_shape * tokens::lex_state =
+    := lexed = tokens::tokenize_line state text
+    := next = lexed::state
+    := plain = tokens::lex_state_init ()
+    := starts_plain = state = plain
+    := ends_plain = next = plain
+    := failed = ?= lexed::error ?| Some _ => !+ | None => !-
+    ? (sm::length text : i32) = 0 && starts_plain && ends_plain ?> Blank, next
+    |? starts_plain = !- || ends_plain = !- || failed ?>
+        := cause =
+            ? 0 < state::comment_depth || 0 < next::comment_depth ?> InComment
+            |? tokens::in_triple state || tokens::in_triple next ?> InString
+            |? failed ?> Unlexable
+            |: InMacro
+        Opaque (text, cause), next
+    |:
+        ?= lexed::tokens ?|
+        | [] => Remark text, next
+        | (first, _) :: _ =>
+            := items, last = lexemes_of text lexed::tokens 0 0 []
+            Code (first::from, items, piece text last (sm::length text)), next
+
+:~ split_lines (text : string) : list string =
+    := lines = sm'::split_list "\n" (sm'::replace "\r\n" "\n" text)
+    ?= listm::rev lines ?|
+    | "" :: rest ?& (listm::length lines : i32) > 1 => listm::rev rest
+    | _ => lines
+
+:~ ^ lex_rows (state : tokens::lex_state) (texts : list string) (number : i32) (acc : list line) : list line =
+    ?= texts ?|
+    | [] => listm::rev acc
+    | t :: rest =>
+        := shape, next = lex_line state t
+        lex_rows next rest (number + 1) ({ number = number; shape = shape } :: acc)
+
+:~ lex_text (text : string) : list line = lex_rows (tokens::lex_state_init ()) (split_lines text) 1 []
+
+:~ gap_text (g : gap) : string =
+    ?= g ?|
+    | Whitespace n => sm'::replicate n " "
+    | Embedded s => s
+
+:~ render (l : line) : string =
+    ?= l::shape ?|
+    | Blank => ""
+    | Opaque (t, _) => t
+    | Remark t => t
+    | Code (indent, items, tail) =>
+        := body = listm::fold (\ ((first, acc) : bool * string) (x : lexeme) => !-, acc ++# (? first ?> "" |: gap_text x::before) ++# x::text) (!+, "") items |> snd
+        sm'::replicate indent " " ++# body ++# tail
+
+:~ cause_text (c : opaque_cause) : string =
+    ?= c ?|
+    | InComment => "comment"
+    | InString => "string"
+    | InMacro => "macro"
+    | Unlexable => "unlexable"
+
+:~ escaped (s : string) : string = s |> sm'::replace "\\" "\\\\" |> sm'::replace "\t" "\\t" |> sm'::replace "|" "\\p"
+
+:~ gap_code (g : gap) : string =
+    ?= g ?|
+    | Whitespace n => "w" ++# sm'::format n
+    | Embedded s => "e" ++# escaped s
+
+:~ shape_row (l : line) : string =
+    ?= l::shape ?|
+    | Blank => "blank"
+    | Opaque (_, c) => "opaque\t" ++# cause_text c
+    | Remark _ => "remark"
+    | Code (indent, items, tail) =>
+        := parts = listm::map (\ (x : lexeme) => gap_code x::before ++# "|" ++# escaped x::text ++# (? x::inside_macro ?> "*" |: "")) items
+        "code\t" ++# sm'::format indent ++# "\t" ++# sm'::concat_list "|" parts ++# "\t" ++# escaped tail
+
+:~ file_rows (index : i32) (text : string) : list string =
+    listm::map (\ (l : line) => sm'::format index ++# "\t" ++# sm'::format l::number ++# "\t" ++# shape_row l) (lex_text text)
+
+:~ ^ dump_from (files : list string) (index : i32) (acc : list string) : list string =
+    ?= files ?|
+    | [] => acc
+    | f :: rest => dump_from rest (index + 1) (listm::fold (\ (a : list string) (r : string) => r :: a) acc (file_rows index (file_system::read_all_text f)))
+
+:~ dump (list_path : string) (out_path : string) : i32 =
+    := files = file_system::read_all_text list_path |> sm'::replace "\r\n" "\n" |> sm'::split_list "\n" |> listm'::filter (\ (x : string) => x <> "")
+    := rows = dump_from files 0 []
+    file_system::write_all_text out_path (sm'::concat_list "\n" (listm::rev rows) ++# "\n")
+    (listm::length rows : i32)
+
+///> rust
+:# a_code_line_keeps_its_gaps_and_renders_back =
+    := lines = lex_text "inl  f x = x\n\n// note\n"
+    (listm::length lines : i32, listm::map render lines |> sm'::concat_list "\n", listm::map shape_row lines |> sm'::concat_list "/")
+    |> _assert_eq (3i32, "inl  f x = x\n\n// note", "code\t0\tw0|inl|w2|f|w1|x|w1|=|w1|x\t/blank/remark")

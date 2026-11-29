@@ -10,7 +10,7 @@
 
 :~ col0_token (line : line_rows) : option tokens::spiral_token =
     ?= line ?|
-    | (range, token) :: _ ?& range::from = 0i32 => Some token
+    | (range, token) :: _ ?& range::from = 0 => Some token
     | _ => None
 
 :~ starts_body (line : line_rows) : bool =
@@ -45,7 +45,22 @@
         := next, rest = block_at lines offset
         blocks_from rest (offset + (listm::length next::lines : i32)) (next :: found)
 
-:~ block_all (lines : list line_rows) : list block = blocks_from lines 0i32 []
+:~ triple_balance (b : block) : i32 =
+    listm::fold (\ (acc : i32) (line : line_rows) => listm::fold (\ (n : i32) ((_, t) : tokens::token_row) => ?= t ?| | tokens::TokStringOpen => n + 1 | tokens::TokStringClose => n - 1 | _ => n) acc line) 0 b::lines
+
+:~ ^ merge_triple (pending : option (block * i32)) (bs : list block) (found : list block) : list block =
+    ?= pending, bs ?|
+    | None, [] => listm::rev found
+    | Some (p, _), [] => listm::rev (p :: found)
+    | None, (x :: rest) =>
+        := bal = triple_balance x
+        ? bal = 0 ?> merge_triple None rest (x :: found) |: merge_triple (Some (x, bal)) rest found
+    | Some (p, pbal), (x :: rest) =>
+        := merged = { lines = listm::append p::lines x::lines; offset = p::offset }
+        := bal = pbal + triple_balance x
+        ? bal = 0 ?> merge_triple None rest (merged :: found) |: merge_triple (Some (merged, bal)) rest found
+
+:~ block_all (lines : list line_rows) : list block = merge_triple None (blocks_from lines 0 []) []
 
 :~ ^ lexed_lines (state : tokens::lex_state) (texts : list string) (rows : list line_rows) : list line_rows =
     ?= texts ?|
@@ -55,7 +70,7 @@
         lexed_lines lexed::state rest (lexed::tokens :: rows)
 
 :~ file_lines (text : string) : list line_rows =
-    lexed_lines (tokens::lex_state_init ()) (sm'::split_list "\n" (sm'::replace "\r\n" "\n" text)) []
+    lexed_lines (tokens::lex_state_init ()) (sm'::split_list "\n" (sm'::replace "\r" "\n" (sm'::replace "\r\n" "\n" text))) []
 
 :~ block_shape (b : block) : string = sm'::format b::offset ++# "+" ++# sm'::format (listm::length b::lines : i32)
 

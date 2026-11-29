@@ -1,0 +1,29 @@
+:< sm'_operators
+
+:! tenant_a = ()
+
+:! tenant_b = ()
+
+:| authority a =
+    | TenantA :: i32 -> authority tenant_a
+    | TenantB :: i32 -> authority tenant_b
+
+:= owner_of \* a. (who : authority a) : i32 =
+    ?= who ?|
+    | TenantA n => n
+    | TenantB n => n
+
+:! store a = list (i32 * i32)
+
+:= opened \* a. (who : authority a) (rows : list (i32 * i32)) : store a = store rows
+
+:~ ^ owned_total (me : i32) (rows : list (i32 * i32)) (acc : i32) : i32 =
+    ?= rows ?|
+    | (owner, amount) :: rest => owned_total me rest (? owner = me ?> acc + amount |: acc)
+    | [] => acc
+
+:= owner_page \* a. (who : authority a) ((store rows) : store a) : i32 = owned_total (owner_of who) rows 0i32
+:= main () : i32 =
+    := alice = TenantA 7i32
+    := books = opened alice [ (7i32, 40i32); (9i32, 500i32); (7i32, 2i32) ]
+    owner_page alice books

@@ -1,0 +1,135 @@
+///- --package .
+:< sm'_operators
+
+:# resolve static =
+    :< testing
+
+:~ len (s : string) : i32 = sm'::length s
+
+:~ ^ last_part (parts : list string) (last : string) : string =
+    ?= parts ?|
+    | [] => last
+    | x :: rest => last_part rest x
+
+:~ slashed (p : string) : string = sm'::replace "\\" "/" p
+
+:~ is_absolute (p : string) : bool = sm'::starts_with "/" p || (len p >= 2 && sm'::substring 1i32 1i32 p = ":")
+
+:~ root_of (p : string) : string =
+    ? sm'::starts_with "/" p ?> "/"
+    |? len p >= 2 && sm'::substring 1i32 1i32 p = ":" ?> sm'::substring 0i32 2i32 p ++# "/"
+    |: ""
+
+:~ ^ normalized_parts (parts : list string) (acc : list string) : list string =
+    ?= parts ?|
+    | [] => listm::rev acc
+    | p :: rest =>
+        ? p = "" || p = "." ?> normalized_parts rest acc
+        |? p = ".." ?> normalized_parts rest (?= acc ?| _ :: up => up | [] => [])
+        |: normalized_parts rest (p :: acc)
+
+:~ combine (a : string) (b : string) : string =
+    := b' = slashed b
+    ? is_absolute b' ?> b' |? a = "" ?> b' |: sm'::trim_end [ '/' ] (slashed a) ++# "/" ++# b'
+
+:~ full_path (base : string) (p : string) : string =
+    := whole = combine base p
+    := r = root_of whole
+    := rest = sm'::substring (len r) (len whole - len r) whole
+    := parts = normalized_parts (sm'::split_list "/" rest) []
+    := joined = sm'::concat_list "/" parts
+    ? r = "" ?> joined |: r ++# joined
+
+:~ parent_of (p : string) : string =
+    := at : i32 = conv (sm'::last_index_of "/" p)
+    ? at <= 0 ?> root_of p |: sm'::substring 0i32 at p
+
+:~ link_target (p : string) : option string =
+    ? file_system::directory_exists p
+    ?> (?= file_system::read_link p |> resultm::map_error' sm'::format |> resultm::unbox ?| Ok b => Some (b |> file_system::path_buf_display |> sm'::format' |> sm'::from_std_string) | Error _ => None)
+    |: None
+
+:~ ^ followed (p : string) (n : i32) : string =
+    ?= link_target p ?|
+    | Some target => ? n >= 40 ?> p |: followed (full_path (parent_of p) (slashed target)) (n + 1)
+    | None => p
+
+:~ ^ resolved_from (resolved : string) (parts : list string) : string =
+    ?= parts ?|
+    | [] => resolved
+    | part :: rest => resolved_from (followed (combine resolved part) 0) rest
+
+:~ canonical_directory (p : string) : string =
+    := full = full_path "" (slashed p)
+    := r = root_of full
+    := rest = sm'::substring (len r) (len full - len r) full
+    resolved_from r (sm'::split_list "/" rest |> listm'::filter (\ (s : string) => s <> ""))
+
+:== resolved_package = { name : option string; dir : string }
+
+:== env_view = { compiler_dir : string; lib_root : option string; root : string }
+
+:~ resolve_package (env : env_view) (pdir : string) (package_dir : string) (p : manifest::package_ref) : resolved_package =
+    := relative = sm'::starts_with "." p::name
+    := name = ? p::include ?> None |? relative ?> Some (last_part (sm'::split_list "/" (sm'::trim_end [ '/' ] p::name)) "") |: Some p::name
+    := lib_has = ?= env::lib_root ?| Some r => file_system::directory_exists (combine r p::name) | None => !-
+    := base = ? p::compiler_dir ?> env::compiler_dir |? relative ?> pdir |? lib_has ?> (?= env::lib_root ?| Some r => r | None => package_dir) |: package_dir
+    { name = name; dir = full_path "" (combine base p::name) }
+
+:~ shown (env : env_view) (dir : string) : string =
+    := d = full_path "" (slashed dir)
+    := under = \ (prefix : string) => len d >= len prefix && sm'::to_lower (sm'::substring 0i32 (len prefix) d) = sm'::to_lower prefix
+    := tail = \ (prefix : string) => sm'::trim_start [ '/' ] (sm'::substring (len prefix) (len d - len prefix) d)
+    ? under env::compiler_dir ?> "<compiler>/" ++# tail env::compiler_dir
+    |? under env::root ?> (? tail env::root = "" ?> "." |: tail env::root)
+    |: d
+
+:~ package_row (env : env_view) (r : resolved_package) : string =
+    (?= r::name ?| Some n => n | None => "-") ++# "|" ++# shown env r::dir ++# "|exists=" ++# (? file_system::directory_exists r::dir ?> "True" |: "False")
+
+:~ ^ indexed_rows (key : string) (field : string) (items : list string) (i : i32) (acc : list string) : list string =
+    ?= items ?|
+    | [] => acc
+    | x :: rest => indexed_rows key field rest (i + 1) ((key ++# "\t" ++# field ++# "." ++# sm'::format i ++# "\t" ++# x) :: acc)
+
+:~ manifest_rows (env : env_view) (key : string) (pdir : string) (m : manifest::manifest) : list string =
+    := row = \ (field : string) (value : string) => key ++# "\t" ++# field ++# "\t" ++# value
+    := module_dir = ?= m::module_dir ?| Some d => canonical_directory (combine pdir d) | None => pdir
+    := package_dir = ?= m::package_dir ?| Some d => canonical_directory (combine pdir d) | None => canonical_directory (combine pdir "..")
+    := packages = listm::map (resolve_package env pdir package_dir) m::packages
+    := links = listm::map (resolve_package env pdir package_dir) m::link
+    listm::append [ row "status" "ok"; row "moduleDir" (shown env module_dir); row "packageDir" (shown env package_dir) ] (listm::append (listm::rev (indexed_rows key "package" (listm::map (package_row env) packages) 0 [])) (listm::rev (indexed_rows key "link" (listm::map (package_row env) links) 0 [])))
+
+:~ derived_ok (dir : string) (text : string) : bool =
+    := prelude, module_dir = derived::derived_settings (sm'::split_list "\n" (sm'::replace "\r\n" "\n" text)) [] None
+    := root = ?= module_dir ?| Some d => dir ++# "/" ++# d | None => dir
+    ?= derived::derived_block root prelude ?| derived::Block _ => !+ | derived::BlockError _ => !-
+
+:~ lower_path (path : string) : bool = sm'::split_list "/" path |> listm'::filter (\ (s : string) => s <> "") |> listm::fold (\ (ok : bool) (s : string) => ok && manifest::is_lower_start s) !+
+
+:~ lower_modules (m : manifest::manifest) : bool = listm::fold (\ (ok : bool) (e : manifest::module_entry) => ok && lower_path e::path) !+ m::modules
+
+:~ rows_of (env : env_view) (key : string) (path : string) : list string =
+    := pdir = parent_of (full_path "" (slashed path))
+    := text = file_system::read_all_text path
+    := error = [ key ++# "\tstatus\terror" ]
+    ? manifest::is_toml text
+    ?> (? derived::is_derived text && not (derived_ok pdir text) ?> error |: manifest_rows env key pdir (manifest::toml_fields text))
+    |: (?= manifest::read_spiproj text ?| manifest::SpiprojRead m ?& lower_modules m => manifest_rows env key pdir m | _ => error)
+
+:~ env_of (root : string) : env_view =
+    := configured = ?= env::try_get_environment_variable "SPIRAL_COMPILER_PACKAGE_DIR" ?| Some d => d | None => ""
+    := lib = ?= env::try_get_environment_variable "SPIRAL_LIB_ROOT" ?| Some d ?& sm'::trim d <> "" => Some (full_path "" (slashed d)) | _ => None
+    { compiler_dir = ? sm'::trim configured = "" ?> full_path "" (root ++# "/deps/The-Spiral-Language/VS Code Plugin") |: full_path "" (slashed configured); lib_root = lib; root = full_path "" (slashed root) }
+
+:~ dump_resolved (root : string) (list_path : string) (out_path : string) : i32 =
+    := env = env_of root
+    := listed = file_system::read_all_text list_path |> sm'::replace "\r\n" "\n" |> sm'::split_list "\n" |> listm'::filter (\ (x : string) => x <> "")
+    := rows = listed |> listm::map (\ (line : string) => ?= sm'::split_list "\t" line ?| key :: path :: _ => rows_of env key path | _ => []) |> listm::fold listm::append []
+    file_system::write_all_text out_path (sm'::concat_list "\n" rows ++# "\n")
+    (listm::length rows : i32)
+
+///> rust
+:# full_path_drops_dot_and_dot_dot_segments =
+    (full_path "" "/a/b/../c/./d", full_path "/x/y" "../z", full_path "" "/a/..", combine "/a" "/b")
+    |> _assert_eq ("/a/c/d", "/x/z", "/", "/b")

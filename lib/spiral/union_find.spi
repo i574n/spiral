@@ -1,0 +1,124 @@
+:# union_find static =
+    :< testing
+
+:== cell t = { slot : array t }
+
+:= new_cell \* t. (value : t) : cell t =
+    := slot : array t = create 1i32
+    set slot 0i32 value
+    { slot = slot }
+
+:= get \* t. (c : cell t) : t = index c::slot 0i32
+
+:= put \* t. (c : cell t) (value : t) : () = set c::slot 0i32 value
+
+:== sets = { parent : array i32; rank : array i32; groups : cell i32 }
+
+:~ ^ singletons_from (s : sets) (i : i32) : () =
+    ? i < length s::parent ?>
+        set s::parent i i
+        set s::rank i 0i32
+        singletons_from s (i + 1i32)
+
+:= make (n : i32) : sets =
+    := parent : array i32 = create n
+    := rank : array i32 = create n
+    := s = { parent = parent; rank = rank; groups = new_cell n }
+    singletons_from s 0i32
+    s
+
+:= size (s : sets) : i32 = length s::parent
+
+:= groups (s : sets) : i32 = get s::groups
+
+:~ ^ root_of (s : sets) (x : i32) : i32 =
+    := p = index s::parent x
+    ? p = x ?> x |: root_of s p
+
+:~ ^ compressed (s : sets) (x : i32) (root : i32) : () =
+    := p = index s::parent x
+    ? p <> root ?>
+        set s::parent x root
+        compressed s p root
+
+:= find (s : sets) (x : i32) : i32 =
+    := root = root_of s x
+    compressed s x root
+    root
+
+:= same (s : sets) (a : i32) (b : i32) : bool = find s a = find s b
+
+:= attached (s : sets) (child : i32) (root : i32) : () =
+    set s::parent child root
+    put s::groups (get s::groups - 1i32)
+
+:= raised (s : sets) (ra : i32) (rb : i32) : () =
+    attached s rb ra
+    set s::rank ra (index s::rank ra + 1i32)
+
+:= ranked (s : sets) (ra : i32) (rb : i32) : () =
+    := rank_a = index s::rank ra
+    := rank_b = index s::rank rb
+    ? rank_a < rank_b ?> attached s ra rb
+    |? rank_a > rank_b ?> attached s rb ra
+    |: raised s ra rb
+
+:= joined (s : sets) (ra : i32) (rb : i32) : bool =
+    ranked s ra rb
+    !+
+
+:= unite (s : sets) (a : i32) (b : i32) : bool =
+    := ra = find s a
+    := rb = find s b
+    ? ra = rb ?> !- |: joined s ra rb
+
+:~ ^ chained (s : sets) (i : i32) (n : i32) : () =
+    ? i + 1i32 < n ?>
+        unite s i (i + 1i32) |> ignore
+        chained s (i + 1i32) n
+
+:~ ^ all_rooted_at (s : sets) (i : i32) (n : i32) (root : i32) : bool =
+    ? i >= n ?> !+ |: find s i = root && all_rooted_at s (i + 1i32) n root
+
+:~ joined_all (n : i32) : i32 * bool =
+    := s = make n
+    chained s 0i32 n
+    groups s, all_rooted_at s 0i32 n (find s 0i32)
+
+///> rust
+///> gleam
+///> wasm
+:# a_cell_keeps_the_last_value_put =
+    := c = new_cell 1i32
+    put c 7i32
+    get c |> _assert_eq 7i32
+
+///> rust
+///> gleam
+///> wasm
+:# unions_merge_groups_and_a_repeated_union_reports_false =
+    := s = make 6i32
+    := first = unite s 0i32 1i32
+    := second = unite s 2i32 3i32
+    := third = unite s 1i32 3i32
+    := again = unite s 0i32 2i32
+    := linked = same s 0i32 3i32
+    := apart = same s 0i32 4i32
+    (first, second, third, again, groups s, linked, apart) |> _assert_eq (!+, !+, !+, !-, 3i32, !+, !-)
+
+///> rust
+///> gleam
+///> wasm
+:# find_compresses_the_path_to_the_root =
+    := s = make 4i32
+    set s::parent 3i32 2i32
+    set s::parent 2i32 1i32
+    set s::parent 1i32 0i32
+    := root = find s 3i32
+    (root, index s::parent 3i32, index s::parent 2i32) |> _assert_eq (0i32, 0i32, 0i32)
+
+///> rust
+///> gleam
+///> wasm
+:# n_2n_and_4n_chains_end_in_one_group =
+    (joined_all 1000i32, joined_all 2000i32, joined_all 4000i32) |> _assert_eq ((1i32, !+), (1i32, !+), (1i32, !+))

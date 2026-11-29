@@ -52,6 +52,8 @@
 
 :~ built_wgsl (p : probe) : list string = exe_pair (joined (cache_dir p "") "toolchains/wgsl-run/release/spiral-wgsl")
 
+:~ bigstack_gleam (p : probe) : list string = ? p::windows ?> [ joined (cache_dir p "") "toolchains/gleam-bigstack/gleam.exe" ] |: []
+
 :~ steps (p : probe) (t : tool) : list step =
     ?= t ?|
     | Dotnet => [ FromEnv "SPIRAL_DOTNET"; Bundled (bundled_dotnet p); OnPath [ "dotnet" ] ]
@@ -60,7 +62,7 @@
     | Python => [ FromEnv "SPIRAL_PYTHON"; OnPath [ "python"; "python3" ] ]
     | Lua => [ FromEnv "SPIRAL_LUA"; OnPath [ "lua" ] ]
     | Erl => [ FromEnv "SPIRAL_ERL"; OnPath [ "erl" ] ]
-    | Gleam => [ FromEnv "SPIRAL_GLEAM"; OnPath [ "gleam" ] ]
+    | Gleam => [ FromEnv "SPIRAL_GLEAM"; Bundled (bigstack_gleam p); OnPath [ "gleam" ] ]
     | Zig => [ FromEnv "SPIRAL_ZIG"; OnPath [ "zig" ] ]
     | WgslRun => [ FromEnv "SPIRAL_WGSL_RUN"; Bundled (built_wgsl p) ]
     | Naga => [ FromEnv "SPIRAL_NAGA"; OnPath [ "naga" ] ]
@@ -98,6 +100,19 @@
 
 :~ workspace (p : probe) (override : string) : string =
     first_set [ override; p::env "SPIRAL_WORKSPACE_ROOT"; joined p::root "apps/compiler" ]
+
+:== compiler_command = { program : string; leading : list string }
+
+:~ compiler_command_of (p : probe) (dotnet_override : string) (dll_override : string) : compiler_command =
+    := launcher = p::env "SPIRAL_COMPILER"
+    ? dll_override = "" && launcher <> ""
+    ?> { program = launcher; leading = [] }
+    |: { program = resolve p Dotnet dotnet_override; leading = [ compiler_dll p dll_override ] }
+
+:~ compiler_tag_file (c : compiler_command) : string =
+    ?= c::leading ?|
+    | dll :: _ => dll
+    | [] => c::program
 
 :~ lean_flag () : string = "+leanprover/lean4:v4.35.0"
 
@@ -256,6 +271,14 @@
 :# a_local_app_data_cache_without_a_bundle_uses_the_path =
     path_for (fake_probe [ ("LOCALAPPDATA", "/l") ] [ "dotnet" ] [ bundled_dotnet_path () ]) "dotnet" "" |> _assert_eq "/bin/dotnet"
 
+:~ bigstack_gleam_path () : string = "/h/.cache/spiral-bin/toolchains/gleam-bigstack/gleam.exe"
+
+///> gleam
+///> rust
+:# windows_prefers_the_big_stack_gleam_over_the_path =
+    := base = fake_probe [] [ "gleam" ] [ bigstack_gleam_path () ]
+    := windows = { base with windows = !+ }
+    (path_for windows "gleam" "", path_for base "gleam" "") |> _assert_eq (bigstack_gleam_path (), "/bin/gleam")
 :~ scoop_fpc_path () : string = "/h/scoop/apps/freepascal/current/bin/i386-win32/fpc.exe"
 
 ///> gleam
@@ -275,6 +298,30 @@
     := p = fake_probe [ ("SPIRAL_BIN_CACHE_DIR", "/c") ] [] []
     (path_for p "compiler_dll" "", path_for p "package_dir" "")
     |> _assert_eq ("/c/bin/single-flight/SpiralCompiler/Release/net11.0/SpiralCompiler.dll", "/r/deps/The-Spiral-Language/VS Code Plugin")
+
+///> gleam
+///> rust
+:# spiral_compiler_names_the_launcher_and_takes_no_leading_arguments =
+    := c = compiler_command_of (fake_probe [ ("SPIRAL_COMPILER", "/x/spiral-launcher"); ("SPIRAL_COMPILER_DLL", "/d/c.dll") ] [ "dotnet" ] []) "" ""
+    (c::program, c::leading, compiler_tag_file c) |> _assert_eq ("/x/spiral-launcher", [], "/x/spiral-launcher")
+
+///> gleam
+///> rust
+:# without_spiral_compiler_the_dll_runs_through_dotnet =
+    := c = compiler_command_of (fake_probe [ ("SPIRAL_COMPILER_DLL", "/d/c.dll") ] [ "dotnet" ] []) "" ""
+    (c::program, c::leading, compiler_tag_file c) |> _assert_eq ("/bin/dotnet", [ "/d/c.dll" ], "/d/c.dll")
+
+///> gleam
+///> rust
+:# an_explicit_dll_option_beats_spiral_compiler =
+    := c = compiler_command_of (fake_probe [ ("SPIRAL_COMPILER", "/x/spiral-launcher") ] [ "dotnet" ] []) "/opt/dotnet" "/pin/c.dll"
+    (c::program, c::leading) |> _assert_eq ("/opt/dotnet", [ "/pin/c.dll" ])
+
+///> gleam
+///> rust
+:# with_nothing_set_the_cached_dll_runs_through_the_bundled_dotnet =
+    := c = compiler_command_of (fake_probe [] [ "dotnet" ] [ bundled_dotnet_path () ]) "" ""
+    (c::program, c::leading) |> _assert_eq (bundled_dotnet_path (), [ "/h/.cache/spiral-bin/bin/single-flight/SpiralCompiler/Release/net11.0/SpiralCompiler.dll" ])
 
 ///> gleam
 ///> rust

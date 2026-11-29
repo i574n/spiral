@@ -5,6 +5,7 @@ param(
     [string]$HostSource
 )
 . $PSScriptRoot/env.ps1
+$SpiralCompilerMinor = 1
 
 if ($Mode -in 'hopacsota', 'hs') {
     $lintArgs = if ($CoreSource) { @('-CoreSource', $CoreSource) } else { @() }
@@ -204,7 +205,10 @@ foreach ($m in $modes) {
             $binDir = Join-Path $cache "bin/$m/SpiralCompiler/$Configuration/net11.0"
             $coreDll = Join-Path $binDir 'SpiralCompilerCore.dll'
             if (Test-Path $coreDll) {
-                $identity = [ordered]@{ detRoot = $detRoot; sourceSha16 = $coreSha.Substring(0, 16); coreHash16 = (Get-FileHash $coreDll -Algorithm SHA256).Hash.Substring(0, 16); host = $env:COMPUTERNAME; mode = $m; builtUtc = (Get-Date).ToUniversalTime().ToString('s') }
+                $content8 = ([BitConverter]::ToString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::ASCII.GetBytes("$coreSha`n$hostSha"))) -replace '-', '').Substring(0, 8).ToLower()
+                $counter = if ($env:RIG_LAND_N -match '^\d+$') { ".$($env:RIG_LAND_N)" } else { '' }
+                $version = "0.$SpiralCompilerMinor.0-dev$counter+$content8"
+                $identity = [ordered]@{ detRoot = $detRoot; sourceSha16 = $coreSha.Substring(0, 16); coreHash16 = (Get-FileHash $coreDll -Algorithm SHA256).Hash.Substring(0, 16); host = $env:COMPUTERNAME; mode = $m; builtUtc = (Get-Date).ToUniversalTime().ToString('s'); version = $version; content8 = $content8; hostSha16 = $hostSha.Substring(0, 16) }
                 $identity | ConvertTo-Json -Compress | Set-Content (Join-Path $binDir 'build-identity.json')
             }
         }

@@ -1,0 +1,181 @@
+///- --package .
+:< sm'_operators
+
+:# width static =
+    :< testing
+:~ extend_text () : string =
+    "300-36F,483-489,591-5BD,5BF,5C1-5C2,5C4-5C5,5C7,610-61A,64B-65F,670,6D6-6DC,6DF-6E4,6E7-6E8,6EA-"
+    ^^ "6ED,711,730-74A,7A6-7B0,7EB-7F3,7FD,816-819,81B-823,825-827,829-82D,859-85B,897-89F,8CA-8E1,8E3-"
+    ^^ "903,93A-93C,93E-94F,951-957,962-963,981-983,9BC,9BE-9C4,9C7-9C8,9CB-9CD,9D7,9E2-9E3,9FE,A01-A03,"
+    ^^ "A3C,A3E-A42,A47-A48,A4B-A4D,A51,A70-A71,A75,A81-A83,ABC,ABE-AC5,AC7-AC9,ACB-ACD,AE2-AE3,AFA-AFF,"
+    ^^ "B01-B03,B3C,B3E-B44,B47-B48,B4B-B4D,B55-B57,B62-B63,B82,BBE-BC2,BC6-BC8,BCA-BCD,BD7,C00-C04,C3C,"
+    ^^ "C3E-C44,C46-C48,C4A-C4D,C55-C56,C62-C63,C81-C83,CBC,CBE-CC4,CC6-CC8,CCA-CCD,CD5-CD6,CE2-CE3,CF3,"
+    ^^ "D00-D03,D3B-D3C,D3E-D44,D46-D48,D4A-D4D,D57,D62-D63,D81-D83,DCA,DCF-DD4,DD6,DD8-DDF,DF2-DF3,E31,"
+    ^^ "E33-E3A,E47-E4E,EB1,EB3-EBC,EC8-ECE,F18-F19,F35,F37,F39,F3E-F3F,F71-F84,F86-F87,F8D-F97,F99-FBC,"
+    ^^ "FC6,102D-1037,1039-103E,1056-1059,105E-1060,1071-1074,1082,1084-1086,108D,109D,135D-135F,1712-17"
+    ^^ "15,1732-1734,1752-1753,1772-1773,17B4-17D3,17DD,180B-180D,180F,1885-1886,18A9,1920-192B,1930-193"
+    ^^ "B,1A17-1A1B,1A55-1A5E,1A60,1A62,1A65-1A7C,1A7F,1AB0-1ACE,1B00-1B04,1B34-1B44,1B6B-1B73,1B80-1B82"
+    ^^ ",1BA1-1BAD,1BE6-1BF3,1C24-1C37,1CD0-1CD2,1CD4-1CE8,1CED,1CF4,1CF7-1CF9,1DC0-1DFF,200C-200D,20D0-"
+    ^^ "20F0,2CEF-2CF1,2D7F,2DE0-2DFF,302A-302F,3099-309A,A66F-A672,A674-A67D,A69E-A69F,A6F0-A6F1,A802,A"
+    ^^ "806,A80B,A823-A827,A82C,A880-A881,A8B4-A8C5,A8E0-A8F1,A8FF,A926-A92D,A947-A953,A980-A983,A9B3-A9"
+    ^^ "C0,A9E5,AA29-AA36,AA43,AA4C-AA4D,AA7C,AAB0,AAB2-AAB4,AAB7-AAB8,AABE-AABF,AAC1,AAEB-AAEF,AAF5-AAF"
+    ^^ "6,ABE3-ABEA,ABEC-ABED,FB1E,FE00-FE0F,FE20-FE2F,FF9E-FF9F,101FD,102E0,10376-1037A,10A01-10A03,10A"
+    ^^ "05-10A06,10A0C-10A0F,10A38-10A3A,10A3F,10AE5-10AE6,10D24-10D27,10D69-10D6D,10EAB-10EAC,10EFC-10E"
+    ^^ "FF,10F46-10F50,10F82-10F85,11000-11002,11038-11046,11070,11073-11074,1107F-11082,110B0-110BA,110"
+    ^^ "C2,11100-11102,11127-11134,11145-11146,11173,11180-11182,111B3-111C0,111C9-111CC,111CE-111CF,112"
+    ^^ "2C-11237,1123E,11241,112DF-112EA,11300-11303,1133B-1133C,1133E-11344,11347-11348,1134B-1134D,113"
+    ^^ "57,11362-11363,11366-1136C,11370-11374,113B8-113C0,113C2,113C5,113C7-113CA,113CC-113D0,113D2,113"
+    ^^ "E1-113E2,11435-11446,1145E,114B0-114C3,115AF-115B5,115B8-115C0,115DC-115DD,11630-11640,116AB-116"
+    ^^ "B7,1171D-1171F,11722-1172B,1182C-1183A,11930-11935,11937-11938,1193B-1193E,11940,11942-11943,119"
+    ^^ "D1-119D7,119DA-119E0,119E4,11A01-11A0A,11A33-11A39,11A3B-11A3E,11A47,11A51-11A5B,11A8A-11A99,11C"
+    ^^ "2F-11C36,11C38-11C3F,11C92-11CA7,11CA9-11CB6,11D31-11D36,11D3A,11D3C-11D3D,11D3F-11D45,11D47,11D"
+    ^^ "8A-11D8E,11D90-11D91,11D93-11D97,11EF3-11EF6,11F00-11F01,11F03,11F34-11F3A,11F3E-11F42,11F5A,134"
+    ^^ "40,13447-13455,1611E-1612F,16AF0-16AF4,16B30-16B36,16F4F,16F51-16F87,16F8F-16F92,16FE4,16FF0-16F"
+    ^^ "F1,1BC9D-1BC9E,1CF00-1CF2D,1CF30-1CF46,1D165-1D169,1D16D-1D172,1D17B-1D182,1D185-1D18B,1D1AA-1D1"
+    ^^ "AD,1D242-1D244,1DA00-1DA36,1DA3B-1DA6C,1DA75,1DA84,1DA9B-1DA9F,1DAA1-1DAAF,1E000-1E006,1E008-1E0"
+    ^^ "18,1E01B-1E021,1E023-1E024,1E026-1E02A,1E08F,1E130-1E136,1E2AE,1E2EC-1E2EF,1E4EC-1E4EF,1E5EE-1E5"
+    ^^ "EF,1E8D0-1E8D6,1E944-1E94A,1F3FB-1F3FF,E0020-E007F,E0100-E01EF"
+
+:~ after_zwj_text () : string =
+    "A9,AE,203C,2049,2122,2139,2194-2199,21A9-21AA,231A-231B,2328,2388,23CF,23E9-23F3,23F8-23FA,24C2,"
+    ^^ "25AA-25AB,25B6,25C0,25FB-25FE,2600-2605,2607-2612,2614-2685,2690-2705,2708-2712,2714,2716,271D,2"
+    ^^ "721,2728,2733-2734,2744,2747,274C,274E,2753-2755,2757,2763-2767,2795-2797,27A1,27B0,27BF,2934-29"
+    ^^ "35,2B05-2B07,2B1B-2B1C,2B50,2B55,3030,303D,3297,3299,1F000-1F0FF,1F10D-1F10F,1F12F,1F16C-1F171,1"
+    ^^ "F17E-1F17F,1F18E,1F191-1F19A,1F1AD-1F1E5,1F201-1F20F,1F21A,1F22F,1F232-1F23A,1F23C-1F23F,1F249-1"
+    ^^ "F3FA,1F400-1F53D,1F546-1F64F,1F680-1F6FF,1F774-1F77F,1F7D5-1F7FF,1F80C-1F80F,1F848-1F84F,1F85A-1"
+    ^^ "F85F,1F888-1F88F,1F8AE-1F8FF,1F90C-1F93A,1F93C-1F945,1F947-1FAFF,1FC00-1FFFD"
+
+:~ nonspacing_text () : string =
+    "300-36F,483-487,591-5BD,5BF,5C1-5C2,5C4-5C5,5C7,610-61A,64B-65F,670,6D6-6DC,6DF-6E4,6E7-6E8,6EA-"
+    ^^ "6ED,711,730-74A,7A6-7B0,7EB-7F3,7FD,816-819,81B-823,825-827,829-82D,859-85B,897-89F,8CA-8E1,8E3-"
+    ^^ "902,93A,93C,941-948,94D,951-957,962-963,981,9BC,9C1-9C4,9CD,9E2-9E3,9FE,A01-A02,A3C,A41-A42,A47-"
+    ^^ "A48,A4B-A4D,A51,A70-A71,A75,A81-A82,ABC,AC1-AC5,AC7-AC8,ACD,AE2-AE3,AFA-AFF,B01,B3C,B3F,B41-B44,"
+    ^^ "B4D,B55-B56,B62-B63,B82,BC0,BCD,C00,C04,C3C,C3E-C40,C46-C48,C4A-C4D,C55-C56,C62-C63,C81,CBC,CBF,"
+    ^^ "CC6,CCC-CCD,CE2-CE3,D00-D01,D3B-D3C,D41-D44,D4D,D62-D63,D81,DCA,DD2-DD4,DD6,E31,E34-E3A,E47-E4E,"
+    ^^ "EB1,EB4-EBC,EC8-ECE,F18-F19,F35,F37,F39,F71-F7E,F80-F84,F86-F87,F8D-F97,F99-FBC,FC6,102D-1030,10"
+    ^^ "32-1037,1039-103A,103D-103E,1058-1059,105E-1060,1071-1074,1082,1085-1086,108D,109D,135D-135F,171"
+    ^^ "2-1714,1732-1733,1752-1753,1772-1773,17B4-17B5,17B7-17BD,17C6,17C9-17D3,17DD,180B-180D,180F,1885"
+    ^^ "-1886,18A9,1920-1922,1927-1928,1932,1939-193B,1A17-1A18,1A1B,1A56,1A58-1A5E,1A60,1A62,1A65-1A6C,"
+    ^^ "1A73-1A7C,1A7F,1AB0-1ABD,1ABF-1ACE,1B00-1B03,1B34,1B36-1B3A,1B3C,1B42,1B6B-1B73,1B80-1B81,1BA2-1"
+    ^^ "BA5,1BA8-1BA9,1BAB-1BAD,1BE6,1BE8-1BE9,1BED,1BEF-1BF1,1C2C-1C33,1C36-1C37,1CD0-1CD2,1CD4-1CE0,1C"
+    ^^ "E2-1CE8,1CED,1CF4,1CF8-1CF9,1DC0-1DFF,20D0-20DC,20E1,20E5-20F0,2CEF-2CF1,2D7F,2DE0-2DFF,302A-302"
+    ^^ "D,3099-309A,A66F,A674-A67D,A69E-A69F,A6F0-A6F1,A802,A806,A80B,A825-A826,A82C,A8C4-A8C5,A8E0-A8F1"
+    ^^ ",A8FF,A926-A92D,A947-A951,A980-A982,A9B3,A9B6-A9B9,A9BC-A9BD,A9E5,AA29-AA2E,AA31-AA32,AA35-AA36,"
+    ^^ "AA43,AA4C,AA7C,AAB0,AAB2-AAB4,AAB7-AAB8,AABE-AABF,AAC1,AAEC-AAED,AAF6,ABE5,ABE8,ABED,FB1E,FE00-F"
+    ^^ "E0F,FE20-FE2F,101FD,102E0,10376-1037A,10A01-10A03,10A05-10A06,10A0C-10A0F,10A38-10A3A,10A3F,10AE"
+    ^^ "5-10AE6,10D24-10D27,10D69-10D6D,10EAB-10EAC,10EFC-10EFF,10F46-10F50,10F82-10F85,11001,11038-1104"
+    ^^ "6,11070,11073-11074,1107F-11081,110B3-110B6,110B9-110BA,110C2,11100-11102,11127-1112B,1112D-1113"
+    ^^ "4,11173,11180-11181,111B6-111BE,111C9-111CC,111CF,1122F-11231,11234,11236-11237,1123E,11241,112D"
+    ^^ "F,112E3-112EA,11300-11301,1133B-1133C,11340,11366-1136C,11370-11374,113BB-113C0,113CE,113D0,113D"
+    ^^ "2,113E1-113E2,11438-1143F,11442-11444,11446,1145E,114B3-114B8,114BA,114BF-114C0,114C2-114C3,115B"
+    ^^ "2-115B5,115BC-115BD,115BF-115C0,115DC-115DD,11633-1163A,1163D,1163F-11640,116AB,116AD,116B0-116B"
+    ^^ "5,116B7,1171D,1171F,11722-11725,11727-1172B,1182F-11837,11839-1183A,1193B-1193C,1193E,11943,119D"
+    ^^ "4-119D7,119DA-119DB,119E0,11A01-11A0A,11A33-11A38,11A3B-11A3E,11A47,11A51-11A56,11A59-11A5B,11A8"
+    ^^ "A-11A96,11A98-11A99,11C30-11C36,11C38-11C3D,11C3F,11C92-11CA7,11CAA-11CB0,11CB2-11CB3,11CB5-11CB"
+    ^^ "6,11D31-11D36,11D3A,11D3C-11D3D,11D3F-11D45,11D47,11D90-11D91,11D95,11D97,11EF3-11EF4,11F00-11F0"
+    ^^ "1,11F36-11F3A,11F40,11F42,11F5A,13440,13447-13455,1611E-16129,1612D-1612F,16AF0-16AF4,16B30-16B3"
+    ^^ "6,16F4F,16F8F-16F92,16FE4,1BC9D-1BC9E,1CF00-1CF2D,1CF30-1CF46,1D167-1D169,1D17B-1D182,1D185-1D18"
+    ^^ "B,1D1AA-1D1AD,1D242-1D244,1DA00-1DA36,1DA3B-1DA6C,1DA75,1DA84,1DA9B-1DA9F,1DAA1-1DAAF,1E000-1E00"
+    ^^ "6,1E008-1E018,1E01B-1E021,1E023-1E024,1E026-1E02A,1E08F,1E130-1E136,1E2AE,1E2EC-1E2EF,1E4EC-1E4E"
+    ^^ "F,1E5EE-1E5EF,1E8D0-1E8D6,1E944-1E94A,E0100-E01EF"
+
+:~ hex (s : string) : i32 = convert::convert_i32_base 16i32 s
+
+:~ range_of (item : string) : i32 * i32 =
+    ?= sm'::split_list "-" item ?|
+    | [ a ] => hex a, hex a
+    | a :: b :: _ => hex a, hex b
+    | [] => 0, -1
+
+:~ ranges_of (text : string) : list (i32 * i32) = listm::map range_of (sm'::split_list "," text)
+
+:~ ^ in_ranges (rs : list (i32 * i32)) (c : i32) : bool =
+    ?= rs ?|
+    | [] => !-
+    | (lo, hi) :: rest => ? c < lo ?> !- |? c <= hi ?> !+ |: in_ranges rest c
+
+:~ is_wide (r : i32) : bool =
+    (r >= 4352 && r <= 4447) || (r >= 11904 && r <= 42191) || (r >= 44032 && r <= 55203) || (r >= 63744 && r <= 64255)
+    || (r >= 65072 && r <= 65103) || (r >= 65280 && r <= 65376) || (r >= 65504 && r <= 65510) || (r >= 127744 && r <= 129791)
+    || (r >= 131072 && r <= 262141)
+
+:~ rune_width (nonspacing : list (i32 * i32)) (r : i32) : i32 =
+    ? r = 1 ?> 1000 |? r = 2 ?> 0 |? is_wide r ?> 2 |? in_ranges nonspacing r ?> 0 |: 1
+
+:| hangul = HNone | HL | HV | HT | HLV | HLVT
+
+:~ hangul_of (c : i32) : hangul =
+    ? (c >= 4352 && c <= 4447) || (c >= 43360 && c <= 43388) ?> HL
+    |? (c >= 4448 && c <= 4519) || (c >= 55216 && c <= 55238) ?> HV
+    |? (c >= 4520 && c <= 4607) || (c >= 55243 && c <= 55291) ?> HT
+    |? c >= 44032 && c <= 55203 ?> (? (c - 44032) % 28 = 0 ?> HLV |: HLVT)
+    |: HNone
+
+:~ hangul_joins (previous : hangul) (next : hangul) : bool =
+    ?= previous, next ?|
+    | HL, HL => !+
+    | HL, HV => !+
+    | HL, HLV => !+
+    | HL, HLVT => !+
+    | HLV, HV => !+
+    | HLV, HT => !+
+    | HV, HV => !+
+    | HV, HT => !+
+    | HLVT, HT => !+
+    | HT, HT => !+
+    | _ => !-
+
+:~ is_regional (c : i32) : bool = c >= 127462 && c <= 127487
+
+:~ is_control (c : i32) : bool = c < 32 || (c >= 127 && c <= 159)
+
+:== tables = { extend : list (i32 * i32); after_zwj : list (i32 * i32); nonspacing : list (i32 * i32) }
+
+:~ load_tables () : tables = { extend = ranges_of (extend_text ()); after_zwj = ranges_of (after_zwj_text ()); nonspacing = ranges_of (nonspacing_text ()) }
+
+:~ joins (t : tables) (previous : i32) (regionals : i32) (c : i32) : bool =
+    (previous = 13 && c = 10)
+    || (is_control previous = !- && c > 127 && in_ranges t::extend c)
+    || (previous = 8205 && in_ranges t::after_zwj c)
+    || (is_regional c && is_regional previous && regionals % 2 = 1)
+    || hangul_joins (hangul_of previous) (hangul_of c)
+
+:~ ^ width_from (t : tables) (cs : list i32) (previous : i32) (regionals : i32) (acc : i32) : i32 =
+    ?= cs ?|
+    | [] => acc
+    | c :: rest =>
+        ? previous >= 0 && joins t previous regionals c
+        ?> width_from t rest c (? is_regional c ?> regionals + 1 |: regionals) acc
+        |: width_from t rest c (? is_regional c ?> 1 |: 0) (acc + rune_width t::nonspacing c)
+
+:~ printable (s : string) : bool = listm::fold (\ (ok : bool) (c : i32) => ok && c >= 32 && c <= 126) !+ (unicode::code_points s)
+
+:~ display_width_with (t : tables) (s : string) : i32 =
+    := cs = unicode::code_points s
+    ? listm::fold (\ (ok : bool) (c : i32) => ok && c >= 32 && c <= 126) !+ cs ?> (listm::length cs : i32)
+    |: width_from t cs (-1) 0 0
+
+:~ display_width (s : string) : i32 = display_width_with (load_tables ()) s
+
+:~ ^ dump_lines (t : tables) (index : i32) (number : i32) (lines : list string) (acc : list string) : list string =
+    ?= lines ?|
+    | [] => acc
+    | l :: rest =>
+        := row = ? printable l ?> acc |: (sm'::format index ++# "\t" ++# sm'::format number ++# "\t" ++# sm'::format (display_width_with t l)) :: acc
+        dump_lines t index (number + 1) rest row
+
+:~ ^ dump_from (t : tables) (files : list string) (index : i32) (acc : list string) : list string =
+    ?= files ?|
+    | [] => acc
+    | f :: rest => dump_from t rest (index + 1) (dump_lines t index 1 (lexed::split_lines (file_system::read_all_text f)) acc)
+
+:~ dump (list_path : string) (out_path : string) : i32 =
+    := files = file_system::read_all_text list_path |> sm'::replace "\r\n" "\n" |> sm'::split_list "\n" |> listm'::filter (\ (x : string) => x <> "")
+    := rows = dump_from (load_tables ()) files 0 []
+    file_system::write_all_text out_path (sm'::concat_list "\n" (listm::rev rows) ++# "\n")
+    (listm::length rows : i32)
+
+///> rust
+:# width_counts_wide_text_twice_and_marks_as_zero =
+    (display_width "abc", display_width (unicode::char_of 44032i32 ++# "x"), display_width ("e" ++# unicode::char_of 769i32))
+    |> _assert_eq (3i32, 3i32, 1i32)

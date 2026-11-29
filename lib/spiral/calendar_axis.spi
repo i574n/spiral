@@ -1,0 +1,113 @@
+:# calendar_axis static =
+    :< testing
+
+:< sm'_operators
+
+:! rata_die = i32
+
+:! mjd_day = i32
+
+:! !! gregorian = { year : i32; month : i32; day : i32 }
+
+:= rd_value ((rata_die r) : rata_die) : i32 = r
+
+///> rust
+///> c
+:# an_mjd_day_is_not_a_rata_die fails "(rata_die : *)" =
+    rd_value (mjd_day 5i32) |> ignore
+
+:= mjd_value ((mjd_day m) : mjd_day) : i32 = m
+
+:= rd_of_mjd_epoch () : i32 = 678576i32
+
+:= mjd_of_rd (r : rata_die) : mjd_day = mjd_day (rd_value r - rd_of_mjd_epoch ())
+
+:= rd_of_mjd (m : mjd_day) : rata_die = rata_die (mjd_value m + rd_of_mjd_epoch ())
+
+:= fdiv (a : i32) (b : i32) : i32 = conv (date_time::floor_div (conv a) (conv b))
+
+:= fmod (a : i32) (b : i32) : i32 = conv (date_time::floor_mod (conv a) (conv b))
+
+:= leap (year : i32) : bool = fmod year 4i32 = 0i32 && (fmod year 100i32 <> 0i32 || fmod year 400i32 = 0i32)
+
+:= month_length (year : i32) (month : i32) : i32 =
+    ? month = 2i32
+    ?> ? leap year ?> 29i32 |: 28i32
+    |? month = 4i32 || month = 6i32 || month = 9i32 || month = 11i32
+    ?> 30i32
+    |: 31i32
+
+:= gregorian_of (year : i32) (month : i32) (day : i32) : option gregorian =
+    ? month >= 1i32 && month <= 12i32 && day >= 1i32 && day <= month_length year month
+    ?> Some (gregorian { year = year; month = month; day = day })
+    |: None
+
+:= date_year ((gregorian g) : gregorian) : i32 = g::year
+
+:= date_month ((gregorian g) : gregorian) : i32 = g::month
+
+:= date_day ((gregorian g) : gregorian) : i32 = g::day
+
+///> rust
+///> c
+:# a_date_outside_its_month_is_refused =
+    (
+        gregorian_of 2023i32 2i32 29i32 |> optionm::map date_day,
+        gregorian_of 2024i32 2i32 29i32 |> optionm::map date_day,
+        gregorian_of 2026i32 13i32 1i32 |> optionm::map date_day
+    )
+    |> _assert_eq (None, Some 29i32, None)
+
+:= unix_day_offset () : i32 = 719163i32
+
+:= fixed_of (year : i32) (month : i32) (day : i32) : i32 =
+    conv (date_time::days_from_civil (conv year) (conv month) (conv day)) + unix_day_offset ()
+
+:= rd_of_gregorian ((gregorian g) : gregorian) : rata_die = rata_die (fixed_of g::year g::month g::day)
+
+:= gregorian_of_rd (r : rata_die) : gregorian =
+    := year, month, day = date_time::civil_of_days (conv (rd_value r - unix_day_offset ()))
+    gregorian { year = conv year; month = conv month; day = conv day }
+
+:= year_of_rd (r : rata_die) : i32 = date_year (gregorian_of_rd r)
+
+:= weekday_of_rd (r : rata_die) : i32 = fmod (rd_value r) 7i32
+
+:~ ^ round_trip_misses (r : i32) (last : i32) (acc : i32) : i32 =
+    ? r > last
+    ?> acc
+    |:
+        := g = gregorian_of_rd (rata_die r)
+        := back = rd_value (rd_of_gregorian g)
+        := valid =
+            ?= gregorian_of (date_year g) (date_month g) (date_day g) ?|
+            | Some _ => !+
+            | None => !-
+        round_trip_misses (r + 1i32) last (? back = r && valid ?> acc |: acc + 1i32)
+
+:= ymd (r : rata_die) : i32 * i32 * i32 =
+    := g = gregorian_of_rd r
+    date_year g, date_month g, date_day g
+
+///> rust
+///> c
+:# every_day_of_a_full_400_year_cycle_round_trips =
+    round_trip_misses 1i32 146097i32 0i32 |> _assert_eq 0i32
+
+///> rust
+///> c
+:# the_cycle_also_round_trips_before_the_common_era =
+    round_trip_misses (0i32 - 146096i32) 0i32 0i32 |> _assert_eq 0i32
+
+///> rust
+///> c
+:# published_anchors_hold =
+    (
+        ymd (rata_die 1i32),
+        ymd (rd_of_mjd (mjd_day 0i32)),
+        mjd_value (mjd_of_rd (rata_die (fixed_of 2016i32 1i32 13i32))),
+        mjd_value (mjd_of_rd (rata_die (fixed_of 2021i32 5i32 9i32))),
+        rd_value (rata_die (fixed_of 1945i32 11i32 12i32)),
+        weekday_of_rd (rata_die (fixed_of 2026i32 11i32 22i32))
+    )
+    |> _assert_eq ((1i32, 1i32, 1i32), (1858i32, 11i32, 17i32), 57400i32, 59343i32, 710347i32, 0i32)

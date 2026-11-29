@@ -112,15 +112,25 @@
     | Some ty => ? is_proposition env ty fuel ?> Some ty |: None
     | None => None
 
-:~ char_term (c : char) : term =
-    := k : u64 = conv (sm'::char_code c)
-    App (Const (name "Char.ofNat", []), NatLit k)
+:~ code_points (bytes : list u64) : list u64 =
+    ?= bytes ?|
+    | b :: rest ?& b < 192u64 => b :: code_points rest
+    | b :: c :: rest ?& b < 224u64 => ((b - 192u64) * 64u64 + (c - 128u64)) :: code_points rest
+    | b :: c :: d :: rest ?& b < 240u64 =>
+        ((b - 224u64) * 4096u64 + (c - 128u64) * 64u64 + (d - 128u64)) :: code_points rest
+    | b :: c :: d :: e :: rest =>
+        ((b - 240u64) * 262144u64 + (c - 128u64) * 4096u64 + (d - 128u64) * 64u64 + (e - 128u64)) :: code_points rest
+    | _ => bytes
+
+:~ codes_term (ks : list u64) : term =
+    ?= ks ?|
+    | k :: rest =>
+        := ch = App (Const (name "Char.ofNat", []), NatLit k)
+        apply_all (Const (name "List.cons", [ Zero ])) [ Const (name "Char", []); ch; codes_term rest ]
+    | [] => App (Const (name "List.nil", [ Zero ]), Const (name "Char", []))
 
 :~ ^ chars_term (cs : list char) : term =
-    ?= cs ?|
-    | c :: rest =>
-        apply_all (Const (name "List.cons", [ Zero ])) [ Const (name "Char", []); char_term c; chars_term rest ]
-    | [] => App (Const (name "List.nil", [ Zero ]), Const (name "Char", []))
+    codes_term (code_points (listm::map (\ (c : char) => (conv (sm'::char_code c) : u64)) cs))
 
 :~ unfolded_literal (env : list decl) (t : term) : option term =
     ?= t ?|
@@ -147,6 +157,60 @@
     | Some u, None => Some (u, y)
     | None, Some u => Some (x, u)
     | None, None => None
+:~ constructor_headed (env : list decl) (t : term) : bool =
+    := f, _ = spine t []
+    ?= f ?|
+    | Const ((name c), _) =>
+        ?= structure_of_ctor env c ?|
+        | Some _ => true
+        | None => false
+    | _ => false
+
+:~ valid_char (n : u64) : bool = n < 55296u64 || (n > 57343u64 && n < 1114112u64)
+
+:~ head_name (f : term) : string =
+    ?= f ?|
+    | Const ((name c), _) => c
+    | _ => ""
+
+:~ literal_char (t : term) : option u64 =
+    := f, xs = spine t []
+    ?= xs ?|
+    | NatLit n :: [] => ? head_name f = "Char.ofNat" && valid_char n ?> Some n |: None
+    | _ => None
+
+:~ literal_chars (t : term) : option (list u64) =
+    := f, xs = spine t []
+    := h = head_name f
+    ?= xs ?|
+    | _ :: [] ?& h = "List.nil" => Some []
+    | _ :: c :: rest :: [] ?& h = "List.cons" =>
+        ?= literal_char c, literal_chars rest ?|
+        | Some k, Some ks => Some (k :: ks)
+        | _ => None
+    | _ => None
+
+:~ closed_literal (t : term) : option (string * list u64) =
+    := f, xs = spine t []
+    := h = head_name f
+    ?= xs ?|
+    | l :: [] ?& h = "String.ofList" =>
+        ?= literal_chars l ?|
+        | Some ks => Some ("string", ks)
+        | None => None
+    | _ =>
+        ?= literal_char t ?|
+        | Some k => Some ("char", [ k ])
+        | None =>
+            ?= literal_chars t ?|
+            | Some ks => Some ("list", ks)
+            | None => None
+
+:~ literal_verdict (a : term) (b : term) : option defeq =
+    ?= closed_literal a, closed_literal b ?|
+    | Some (ka, xs), Some (kb, ys) ?& ka = kb => Some (? xs = ys ?> Same [] |: Different ("literal " ++# ka ++# "s differ"))
+    | _ => None
+
 :~ ^ defeq_with (env : list decl) (a : term) (b : term) (fuel : i32) : defeq =
     ? same_as a b ?> Same [] |: irrelevant_or_delta env a b fuel
 :& :~ irrelevant_or_delta (env : list decl) (a : term) (b : term) (fuel : i32) : defeq =
@@ -165,6 +229,10 @@
     | Same steps => Same steps
     | _ => lazy_delta env a b fuel
 :& :~ lazy_delta (env : list decl) (a : term) (b : term) (fuel : i32) : defeq =
+    ?= literal_verdict a b ?|
+    | Some verdict => verdict
+    | None => lazy_delta_by_heads env a b fuel
+:& :~ lazy_delta_by_heads (env : list decl) (a : term) (b : term) (fuel : i32) : defeq =
     := f, xs = spine a []
     := g, ys = spine b []
     ?= heads_agree env f g xs ys fuel ?|
@@ -208,8 +276,9 @@
     ?= head ?|
     | Const ((name c), _) =>
         ?= structure_of_ctor env c ?|
-        | Some (s, np) => fields_match env (name s) x (drop args np) 0i32 fuel
-        | None => mismatch x y
+        | Some (s, np, nf) ?& (listm::length args : i32) = np + nf && constructor_headed env x = false =>
+            fields_match env (name s) x (drop args np) 0i32 fuel
+        | _ => mismatch x y
     | _ => mismatch x y
 :& :~ fields_match (env : list decl) (s : name) (x : term) (fields : list term) (k : i32) (fuel : i32) : defeq =
     ?= fields ?|
@@ -315,6 +384,57 @@
         defeq_text (defeq_with env (at u) (at v) 10i32) |> sm'::starts_with "different"
     )
     |> _assert_eq ("same in 0", "same in 0", !+)
+///> rust
+:# only_a_fully_applied_constructor_takes_part_in_structure_eta =
+    := box = Const (name "Box", [])
+    := mk = Const (name "Box.mk", [])
+    := b = Const (name "b", [])
+    := env =
+        [
+            Recursor (name "Box.rec", [], Sort Zero, 0i32, 0i32, [ (name "Box.mk", 1i32, Sort Zero) ], 0i32)
+            Axiom (name "g", [], Pi (name "x", Default, box, box))
+            Axiom (name "b", [], box)
+            Axiom (name "Box", [], Sort (Succ Zero))
+        ]
+    (
+        defeq_text (defeq_with env (Const (name "g", [])) mk 10i32) |> sm'::starts_with "different",
+        defeq_text (defeq_with env b (App (mk, Proj (name "Box", 0i32, b))) 10i32) |> sm'::starts_with "same"
+    )
+    |> _assert_eq (!+, !+)
+///> rust
+:# a_string_literal_unfolds_to_its_code_points_not_its_utf8_bytes =
+    code_points [ 97u64; 195u64; 169u64; 226u64; 130u64; 172u64; 240u64; 159u64; 152u64; 128u64 ]
+    |> _assert_eq [ 97u64; 233u64; 8364u64; 128512u64 ]
+///> rust
+:# distinct_closed_literal_strings_differ_without_unfolding =
+    := ch = \ (k : u64) => App (Const (name "Char.ofNat", []), NatLit k)
+    := cons = \ (c : term) (rest : term) => apply_all (Const (name "List.cons", [ Zero ])) [ Const (name "Char", []); c; rest ]
+    := nil = App (Const (name "List.nil", [ Zero ]), Const (name "Char", []))
+    := str = \ (l : term) => App (Const (name "String.ofList", []), l)
+    (
+        defeq_text (defeq_with [] (str (cons (ch 233u64) nil)) (str (cons (ch 195u64) (cons (ch 169u64) nil))) 1i32),
+        defeq_text (defeq_with [] (str (cons (ch 233u64) nil)) (str (cons (ch 233u64) nil)) 1i32),
+        literal_verdict (ch 55296u64) (ch 55297u64) = None
+    )
+    |> _assert_eq ("different: literal strings differ", "same in 0", !+)
+///> rust
+:# structure_eta_never_pairs_two_constructor_applications =
+    := box = Const (name "Box", [])
+    := mk = Const (name "Box.mk", [])
+    := env =
+        [
+            Recursor (name "Box.rec", [], Sort Zero, 0i32, 0i32, [ (name "Box.mk", 1i32, Sort Zero) ], 0i32)
+            Axiom (name "b", [], box)
+            Axiom (name "Box", [], Sort (Succ Zero))
+        ]
+    := b = Const (name "b", [])
+    (
+        constructor_headed env (App (mk, NatLit 1u64)),
+        constructor_headed env b,
+        defeq_text (eta_struct env (App (mk, NatLit 2u64)) (App (mk, NatLit 1u64)) 10i32) |> sm'::starts_with "different",
+        defeq_text (eta_struct env b (App (mk, Proj (name "Box", 0i32, b))) 10i32) |> sm'::starts_with "same"
+    )
+    |> _assert_eq (!+, !-, !+, !+)
 ///> rust
 :# a_beta_zeta_diamond_joins_in_one_normal_form =
     := a = FVar (name "a")

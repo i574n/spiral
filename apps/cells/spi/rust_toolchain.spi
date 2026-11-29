@@ -1,0 +1,122 @@
+///- --package .
+:# rust_toolchain static =
+    :< testing
+
+:| prepared =
+    | Ready
+    | PrepFailed : string
+
+:| step =
+    | StepOk : string
+    | StepFailed : string
+
+:| compiled =
+    | Compiled
+    | CompileOutput : string
+    | CompileTimedOut : string
+    | CompileUnstarted : string
+
+:~ between_quotes (s : string) (a : i32) : string =
+    := b = text::find_from s "\"" (a + 1i32)
+    ? a < 0i32 || b < 0i32 ?> "" |: text::take (text::drop s (a + 1i32)) (b - a - 1i32)
+
+:~ channel_of (toml : string) : string =
+    := k = text::find_from toml "channel" 0i32
+    ? k < 0i32 ?> "" |: between_quotes toml (text::find_from toml "\"" k)
+
+:~ channel () : string = channel_of (erlang_file::file_text (erlang_file::joined_path (tool_lookup::cells_root ()) "rust-toolchain.toml"))
+
+:~ toolchain () : string = "+" ^^ channel ()
+
+:~ normalized (path : string) : string = text::replace (text::lowercase (erlang_file::absolute_path path)) "\\" "/"
+
+:~ beside_rustup (rustc : string) : bool =
+    := dir = erlang_file::dir_name (erlang_file::absolute_path rustc)
+    erlang_file::regular_file (erlang_file::joined_path dir "rustup") || erlang_file::regular_file (erlang_file::joined_path dir "rustup.exe")
+
+:~ proxied (rustc : string) : bool = text::contains (normalized rustc) "/.cargo/bin/" || beside_rustup rustc
+
+:~ rustup_of (rustc : string) : string = erlang_file::joined_path (erlang_file::dir_name rustc) ("rustup" ^^ erlang_file::extension rustc)
+
+:~ spec_of (exe : string) (args : list string) (env : list (string * option string)) (timeout_ms : i32) : runner::run_spec =
+    { exe = exe; args = args; env = env; cwd = None; timeout_ms = timeout_ms; max_output = 16777216i32; on_start = \ (_p : i32) => () }
+
+:~ tail_2000 (s : string) : string = ? text::length s > 2000i32 ?> text::drop s (text::length s - 2000i32) |: s
+
+:~ failed_step (label : string) (status : i32) (out : string) : step =
+    StepFailed (label ^^ " failed (exit " ^^ text::show_i32 status ^^ "); Rust cells need the " ^^ toolchain () ^^ " toolchain\n\n" ^^ tail_2000 out)
+
+:~ step_of (label : string) (r : runner::ran_result) : step =
+    ?= r ?|
+    | runner::RanExit (status, out) => ? status = 0i32 ?> StepOk out |: failed_step label status out
+    | runner::RanTimeout _ => StepFailed (label ^^ " did not finish within the cell's time budget")
+    | runner::RanFailed why => StepFailed (label ^^ " could not start: " ^^ why)
+
+:~ rustup_step (rustup : string) (args : list string) (timeout_ms : i32) (label : string) : step =
+    step_of label (runner::ran_of (runner::run (spec_of rustup args [] timeout_ms)))
+
+:~ listed_has (listed : string) (version : string) : bool = text::contains ("\n" ^^ text::replace listed "\r\n" "\n") ("\n" ^^ version ^^ "-")
+
+:~ installed (rustup : string) (prefix : list string) (timeout_ms : i32) (version : string) : prepared =
+    := args = listm::append prefix [ "toolchain"; "install"; version; "--profile"; "minimal"; "--no-self-update" ]
+    ?= rustup_step rustup args timeout_ms ("rustup toolchain install " ^^ version) ?|
+    | StepOk _ => Ready
+    | StepFailed m => PrepFailed m
+
+:~ prepare (rustup : string) (prefix : list string) (timeout_ms : i32) : prepared =
+    := version = channel ()
+    ?= rustup_step rustup (listm::append prefix [ "toolchain"; "list" ]) timeout_ms "rustup toolchain list" ?|
+    | StepFailed m => PrepFailed m
+    | StepOk listed => ? listed_has listed version ?> Ready |: installed rustup prefix timeout_ms version
+
+:~ ready_key () : string = "rust_toolchain_ready"
+
+:~ mark_ready () : prepared =
+    erlang_process::set_persistent_flag (ready_key ())
+    Ready
+
+:~ remembered (p : prepared) : prepared = ?= p ?| Ready => mark_ready () | PrepFailed m => PrepFailed m
+
+:~ prepared_once (rustup : string) (timeout_ms : i32) : prepared =
+    ? erlang_process::persistent_flag (ready_key ()) ?> Ready |: remembered (prepare rustup [] timeout_ms)
+
+:~ ensure (rustc : string) (timeout_ms : i32) : prepared =
+    := rustup = rustup_of rustc
+    ? not (proxied rustc) || not (erlang_file::regular_file rustup) ?> Ready
+    |? erlang_process::persistent_flag (ready_key ()) ?> Ready
+    |: erlang_process::global_locked (ready_key ()) (\ () => prepared_once rustup timeout_ms)
+
+:~ compile (rustc : string) (rs : string) (exe : string) (timeout_ms : i32) : compiled =
+    := args = compile_plan::rustc_args (proxied rustc) (toolchain ()) exe rs
+    ?= runner::ran_of (runner::run (spec_of rustc args [ ("CARGO_MANIFEST_DIR", Some (erlang_file::dir_name rs)) ] timeout_ms)) ?|
+    | runner::RanExit (status, out) => ? status = 0i32 ?> Compiled |: CompileOutput out
+    | runner::RanTimeout out => CompileTimedOut out
+    | runner::RanFailed why => CompileUnstarted why
+
+:~ prepared_failed (p : prepared) : string = ?= p ?| Ready => "" | PrepFailed m => m
+
+:~ compiled_kind (c : compiled) : string =
+    ?= c ?| Compiled => "compiled" | CompileOutput _ => "output" | CompileTimedOut _ => "timed_out" | CompileUnstarted _ => "unstarted"
+
+:~ compiled_text (c : compiled) : string =
+    ?= c ?| Compiled => "" | CompileOutput t => t | CompileTimedOut t => t | CompileUnstarted t => t
+
+///> gleam
+:# the_channel_is_read_from_the_toolchain_file_text =
+    (channel_of "[toolchain]\nchannel = \"nightly-2026-11-05\"\n", channel_of "[toolchain]\n", between_quotes "a\"b\"c" 1i32)
+    |> _assert_eq ("nightly-2026-11-05", "", "b")
+
+///> gleam
+:# a_listed_toolchain_matches_by_its_version_prefix =
+    (listed_has "stable-x\r\nnightly-2026-11-05-x86_64\r\n" "nightly-2026-11-05", listed_has "stable-x86_64\n" "nightly-2026-11-05")
+    |> _assert_eq (!+, !-)
+
+///> gleam
+:# a_rustup_step_names_its_label_in_every_failure =
+    (step_of "rustup toolchain list" (runner::RanTimeout ""), step_of "rustup x" (runner::RanFailed ":enoent"), step_of "ok" (runner::RanExit (0i32, "out")))
+    |> _assert_eq (StepFailed "rustup toolchain list did not finish within the cell's time budget", StepFailed "rustup x could not start: :enoent", StepOk "out")
+
+///> gleam
+:# a_rustup_beside_rustc_keeps_its_extension =
+    (erlang_file::extension (rustup_of "c:/bin/rustc.exe"), erlang_file::extension (rustup_of "/usr/bin/rustc"), tail_2000 "abc")
+    |> _assert_eq (".exe", "", "abc")

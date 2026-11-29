@@ -11,7 +11,7 @@ function Get-ShortHash([string] $path) { if (Test-Path -LiteralPath $path) { (Ge
 for ($i = 0; $i -lt $File.Count; $i++) {
     $now = Get-ShortHash (Join-Path $Tree $File[$i])
     if ($now -ne $TreeHash[$i]) { throw "tree $($File[$i]) is $now, the gated copy was taken from $($TreeHash[$i]): re-gate on a fresh copy" }
-    if (-not (Test-Path -LiteralPath (Join-Path $Copy $File[$i]))) { throw "no $($File[$i]) in $Copy" }
+    if (-not (Test-Path -LiteralPath (Join-Path $Copy $File[$i]))) { throw "no $($File[$i]) in $Copy" } elseif ($now -ne 'absent') { $verdict = & ($env:RIG_EXE ?? 'rig') machine land-check (Join-Path $Tree $File[$i]) (Join-Path $Copy $File[$i]); if ($LASTEXITCODE) { throw "$verdict" } }
 }
 foreach ($name in $File) {
     $from = Join-Path $Copy $name

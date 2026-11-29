@@ -1,0 +1,145 @@
+:# time_scales static =
+    :< testing
+
+:< sm'_operators
+:< calendar_axis
+
+:! utc_seconds = f64
+
+:! tai_seconds = f64
+
+:! tt_seconds = f64
+
+:! ut1_seconds = f64
+
+:== delta_t = { seconds : f64; uncertainty : f64 }
+
+:= utc_value ((utc_seconds s) : utc_seconds) : f64 = s
+
+:= tai_value ((tai_seconds s) : tai_seconds) : f64 = s
+
+:= tt_value ((tt_seconds s) : tt_seconds) : f64 = s
+
+:= ut1_value ((ut1_seconds s) : ut1_seconds) : f64 = s
+
+:= leap_table () : list (i32 * i32) =
+    [
+        41317i32, 10i32
+        41499i32, 11i32
+        41683i32, 12i32
+        42048i32, 13i32
+        42413i32, 14i32
+        42778i32, 15i32
+        43144i32, 16i32
+        43509i32, 17i32
+        43874i32, 18i32
+        44239i32, 19i32
+        44786i32, 20i32
+        45151i32, 21i32
+        45516i32, 22i32
+        46247i32, 23i32
+        47161i32, 24i32
+        47892i32, 25i32
+        48257i32, 26i32
+        48804i32, 27i32
+        49169i32, 28i32
+        49534i32, 29i32
+        50083i32, 30i32
+        50630i32, 31i32
+        51179i32, 32i32
+        53736i32, 33i32
+        54832i32, 34i32
+        56109i32, 35i32
+        57204i32, 36i32
+        57754i32, 37i32
+    ]
+
+:= tai_minus_utc (m : mjd_day) : option i32 =
+    := day = mjd_value m
+    leap_table ()
+    |> listm::fold (\ (acc : option i32) ((start, v) : i32 * i32) => ? day >= start ?> Some v |: acc) None
+
+:= seconds_of_day (m : mjd_day) (s : f64) : f64 = conv (mjd_value m) * 86400.0 + s
+
+:= tai_of_utc (m : mjd_day) (s : f64) : option tai_seconds =
+    tai_minus_utc m |> optionm::map (\ (k : i32) => tai_seconds (seconds_of_day m s + conv k))
+
+:= tt_of_tai (t : tai_seconds) : tt_seconds = tt_seconds (tai_value t + 32.184)
+
+:= delta_t_of_year (y : f64) : option delta_t =
+    ? y >= 1900.0 && y < 1920.0 ?>
+        := t = y - 1900.0
+        Some {
+            seconds = 0.0 - 2.79 + 1.494119 * t - 0.0598939 * t * t + 0.0061966 * t * t * t - 0.000197 * t * t * t * t
+            uncertainty = 1.0
+        }
+    |? y >= 1920.0 && y < 1941.0 ?>
+        := t = y - 1920.0
+        Some { seconds = 21.20 + 0.84493 * t - 0.076100 * t * t + 0.0020936 * t * t * t; uncertainty = 1.0 }
+    |? y >= 1941.0 && y < 1961.0 ?>
+        := t = y - 1950.0
+        Some { seconds = 29.07 + 0.407 * t - t * t / 233.0 + t * t * t / 2547.0; uncertainty = 0.5 }
+    |? y >= 1961.0 && y < 1986.0 ?>
+        := t = y - 1975.0
+        Some { seconds = 45.45 + 1.067 * t - t * t / 260.0 - t * t * t / 718.0; uncertainty = 0.5 }
+    |? y >= 1986.0 && y < 2005.0 ?>
+        := t = y - 2000.0
+        Some {
+            seconds =
+                63.86
+                + 0.3345 * t
+                - 0.060374 * t * t
+                + 0.0017275 * t * t * t
+                + 0.000651814 * t * t * t * t
+                + 0.00002373599 * t * t * t * t * t
+            uncertainty = 0.5
+        }
+    |? y >= 2005.0 && y < 2050.0 ?>
+        := t = y - 2000.0
+        Some { seconds = 62.92 + 0.32217 * t + 0.005589 * t * t; uncertainty = 3.0 }
+    |: None
+
+:= ut1_of_tt (t : tt_seconds) (d : delta_t) : ut1_seconds = ut1_seconds (tt_value t - d::seconds)
+
+:= mjd_of (y : i32) (m : i32) (d : i32) : mjd_day = mjd_of_rd (rata_die (fixed_of y m d))
+
+///> rust
+///> c
+:# tai_minus_utc_steps_at_the_published_leap_seconds =
+    (
+        tai_minus_utc (mjd_of 1971i32 12i32 31i32),
+        tai_minus_utc (mjd_of 1972i32 1i32 1i32),
+        tai_minus_utc (mjd_of 2016i32 12i32 31i32),
+        tai_minus_utc (mjd_of 2017i32 1i32 1i32),
+        tai_minus_utc (mjd_of 2026i32 11i32 22i32)
+    )
+    |> _assert_eq (None, Some 10i32, Some 36i32, Some 37i32, Some 37i32)
+
+///> rust
+///> c
+:# tt_is_tai_plus_32_184_seconds =
+    ?= tai_of_utc (mjd_of 2017i32 1i32 1i32) 0.0 ?|
+    | Some t =>
+        := gap = tt_value (tt_of_tai t) - utc_value (utc_seconds (seconds_of_day (mjd_of 2017i32 1i32 1i32) 0.0))
+        (abs (gap - 69.184) < 0.00001) |> _assert_eq !+
+    | None => failwith "2017 is inside the leap table"
+
+///> rust
+///> c
+:# delta_t_follows_the_espenak_meeus_polynomials =
+    := at = \ (y : f64) =>
+        ?= delta_t_of_year y ?|
+        | Some d => d::seconds
+        | None => 0.0 - 9999.0
+    (
+        at 1900.0 > (0.0 - 3.0) && at 1900.0 < (0.0 - 2.5),
+        at 2000.0 > 63.8 && at 2000.0 < 63.9,
+        at 2020.0 > 71.0 && at 2020.0 < 72.0,
+        at 1850.0
+    )
+    |> _assert_eq (!+, !+, !+, 0.0 - 9999.0)
+
+///> rust
+///> c
+:# a_utc_count_is_not_a_tai_count fails "(tai_seconds : *)" =
+    tt_of_tai (utc_seconds 0.0) |> ignore

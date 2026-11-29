@@ -24,14 +24,6 @@
     := segments = sm'::split "\"" line |> array
     quoted_as_tsv segments 0i32 (am'::length segments) ""
 
-:= tsv_line (fields : list string) : string = sm'::concat_list "\t" fields
-
-///> rust
-///> fsharp
-:# tsv_line_joins_fields_with_tabs =
-    (tsv_line [ "count"; "group" ], tsv_line [ "a"; ""; "c" ], tsv_line [ "only" ], tsv_line [])
-    |> _assert_eq ("count\tgroup", "a\t\tc", "only", "")
-
 ///> rust
 ///> fsharp
 :# quoted_csv_cells_become_tab_separated =
@@ -55,3 +47,11 @@
 :# unquoted_and_unclosed_cells_keep_their_text =
     csv_line_as_tsv "é,\"ü\"" |> _assert_eq "é\tü"
     csv_line_as_tsv "x,\"a,b" |> _assert_eq "x\ta,b"
+
+:= tsv_line (fields : list string) : string = sm'::concat_list "\t" fields
+
+///> rust
+///> fsharp
+:# tsv_line_joins_fields_with_tabs =
+    (tsv_line [ "count"; "group" ], tsv_line [ "a"; ""; "c" ], tsv_line [ "only" ], tsv_line [])
+    |> _assert_eq ("count\tgroup", "a\t\tc", "only", "")

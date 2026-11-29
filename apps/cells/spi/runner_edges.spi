@@ -96,10 +96,6 @@
     apply "timer" "sleep" [ erlang_term::of 100i32 ] |> ignore
     remove_capture file (attempts - 1i32)
 
-:~ remove_done (file : string) (attempts : i32) : term =
-    remove_capture file attempts
-    erlang_term::atom "ok"
-
 :~ is_absolute (p : string) : bool = erlang_term::equal (apply "filename" "pathtype" [ str p ]) (erlang_term::atom "absolute")
 
 :~ resolve_executable (exe : string) : string =

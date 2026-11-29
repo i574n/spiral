@@ -1,0 +1,70 @@
+///- --package .
+:< sm'_operators
+
+:# intern_pool static =
+    :< testing
+
+:! !! sym brand = i32
+
+:! !! pool brand = i32 * ordered_map::tree string i32 * ordered_map::tree i32 string
+
+:! sample_symbols = ()
+
+:= empty \* brand. () : pool brand = pool (0i32, ordered_map::empty (), ordered_map::empty ())
+
+:= intern \* brand. (text : string) ((pool (next, by_text, by_id)) : pool brand) : sym brand * pool brand =
+    ?= ordered_map::find ordered_map::compare_string text by_text ?|
+    | Some at => sym at, pool (next, by_text, by_id)
+    | None => sym next, pool (next + 1i32, ordered_map::insert ordered_map::compare_string text next by_text, ordered_map::insert ordered_map::compare_i32 next text by_id)
+
+:= text_of \* brand. ((sym at) : sym brand) ((pool (_, _, by_id)) : pool brand) : option string = ordered_map::find ordered_map::compare_i32 at by_id
+
+:= same \* brand. ((sym a) : sym brand) ((sym b) : sym brand) : bool = a = b
+
+:= count \* brand. ((pool (next, _, _)) : pool brand) : i32 = next
+
+///> rust
+:# the_same_text_interns_to_one_symbol =
+    := p = (empty () : pool sample_symbols)
+    := a, p = intern "alpha" p
+    := b, p = intern "beta" p
+    := c, p = intern "alpha" p
+    (same a c, same a b, count p, text_of b p)
+    |> _assert_eq (!+, !-, 2i32, Some "beta")
+
+:! !! tid brand = i32
+
+:| shape brand =
+    | Prim : string
+    | Arrow : tid brand * tid brand
+    | Tuple : list (tid brand)
+
+:= tid_text \* brand. ((tid at) : tid brand) : string = sm'::format at
+
+:= shape_key \* brand. (s : shape brand) : string =
+    ?= s ?|
+    | Prim name => "P" ++# name
+    | Arrow (a, b) => "A" ++# tid_text a ++# "," ++# tid_text b
+    | Tuple parts => "T" ++# sm'::concat_list "," (listm::map tid_text parts)
+
+:! !! type_pool brand = i32 * ordered_map::tree string i32
+
+:= empty_types \* brand. () : type_pool brand = type_pool (0i32, ordered_map::empty ())
+
+:= intern_type \* brand. (s : shape brand) ((type_pool (next, by_key)) : type_pool brand) : tid brand * type_pool brand =
+    := key = shape_key s
+    ?= ordered_map::find ordered_map::compare_string key by_key ?|
+    | Some at => tid at, type_pool (next, by_key)
+    | None => tid next, type_pool (next + 1i32, ordered_map::insert ordered_map::compare_string key next by_key)
+
+:= same_type \* brand. ((tid a) : tid brand) ((tid b) : tid brand) : bool = a = b
+
+///> rust
+:# equal_types_share_one_index_so_equality_is_an_index_compare =
+    := p = (empty_types () : type_pool sample_symbols)
+    := i32t, p = intern_type (Prim "i32") p
+    := f1, p = intern_type (Arrow (i32t, i32t)) p
+    := f2, p = intern_type (Arrow (i32t, i32t)) p
+    := pair, p = intern_type (Tuple [ i32t; i32t ]) p
+    (same_type f1 f2, same_type f1 pair, same_type i32t i32t)
+    |> _assert_eq (!+, !-, !+)

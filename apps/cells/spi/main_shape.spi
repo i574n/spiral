@@ -11,12 +11,26 @@
 :~ ^ blanks_only (s : string) (i : i32) (stop : i32) : bool =
     ? i >= stop ?> !+ |? text::index s i = ' ' || text::index s i = '\t' ?> blanks_only s (i + 1i32) stop |: !-
 
+:~ typed_head_end (line : string) (prefix : string) : i32 =
+    ? text::starts_with line prefix
+    ?>
+        := eq = text::find_from line "=" (text::length prefix)
+        ? eq < 0i32 || text::starts_at line (eq + 1i32) ">" ?> -1i32 |: eq + 1i32
+    |: -1i32
+
+:~ typed_head_length (line : string) : i32 =
+    := a = typed_head_end line "let main () :"
+    := b = typed_head_end line "inl main () :"
+    := c = typed_head_end line ":= main () :"
+    := d = typed_head_end line ":~ main () :"
+    ? a > 0i32 ?> a |? b > 0i32 ?> b |? c > 0i32 ?> c |: d
+
 :~ head_length (line : string) : i32 =
     ? text::starts_with line "let main () =" || text::starts_with line "inl main () ="
     ?> 13i32
     |? text::starts_with line ":= main () =" || text::starts_with line ":~ main () ="
     ?> 12i32
-    |: -1i32
+    |: typed_head_length line
 
 :~ main_line (line : string) : bool =
     := h = head_length line
@@ -55,11 +69,16 @@
 
 :~ ^ letters_to (s : string) (i : i32) : i32 = ? i < text::length s && text::is_letter (text::index s i) ?> letters_to s (i + 1i32) |: i
 
-:~ ^ code_tail (s : string) (start : i32) (n : i32) : i32 =
-    := u = start + n
+:~ dash_end_at (s : string) (u : i32) : i32 =
+    ? u < text::length s && text::index s u = '-' && letters_to s (u + 1i32) > u + 1i32 ?> letters_to s (u + 1i32) |: -1i32
+
+:~ tail_at (s : string) (u : i32) : i32 =
     := digit_end = ? digits_to s u >= u + 4i32 ?> u + 4i32 |: -1i32
-    := dash_end = ? u < text::length s && text::index s u = '-' && letters_to s (u + 1i32) > u + 1i32 ?> letters_to s (u + 1i32) |: -1i32
-    := tail = ? digit_end >= 0i32 && text::starts_at s digit_end ": " ?> digit_end + 2i32 |? dash_end >= 0i32 && text::starts_at s dash_end ": " ?> dash_end + 2i32 |: -1i32
+    := dash_end = dash_end_at s u
+    ? digit_end >= 0i32 && text::starts_at s digit_end ": " ?> digit_end + 2i32 |? dash_end >= 0i32 && text::starts_at s dash_end ": " ?> dash_end + 2i32 |: -1i32
+
+:~ ^ code_tail (s : string) (start : i32) (n : i32) : i32 =
+    := tail = tail_at s (start + n)
     ? n < 2i32 ?> -1i32 |? tail >= 0i32 ?> tail |: code_tail s start (n - 1i32)
 
 :~ after_code (s : string) (i : i32) : i32 =
@@ -68,30 +87,39 @@
     := tail = ? i < text::length s && text::index s i = 'E' ?> code_tail s (i + 1i32) n |: -1i32
     ? tail >= 0i32 ?> tail |: i
 
-:~ ^ locations (s : string) (at : i32) (acc : list (i32 * string * bool)) : list (i32 * string * bool) =
-    := k = text::find_from s "main.spi:" at
+:~ loc_digits (s : string) (k : i32) : i32 * i32 * i32 =
     := a = k + 9i32
     := d = ? k >= 0i32 ?> digits_to s a |: -1i32
     := e = ? d > a && text::starts_at s d ":" ?> digits_to s (d + 1i32) |: -1i32
-    := ok = e > d + 1i32 && text::starts_at s e ": "
+    (a, d, e)
+
+:~ loc_ok (s : string) (d : i32) (e : i32) : bool = e > d + 1i32 && text::starts_at s e ": "
+
+:~ loc_next (s : string) (k : i32) (e : i32) (ok : bool) : i32 * bool =
     := p = ? ok ?> after_code s (e + 2i32) |: -1i32
     := uf = ok && text::starts_at s p "Unification failure."
-    := next = ? uf ?> p + 20i32 |? ok ?> p |: k + 1i32
-    ? k < 0i32
-    ?> listm::rev acc
-    |? ok
-    ?> locations s next ((text::parse_i32 (text::slice_len s a (d - a)), text::slice_len s (d + 1i32) (e - d - 1i32), uf) :: acc)
-    |: locations s next acc
+    ((? uf ?> p + 20i32 |? ok ?> p |: k + 1i32), uf)
+
+:~ loc_entry (s : string) (a : i32) (d : i32) (e : i32) (uf : bool) : i32 * string * bool =
+    (text::parse_i32 (text::slice_len s a (d - a)), text::slice_len s (d + 1i32) (e - d - 1i32), uf)
+
+:~ ^ locations (s : string) (at : i32) (acc : list (i32 * string * bool)) : list (i32 * string * bool) =
+    := k = text::find_from s "main.spi:" at
+    := a, d, e = loc_digits s k
+    := ok = loc_ok s d e
+    := next, uf = loc_next s k e ok
+    ? k < 0i32 ?> listm::rev acc |? ok ?> locations s next (loc_entry s a d e uf :: acc) |: locations s next acc
 
 :~ word (c : char) : bool = text::is_letter c || text::digit_val c >= 0i32 || c = '_'
 
 :~ ^ spaces_to (s : string) (i : i32) : i32 = ? i < text::length s && text::is_space (text::index s i) ?> spaces_to s (i + 1i32) |: i
 
+:~ i32_at (s : string) (w : i32) : bool = text::starts_at s w "i32" && (w + 3i32 >= text::length s || not (word (text::index s (w + 3i32))))
+
 :~ ^ labelled_i32 (s : string) (label : string) (at : i32) : bool =
     := k = text::find_from s label at
     := w = ? k >= 0i32 ?> spaces_to s (k + text::length label) |: -1i32
-    := hit = k >= 0i32 && text::starts_at s w "i32" && (w + 3i32 >= text::length s || not (word (text::index s (w + 3i32))))
-    ? k < 0i32 ?> !- |? hit ?> !+ |: labelled_i32 s label (k + 1i32)
+    ? k < 0i32 ?> !- |? k >= 0i32 && i32_at s w ?> !+ |: labelled_i32 s label (k + 1i32)
 
 :~ same_stage (i32_side : string) (other : string) : bool =
     := n = text::length i32_side
@@ -102,32 +130,44 @@
     := k = text::find_from s "Expected:" at
     ? k < 0i32 ?> -1i32 |: k
 
+:~ got_text (s : string) (g : i32) (x : i32) : string = ? x >= 0i32 ?> text::trim (text::slice_len s (g + 4i32) (x - g - 4i32)) |: ""
+
+:~ expected_text (s : string) (x : i32) : string =
+    := after = x + 9i32
+    := stop = ? x >= 0i32 ?> line_end s (spaces_to s after) |: -1i32
+    ? x >= 0i32 ?> text::trim (text::slice_len s after (stop - after)) |: ""
+
 :~ i32_stage (s : string) : bool =
     := g = text::find_from s "Got:" 0i32
     := x = ? g >= 0i32 ?> next_expected s (g + 4i32) |: -1i32
-    := got = ? x >= 0i32 ?> text::trim (text::slice_len s (g + 4i32) (x - g - 4i32)) |: ""
-    := after = x + 9i32
-    := stop = ? x >= 0i32 ?> line_end s (spaces_to s after) |: -1i32
-    := expected = ? x >= 0i32 ?> text::trim (text::slice_len s after (stop - after)) |: ""
+    := got = got_text s g x
+    := expected = expected_text s x
     x >= 0i32 && (same_stage got expected || same_stage expected got)
 
 :~ main_head () : string = "inl main () : i32 =\n"
 
+:~ i32_mismatch (output : string) : bool = labelled_i32 output "Got:" 0i32 || labelled_i32 output "Expected:" 0i32 || i32_stage output
+
+:~ last_line (code : string) : i32 = count_from (text::take code (text::trim_end code (text::length code))) "\n" 0i32 0i32 + 1i32
+
+:~ head_line (code : string) (at : i32) : i32 = ? at >= 0i32 ?> count_from (text::take code at) "\n" 0i32 0i32 + 1i32 |: 0i32
+
 :~ value_result (output : string) (code : string) : bool =
     := at = last_from code (main_head ()) 0i32 -1i32
-    := head = ? at >= 0i32 ?> count_from (text::take code at) "\n" 0i32 0i32 + 1i32 |: 0i32
-    := trimmed = text::take code (text::trim_end code (text::length code))
-    := last = count_from trimmed "\n" 0i32 0i32 + 1i32
+    := head = head_line code at
     ?= locations output 0i32 [] ?|
-    | (line, column, !+) :: [] =>
-        at >= 0i32 && line > head && (column = "5" || line = last)
-        && (labelled_i32 output "Got:" 0i32 || labelled_i32 output "Expected:" 0i32 || i32_stage output)
+    | (line, column, !+) :: [] => at >= 0i32 && line > head && (column = "5" || line = last_line code) && i32_mismatch output
     | _ => !-
 
 ///> gleam
 :# the_last_main_line_is_found_only_when_nothing_unindented_follows =
     := ~code = "let x = 1\ninl main () =\n    1\n:= main () =  \n    run ()\n\n"
     (main_span code, main_span "inl main () =\nlet y = 2\n", main_span "inl main () = 1", main_span "x\n:~ main () =") |> _assert_eq ("30\t14", "", "", "2\t12")
+
+///> gleam
+:# a_typed_main_head_is_a_main_line_too =
+    (main_line ":= main () : i32 =", main_line "inl main () : i32 =  ", main_line ":= main () : i32 = 0i32", main_line ":= main () : i32 => x", main_span "x\n:= main () : i32 =\n    0i32\n")
+    |> _assert_eq (!+, !+, !-, !-, "2\t18")
 
 ///> gleam
 :# a_value_result_is_one_unification_failure_past_the_head_against_i32 =

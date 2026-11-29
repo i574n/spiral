@@ -1,0 +1,14 @@
+:< sm'_operators
+
+:! arena_a = ()
+:! arena_b = ()
+:! expr_kind = ()
+:! pattern_kind = ()
+:! parsed = ()
+:! typed = ()
+:= main () : i32 =
+    := i, _ = typed_arena::push 1i32 (typed_arena::empty () : typed_arena::arena arena_a expr_kind parsed i32)
+    := _, b = typed_arena::push 2i32 (typed_arena::empty () : typed_arena::arena arena_b expr_kind parsed i32)
+    ?= typed_arena::find i b ?|
+    | Some n => n
+    | None => 0i32

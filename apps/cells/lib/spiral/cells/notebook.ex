@@ -229,6 +229,7 @@ defmodule Spiral.Cells.Notebook do
     pool_before = Spiral.Cells.CompilerClient.pool_stats()
     evaluation = evaluate(doc, Keyword.put(opts, :root, root)) |> accept_mismatches(path, opts)
     pool_after = Spiral.Cells.CompilerClient.pool_stats()
+    if System.get_env("SPIRAL_CELLS_PIPELINE") == "shadow", do: shadow(doc, opts, root)
     %{status: status, outputs: outputs, durations: durations, report: report} = evaluation
 
     outputs =
@@ -268,6 +269,14 @@ defmodule Spiral.Cells.Notebook do
   end
 
   @accept_rounds 25
+
+  defp shadow(doc, opts, root) do
+    workspace = Spiral.Cells.workspace_root(opts)
+    cells = Enum.map(doc.cells, &canon_cell(&1, root, workspace))
+    encoded = Spiral.Cells.Domain.encode_cells(cells)
+    json = Domain.pipeline_shadow(Keyword.take(opts, @run_keys), root, opts[:path] || "", resolve_lib(opts), encoded, opts[:timeout] || -1)
+    IO.puts("spiral-tests typed-total " <> json)
+  end
 
   defp accept_mismatches(evaluation, path, opts) do
     failures = failures_with_output(evaluation)
@@ -733,49 +742,14 @@ defmodule Spiral.Cells.Notebook do
 
   defp build_only?(source), do: Spiral.Cells.Domain.directive_flag(source, "--build-only")
 
-  defp built({:ok, %{exit_status: status, outputs: _}}) when status in [nil, 0] do
-    {:built, [Spiral.Cells.Domain.stream("stdout", "built every target; not run (build_only)\n")]}
-  end
+  defp built(ran), do: Domain.notebook_built(ran)
 
-  defp built(ran), do: verdict(ran)
-
-  defp verdict(ran) do
-    case ran do
-      {:ok, %{exit_status: status, outputs: _} = result} when status in [nil, 0] ->
-        {:ok, result, result.unavailable}
-
-      {:error, %ProcessError{reason: :tool_missing} = error} ->
-        unsupported(error)
-
-      {:error, %TimeoutError{} = error} ->
-        timed_out(error)
-
-      {:ok, %{exit_status: _, outputs: _} = result} ->
-        text = "cell exited #{result.exit_status}\n#{result.stdout}"
-        {:error, {:error, text}, text}
-
-      {:error, error} ->
-        text = error_text(error)
-        {:error, {:error, text}, text}
-    end
-  end
+  defp verdict(ran), do: Domain.notebook_verdict(ran)
 
   @doc false
   def expectation(source), do: Spiral.Cells.Domain.expectation(source)
 
-  defp expected_compile_error(expected, {:error, %SpiralError{} = error}), do: Spiral.Cells.Domain.compile_outcome(expected, error)
-
-  defp expected_compile_error(_expected, {:error, %ProcessError{reason: :tool_missing} = error}), do: unsupported(error)
-
-  defp expected_compile_error(expected, {:ok, %{exit_status: _, outputs: _}}) do
-    text = Spiral.Cells.Domain.compile_compiled_text(expected.code || "", expected.substring)
-    {:error, {:error, text}, text}
-  end
-
-  defp expected_compile_error(expected, {:error, error}) do
-    text = Spiral.Cells.Domain.compile_failed_text(expected.code || "", expected.substring, error_text(error))
-    {:error, {:error, text}, text}
-  end
+  defp expected_compile_error(expected, ran), do: Domain.notebook_expected(expected, ran)
 
   @doc false
   def body_head(cell_source) do
@@ -795,15 +769,9 @@ defmodule Spiral.Cells.Notebook do
 
   def body_floor(_program, _head), do: nil
 
-  defp unsupported(error) do
-    text = "unsupported on this machine: " <> error_text(error)
-    {:unsupported, [Spiral.Cells.Domain.stream("stderr", text)], text}
-  end
+  defp unsupported(error), do: Domain.notebook_unsupported(error)
 
-  defp timed_out(error) do
-    text = "timed out, a VOID result and not a verdict: " <> error_text(error)
-    {:timed_out, [Spiral.Cells.Domain.stream("stderr", text)], text}
-  end
+  defp timed_out(error), do: Domain.notebook_timed_out(error)
 
   defp run_opts(opts, root, timeout) do
     opts
@@ -891,9 +859,7 @@ defmodule Spiral.Cells.Notebook do
   end
 
 
-  defp error_text(error) do
-    if is_exception(error), do: Exception.message(error), else: inspect(error)
-  end
+  defp error_text(error), do: Domain.notebook_error_text(error)
 
   defp compiler_pool(%{} = before, %{} = after_run) do
     %{

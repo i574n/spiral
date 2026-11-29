@@ -1,7 +1,6 @@
 defmodule Spiral.Cells.MountsRelativeTest do
   use ExUnit.Case, async: true
 
-  alias Spiral.Cells.Mounts
 
   setup do
     root = Spiral.Cells.TestHelpers.tmp_dir!("mounts_relative")
@@ -16,19 +15,19 @@ defmodule Spiral.Cells.MountsRelativeTest do
   end
 
   test "a relative entry resolves from the spiproj directory, a plain one from packageDir", %{root: root, app: app} do
-    targets = Map.new(Mounts.declared_dependencies(app), &{&1.name, &1.target})
+    targets = Map.new(Spiral.Cells.Domain.mounts_declared(app), &{&1.name, &1.target})
     assert targets["spiral"] == Path.expand(Path.join(root, "deps/spiral/lib/spiral"))
     assert targets["src"] == Path.expand(Path.join(root, "src"))
   end
 
   test "the dependency closure finds the relative sibling", %{app: app} do
-    names = Mounts.dependency_closure([{app, "arena"}]) |> Enum.map(&elem(&1, 1))
+    names = Spiral.Cells.Domain.mounts_closure_of([{app, "arena"}]) |> Enum.map(&elem(&1, 1))
     assert "src" in names
     assert "spiral" in names
   end
 
   test "a package with a relative sibling shares the mounted deps, so it is shadowed", %{app: app} do
-    assert Mounts.share_mounted_deps?(app, ["arena", "spiral", "src"])
-    refute Mounts.share_mounted_deps?(app, ["arena", "spiral"])
+    assert Spiral.Cells.Domain.mounts_shared(app, ["arena", "spiral", "src"])
+    refute Spiral.Cells.Domain.mounts_shared(app, ["arena", "spiral"])
   end
 end

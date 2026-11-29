@@ -5,11 +5,11 @@
 :< sm'_operators
 :< dedup_score
 
-:~ gold_v1 () : list gold_row =
+:~ gold () : list gold_row =
     [
         { file = "spi/daemon_pool.spi"; line = 50; verdict = DomainAlias }
-        { file = "spi/document.spi"; line = 59; verdict = DomainAlias }
-        { file = "spi/document.spi"; line = 7; verdict = DomainAlias }
+        { file = "spi/notebook_document.spi"; line = 59; verdict = DomainAlias }
+        { file = "spi/notebook_document.spi"; line = 7; verdict = DomainAlias }
         { file = "spi/slot_table.spi"; line = 9; verdict = DomainAlias }
         { file = "spi/package_reach.spi"; line = 395; verdict = Duplicate 4 }
         { file = "spi/phase_clock.spi"; line = 57; verdict = Duplicate 4 }
@@ -25,6 +25,7 @@
         { file = "spi/cli_text.spi"; line = 11; verdict = Duplicate 11 }
         { file = "spi/mount_plan.spi"; line = 17; verdict = Duplicate 11 }
         { file = "spi/package_reach.spi"; line = 374; verdict = Duplicate 11 }
+        { file = "spi/runner_edges.spi"; line = 154; verdict = Duplicate 11 }
         { file = "spi/runner_loop.spi"; line = 154; verdict = Duplicate 11 }
         { file = "spi/daemon.spi"; line = 119; verdict = Duplicate 12 }
         { file = "spi/memo_context.spi"; line = 125; verdict = Duplicate 12 }
@@ -32,13 +33,15 @@
         { file = "spi/tool_env.spi"; line = 15; verdict = Duplicate 12 }
         { file = "spi/cell_result.spi"; line = 9; verdict = Duplicate 13 }
         { file = "spi/compile_outcome.spi"; line = 11; verdict = Duplicate 13 }
-        { file = "spi/document.spi"; line = 308; verdict = Duplicate 13 }
+        { file = "spi/notebook_document.spi"; line = 308; verdict = Duplicate 13 }
         { file = "spi/missing_notes.spi"; line = 9; verdict = Duplicate 13 }
         { file = "spi/target_agree.spi"; line = 9; verdict = Duplicate 13 }
         { file = "spi/target_record.spi"; line = 11; verdict = Duplicate 13 }
         { file = "spi/targets.spi"; line = 134; verdict = Duplicate 13 }
         { file = "spi/builders.spi"; line = 506; verdict = Duplicate 14 }
         { file = "spi/livemd.spi"; line = 72; verdict = Duplicate 14 }
+        { file = "spi/verdict_text.spi"; line = 80; verdict = Duplicate 15 }
+        { file = "spi/memo.spi"; line = 347; verdict = Duplicate 16 }
         { file = "spi/cell_result.spi"; line = 13; verdict = Duplicate 17 }
         { file = "spi/runner_loop.spi"; line = 60; verdict = Duplicate 17 }
         { file = "spi/cell.spi"; line = 392; verdict = Duplicate 18 }
@@ -55,11 +58,13 @@
         { file = "spi/memo_bounds.spi"; line = 9; verdict = Duplicate 23 }
         { file = "spi/package_reach.spi"; line = 35; verdict = Duplicate 23 }
         { file = "spi/daemon.spi"; line = 70; verdict = Duplicate 25 }
-        { file = "spi/document.spi"; line = 547; verdict = Duplicate 25 }
+        { file = "spi/notebook_document.spi"; line = 544; verdict = Duplicate 25 }
         { file = "spi/memo.spi"; line = 349; verdict = Duplicate 26 }
         { file = "spi/runner_edges.spi"; line = 83; verdict = Duplicate 26 }
         { file = "spi/canonical.spi"; line = 195; verdict = Duplicate 27 }
+        { file = "spi/daemon.spi"; line = 254; verdict = Duplicate 27 }
         { file = "spi/main_shape.spi"; line = 43; verdict = Duplicate 27 }
+        { file = "spi/main_text.spi"; line = 23; verdict = Duplicate 27 }
         { file = "spi/mount_plan.spi"; line = 129; verdict = Duplicate 29 }
         { file = "spi/tool_env.spi"; line = 11; verdict = Duplicate 29 }
         { file = "spi/accept.spi"; line = 5; verdict = Duplicate 31 }
@@ -73,7 +78,7 @@
         { file = "spi/daemon.spi"; line = 5; verdict = Duplicate 31 }
         { file = "spi/directives.spi"; line = 5; verdict = Duplicate 31 }
         { file = "spi/display_value.spi"; line = 5; verdict = Duplicate 31 }
-        { file = "spi/document.spi"; line = 5; verdict = Duplicate 31 }
+        { file = "spi/notebook_document.spi"; line = 5; verdict = Duplicate 31 }
         { file = "spi/fsi_text.spi"; line = 5; verdict = Duplicate 31 }
         { file = "spi/gleam_project.spi"; line = 5; verdict = Duplicate 31 }
         { file = "spi/host_text.spi"; line = 5; verdict = Duplicate 31 }
@@ -112,6 +117,7 @@
         { file = "spi/verdicts.spi"; line = 5; verdict = Duplicate 31 }
         { file = "spi/watch_probe.spi"; line = 5; verdict = Duplicate 31 }
         { file = "spi/accept.spi"; line = 326; verdict = Duplicate 32 }
+        { file = "spi/daemon_host.spi"; line = 112; verdict = Duplicate 32 }
         { file = "spi/html.spi"; line = 35; verdict = Duplicate 32 }
         { file = "spi/lisp.spi"; line = 28; verdict = Duplicate 32 }
         { file = "spi/source_blocks.spi"; line = 111; verdict = Duplicate 32 }
@@ -120,7 +126,7 @@
         { file = "spi/notebook.spi"; line = 599; verdict = Duplicate 33 }
         { file = "spi/memo.spi"; line = 539; verdict = Duplicate 34 }
         { file = "spi/targets.spi"; line = 261; verdict = Duplicate 34 }
-        { file = "spi/document.spi"; line = 1102; verdict = Duplicate 40 }
+        { file = "spi/notebook_document.spi"; line = 1125; verdict = Duplicate 40 }
         { file = "spi/ipynb.spi"; line = 63; verdict = Duplicate 40 }
         { file = "spi/builders.spi"; line = 578; verdict = Duplicate 41 }
         { file = "spi/ipynb.spi"; line = 11; verdict = Duplicate 41 }
@@ -137,7 +143,7 @@
         { file = "spi/mount_stats.spi"; line = 105; verdict = Duplicate 47 }
         { file = "spi/accept_mark.spi"; line = 19; verdict = Duplicate 49 }
         { file = "spi/cell_collect.spi"; line = 11; verdict = Duplicate 49 }
-        { file = "spi/document.spi"; line = 1413; verdict = Duplicate 50 }
+        { file = "spi/notebook_document.spi"; line = 1436; verdict = Duplicate 50 }
         { file = "spi/verdicts.spi"; line = 61; verdict = Duplicate 50 }
         { file = "spi/cell_budget.spi"; line = 575; verdict = Duplicate 51 }
         { file = "spi/mount_plan.spi"; line = 141; verdict = Duplicate 51 }
@@ -155,7 +161,7 @@
         { file = "spi/run_result.spi"; line = 46; verdict = Duplicate 60 }
         { file = "spi/source_blocks.spi"; line = 48; verdict = Duplicate 60 }
         { file = "spi/builders.spi"; line = 199; verdict = Duplicate 61 }
-        { file = "spi/document.spi"; line = 336; verdict = Duplicate 61 }
+        { file = "spi/notebook_document.spi"; line = 336; verdict = Duplicate 61 }
         { file = "spi/canonical.spi"; line = 22; verdict = Duplicate 62 }
         { file = "spi/notebook.spi"; line = 490; verdict = Duplicate 62 }
         { file = "spi/accept_mark.spi"; line = 11; verdict = Duplicate 64 }
@@ -170,7 +176,7 @@
         { file = "spi/mount_place.spi"; line = 55; verdict = Duplicate 68 }
         { file = "spi/mount_plan.spi"; line = 95; verdict = Duplicate 68 }
         { file = "spi/directives.spi"; line = 18; verdict = Duplicate 70 }
-        { file = "spi/document.spi"; line = 208; verdict = Duplicate 70 }
+        { file = "spi/notebook_document.spi"; line = 208; verdict = Duplicate 70 }
         { file = "spi/notebook.spi"; line = 63; verdict = Duplicate 70 }
         { file = "spi/accept.spi"; line = 9; verdict = Duplicate 71 }
         { file = "spi/display_value.spi"; line = 18; verdict = Duplicate 71 }
@@ -178,15 +184,17 @@
         { file = "spi/json_value.spi"; line = 15; verdict = Duplicate 71 }
         { file = "spi/livemd.spi"; line = 9; verdict = Duplicate 71 }
         { file = "spi/shown_text.spi"; line = 9; verdict = Duplicate 71 }
+        { file = "spi/text.spi"; line = 449; verdict = Duplicate 71 }
         { file = "spi/livemd.spi"; line = 11; verdict = Duplicate 73 }
         { file = "spi/main_shape.spi"; line = 7; verdict = Duplicate 73 }
+        { file = "spi/memo.spi"; line = 243; verdict = Duplicate 73 }
         { file = "spi/notebook.spi"; line = 431; verdict = Duplicate 73 }
         { file = "spi/cell_result.spi"; line = 15; verdict = Duplicate 75 }
         { file = "spi/ipynb.spi"; line = 37; verdict = Duplicate 75 }
         { file = "spi/target_agree.spi"; line = 80; verdict = Duplicate 75 }
         { file = "spi/builders.spi"; line = 576; verdict = Duplicate 76 }
         { file = "spi/compile_outcome.spi"; line = 54; verdict = Duplicate 76 }
-        { file = "spi/document.spi"; line = 295; verdict = Duplicate 76 }
+        { file = "spi/notebook_document.spi"; line = 295; verdict = Duplicate 76 }
         { file = "spi/error_terms.spi"; line = 9; verdict = Duplicate 76 }
         { file = "spi/ipynb.spi"; line = 19; verdict = Duplicate 76 }
         { file = "spi/memo_context.spi"; line = 19; verdict = Duplicate 76 }
@@ -194,10 +202,11 @@
         { file = "spi/notebook.spi"; line = 554; verdict = Duplicate 76 }
         { file = "spi/prepared.spi"; line = 27; verdict = Duplicate 76 }
         { file = "spi/runner_loop.spi"; line = 83; verdict = Duplicate 76 }
+        { file = "spi/verdicts.spi"; line = 65; verdict = Duplicate 76 }
         { file = "spi/mount_text.spi"; line = 266; verdict = Duplicate 77 }
         { file = "spi/package_reach.spi"; line = 208; verdict = Duplicate 77 }
         { file = "spi/cell_display.spi"; line = 20; verdict = Duplicate 79 }
-        { file = "spi/document.spi"; line = 293; verdict = Duplicate 79 }
+        { file = "spi/notebook_document.spi"; line = 293; verdict = Duplicate 79 }
         { file = "spi/targets.spi"; line = 357; verdict = Duplicate 79 }
         { file = "spi/canonical.spi"; line = 20; verdict = Duplicate 80 }
         { file = "spi/daemon.spi"; line = 251; verdict = Duplicate 80 }
@@ -250,12 +259,14 @@
         { file = "spi/main_shape.spi"; line = 88; verdict = Duplicate 103 }
         { file = "spi/memo.spi"; line = 91; verdict = Duplicate 103 }
         { file = "spi/notebook.spi"; line = 493; verdict = Duplicate 103 }
+        { file = "spi/text.spi"; line = 9; verdict = Duplicate 104 }
         { file = "spi/runner_edges.spi"; line = 106; verdict = Duplicate 105 }
         { file = "spi/source_stamp.spi"; line = 9; verdict = Duplicate 105 }
         { file = "spi/cli_text.spi"; line = 13; verdict = Duplicate 106 }
         { file = "spi/mount_stats.spi"; line = 23; verdict = Duplicate 106 }
-        { file = "spi/document.spi"; line = 1356; verdict = Duplicate 107 }
+        { file = "spi/notebook_document.spi"; line = 1379; verdict = Duplicate 107 }
         { file = "spi/livemd.spi"; line = 76; verdict = Duplicate 107 }
+        { file = "spi/file_lock.spi"; line = 19; verdict = Duplicate 108 }
         { file = "spi/memo_store.spi"; line = 87; verdict = Duplicate 108 }
         { file = "spi/runner_loop.spi"; line = 32; verdict = Duplicate 108 }
         { file = "spi/html.spi"; line = 32; verdict = Duplicate 109 }
@@ -274,11 +285,37 @@
         { file = "spi/report_row.spi"; line = 19; verdict = Duplicate 119 }
         { file = "spi/memo_context.spi"; line = 25; verdict = Duplicate 120 }
         { file = "spi/report_row.spi"; line = 25; verdict = Duplicate 120 }
-        { file = "spi/document.spi"; line = 815; verdict = Duplicate 121 }
+        { file = "spi/notebook_document.spi"; line = 821; verdict = Duplicate 121 }
         { file = "spi/type_trial.spi"; line = 43; verdict = Duplicate 121 }
         { file = "spi/gleam_project.spi"; line = 220; verdict = Duplicate 122 }
         { file = "spi/lisp.spi"; line = 35; verdict = Duplicate 122 }
         { file = "spi/temp_sweep.spi"; line = 64; verdict = Duplicate 122 }
+        { file = "spi/cell.spi"; line = 190; verdict = Duplicate 501 }
+        { file = "spi/text.spi"; line = 215; verdict = Duplicate 501 }
+        { file = "spi/accept.spi"; line = 178; verdict = Duplicate 502 }
+        { file = "spi/cell.spi"; line = 7; verdict = Duplicate 502 }
+        { file = "spi/cell_budget.spi"; line = 95; verdict = Duplicate 503 }
+        { file = "spi/cell_budget_ruled.spi"; line = 151; verdict = Duplicate 503 }
+        { file = "spi/canonical.spi"; line = 24; verdict = Duplicate 504 }
+        { file = "spi/text.spi"; line = 64; verdict = Duplicate 504 }
+        { file = "spi/mount_text.spi"; line = 268; verdict = Duplicate 505 }
+        { file = "spi/toolchain.spi"; line = 155; verdict = Duplicate 505 }
+        { file = "spi/manifest.spi"; line = 179; verdict = Duplicate 506 }
+        { file = "spi/mount_text.spi"; line = 270; verdict = Duplicate 506 }
+        { file = "spi/notebook_document.spi"; line = 565; verdict = Duplicate 507 }
+        { file = "spi/verdict_text.spi"; line = 85; verdict = Duplicate 507 }
+        { file = "spi/json_value.spi"; line = 250; verdict = Duplicate 508 }
+        { file = "spi/json_value.spi"; line = 263; verdict = Duplicate 508 }
+        { file = "spi/daemon.spi"; line = 79; verdict = Duplicate 509 }
+        { file = "spi/runner_edges.spi"; line = 21; verdict = Duplicate 509 }
+        { file = "spi/json_value.spi"; line = 348; verdict = Duplicate 510 }
+        { file = "spi/json_value.spi"; line = 361; verdict = Duplicate 510 }
+        { file = "spi/memo.spi"; line = 320; verdict = Duplicate 511 }
+        { file = "spi/temp_sweep.spi"; line = 12; verdict = Duplicate 511 }
+        { file = "spi/cell_budget.spi"; line = 379; verdict = Duplicate 512 }
+        { file = "spi/mount_place.spi"; line = 24; verdict = Duplicate 512 }
+        { file = "spi/source_map.spi"; line = 15; verdict = Duplicate 600 }
+        { file = "spi/source_map.spi"; line = 17; verdict = Duplicate 600 }
         { file = "spi/accept_mark.spi"; line = 7; verdict = LibCopy { group = 1; target = "erlang_term::atom" } }
         { file = "spi/builder_calls.spi"; line = 7; verdict = LibCopy { group = 1; target = "erlang_term::atom" } }
         { file = "spi/cell_collect.spi"; line = 7; verdict = LibCopy { group = 1; target = "erlang_term::atom" } }
@@ -311,7 +348,7 @@
         { file = "spi/cli_text.spi"; line = 7; verdict = LibCopy { group = 9; target = "erlang_term::term" } }
         { file = "spi/compile_outcome.spi"; line = 5; verdict = LibCopy { group = 9; target = "erlang_term::term" } }
         { file = "spi/daemon_host.spi"; line = 199; verdict = LibCopy { group = 9; target = "erlang_term::term" } }
-        { file = "spi/document.spi"; line = 289; verdict = LibCopy { group = 9; target = "erlang_term::term" } }
+        { file = "spi/notebook_document.spi"; line = 289; verdict = LibCopy { group = 9; target = "erlang_term::term" } }
         { file = "spi/error_terms.spi"; line = 5; verdict = LibCopy { group = 9; target = "erlang_term::term" } }
         { file = "spi/ipynb.spi"; line = 7; verdict = LibCopy { group = 9; target = "erlang_term::term" } }
         { file = "spi/memo_bounds.spi"; line = 7; verdict = LibCopy { group = 9; target = "erlang_term::term" } }
@@ -385,7 +422,7 @@
         { file = "spi/daemon.spi"; line = 482; verdict = LibCopy { group = 69; target = "erlang_tcp::option_pair" } }
         { file = "spi/daemon_host.spi"; line = 325; verdict = LibCopy { group = 69; target = "erlang_tcp::option_pair" } }
         { file = "spi/daemon_host.spi"; line = 357; verdict = LibCopy { group = 69; target = "erlang_tcp::option_pair" } }
-        { file = "spi/document.spi"; line = 291; verdict = LibCopy { group = 69; target = "erlang_tcp::option_pair" } }
+        { file = "spi/notebook_document.spi"; line = 291; verdict = LibCopy { group = 69; target = "erlang_tcp::option_pair" } }
         { file = "spi/error_terms.spi"; line = 7; verdict = LibCopy { group = 69; target = "erlang_tcp::option_pair" } }
         { file = "spi/memo_context.spi"; line = 17; verdict = LibCopy { group = 69; target = "erlang_tcp::option_pair" } }
         { file = "spi/missing_notes.spi"; line = 35; verdict = LibCopy { group = 69; target = "erlang_tcp::option_pair" } }
@@ -405,6 +442,7 @@
         { file = "spi/host_text.spi"; line = 7; verdict = LibCopy { group = 74; target = "text::length" } }
         { file = "spi/livemd.spi"; line = 7; verdict = LibCopy { group = 74; target = "text::length" } }
         { file = "spi/shown_text.spi"; line = 7; verdict = LibCopy { group = 74; target = "text::length" } }
+        { file = "spi/text.spi"; line = 7; verdict = LibCopy { group = 74; target = "unicode::byte_count" } }
         { file = "spi/ipynb.spi"; line = 13; verdict = LibCopy { group = 78; target = "erlang_term::of" } }
         { file = "spi/runner_loop.spi"; line = 79; verdict = LibCopy { group = 78; target = "erlang_term::of" } }
         { file = "spi/targets.spi"; line = 157; verdict = LibCopy { group = 78; target = "erlang_term::of" } }
@@ -447,7 +485,7 @@
         { file = "spi/runner_loop.spi"; line = 9; verdict = LocalWrapper { group = 45; target = "erlang_port::port" } }
         { file = "spi/runner_loop.spi"; line = 11; verdict = LocalWrapper { group = 46; target = "erlang_process::monitor" } }
         { file = "spi/ipynb.spi"; line = 9; verdict = LocalWrapper { group = 53; target = "document::cell_kind" } }
-        { file = "spi/targets.spi"; line = 165; verdict = LocalWrapper { group = 82; target = "notebook::nb_map" } }
+        { file = "spi/targets.spi"; line = 165; verdict = LocalWrapper { group = 76; target = "notebook::nb_map" } }
         { file = "spi/accept_mark.spi"; line = 21; verdict = NameCollision }
         { file = "spi/cell_collect.spi"; line = 54; verdict = NameCollision }
         { file = "spi/slot_table.spi"; line = 77; verdict = TypedPin 3 }
@@ -458,7 +496,7 @@
 ///> rust
 ///> fsharp
 ///> gleam
-:# gold_v1_holds_every_judged_site_once =
-    := g = gold_v1 ()
+:# gold_holds_every_judged_site_once =
+    := g = gold ()
     (listm::length g, count_if (\ (r : gold_row) => must_not_flag r.verdict) g, count_if (\ (r : gold_row) => lib_target_of r.verdict <> "") g)
-    |> _assert_eq (446, 9, 169)
+    |> _assert_eq (484, 9, 170)

@@ -1,0 +1,46 @@
+:! phrasing = ()
+
+:! flow = ()
+
+:| tag k c =
+    | SpanTag :: tag phrasing phrasing
+    | ParaTag :: tag flow phrasing
+    | DivTag :: tag flow flow
+
+:| ^ node =
+    | TextNode : string
+    | ElementNode : string * list node
+    | FragmentNode : list node
+
+:! dview k = node
+
+:| ^ view k =
+    | Text :: string -> view phrasing
+    | Element :: \* k. (\? c. tag k c * list (view c)) -> view k
+    | Erased :: \* k. node -> view k
+
+:= tag_name \* k c. (t : tag k c) : string =
+    ?= t ?|
+    | SpanTag => "span"
+    | ParaTag => "p"
+    | DivTag => "div"
+
+:= ^ erase_node \* k. (v : view k) : node =
+    ?= v ?|
+    | Text s => TextNode s
+    | Element p =>
+        := \? c. t, items = p
+        ElementNode (tag_name t, listm::map erase_node items)
+    | Erased n => n
+
+:= el \* k c. (t : tag k c) (items : list (view c)) : view k = Element (\? (t, items))
+
+:= erase \* k. (v : view k) : dview k = dview (erase_node v)
+
+:= dyn_children \* c. (xs : list (dview c)) : view c = Erased (FragmentNode (listm::map (\ ((dview n) : dview c) => n) xs))
+
+:= ^ size (n : node) : i32 =
+    ?= n ?|
+    | TextNode _ => 1
+    | ElementNode (_, xs) => listm::fold (\ acc x => acc + size x) 1 xs
+    | FragmentNode xs => listm::fold (\ acc x => acc + size x) 0 xs

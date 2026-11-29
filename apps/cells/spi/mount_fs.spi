@@ -1,0 +1,243 @@
+///- --package .
+:# mount_fs static =
+    :< testing
+
+:| mount_kind =
+    | LinkKind
+    | ShadowKind
+    | PatchedKind
+
+:== mount_entry = { name : string; kind : mount_kind; target : string; patches : erlang_term::term; absolute : bool }
+
+:| linked =
+    | LinkOk
+    | LinkErr : string
+
+:| mounted =
+    | Mounted : string
+    | MountFailed : string
+    | MountLockTimeout : string
+
+:| cleanup =
+    | Cleaned
+    | CleanupRefused : list string
+
+:~ win_path (path : string) : string = text::replace path "/" "\\"
+
+:~ cmd_run (args : list string) : runner::ran_result =
+    runner::ran_of (runner::run { exe = "cmd"; args = "/c" :: args; env = []; cwd = None; timeout_ms = 60000i32; max_output = 1048576i32; on_start = \ (_p : i32) => () })
+
+:~ cmd_ok (args : list string) : bool = ?= cmd_run args ?| runner::RanExit (s, _out) => s = 0i32 | _ => !-
+
+:~ link_text (link : string) (why : string) : linked = LinkErr ("could not link " ^^ link ^^ ": " ^^ why)
+
+:~ junction (link : string) (target : string) : linked =
+    ?= cmd_run [ "mklink"; "/J"; win_path link; win_path target ] ?|
+    | runner::RanExit (s, out) => ? s = 0i32 ?> LinkOk |: link_text link (text::trim out)
+    | runner::RanTimeout _ => link_text link "mklink timed out"
+    | runner::RanFailed why => link_text link why
+
+:~ copied (link : string) (target : string) : linked = ? erlang_file::copy_file target link ?> LinkOk |: link_text link "copy failed"
+
+:~ link_file (link : string) (target : string) : linked =
+    ? cmd_ok [ "mklink"; win_path link; win_path target ] || cmd_ok [ "mklink"; "/H"; win_path link; win_path target ] ?> LinkOk |: copied link target
+
+:~ symlinked (link : string) (target : string) : linked =
+    := r = erlang_file::make_symlink_result target link
+    ? erlang_term::is_atom "ok" r ?> LinkOk |: link_text link (erlang_term::inspect (erlang_term::element_at 2i32 r))
+
+:~ make_link (link : string) (target : string) : linked =
+    ? not (runner_edges::is_windows ()) ?> symlinked link target
+    |? erlang_file::regular_file target ?> link_file link target
+    |: junction link target
+
+:~ link_pair (l : string * string) : linked =
+    := link, target = l
+    make_link link target
+
+:~ ^ link_all (links : list (string * string)) : linked =
+    ?= links ?| [] => LinkOk | l :: rest => ?= link_pair l ?| LinkOk => link_all rest | LinkErr m => LinkErr m
+
+:~ tool_text (name : string) : string =
+    := found = tool_lookup::tool name (erlang_term::list_term [])
+    ? erlang_term::is_binary found ?> erlang_term::binary_text found |: ""
+
+:~ manifest_text (dir : string) : string =
+    := dotnet = tool_text "dotnet"
+    := dll = tool_text "compiler_dll"
+    := has_cap = dotnet <> "" && dll <> "" && erlang_file::regular_file dll && toolchain::host_has dotnet dll "resolve-manifest"
+    manifest::manifest_read dir dotnet dll has_cap
+
+:~ planned_with (shadow : bool) (link : string) (e : mount_entry) (mt : string) : linked =
+    := plan = ? shadow ?> mount_place::mount_plan_shadow link e::target mt !- |: mount_place::mount_plan_patched link e::target mt e::patches e::absolute
+    ? erlang_term::has_tag "ok" plan
+    ?> link_all (listm::map (\ (p : erlang_term::term) => (erlang_term::binary_text (erlang_term::element_at 1i32 p), erlang_term::binary_text (erlang_term::element_at 2i32 p))) (erlang_term::items_of (erlang_term::element_at 2i32 plan)))
+    |: LinkErr (erlang_term::binary_text (erlang_term::element_at 2i32 plan))
+
+:~ planned_links (shadow : bool) (link : string) (e : mount_entry) : linked =
+    := mt = manifest_text e::target
+    ? mt = "" ?> LinkErr ("could not read the manifest in " ^^ e::target) |: planned_with shadow link e mt
+
+:~ place (dir : string) (e : mount_entry) : linked =
+    := link = erlang_file::joined_path dir e::name
+    ?= e::kind ?|
+    | LinkKind => make_link link e::target
+    | ShadowKind => planned_links !+ link e
+    | PatchedKind => planned_links !- link e
+
+:~ ^ place_all (dir : string) (entries : list mount_entry) : linked =
+    ?= entries ?| [] => LinkOk | e :: rest => ?= place dir e ?| LinkOk => place_all dir rest | LinkErr m => LinkErr m
+
+:~ rmdir_windows (link : string) : bool = ? erlang_file::is_directory link ?> cmd_ok [ "rmdir"; win_path link ] |: !+
+
+:~ unlinked (link : string) : bool = ? runner_edges::is_windows () ?> rmdir_windows link |: erlang_file::delete_file link
+
+:~ removed_entry (child : string) : bool = ? erlang_file::is_directory child ?> unlinked child |: erlang_file::delete_file child
+
+:~ keep_left (remove_one : string -> bool) (dir : string) (left : list string) (n : string) : list string =
+    := p = erlang_file::joined_path dir n
+    ? remove_one p ?> left |: listm::append left [ p ]
+
+:~ left_after (remove_one : string -> bool) (dir : string) : list string = listm::fold (keep_left remove_one dir) [] (erlang_file::list_dir dir)
+
+:~ emptied (left : list string) (dir : string) : list string =
+    ?= left ?|
+    | [] => ? erlang_file::delete_dir dir ?> [] |: [ dir ]
+    | _ => left
+
+:~ remove_shadow (link : string) : bool =
+    ?= emptied (left_after removed_entry link) link ?|
+    | [] => true
+    | _ => false
+
+:~ remove_child (path : string) : bool =
+    ? erlang_file::regular_file (erlang_file::joined_path path "spiral_cells_shadow") ?> remove_shadow path
+    |? erlang_file::is_directory path ?> unlinked path
+    |: erlang_file::delete_file path
+
+:~ remove_in (dir : string) : list string = emptied (left_after remove_child dir) dir
+
+:~ slashed (path : string) : string = text::replace (erlang_file::absolute_path path) "\\" "/"
+
+:~ inside (root_dir : string) (dir : string) : bool =
+    := r = slashed root_dir
+    := d = slashed dir
+    d <> r && sm'::starts_with (r ^^ "/") d
+
+:~ remove_under (root_dir : string) (dir : string) : cleanup =
+    ? not (erlang_file::is_directory dir) ?> Cleaned
+    |? not (inside root_dir dir) ?> CleanupRefused [ dir ]
+    |: ?= remove_in dir ?| [] => Cleaned | left => CleanupRefused left
+
+:~ home () : string = toolchain::first_set [ toolchain::beam_env "HOME"; toolchain::beam_env "USERPROFILE"; "." ]
+
+:~ root () : string =
+    := base = toolchain::first_set [ toolchain::beam_env "LOCALAPPDATA"; erlang_file::joined_path (home ()) ".cache" ]
+    := path = erlang_file::joined_path base "spiral-bin/cells-mounts"
+    erlang_file::make_dir_all path |> ignore
+    path
+
+:~ remove (dir : string) : cleanup = remove_under (root ()) dir
+
+:~ refused_text (dir : string) (left : list string) : string = "refused to rebuild the mount " ^^ dir ^^ ": these entries could not be unlinked, so nothing was deleted recursively: " ^^ sm'::concat_list ", " left
+
+:~ ready_file (dir : string) : string = erlang_file::joined_path dir "ready"
+
+:~ readied (dir : string) : linked =
+    erlang_file::file_written (ready_file dir) "" |> ignore
+    LinkOk
+
+:~ placed (dir : string) (entries : list mount_entry) : linked =
+    erlang_file::make_dir_all dir |> ignore
+    ?= place_all dir entries ?| LinkOk => readied dir | LinkErr m => LinkErr m
+
+:~ fresh (dir : string) (entries : list mount_entry) : linked =
+    ?= remove dir ?|
+    | Cleaned => placed dir entries
+    | CleanupRefused left => LinkErr (refused_text dir left)
+
+:~ build (dir : string) (entries : list mount_entry) : linked = ? erlang_file::regular_file (ready_file dir) ?> LinkOk |: fresh dir entries
+
+:~ lock_timeout_text (dir : string) : string = "waited 180 s on the mount lock " ^^ dir ^^ ".lock, held by a live build"
+
+:~ mounted_of (dir : string) (l : linked) : mounted = ?= l ?| LinkOk => Mounted (mount_stats::forward dir) | LinkErr m => MountFailed m
+
+:~ locked_build (dir : string) (entries : list mount_entry) : mounted =
+    := r = file_lock::locked (dir ^^ ".lock") (\ () => erlang_term::of (build dir entries)) 180000i64
+    ? erlang_term::equal r (erlang_term::tuple [ erlang_term::atom "error"; erlang_term::atom "lock_timeout" ]) ?> MountLockTimeout (lock_timeout_text dir)
+    |? erlang_term::has_tag "error" r ?> MountFailed ("could not mount packages: " ^^ erlang_term::inspect (erlang_term::element_at 2i32 r))
+    |: mounted_of dir (erlang_term::cast r)
+
+:~ ensure (key : string) (entries : list mount_entry) : mounted =
+    := dir = erlang_file::joined_path (root ()) key
+    ? erlang_file::regular_file (ready_file dir) ?> Mounted (mount_stats::forward dir) |: locked_build dir entries
+
+:~ mount_name (target : string) : string = mount_text::mount_name_of (text::lowercase (erlang_file::base_name target))
+
+:~ mounted_kind (m : mounted) : string = ?= m ?| Mounted _ => "mounted" | MountFailed _ => "failed" | MountLockTimeout _ => "lock_timeout"
+
+:~ mounted_text (m : mounted) : string = ?= m ?| Mounted t => t | MountFailed t => t | MountLockTimeout t => t
+
+:~ fixture (tag : string) : string =
+    erlang_file::joined_path (erlang_file::joined_path (erlang_file::test_cache_directory ()) "mount-fs") (tag ^^ "-" ^^ erlang_file::unique_number ())
+
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
+:# removing_a_mount_drops_its_links_but_never_the_linked_target =
+    := base = fixture "remove"
+    := target = erlang_file::joined_path base "target"
+    := dir = erlang_file::joined_path base "mount"
+    erlang_file::make_dir_all target |> ignore
+    erlang_file::file_written (erlang_file::joined_path target "keep.txt") "keep" |> ignore
+    erlang_file::make_dir_all dir |> ignore
+    := made = make_link (erlang_file::joined_path dir "pkg") target
+    := seen = erlang_file::regular_file (erlang_file::joined_path dir "pkg/keep.txt")
+    := cleaned = remove_under base dir
+    (made, seen, cleaned, erlang_file::is_directory dir, erlang_file::regular_file (erlang_file::joined_path target "keep.txt"))
+    |> _assert_eq (LinkOk, !+, Cleaned, !-, !+)
+
+:~ sentinel_case () : bool * bool * bool * bool =
+    := base = fixture "sentinel"
+    := dir = erlang_file::joined_path base "mount"
+    := kept = erlang_file::joined_path dir "real_dir"
+    erlang_file::make_dir_all kept |> ignore
+    erlang_file::file_written (erlang_file::joined_path kept "sentinel.txt") "must survive" |> ignore
+    := refused = ?= remove_under base dir ?| CleanupRefused _ => true | Cleaned => false
+    := outside = ?= remove_under (erlang_file::joined_path base "elsewhere") dir ?| CleanupRefused _ => true | Cleaned => false
+    (refused, outside, erlang_file::regular_file (erlang_file::joined_path kept "sentinel.txt"), erlang_file::is_directory dir)
+
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
+:# cleanup_never_recurses_a_real_dir_survives_and_outside_the_root_is_refused =
+    sentinel_case () |> _assert_eq (!+, !+, !+, !+)
+
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
+:# a_link_entry_mounts_once_and_the_ready_file_short_cuts_the_rebuild =
+    := base = fixture "build"
+    := target = erlang_file::joined_path base "lib"
+    := dir = erlang_file::joined_path base "mounted"
+    erlang_file::make_dir_all target |> ignore
+    erlang_file::file_written (erlang_file::joined_path target "a.spi") "x" |> ignore
+    := entry = { name = "lib"; kind = LinkKind; target = target; patches = erlang_term::atom "nil"; absolute = !- }
+    := first = build dir [ entry ]
+    (first, erlang_file::regular_file (ready_file dir), erlang_file::regular_file (erlang_file::joined_path dir "lib/a.spi"), build dir [])
+    |> _assert_eq (LinkOk, !+, !+, LinkOk)
+
+///> gleam
+:# a_mount_name_comes_from_the_lowercased_base_name =
+    (mount_name "C:/repos/MyLib" = mount_text::mount_name_of "mylib", mounted_kind (MountLockTimeout "x"), mounted_text (MountFailed "y"))
+    |> _assert_eq (!+, "lock_timeout", "y")
+
+:~ toml_fixture () : string =
+    := base = fixture "toml"
+    erlang_file::make_dir_all base |> ignore
+    erlang_file::file_written (erlang_file::joined_path base "spiral.toml") "packageDir = \"../../deps/spiral/lib\"\nmodules = [\"a\"]\n" |> ignore
+    base
+
+:~ toml_reaches_the_planner_converted () : bool * bool =
+    := base = toml_fixture ()
+    := raw = erlang_file::file_text (erlang_file::joined_path base "spiral.toml")
+    := seen = manifest_text base
+    (seen <> "", seen <> raw)
+
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
+:# a_toml_package_reaches_the_mount_planner_in_the_manifest_shape_not_raw =
+    toml_reaches_the_planner_converted () |> _assert_eq (!+, !+)

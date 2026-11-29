@@ -31,7 +31,7 @@
 
 :~ manifest_of (t : tools) (target : string) : string = mount_text::manifest_text target t::dotnet t::dll
 
-:~ mounted_name (dep : string) : string = mount_text::mount_name_of (text::lowercase (mount_text::basename dep))
+:~ mounted_name (dep : string) : string = mount_text::mount_dir_name dep
 
 :~ all_in (names : list string) (siblings : list string) : bool = not (memo::any (\ (n : string) => not (memo::has_text siblings n)) names)
 
@@ -158,3 +158,21 @@
 ///> gleam
 :# imports_go_before_modules_and_the_package_dir_is_set =
     with_dir (with_imports (sample_project ()) [ "spiral-"; "client-" ]) "../p" |> _assert_eq (sample_result ())
+
+:~ ^ index_of (xs : list string) (wanted : string) (i : i32) : i32 =
+    ?= xs ?| [] => -1i32 | x :: rest => ? x = wanted ?> i |: index_of rest wanted (i + 1i32)
+
+:~ package_lines_of () : list string =
+    notebook_package_text [ "spi" ] [ "spiral-"; "client-" ] "../packages" |> sm'::split_list "\n" |> listm::map sm'::trim
+
+///> gleam
+:# a_notebook_lists_its_own_package_first_and_its_imports_in_declared_order =
+    := lines = package_lines_of ()
+    := at = \ (w : string) => index_of lines w 0i32
+    (at "|core-" >= 0i32 && at "|core-" < at "spi-", at "spi-" < at "spiral-", at "spiral-" < at "client-", at "client-" < at "modules:")
+    |> _assert_eq (!+, !+, !+, !+)
+
+///> gleam
+:# a_mixed_case_dependency_is_shared_under_its_mounted_name =
+    := src = "packageDir: x\npackages:\n    ../W43-\n    ../dragon-\n"
+    (shares_text src [ "w43"; "dragon" ], shares_text src [ "W43"; "dragon" ]) |> _assert_eq (!+, !-)

@@ -172,13 +172,6 @@
         ar <- *ar ++ ;[x]
     *ar
 
-:= to_array_ seq =
-    := ar = ;[] |> mut
-    ((), seq)
-    ||> fold_ \ _ x =>
-        ar <- *ar ++ ;[x]
-    *ar
-
 ///> zig
 :# to_array =
     listm::init 10i32 id
@@ -186,6 +179,13 @@
     |> \ (x : i32 -> _) => x
     |> to_array
     |> _assert_eq (;[ 0; 1; 2; 3; 4; 5; 6; 7; 8; 9 ] : array _)
+
+:= to_array_ seq =
+    := ar = ;[] |> mut
+    ((), seq)
+    ||> fold_ \ _ x =>
+        ar <- *ar ++ ;[x]
+    *ar
 
 := take_while cond seq =
     := ^ 루프 acc i =
@@ -392,7 +392,7 @@
         Gleam = \ () => $'!items |> spiral_array_to_list' : seq' t
         Fsharp = \ () => (fsharp_of_array' items : seq' t)
         Python = \ () => $'[item for item in !items]' : seq' t
-        Rust = \ () => $'Rc::new(!items.borrow().clone())' : seq' t
+        Rust = \ () => $'Rc::new(!items.sa_to_vec())' : seq' t
         TypeScript = \ () => $'[...!items]' : seq' t
         Zig = \ () => $'!items ' : seq' t
     }
@@ -412,7 +412,7 @@
         Gleam = \ () => $'!items |> spiral_array_to_list' : seq' t
         Fsharp = \ () => $'!items |> Seq.ofArray' : seq' t
         Python = \ () => $'list(iter(!items))' : seq' t
-        Rust = \ () => $'Rc::new(!items.borrow().clone())' : seq' t
+        Rust = \ () => $'Rc::new(!items.sa_to_vec())' : seq' t
         TypeScript = \ () => $'[...!items]' : seq' t
         Zig = \ () => $'!items ' : seq' t
     }
@@ -451,7 +451,7 @@
         Gleam = \ () => $'!items |> spiral_array_from_list' : array t
         Fsharp = \ () => items |> $'Seq.toArray' : array t
         Python = \ () => (python_to_array' items : array t)
-        Rust = \ () => $'Rc::new(RefCell::new((*!items).clone()))' : array t
+        Rust = \ () => $'SpiralArray::sa_from_vec((*!items).clone())' : array t
         TypeScript = \ () => $'[...!items]' : array t
         Zig = \ () => $'(spiral_gpa.dupe(`t, !items) catch @@panic("out of memory"))' : array t
     }
@@ -489,8 +489,8 @@
             ?: u ?|
             | seq' ~x => $'(!items).clone()' : seq' t
             | listm'::list' ~x => $'(!items).clone()' : seq' t
-            | array_base ~x => $'Rc::new(!items.borrow().clone())' : seq' t
-            | array ~x => $'Rc::new(!items.borrow().clone())' : seq' t
+            | array_base ~x => $'Rc::new(!items.sa_to_vec())' : seq' t
+            | array ~x => $'Rc::new(!items.sa_to_vec())' : seq' t
             | _ => $'Rc::new(IntoIterator::into_iter(!items).collect::<Vec<`t>>())' : seq' t
     x
 

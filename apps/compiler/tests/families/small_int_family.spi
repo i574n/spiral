@@ -1,7 +1,12 @@
 ///- --package .
+:# small_int_family static =
+    :< testing
+
+:< sm'_operators
+
 ///> c
 ///> zig
-test small_int_scalar_returns_zero =
+:# small_int_scalar_returns_zero =
     := program () : i32 =
         := ~a = 100i8
         := s8 = a +. a
@@ -30,11 +35,11 @@ test small_int_scalar_returns_zero =
             && as_i =. 9i32
         ?> 0i32
         |: 1i32
-    ? program () <> 0i32 ?> failwith "small_int_scalar"
+    program () |> _assert_eq 0i32
 
 ///> c
 ///> zig
-test small_int_ops_returns_zero =
+:# small_int_ops_returns_zero =
     := program () : i32 =
         := ~a = 100i8
         := ~three = 3i8
@@ -42,13 +47,13 @@ test small_int_ops_returns_zero =
         := ~n = 0i8 -. 8i8
         := ~two = 2i8
         := dv = n /. two
-        := md = n %. three
+        := md = n % three
         := neg = !!!!Neg(three)
         := sh = !!!!ShiftLeft(a, 1i32)
         := ~b = 200u8
         := ~c = 3u8
         := ud = b /. c
-        := um = b %. c
+        := um = b % c
         := ~mask = 15u8
         := band = !!!!BitwiseAnd(b, mask)
         := bor = !!!!BitwiseOr(b, mask)
@@ -57,7 +62,7 @@ test small_int_ops_returns_zero =
         := ~p = 20000i16
         := ~seven = 7i16
         := d16 = p /. seven
-        := m16 = p %. seven
+        := m16 = p % seven
         := n16 = !!!!Neg(p)
         := ~q = 40000u16
         := sh16 = !!!!ShiftLeft(q, 1i32)
@@ -79,27 +84,27 @@ test small_int_ops_returns_zero =
             && sh16 =. 14464u16
         ?> 0i32
         |: 1i32
-    ? program () <> 0i32 ?> failwith "small_int_ops"
+    program () |> _assert_eq 0i32
 
 := valid ~(x : u32) =
-    (x +. 5u32) %. 4u32 =. 0u32
+    (x +. 5u32) % 4u32 =. 0u32
 
 ///> c
 ///> zig
-test unsigned_mod_returns_zero =
+:# unsigned_mod_returns_zero =
     := program () : i32 =
         := ~x = 7u32
         ? ~~ valid x ?> 0i32 |: 1i32
-    ? program () <> 0i32 ?> failwith "unsigned_mod"
+    program () |> _assert_eq 0i32
 
 := pick (n : i8) : i8 =
     ? n =. 0i8 ?> 1i8 |: n
 
 ///> c
 ///> zig
-test method_i8_returns_zero =
+:# method_i8_returns_zero =
     := program () : i32 =
         := ~n = 100i8
         := got = ~~ pick n
         ? got =. 100i8 ?> 0i32 |: 1i32
-    ? program () <> 0i32 ?> failwith "method_i8"
+    program () |> _assert_eq 0i32

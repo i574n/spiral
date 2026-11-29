@@ -1,0 +1,36 @@
+///- --package .
+:# h0 static =
+    :< testing
+
+:< sm'_operators
+
+:= fresh () : replay::replay_counts = { accepted = 0i32; refused = 0i32; skipped = 0i32; first = [] }
+
+:= replay_file (file : string) : replay::replay_counts =
+    := path = file_system::get_temp_path () ++# "/" ++# file
+    replay::replayed [] (export::items_of (replay::export_lines path)) (fresh ())
+
+:= report_of (t : replay::replay_counts) : string =
+    sm'::obj_to_string (t::accepted, t::refused, t::skipped)
+    ++# "\n"
+    ++# listm::fold (\ acc line => acc ++# line ++# "\n") "" (listm::rev t::first)
+
+///- --timeout 1200000
+///> rust
+:# alphabet_h0_declarations_replay_through_the_kernel_with_no_refusal =
+    := t = replay_file "h0-decls.ndjson"
+    := _ = file_system::write_all_text (file_system::get_temp_path () ++# "/replay-h0-counts.txt") (report_of t)
+    (t::refused, t::skipped, listm::rev t::first)
+    |> _assert_eq (0i32, 0i32, [])
+
+///- --timeout 1200000
+///> rust
+:# a_proof_moved_to_the_wrong_statement_is_refused_by_name =
+    := t = replay_file "h0-neg.ndjson"
+    := _ = file_system::write_all_text (file_system::get_temp_path () ++# "/replay-h0-neg-counts.txt") (report_of t)
+    := lines = listm::rev t::first
+    := mismatch = listm::fold (\ acc line => acc || sm'::contains "decl rotate1_unrotate1: Mismatch" line) false lines
+    := cascade = \ (line : string) => sm'::contains "NoConstants(rotate1_unrotate1)" line
+    := others_cascade = listm::fold (\ acc line => acc && (sm'::contains "Mismatch" line || cascade line)) true lines
+    (t::refused >= 1i32, mismatch, others_cascade)
+    |> _assert_eq (true, true, true)

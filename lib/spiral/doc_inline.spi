@@ -90,6 +90,24 @@
     := c = strong_close s i
     ? c >= 0i32 ?> Some (c + 2i32, Strong (r (run_of s (i + 2i32) c))) |: None
 
+:~ ^ star_from (s : string) (i : i32) : i32 =
+    ? i >= sm::length s
+    ?> -1i32
+    |? sm::index s i = '*'
+    ?> i
+    |: star_from s (i + 1i32)
+
+:~ emph_close (s : string) (i : i32) : i32 =
+    ? at_is s i '*' && at_is s (i + 1i32) '*'
+    ?> -1i32
+    |? at_is s i '*'
+    ?> star_from s (i + 1i32)
+    |: -1i32
+
+:~ emph_try (r : string -> list inline) (s : string) (i : i32) : found =
+    := c = emph_close s i
+    ? c > i + 1i32 ?> Some (c + 1i32, Emph (r (run_of s (i + 1i32) c))) |: None
+
 :~ auto_try (s : string) (i : i32) : found =
     := c = auto_close s i
     ? c >= 0i32 ?> Some (c + 1i32, AutoLink (run_of s (i + 1i32) c)) |: None
@@ -111,7 +129,7 @@
     stop, Text (run_of s i stop)
 
 :~ strong_or_auto (r : string -> list inline) (s : string) (i : i32) : found =
-    strong_try r s i |> or_else (\ () => auto_try s i)
+    strong_try r s i |> or_else (\ () => emph_try r s i) |> or_else (\ () => auto_try s i)
 
 :~ marked (r : string -> list inline) (s : string) (i : i32) : found =
     code_try s i |> or_else (\ () => escape_try s i) |> or_else (\ () => strong_or_auto r s i)
@@ -169,3 +187,8 @@
 ///> gleam
 :# backslash_escapes_a_marker =
     parse_inline "\\*star\\* y \\| z" |> _assert_eq [ Text "*"; Text "star"; Text "*"; Text " y "; Text "|"; Text " z" ]
+
+///> rust
+///> gleam
+:# single_star_is_emphasis_and_double_star_stays_strong =
+    parse_inline "*a* **b** c*" |> _assert_eq [ Emph [ Text "a" ]; Text " "; Strong [ Text "b" ]; Text " c"; Text "*" ]

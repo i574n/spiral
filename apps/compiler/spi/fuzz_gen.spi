@@ -1,0 +1,330 @@
+:# fuzz_gen static =
+    :< testing
+
+:< sm'_operators
+
+:! seed = u64
+
+:| ^ expr =
+    | ILit : i32
+    | IVar : i32
+    | IField : i32
+    | IOp : i32 * expr * expr
+    | IChoice : expr * expr * expr
+    | BLit : bool
+    | BVar : i32
+    | BField : i32
+    | BCompare : i32 * expr * expr
+    | BLogic : i32 * expr * expr
+
+:| value =
+    | VInt : i32
+    | VBool : bool
+    | VCell : i32 * bool
+
+:| body =
+    | SInt : expr
+    | SBool : expr
+    | SCell : expr * expr
+
+:== stmt = { index : i32; dynamic : bool; body : body }
+
+:== scope = { ints : list i32; bools : list i32; cells : list i32 }
+
+:= empty_scope () : scope = { ints = []; bools = []; cells = [] }
+
+:= seeded (n : u64) : seed = seed (xorshift ((n <<< 1) ||| 1))
+
+:= draw (bound : i32) ((seed s) : seed) : i32 * seed =
+    := next = xorshift s
+    convert::i32 (next % convert::u64 bound), seed next
+
+:~ pick (ns : list i32) (s : seed) : i32 * seed =
+    := i, s = draw (listm::length ns) s
+    listm'::item_ i ns, s
+
+:~ has (ns : list i32) : bool = listm::length ns > 0
+
+:~ leaf_of (make : i32 -> expr) (ns : list i32) (s : seed) : expr * seed =
+    := n, s = pick ns s
+    make n, s
+
+:~ literal (s : seed) : expr * seed =
+    := n, s = draw 100 s
+    ILit n, s
+
+:~ int_leaf (sc : scope) (s : seed) : expr * seed =
+    := k, s = draw 3 s
+    ? k = 1 && has sc::ints
+    ?> leaf_of (\ n => IVar n) sc::ints s
+    |? k = 2 && has sc::cells
+    ?> leaf_of (\ n => IField n) sc::cells s
+    |: literal s
+
+:~ bool_leaf (sc : scope) (s : seed) : expr * seed =
+    := k, s = draw 4 s
+    ? k = 1 && has sc::bools
+    ?> leaf_of (\ n => BVar n) sc::bools s
+    |? k = 2 && has sc::cells
+    ?> leaf_of (\ n => BField n) sc::cells s
+    |: BLit (k = 0), s
+
+:~ ^ int_expr (sc : scope) (fuel : i32) (s : seed) : expr * seed =
+    := k, s = draw 7 s
+    ? fuel <= 0 || k = 0
+    ?> int_leaf sc s
+    |? k = 6
+    ?> int_choice sc (fuel - 1) s
+    |: int_node sc (fuel - 1) k s
+
+:& :~ int_node (sc : scope) (fuel : i32) (k : i32) (s : seed) : expr * seed =
+    := a, s = int_expr sc fuel s
+    := b, s = int_expr sc fuel s
+    IOp (k, a, b), s
+
+:& :~ int_choice (sc : scope) (fuel : i32) (s : seed) : expr * seed =
+    := c, s = bool_expr sc fuel s
+    := a, s = int_expr sc fuel s
+    := b, s = int_expr sc fuel s
+    IChoice (c, a, b), s
+
+:& :~ bool_expr (sc : scope) (fuel : i32) (s : seed) : expr * seed =
+    := k, s = draw 6 s
+    ? fuel <= 0 || k = 0
+    ?> bool_leaf sc s
+    |? k <= 2
+    ?> compare_node sc (fuel - 1) k s
+    |: logic_node sc (fuel - 1) k s
+
+:& :~ compare_node (sc : scope) (fuel : i32) (k : i32) (s : seed) : expr * seed =
+    := a, s = int_expr sc fuel s
+    := b, s = int_expr sc fuel s
+    BCompare (k, a, b), s
+
+:& :~ logic_node (sc : scope) (fuel : i32) (k : i32) (s : seed) : expr * seed =
+    := p, s = bool_expr sc fuel s
+    := q, s = bool_expr sc fuel s
+    BLogic (k, p, q), s
+
+:~ int_statement (i : i32) (dynamic : bool) (sc : scope) (s : seed) : stmt * scope * seed =
+    := e, s = int_expr sc 3 s
+    { index = i; dynamic = dynamic; body = SInt e }, { sc ?| ints = i :: sc::ints }, s
+
+:~ bool_statement (i : i32) (dynamic : bool) (sc : scope) (s : seed) : stmt * scope * seed =
+    := e, s = bool_expr sc 3 s
+    { index = i; dynamic = dynamic; body = SBool e }, { sc ?| bools = i :: sc::bools }, s
+
+:~ cell_statement (i : i32) (dynamic : bool) (sc : scope) (s : seed) : stmt * scope * seed =
+    := a, s = int_expr sc 2 s
+    := b, s = bool_expr sc 2 s
+    { index = i; dynamic = dynamic; body = SCell (a, b) }, { sc ?| cells = i :: sc::cells }, s
+
+:~ statement (i : i32) (sc : scope) (s : seed) : stmt * scope * seed =
+    := k, s = draw 3 s
+    := d, s = draw 2 s
+    := dynamic = d = 0
+    ? k = 0
+    ?> int_statement i dynamic sc s
+    |? k = 1
+    ?> bool_statement i dynamic sc s
+    |: cell_statement i dynamic sc s
+
+:~ ^ statements (count : i32) (i : i32) (sc : scope) (acc : list stmt) (s : seed) : list stmt =
+    ? i >= count
+    ?> listm::rev acc
+    |: statements_after count i sc acc s
+
+:& :~ statements_after (count : i32) (i : i32) (sc : scope) (acc : list stmt) (s : seed) : list stmt =
+    := st, sc, s = statement i sc s
+    statements count (i + 1) sc (st :: acc) s
+
+:~ generated (seed_value : u64) (count : i32) : list stmt = statements count 0 (empty_scope ()) [] (seeded seed_value)
+
+:~ local (n : i32) : string = "v" ++# sm'::show n
+
+:~ int_op (k : i32) (a : string) (b : string) : string =
+    ? k = 1
+    ?> "((" ++# a ++# " + " ++# b ++# ") &&& 65535)"
+    |? k = 2
+    ?> "((" ++# a ++# " - " ++# b ++# ") &&& 65535)"
+    |? k = 3
+    ?> "((" ++# a ++# " &&& 255) * (" ++# b ++# " &&& 255))"
+    |? k = 4
+    ?> "(" ++# a ++# " / ((" ++# b ++# " &&& 15) + 1))"
+    |: "(" ++# a ++# " % ((" ++# b ++# " &&& 15) + 1))"
+
+:~ ^ render (e : expr) : string =
+    ?= e ?|
+    | ILit n => sm'::show n
+    | IVar n => local n
+    | IField n => local n ++# "::a"
+    | IOp (k, a, b) => int_op k (render a) (render b)
+    | IChoice (c, a, b) => "(? " ++# render c ++# " ?> " ++# render a ++# " |: " ++# render b ++# ")"
+    | BLit b => ? b ?> "true" |: "false"
+    | BVar n => local n
+    | BField n => local n ++# "::b"
+    | BCompare (k, a, b) => "((" ++# render a ++# " : i32)" ++# (? k = 1 ?> " < " |: " = ") ++# render b ++# ")"
+    | BLogic (k, p, q) =>
+        ? k = 3
+        ?> "(" ++# render p ++# " && " ++# render q ++# ")"
+        |? k = 4
+        ?> "(" ++# render p ++# " || " ++# render q ++# ")"
+        |: "(not " ++# render p ++# ")"
+
+:~ line_of (st : stmt) : string =
+    := bind = ? st::dynamic ?> "    := ~" |: "    := "
+    := name = local st::index
+    ?= st::body ?|
+    | SInt e => bind ++# name ++# " : i32 = " ++# render e
+    | SBool e => bind ++# name ++# " : bool = " ++# render e
+    | SCell (a, b) => bind ++# name ++# " : cell = { a = " ++# render a ++# "; b = " ++# render b ++# " }"
+
+:~ terms_of (st : stmt) : list string =
+    := name = local st::index
+    ?= st::body ?|
+    | SInt _ => [ name ]
+    | SBool _ => [ "(flag " ++# name ++# ")" ]
+    | SCell _ => [ name ++# "::a"; "(flag " ++# name ++# "::b)" ]
+
+:~ checksum_text (sts : list stmt) : string =
+    listm'::collect terms_of sts |> listm::fold (\ (acc : string) (t : string) => "mix (" ++# acc ++# ") " ++# t) "7"
+
+:~ header () : list string =
+    [
+        ":== cell = { a : i32; b : bool }"
+        ""
+        ":= mix (h : i32) (x : i32) : i32 = ((h &&& 1048575) * 31 + (x &&& 65535)) &&& 2147483647"
+        ""
+        ":= flag (b : bool) : i32 = ? b ?> 1 |: 0"
+        ""
+        ":= main () : i32 ="
+    ]
+
+:~ footer (sts : list stmt) : list string =
+    [
+        "    := checksum = " ++# checksum_text sts
+        "    console::write_line checksum"
+        "    checksum &&& 127"
+    ]
+
+:~ program_of (sts : list stmt) : string =
+    listm::append (header ()) (listm::append (listm::map line_of sts) (footer sts)) |> sm'::concat_list "\n"
+
+:~ program (seed_value : u64) (count : i32) : string = program_of (generated seed_value count)
+
+:~ value_at (env : list value) (n : i32) : value = listm'::item_ (listm::length env - 1 - n) env
+
+:~ int_of (v : value) : i32 =
+    ?= v ?|
+    | VInt x => x
+    | VCell (a, _) => a
+    | VBool _ => 0
+
+:~ bool_of (v : value) : bool =
+    ?= v ?|
+    | VBool b => b
+    | VCell (_, b) => b
+    | VInt _ => false
+
+:~ apply_op (k : i32) (a : i32) (b : i32) : i32 =
+    ? k = 1
+    ?> (a + b) &&& 65535
+    |? k = 2
+    ?> (a - b) &&& 65535
+    |? k = 3
+    ?> (a &&& 255) * (b &&& 255)
+    |? k = 4
+    ?> a / ((b &&& 15) + 1)
+    |: a % ((b &&& 15) + 1)
+
+:~ ^ eval_i (env : list value) (e : expr) : i32 =
+    ?= e ?|
+    | ILit n => n
+    | IVar n => int_of (value_at env n)
+    | IField n => int_of (value_at env n)
+    | IOp (k, a, b) => apply_op k (eval_i env a) (eval_i env b)
+    | IChoice (c, a, b) => ? eval_b env c ?> eval_i env a |: eval_i env b
+    | _ => 0
+
+:& :~ eval_b (env : list value) (e : expr) : bool =
+    ?= e ?|
+    | BLit b => b
+    | BVar n => bool_of (value_at env n)
+    | BField n => bool_of (value_at env n)
+    | BCompare (k, a, b) => ? k = 1 ?> eval_i env a < eval_i env b |: eval_i env a = eval_i env b
+    | BLogic (k, p, q) =>
+        ? k = 3
+        ?> eval_b env p && eval_b env q
+        |? k = 4
+        ?> eval_b env p || eval_b env q
+        |: not (eval_b env p)
+    | _ => false
+
+:~ value_of (env : list value) (st : stmt) : value =
+    ?= st::body ?|
+    | SInt e => VInt (eval_i env e)
+    | SBool e => VBool (eval_b env e)
+    | SCell (a, b) => VCell (eval_i env a, eval_b env b)
+
+:~ mix (h : i32) (x : i32) : i32 = ((h &&& 1048575) * 31 + (x &&& 65535)) &&& 2147483647
+
+:~ flag (b : bool) : i32 = ? b ?> 1 |: 0
+
+:~ absorb (h : i32) (v : value) : i32 =
+    ?= v ?|
+    | VInt x => mix h x
+    | VBool b => mix h (flag b)
+    | VCell (a, b) => mix (mix h a) (flag b)
+
+:~ checksum_of (sts : list stmt) : i32 =
+    := env = listm::fold (\ (env : list value) (st : stmt) => value_of env st :: env) [] sts
+    listm::rev env |> listm::fold absorb 7
+
+:~ expected (seed_value : u64) (count : i32) : i32 * i32 =
+    := checksum = checksum_of (generated seed_value count)
+    checksum, checksum &&& 127
+
+:~ ^ depth (e : expr) : i32 =
+    ?= e ?|
+    | IOp (_, a, b) => 1 + max (depth a) (depth b)
+    | IChoice (c, a, b) => 1 + max (depth c) (max (depth a) (depth b))
+    | BCompare (_, a, b) => 1 + max (depth a) (depth b)
+    | BLogic (_, p, q) => 1 + max (depth p) (depth q)
+    | _ => 1
+
+:~ deepest (st : stmt) : i32 =
+    ?= st::body ?|
+    | SInt e => depth e
+    | SBool e => depth e
+    | SCell (a, b) => max (depth a) (depth b)
+
+:~ fuel_bound (sts : list stmt) : bool = listm::fold (\ (ok : bool) (st : stmt) => ok && deepest st <= 4) true sts
+
+///> gleam
+///> rust
+:# programs_are_a_function_of_the_seed =
+    := ~a = program 42 12
+    := ~b = program 42 12
+    := ~c = program 43 12
+    (a = b) |> _assert_eq true
+    (a = c) |> _assert_eq false
+
+///> gleam
+:# programs_have_one_line_per_statement_and_a_checksum =
+    := ~text = program 7 5
+    sm'::split_list "\n" text |> listm::length |> _assert_eq 15i32
+    sm'::starts_with ":== cell" text |> _assert_eq true
+
+///> gleam
+:# the_evaluator_matches_what_c_and_python_printed_for_seed_1_of_8 =
+    := ~n = 8i32
+    expected 1 n |> _assert_eq (10542294, 86)
+
+///> gleam
+///> rust
+:# every_expression_ends_within_its_fuel =
+    := ~seeds : list u64 = [ 1; 2; 3; 42; 1001 ]
+    seeds
+    |> listm::map (\ (s : u64) => fuel_bound (generated s 30))
+    |> listm::fold (\ (a : bool) (b : bool) => a && b) true
+    |> _assert_eq true

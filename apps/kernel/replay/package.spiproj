@@ -5,3 +5,5 @@ packages:
     ../src-
 modules:
     replay
+    h0
+    arena

@@ -26,7 +26,11 @@
     := info = erlang_term::apply "erlang" "port_info" [ term_of p; erlang_term::atom "os_pid" ]
     erlang_term::element_at 2i32 info |> erlang_term::cast
 
-:= close (p : port) : bool = erlang_term::apply "erlang" "port_close" [ term_of p ] |> erlang_term::cast
+:= close (p : port) : bool =
+    := r = erlang_term::try_term (\ () => erlang_term::apply "erlang" "port_close" [ term_of p ])
+    erlang_term::is_tuple r && erlang_term::is_atom "ok" (erlang_term::element_at 1i32 r)
+
+:= write (p : port) (data : string) : bool = erlang_term::apply "erlang" "port_command" [ term_of p; erlang_term::of data ] |> erlang_term::cast
 
 := unlink (p : port) : bool = erlang_term::apply "erlang" "unlink" [ term_of p ] |> erlang_term::cast
 
@@ -135,6 +139,12 @@
 :# a_run_collects_its_output_until_the_exit =
     run_collect (erl_eval_port "io:put_chars(\"hi\"), halt(3).") 60i32 [] |> _assert_eq (Finished (3i32, "hi"))
 
+///> gleam
+:# a_write_reaches_the_child_stdin =
+    := p = erl_eval_port "io:put_chars(io:get_line(\"\")), halt(0)."
+    := wrote = write p "ping\n"
+    (wrote, run_collect p 60i32 []) |> _assert_eq (!+, Finished (0i32, "ping\n"))
+
 :| process_pattern =
     | DeadlineHit
     | LargeOutput
@@ -166,3 +176,55 @@
 :# a_megabyte_of_output_arrives_whole =
     := o = pattern_run LargeOutput
     (outcome_kind o, output_length o) |> _assert_eq ("finished 0", 1000000i32)
+
+:| launch =
+    | Executable : string * list string
+    | CommandLine : string
+
+:== launch_opts = { env : list (string * option string); cwd : option string }
+
+:| opened =
+    | Opened : port
+    | OpenFailed : string
+
+:= launch_name (l : launch) : erlang_term::term =
+    ?= l ?|
+    | Executable (path, _args) => spawn_executable_name (erlang_term::of path)
+    | CommandLine line => erlang_term::tuple [ erlang_term::atom "spawn"; erlang_term::of line ]
+
+:= env_entry (e : string * option string) : erlang_term::term =
+    := name, value = e
+    := v = ?= value ?| Some s => erlang_term::charlist s | None => erlang_term::atom "false"
+    erlang_term::tuple [ erlang_term::charlist name; v ]
+
+:= launch_options (l : launch) (o : launch_opts) : list erlang_term::term =
+    := base = listm::map erlang_term::atom [ "binary"; "exit_status"; "stderr_to_stdout"; "use_stdio"; "hide" ]
+    := args = ?= l ?| Executable (_path, a) => [ erlang_term::tuple [ erlang_term::atom "args"; erlang_term::list_term (listm::map erlang_term::of a) ] ] | CommandLine _ => []
+    := env = [ erlang_term::tuple [ erlang_term::atom "env"; erlang_term::list_term (listm::map env_entry o::env) ] ]
+    := cd = ?= o::cwd ?| Some d => [ erlang_term::tuple [ erlang_term::atom "cd"; erlang_term::of d ] ] | None => []
+    listm::append base (listm::append args (listm::append env cd))
+
+:= open_launch (l : launch) (o : launch_opts) : opened =
+    := r = erlang_term::try_term (\ () => erlang_term::apply "erlang" "open_port" [ launch_name l; erlang_term::list_term (launch_options l o) ])
+    ? erlang_term::is_tuple r && erlang_term::is_atom "ok" (erlang_term::element_at 1i32 r)
+    ?> Opened (erlang_term::cast (erlang_term::element_at 2i32 r))
+    |: OpenFailed (erlang_term::inspect (erlang_term::element_at 2i32 r))
+
+:= opened_ok (o : opened) : bool = ?= o ?| Opened _ => !+ | OpenFailed _ => !-
+
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
+:# a_launch_opens_an_executable_and_a_missing_one_fails_without_raising =
+    := erl = erlang_term::charlist_text (erlang_term::apply "os" "find_executable" [ erlang_term::charlist "erl" ])
+    := quiet = { env = [ ("SPIRAL_PORT_PROBE", Some "1"); ("SPIRAL_PORT_GONE", None) ]; cwd = None }
+    := good = open_launch (Executable (erl, [ "-noshell"; "-eval"; "halt(0)." ])) quiet
+    := bad = open_launch (Executable ("spiral_no_such_dir/nothing_here", [])) quiet
+    (opened_ok good, opened_ok bad) |> _assert_eq (!+, !-)
+
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
+:# closing_a_port_twice_answers_false_instead_of_raising =
+    := erl = erlang_term::charlist_text (erlang_term::apply "os" "find_executable" [ erlang_term::charlist "erl" ])
+    ?= open_launch (Executable (erl, [ "-noshell"; "-eval"; "timer:sleep(3000), halt(0)." ])) { env = []; cwd = None } ?|
+    | Opened p =>
+        := first = close p
+        (first, close p) |> _assert_eq (!+, !-)
+    | OpenFailed why => failwith ("erl did not open: " ^^ why)

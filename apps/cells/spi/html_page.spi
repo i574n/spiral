@@ -4,8 +4,7 @@
 
 := (++) (left : string) (right : string) : string = left ^^ right
 
-:= html_escape (s : string) : string =
-    text::replace (text::replace (text::replace (text::replace s "&" "&amp;") "<" "&lt;") ">" "&gt;") "\"" "&quot;"
+:= html_escape (s : string) : string = markup::markup_text (markup::escape s)
 
 :~ palette () : list (string * string) =
     [
@@ -28,14 +27,17 @@
 :~ token_css () : string =
     sm'::concat_list "\n" (listm::map (\ (name : string), (color : string) => ".tok-" ++ name ++ " { color: " ++ color ++ "; }") (palette ()))
 
-:= html_head (title : string) : string =
-    sm'::concat_list "\n" [
+:~ head_open () : list string =
+    [
         "<!DOCTYPE html>"
         "<html lang=\"en\">"
         "<head>"
         "<meta charset=\"UTF-8\">"
         "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
-        "<title>" ++ html_escape title ++ "</title>"
+    ]
+
+:~ page_css () : list string =
+    [
         "<style>"
         "html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }"
         "body { background-color: #1e1e1e; color: #d4d4d4; margin: 0; font: 15px/1.6 system-ui, sans-serif; overflow-wrap: anywhere; }"
@@ -50,7 +52,10 @@
         ".badge.failed { background-color: #4a2323; color: #f0a0a0; }"
         ".badge.other { background-color: #333; color: #bbb; }"
         "a { color: #4fc1ff; }"
-        token_css ()
+    ]
+
+:~ head_close () : list string =
+    [
         "@media (max-width: 600px) { main { padding: 6px; } pre { font-size: 12px; } }"
         "</style>"
         "</head>"
@@ -58,6 +63,9 @@
         "<main>"
         ""
     ]
+
+:= html_head (title : string) : string =
+    sm'::concat_list "\n" (listm::concat [ head_open (); [ "<title>" ++ html_escape title ++ "</title>" ]; page_css (); [ token_css () ]; head_close () ])
 
 :== token = { line : i32; from : i32; near_to : i32; kind : string }
 

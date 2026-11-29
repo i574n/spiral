@@ -5,7 +5,7 @@
     | Debit
     | Credit
 
-:! line e p c = string * side * money::amount c
+:! !! line e p c = string * side * money::amount c
 
 := debit \* e p c. (account : string) (x : money::amount c) : line e p c = line (account, Debit, x)
 
@@ -25,7 +25,7 @@
         (decimal::of_int 0i64)
         lines
 
-:! journal e p c = list (line e p c)
+:! !! journal e p c = list (line e p c)
 
 := balanced \* e p c. (lines : list (line e p c)) : option (journal e p c) =
     ? money::same (side_total Debit lines) (side_total Credit lines) ?> Some (journal lines) |: None
@@ -45,7 +45,7 @@
     =
     journal [ debit "due from" x; credit revenue x ], journal [ debit expense x; credit "due to" x ]
 
-:! quote a b p = money::rate a b
+:! !! quote a b p = money::rate a b
 
 := quoted \* a b p. (r : money::rate a b) : quote a b p = quote r
 
@@ -57,8 +57,8 @@
         line (line_account l, line_side l, money::converted mode places (money::Direct r) (line_amount l))
     balanced (listm::map convert (lines_of j))
 
-:! open_period e p c = list (journal e p c)
-:! closed_period e p c = list (journal e p c) * decimal::decimal
+:! !! open_period e p c = list (journal e p c)
+:! !! closed_period e p c = list (journal e p c) * decimal::decimal
 
 := opened \* e p c. () : open_period e p c = open_period []
 
@@ -82,7 +82,7 @@
     | UsGaap :: standard us_gaap
     | BrGaap :: standard br_gaap
 
-:! certificate s e p c = closed_period e p c
+:! !! certificate s e p c = closed_period e p c
 
 := certified \* s e p c. (_ : standard s) (period : closed_period e p c) : certificate s e p c = certificate period
 
@@ -194,3 +194,15 @@
 :# a_july_journal_takes_no_august_quote fails "Unification" =
     := left, _ = seller_buyer_sale ()
     revalued money::HalfUp 2i32 (august_quote ()) left |> ignore
+
+///> rust
+:# a_pair_built_from_two_amounts_is_not_a_mirror =
+    := left : journal seller july_2026 money::brl = journal [ debit "due from" (brl 40i64); credit "sales" (brl 40i64) ]
+    := right : journal buyer july_2026 money::brl = journal [ debit "purchases" (brl 39i64); credit "due to" (brl 39i64) ]
+    ?= mirror_problem left right ?|
+    | Some _ => ()
+    | None => failwith "40 BRL against 39 BRL is a detached pair, not a mirror"
+    := lopsided : journal seller july_2026 money::brl = journal [ debit "due from" (brl 40i64); credit "sales" (brl 30i64) ]
+    ?= mirror_problem lopsided right ?|
+    | Some why => ? why <> "the seller's side balances" ?> failwith "an unbalanced seller side is named as the problem"
+    | None => failwith "a seller side of 40 against 30 does not balance"

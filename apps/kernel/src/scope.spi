@@ -15,20 +15,25 @@
     | Proj (s, i, x) => Proj (s, i, shift_from x depth by)
     | _ => t
 
-:~ lift (t : term) (by : i32) : term = shift_from t 0i32 by
+:~ lift (t : term) (by : i32) : term = ? by = 0i32 ?> t |: shift_from t 0i32 by
 
-:~ lower (t : term) (by : i32) : term = shift_from t 0i32 (0i32 - by)
+:~ lower (t : term) (by : i32) : term = ? by = 0i32 ?> t |: shift_from t 0i32 (0i32 - by)
 
-:~ ^ instantiate_at (t : term) (depth : i32) (value : term) : term =
+:~ ^ instantiate_known (t : term) (depth : i32) (value : term) (closed : bool) : term =
     ?= t ?|
-    | BVar i => ? i = depth ?> lift value depth |? i > depth ?> BVar (i - 1i32) |: t
-    | App (f, a) => App (instantiate_at f depth value, instantiate_at a depth value)
-    | Lam (n, b, ty, body) => Lam (n, b, instantiate_at ty depth value, instantiate_at body (depth + 1i32) value)
-    | Pi (n, b, ty, body) => Pi (n, b, instantiate_at ty depth value, instantiate_at body (depth + 1i32) value)
+    | BVar i => ? i = depth ?> (? closed ?> value |: lift value depth) |? i > depth ?> BVar (i - 1i32) |: t
+    | App (f, a) => App (instantiate_known f depth value closed, instantiate_known a depth value closed)
+    | Lam (n, b, ty, body) =>
+        Lam (n, b, instantiate_known ty depth value closed, instantiate_known body (depth + 1i32) value closed)
+    | Pi (n, b, ty, body) =>
+        Pi (n, b, instantiate_known ty depth value closed, instantiate_known body (depth + 1i32) value closed)
     | Let (n, ty, v, body) =>
-        Let (n, instantiate_at ty depth value, instantiate_at v depth value, instantiate_at body (depth + 1i32) value)
-    | Proj (s, i, x) => Proj (s, i, instantiate_at x depth value)
+        := ty2 = instantiate_known ty depth value closed
+        Let (n, ty2, instantiate_known v depth value closed, instantiate_known body (depth + 1i32) value closed)
+    | Proj (s, i, x) => Proj (s, i, instantiate_known x depth value closed)
     | _ => t
+
+:~ ^ instantiate_at (t : term) (depth : i32) (value : term) : term = instantiate_known t depth value (is_closed value)
 
 :~ instantiate (body : term) (value : term) : term = instantiate_at body 0i32 value
 
@@ -66,6 +71,17 @@
     := closed = Lam (name "x", Default, Sort Zero, BVar 0i32)
     := applied = instantiate (App (BVar 0i32, BVar 0i32)) (FVar (name "a"))
     (same_as (instantiate closed (FVar (name "a"))) closed, term_text applied) |> _assert_eq (!+, "(a a)")
+
+///> rust
+:# a_closed_value_is_substituted_as_is_and_an_open_one_is_lifted_under_binders =
+    := under = Lam (name "x", Default, Sort Zero, BVar 1i32)
+    := closed_value = Const (name "c", [])
+    (
+        same_as (instantiate under closed_value) (Lam (name "x", Default, Sort Zero, closed_value)),
+        term_text (instantiate under (BVar 0i32)) = term_text (Lam (name "x", Default, Sort Zero, BVar 1i32)),
+        same_as (lift (sample_body ()) 0i32) (sample_body ())
+    )
+    |> _assert_eq (!+, !+, !+)
 
 ///> rust
 :# lift_then_lower_is_the_identity =

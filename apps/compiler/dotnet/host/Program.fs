@@ -72,10 +72,10 @@ module Program =
         let payload = anonymousRecord payloadType ["uris", box uris]
         FSharpValue.MakeUnion(case, [|payload|]) :?> SupervisorReq
 
-    let private buildFileRequest uri backend (result : IVar<string option>) =
+    let private buildFileRequest uri backend (output : string) (result : IVar<string option>) =
         let case = unionCase "BuildFile"
         let payloadType = case.GetFields().[0].PropertyType
-        let payload = anonymousRecord payloadType ["uri", box uri; "backend", box backend]
+        let payload = anonymousRecord payloadType ["uri", box uri; "backend", box backend; "output", box output]
         FSharpValue.MakeUnion(case, [|payload; box result|]) :?> SupervisorReq
 
     let private declaredBinding (source : string) (binding : string) =
@@ -530,83 +530,6 @@ module Program =
         with error -> Error error.Message
 
 
-    let private rewriteRustEmitExpr (generated : string) =
-        if not (generated.Contains("__spiral_emit_rust", StringComparison.Ordinal)) then generated
-        else
-            let lines = generated.Split([|"\r\n"; "\n"|], StringSplitOptions.None)
-            let bindingPattern = Regex(@"^\s*let mut (v[0-9]+): Rc<str> = (""(?:\\.|[^""\\])*"");\s*$")
-            let emitPattern = Regex(@"^(?<prefix>\s*let mut v[0-9]+: [^=]+ = )__spiral_emit_rust (?<args>.*?) (?<code>v[0-9]+) ;\s*$")
-            let unescape (literal : string) =
-                let body = literal.Substring(1, literal.Length - 2)
-                let text = StringBuilder()
-                let mutable i = 0
-                while i < body.Length do
-                    if body.[i] = '\\' && i + 1 < body.Length then
-                        match body.[i + 1] with
-                        | 'n' -> text.Append('\n') |> ignore
-                        | 'r' -> text.Append('\r') |> ignore
-                        | 't' -> text.Append('\t') |> ignore
-                        | '"' -> text.Append('"') |> ignore
-                        | '\\' -> text.Append('\\') |> ignore
-                        | other -> text.Append('\\').Append(other) |> ignore
-                        i <- i + 2
-                    else
-                        text.Append(body.[i]) |> ignore
-                        i <- i + 1
-                text.ToString()
-            let splitArgs (value : string) =
-                let value = value.Trim()
-                if value = "()" then ["()"]
-                else
-                    let body =
-                        if value.Length >= 2 && value.[0] = '(' && value.[value.Length - 1] = ')' then
-                            value.Substring(1, value.Length - 2)
-                        else value
-                    if not (body.Contains ',') then [body.Trim()]
-                    else
-                        let parts = ResizeArray<string>()
-                        let mutable start = 0
-                        let mutable depth = 0
-                        for index = 0 to body.Length - 1 do
-                            match body.[index] with
-                            | '(' -> depth <- depth + 1
-                            | ')' -> depth <- depth - 1
-                            | ',' when depth = 0 ->
-                                parts.Add(body.Substring(start, index - start).Trim())
-                                start <- index + 1
-                            | _ -> ()
-                        parts.Add(body.Substring(start).Trim())
-                        parts |> Seq.filter (fun part -> part <> "") |> Seq.toList
-            let borrow (argument : string) =
-                let cloned = Regex.Match(argument, @"^v[0-9]+\.clone\(\)$")
-                if cloned.Success then argument.Substring(0, argument.Length - ".clone()".Length) else argument
-            let snippets = Dictionary<string, string>(StringComparer.Ordinal)
-            let bindingLine = Dictionary<string, int>(StringComparer.Ordinal)
-            let drop = HashSet<int>()
-            let rewritten = Array.copy lines
-            for index = 0 to lines.Length - 1 do
-                let binding = bindingPattern.Match lines.[index]
-                if binding.Success then
-                    let name = binding.Groups.[1].Value
-                    snippets.[name] <- unescape binding.Groups.[2].Value
-                    bindingLine.[name] <- index
-                let emitted = emitPattern.Match lines.[index]
-                if emitted.Success then
-                    let code = emitted.Groups.["code"].Value
-                    match snippets.TryGetValue code, bindingLine.TryGetValue code with
-                    | (true, payload), (true, lineIndex) ->
-                        drop.Add lineIndex |> ignore
-                        let args = splitArgs emitted.Groups.["args"].Value |> List.map borrow
-                        let mutable expression = payload
-                        for argIndex = args.Length - 1 downto 0 do
-                            expression <- expression.Replace($"${argIndex}", args.[argIndex])
-                        rewritten.[index] <- emitted.Groups.["prefix"].Value + expression + ";"
-                    | _ -> ()
-            rewritten
-            |> Array.mapi (fun index line -> if drop.Contains index then None else Some line)
-            |> Array.choose id
-            |> String.concat "\n"
-
     let private multiFileSuffixes (backend : string) =
         match spiral_compiler.Backend.parse backend with
         | Some spiral_compiler.CppCudaBackend -> Some [ ".corelib.hpp"; ".hpp"; ".cpp"; ".cu" ]
@@ -629,6 +552,27 @@ module Program =
         | Some spiral_compiler.TypeScriptBackend
         | Some spiral_compiler.CBackend
         | None -> None
+
+    let private primaryExtension (backend : string) =
+        match spiral_compiler.Backend.parse backend with
+        | Some spiral_compiler.CBackend -> Some ".c"
+        | Some spiral_compiler.RustBackend -> Some ".rs"
+        | Some spiral_compiler.PascalBackend -> Some ".pas"
+        | Some spiral_compiler.ZigBackend -> Some ".zig"
+        | Some spiral_compiler.FsharpBackend -> Some ".fsx"
+        | Some spiral_compiler.LuaBackend -> Some ".lua"
+        | Some spiral_compiler.GleamBackend -> Some ".gleam"
+        | Some spiral_compiler.WasmBackend -> Some ".wat"
+        | Some spiral_compiler.WgslBackend -> Some ".wgsl"
+        | Some spiral_compiler.CalyxBackend -> Some ".futil"
+        | Some spiral_compiler.KotlinBackend -> Some ".kt"
+        | Some spiral_compiler.SwiftBackend -> Some ".swift"
+        | Some spiral_compiler.OpenQasmBackend -> Some ".qasm"
+        | Some spiral_compiler.EbpfBackend -> Some ".ebpf"
+        | Some spiral_compiler.LeanBackend -> Some ".lean"
+        | Some spiral_compiler.BendBackend -> Some ".bend"
+        | Some spiral_compiler.TypeScriptBackend -> Some ".ts"
+        | _ -> None
 
     let private optionalSiblingSuffixes (backend : string) =
         match spiral_compiler.Backend.parse backend with
@@ -669,7 +613,7 @@ module Program =
             promotedTestEntry.Value <- wanted
         select_test_entry uri testEntry
 
-    let private compileOneTest
+    let private compileOneTestUnlocked
         (supervisor : Ch<SupervisorReq>)
         (router : DiagnosticRouter)
         (revisions : SourceRevisionStore)
@@ -715,11 +659,12 @@ module Program =
                 match multiFile with
                 | Some suffixes -> suffixes |> List.map (fun suffix -> coreBase + suffix)
                 | None -> Path.ChangeExtension(inputPath, Path.GetExtension outputPath) :: (optionalSiblingSuffixes backend |> List.map (fun suffix -> coreBase + suffix))
-            let elsewhere =
-                let outBase = Path.Combine(Path.GetDirectoryName(Path.GetFullPath outputPath), Path.GetFileNameWithoutExtension outputPath)
-                not (String.Equals(Path.GetFullPath(Path.ChangeExtension(inputPath, null)), outBase, StringComparison.OrdinalIgnoreCase))
+            let outputStem = Path.Combine(Path.GetDirectoryName(Path.GetFullPath outputPath), Path.GetFileNameWithoutExtension outputPath)
+            let elsewhere = not (String.Equals(Path.GetFullPath(Path.ChangeExtension(inputPath, null)), outputStem, StringComparison.OrdinalIgnoreCase))
+            let direct = elsewhere && (multiFile.IsSome || primaryExtension backend = Some (Path.GetExtension outputPath))
+            let coreStem = if direct then outputStem else Path.ChangeExtension(inputPath, null)
             let coreSnapshots =
-                if elsewhere then coreOutputs |> List.map (fun path -> path, (if File.Exists path then Some (File.ReadAllBytes path) else None))
+                if elsewhere && not direct then coreOutputs |> List.map (fun path -> path, (if File.Exists path then Some (File.ReadAllBytes path) else None))
                 else []
             let restoreCoreOutputs () =
                 for path, before in coreSnapshots do
@@ -749,7 +694,7 @@ module Program =
                     | Some cached -> Threading.Tasks.Task.FromResult cached.generated
                     | None ->
                         jobVal (fun result ->
-                            buildFileRequest uri backend result
+                            buildFileRequest uri backend (if direct then outputStem else "") result
                             |> fun request -> supervisor *<+ request)
                 let winner =
                     Threading.Tasks.Task.WhenAny(buildTask :> Threading.Tasks.Task, waiter.Task :> Threading.Tasks.Task)
@@ -768,13 +713,13 @@ module Program =
                         else Error $"BuildFile returned no code and no diagnostic arrived ({router.Explain()})"
                     else
                         let coreWrites = cached.IsNone
-                        let generated = if coreWrites && spiral_compiler.Backend.parse backend = Some spiral_compiler.RustBackend then rewriteRustEmitExpr generated else generated
+                        let asWritten = generated
                         let parent = Path.GetDirectoryName outputPath
                         if not (String.IsNullOrWhiteSpace parent) then Directory.CreateDirectory parent |> ignore
-                        let coreFile = Path.ChangeExtension(inputPath, Path.GetExtension outputPath)
+                        let coreFile = coreStem + Path.GetExtension outputPath
                         let manifestOf (stem : string) = stem + ".spiral-parts"
                         let splitParts =
-                            let manifest = manifestOf (Path.ChangeExtension(inputPath, null))
+                            let manifest = manifestOf coreStem
                             if multiFile.IsNone && coreWrites && File.Exists manifest && File.GetLastWriteTimeUtc manifest >= started.AddSeconds -2.0 then
                                 Some ((".rs" :: (File.ReadAllLines manifest |> Array.filter (String.IsNullOrWhiteSpace >> not) |> List.ofArray)) @ [ ".spiral-parts" ])
                             else None
@@ -788,7 +733,7 @@ module Program =
                                     try File.Delete manifest with _ -> ()
                         match (match multiFile with Some suffixes -> Some suffixes | None -> splitParts) with
                         | Some suffixes ->
-                            let coreBase = Path.ChangeExtension(inputPath, null)
+                            let coreBase = coreStem
                             let outBase = Path.Combine(Path.GetDirectoryName outputPath, Path.GetFileNameWithoutExtension outputPath)
                             let deadline = DateTime.UtcNow.AddSeconds 5.0
                             let landed (suffix : string) =
@@ -816,12 +761,13 @@ module Program =
                                     File.ReadAllText coreFile
                                 else generated
                             if coreWrites && String.Equals(Path.GetFullPath coreFile, outputPath, StringComparison.OrdinalIgnoreCase) then
-                                if not (awaitCoreWrite outputPath generated) then writeWithRetry outputPath generated 0
+                                if direct && not (String.Equals(generated, asWritten, StringComparison.Ordinal)) then writeWithRetry outputPath generated 0
+                                elif not (awaitCoreWrite outputPath generated) then writeWithRetry outputPath generated 0
                             else
                                 writeWithRetry outputPath generated 0
                                 if coreWrites && not coreSnapshots.IsEmpty then awaitCoreWrite coreFile generated |> ignore
-                            let coreBase = Path.ChangeExtension(inputPath, null)
-                            let siblingBase = Path.Combine(Path.GetDirectoryName outputPath, Path.GetFileName coreBase)
+                            let siblingBase = Path.Combine(Path.GetDirectoryName outputPath, Path.GetFileName(Path.ChangeExtension(inputPath, null)))
+                            let coreBase = if direct then siblingBase else Path.ChangeExtension(inputPath, null)
                             if coreWrites && not (String.Equals(Path.GetFullPath coreBase, Path.GetFullPath siblingBase, StringComparison.OrdinalIgnoreCase)) then
                                 for suffix in optionalSiblingSuffixes backend do
                                     let source = coreBase + suffix
@@ -840,6 +786,9 @@ module Program =
                 restoreCoreOutputs ()
                 router.Clear waiter
         with error -> Error error.Message
+
+    let private compileOneTest supervisor router revisions cache jobVal backend (input : string) output (testEntry : string option) =
+        compileOneTestUnlocked supervisor router revisions cache jobVal backend input output testEntry
 
     let private compileTestEntry supervisor router (revisions : SourceRevisionStore) cache jobVal backend (input : string) output (testEntry : string option) =
         match compileOneTest supervisor router revisions cache jobVal backend input output testEntry with
@@ -983,6 +932,42 @@ module Program =
         | ModulesOnly
         | WithCells
 
+    module private ExpectedFails =
+        type Cell = { file : string; name : string; first : int; last : int; code : string; text : string }
+        let private failsLine = Text.RegularExpressions.Regex("^///-.*--fails\\s+(\\S+)\\s+\"([^\"]*)\"")
+        let private errorLine = Text.RegularExpressions.Regex("^(.*?):(\\d+):(\\d+): ", Text.RegularExpressions.RegexOptions.Singleline)
+        let cellsOf (path : string) : Cell list =
+            let lines = try File.ReadAllLines path with _ -> [||]
+            let cells = ResizeArray<Cell>()
+            for i in 0 .. lines.Length - 1 do
+                if lines.[i].StartsWith ":# " then
+                    let mutable j = i - 1
+                    let mutable found = None
+                    while j >= 0 && lines.[j].StartsWith "///" do
+                        let m = failsLine.Match lines.[j]
+                        if m.Success then found <- Some (m.Groups.[1].Value, m.Groups.[2].Value)
+                        j <- j - 1
+                    match found with
+                    | Some (code, text) ->
+                        let mutable k = i + 1
+                        while k < lines.Length && (lines.[k].Length = 0 || Char.IsWhiteSpace lines.[k].[0]) do k <- k + 1
+                        cells.Add { file = path; name = lines.[i].Substring(3).Trim().TrimEnd('=').Trim(); first = i + 1; last = k; code = code; text = text }
+                    | None -> ()
+            List.ofSeq cells
+        let owner (cells : Cell list) (error : string) : Cell option =
+            let m = errorLine.Match error
+            if not m.Success then None
+            else
+                let path, line = m.Groups.[1].Value, int m.Groups.[2].Value
+                cells |> List.tryFind (fun c -> c.file = path && line >= c.first && line <= c.last && error.Contains c.code && error.Contains c.text)
+        /// Errors inside a cell that declares `///- --fails CODE "text"` and carry that code and text are that cell's expected failure.
+        /// Returns the unexpected errors, the cells that failed as declared, and the declared cells that did not fail.
+        let split (cells : Cell list) (errors : string list) =
+            let expected, unexpected = errors |> List.partition (fun e -> (owner cells e).IsSome)
+            let hit = expected |> List.choose (owner cells) |> List.distinctBy (fun c -> c.file, c.name)
+            let missed = cells |> List.filter (fun c -> not (hit |> List.exists (fun h -> h.file = c.file && h.name = c.name)))
+            unexpected, hit, missed
+
     let private runCheckWith (full : bool) (scope : CheckScope) inputPath =
         check_lean <- not full
         check_stream <- not full && Environment.GetEnvironmentVariable "SPIRAL_CHECK_STREAM" <> "0"
@@ -1052,7 +1037,30 @@ module Program =
                     List.foldBack (files package) package.files.files.tree []
                     |> List.collect (fun (path, file) -> let _, _, bundles = file.input in availableParseErrors [] bundles |> List.map (located path))
                  with ex -> [$"(could not list the parser's errors: {ex.GetType().Name}: {ex.Message})"])
-            if hasError || not parseErrors.IsEmpty then
+            let failCells =
+                if scope = WithCells then List.foldBack (files package) package.files.files.tree [] |> List.collect (fun (path, _) -> ExpectedFails.cellsOf path)
+                else []
+            let typerErrors () =
+                let states =
+                    let seen = HashSet<obj>(HashIdentity.Reference)
+                    package :: (Seq.append state.packages_infer.ok.Values state.packages_infer.error.Values |> List.ofSeq)
+                    |> List.filter (fun tc -> seen.Add (box tc))
+                (try
+                    states |> List.collect (fun tc -> List.foldBack (files tc) tc.files.files.tree [])
+                    |> List.collect (fun (path, file) -> availableErrors [] file.result |> List.map (located path))
+                 with ex -> [$"(could not list the typer's errors: {ex.GetType().Name}: {ex.Message})"])
+            let failedAsDeclared =
+                if failCells.IsEmpty then false
+                else
+                    let all = if hasError || not parseErrors.IsEmpty then parseErrors @ typerErrors () else []
+                    let unexpected, hit, missed = ExpectedFails.split failCells all
+                    hit |> List.iter (fun c -> printfn "expected failure: %s %s (%s \"%s\")" c.file c.name c.code c.text)
+                    missed |> List.iter (fun c -> eprintfn "%s:%d: cell %s is marked --fails %s \"%s\" but did not fail that way" c.file c.first c.name c.code c.text)
+                    if not missed.IsEmpty then
+                        unexpected |> List.iter (eprintfn "%s")
+                        failwith $"Expected-fail cells did not fail as declared: {packageDir}"
+                    unexpected.IsEmpty
+            if (hasError || not parseErrors.IsEmpty) && not failedAsDeclared then
                 parseErrors |> List.iter (eprintfn "%s")
                 let states =
                     let seen = HashSet<obj>(HashIdentity.Reference)
@@ -1076,9 +1084,72 @@ module Program =
                     let first = snd rows.[0]
                     for _, line in rows.[1..] do eprintfn "%s:%d: duplicate export \"%s\" (first at line %d); a Gleam build rejects two exports with one name" inputPath line name first
                 failwith $"Duplicate exports in {inputPath}"
+            report_infer_warnings package
+            if scope = WithCells then
+                let deferred =
+                    cells_unsafe_files
+                    |> Seq.filter (fun kv -> kv.Key.StartsWith (packageDir.TrimEnd '/' + "/", StringComparison.Ordinal))
+                    |> Seq.sortBy (fun kv -> kv.Key)
+                    |> List.ofSeq
+                if not deferred.IsEmpty then
+                    let schema = state.packages.[packageDir].schema
+                    let scratch = Path.Combine(Path.GetTempPath(), "spiral-check-cells", Guid.NewGuid().ToString "N") |> Path.GetFullPath |> SpiralFileSystem.standardize_path
+                    let failures = ResizeArray<string>()
+                    select_every_test_entry_under scratch
+                    try
+                        let mutable current = state
+                        deferred |> List.iteri (fun i (KeyValue (file, later)) ->
+                            let dir = $"{scratch}/{i}"
+                            Directory.CreateDirectory dir |> ignore
+                            let copy = $"{dir}/{Path.GetFileName file}"
+                            File.Copy(file, copy)
+                            let parentDir = (Path.GetDirectoryName(packageDir.TrimEnd('/', '\\')) |> SpiralFileSystem.standardize_path).TrimEnd('/')
+                            let leaf (target : string) = Path.GetFileName(target.TrimEnd('/', '\\'))
+                            let entry (target : string) =
+                                if target.Contains " " then "|" + leaf target
+                                elif (Path.GetDirectoryName(target.TrimEnd('/', '\\')) |> SpiralFileSystem.standardize_path).TrimEnd('/') = parentDir then leaf target
+                                else Path.GetRelativePath(dir, target).Replace('\\', '/')
+                            let setting key value = match value with Some v -> [ $"{key}: {v}" ] | None -> []
+                            let manifest =
+                                [ yield! setting "edition" schema.edition
+                                  yield! setting "dialect" schema.dialect
+                                  yield! setting "default-int" schema.defaultInt
+                                  yield! setting "default-float" schema.defaultFloat
+                                  $"packageDir: {parentDir}"
+                                  "packages:"
+                                  yield! schema.packages |> List.map (fun p -> "    " + entry (snd p.dir) + (if p.name.IsNone then "-" else ""))
+                                  "    " + leaf packageDir + "-"
+                                  "modules:"
+                                  "    " + Path.GetFileNameWithoutExtension file + (if file.EndsWith ".spir" then "*" else "") ]
+                            File.WriteAllText(spiproj_suffix dir, String.concat "\n" manifest + "\n")
+                            current <- snd (proj_open (startupParse [|"--port"; "0"|]) current (dir, None))
+                            let found = (fst current.package_ids) |> Map.tryFind dir |> Option.bind (fun id -> Map.tryFind id current.packages_infer.ok)
+                            let rename (line : string) = line.Replace(copy, file)
+                            match found with
+                            | Some tc ->
+                                let bad, _ = Hopac.run tc.result
+                                let lines =
+                                    List.foldBack (files tc) tc.files.files.tree []
+                                    |> List.collect (fun (path, f) -> let _, _, bundles = f.input in (availableParseErrors [] bundles @ availableErrors [] f.result) |> List.map (located path >> rename))
+                                if bad || not lines.IsEmpty then
+                                    lines |> List.iter (eprintfn "%s")
+                                    failures.Add file
+                            | None ->
+                                let reasons =
+                                    current.packages |> Map.tryFind dir
+                                    |> Option.map (fun v -> List.concat [v.errors_parse; v.errors_modules; v.errors_packages] |> List.map snd |> String.concat " | ")
+                                    |> Option.defaultValue "no package state"
+                                eprintfn "%s: its cells could not be checked after the package loads: %s [manifest: %s]" file reasons (File.ReadAllText(spiproj_suffix dir).Replace("\n", " / "))
+                                failures.Add file
+                            printfn "cells checked after the package loads: %s (its tests use %s, which load after it)" file later)
+                    finally
+                        select_every_test_entry_under packageDir
+                        try Directory.Delete(scratch, true) with _ -> ()
+                    let rejected = String.concat ", " failures
+                    if failures.Count > 0 then failwith $"Cells rejected after the package loads: {rejected}"
             match scope with
             | ModulesOnly -> printfn "checked package %s (parse and type inference only: partial evaluation and test blocks did not run, so a --backend build can still fail)" packageDir
-            | WithCells -> printfn "checked package %s with its test cells (parse and type inference of the modules and their ///> cell bodies; partial evaluation did not run, so a --backend build can still fail)" packageDir
+            | WithCells -> printfn "checked package %s with its test cells (parse and type inference of the modules and their ///> cell bodies; this pass does not partially evaluate: add --peval <backends> for that, and a --backend build can still fail)" packageDir
             0
         with error ->
             let rec innermost (e : exn) =
@@ -1093,13 +1164,15 @@ module Program =
     let private runCheck (scope : CheckScope) inputPath = runCheckWith (Environment.GetEnvironmentVariable "CHECK_REPEAT_FULL" = "1") scope inputPath
 
     let private checkOptions (flags : string list) =
-        let rec read scope timeout flags =
+        let rec read scope timeout peval flags =
             match flags with
-            | [] -> Some (scope, defaultArg timeout 600000)
-            | "--cells" :: rest when scope = ModulesOnly -> read WithCells timeout rest
-            | "--timeout-ms" :: n :: rest when timeout.IsNone && fst (Int32.TryParse n) && int n > 0 -> read scope (Some (int n)) rest
+            | [] -> Some (scope, defaultArg timeout 600000, peval)
+            | "--cells" :: rest when scope = ModulesOnly -> read WithCells timeout peval rest
+            | "--peval" :: names :: rest when List.isEmpty peval && not (names.StartsWith "--") ->
+                read scope timeout (names.Split ',' |> Array.map (fun s -> s.Trim().ToLowerInvariant()) |> Array.filter ((<>) "") |> List.ofArray) rest
+            | "--timeout-ms" :: n :: rest when timeout.IsNone && fst (Int32.TryParse n) && int n > 0 -> read scope (Some (int n)) peval rest
             | _ -> None
-        read ModulesOnly None flags
+        read ModulesOnly None [] flags
 
     let private applyCheckEdit (edited : string) =
         match checkSessionState with
@@ -1249,6 +1322,7 @@ module Program =
         use results = new StreamWriter(resultsPath, true, UTF8Encoding(false))
         results.AutoFlush <- true
         let recycleAfterError = String.Equals(Environment.GetEnvironmentVariable "SPIRAL_BATCH_RECYCLE_AFTER_ERROR", "1", StringComparison.Ordinal)
+        let recycleRssMb = match Int64.TryParse(Environment.GetEnvironmentVariable "SPIRAL_BATCH_RECYCLE_RSS_MB") with | true, n when n > 0L -> n | _ -> 0L
         let mutable exitCode = 0
         let mutable index = 0
         let mutable timedOut = false
@@ -1283,6 +1357,9 @@ module Program =
                 exitCode <- 1
                 recordFailure $"{id}\terror\t{stopwatch.ElapsedMilliseconds}\t{cleanProtocolText error.Message}"
             if not failureDeferredToFreshProcess then index <- index + 1
+            if recycleRssMb > 0L && not timedOut && index < jobs.Length then
+                use self = Diagnostics.Process.GetCurrentProcess()
+                if self.WorkingSet64 / 1048576L > recycleRssMb then recycle <- true
         if recycle && index < jobs.Length then 4 else exitCode
 
     let private isCommentToken (_, token) = match token with TokComment _ -> true | _ -> false
@@ -1657,6 +1734,78 @@ module Program =
             child.WaitForExit()
             Some child.ExitCode
 
+    let private pevalBackendNames =
+        Map.ofList [ "rust", ("Rust", ".rs"); "gleam", ("Gleam", ".gleam"); "typescript", ("TypeScript", ".ts"); "fsharp", ("Fsharp", ".fsx")
+                     "c", ("C", ".c"); "lua", ("Lua", ".lua"); "wasm", ("Wasm", ".wat"); "python", ("Python + Cuda", ".py"); "cpp", ("Cpp + Cuda", ".cpp") ]
+
+    let private pevalCellsOf (text : string) =
+        let cellHeader = Regex("^:#\\s+([A-Za-z_][A-Za-z0-9_']*)\\s*=\\s*$")
+        let targetLine = Regex("^///>\\s+([a-z]+)")
+        let targets = ref []
+        [ for index, line in text.Replace("\r\n", "\n").Split '\n' |> Array.indexed do
+            let target = targetLine.Match line
+            if target.Success then targets.Value <- targets.Value @ [ target.Groups.[1].Value ]
+            else
+                let header = cellHeader.Match line
+                if header.Success && not targets.Value.IsEmpty then yield header.Groups.[1].Value, index + 1, targets.Value
+                if line.Trim() <> "" then targets.Value <- [] ]
+
+    let private runPevalCells (backends : string list) (inputPath : string) =
+        let inputPath = inputPath |> Path.GetFullPath |> SpiralFileSystem.standardize_path
+        let rec owner (directory : DirectoryInfo) =
+            if isNull directory then None
+            else
+                let candidate = directory.FullName |> SpiralFileSystem.standardize_path
+                if File.Exists(spiproj_suffix candidate) then Some candidate else owner directory.Parent
+        match backends |> List.filter (fun b -> not (pevalBackendNames.ContainsKey b)), owner (Directory.GetParent inputPath) with
+        | unknown :: _, _ ->
+            eprintfn "--peval: unknown backend '%s' (known: %s)" unknown (pevalBackendNames |> Map.keys |> String.concat ",")
+            2
+        | [], None ->
+            eprintfn "--peval: no package.spiproj above %s" inputPath
+            2
+        | [], Some packageDir ->
+            match applyPackageDefaults inputPath with
+            | Error message ->
+                eprintfn "%s" message
+                2
+            | Ok () ->
+                Environment.SetEnvironmentVariable("SPIRAL_SHARED_TEST_ENTRIES", null)
+                let files =
+                    Directory.EnumerateFiles(packageDir, "*.spi", SearchOption.AllDirectories)
+                    |> Seq.map (Path.GetFullPath >> SpiralFileSystem.standardize_path)
+                    |> Seq.filter (fun file -> owner (Directory.GetParent file) = Some packageDir)
+                    |> Seq.sort
+                    |> List.ofSeq
+                let server = new_server<Job<unit>, obj, string option, Job<unit>, unit> ()
+                let router = DiagnosticRouter()
+                let revisions = SourceRevisionStore()
+                let cache = CompilationCache(false)
+                startDiagnosticPump server.errors router
+                let scratch = Path.Combine(Path.GetTempPath(), "spiral-check-peval", Guid.NewGuid().ToString "N")
+                Directory.CreateDirectory scratch |> ignore
+                let failures = ResizeArray<string>()
+                let mutable built = 0
+                try
+                    for file in files do
+                        for name, line, targets in pevalCellsOf (File.ReadAllText file) do
+                            for target in targets |> List.distinct |> List.filter (fun t -> List.contains t backends) do
+                                let backend, extension = pevalBackendNames.[target]
+                                let output = Path.Combine(scratch, $"{built}-{name}{extension}")
+                                let result = ref (Error "compile thread did not finish")
+                                let worker = Threading.Thread((fun () -> result.Value <- compileTestEntry server.supervisor router revisions cache server.job_val backend file output (Some name)), 1 <<< 30)
+                                worker.Start()
+                                worker.Join()
+                                built <- built + 1
+                                match result.Value with
+                                | Ok _ -> ()
+                                | Error message -> failures.Add $"{file}:{line}: peval {backend} {name}: {(message.Split '\n').[0]}"
+                finally
+                    try Directory.Delete(scratch, true) with _ -> ()
+                failures |> Seq.iter (eprintfn "%s")
+                printfn "peval-checked cells %d backends %s failed %d (partial evaluation and codegen ran; no native build or run)" built (String.concat "," backends) failures.Count
+                if failures.Count > 0 then 5 else 0
+
     let mainBody rawArgv =
         let defaultTypeFlagsResult = takeDefaultTypeFlags rawArgv
         let argv = match defaultTypeFlagsResult with Ok kept -> kept | Error _ -> rawArgv
@@ -1686,7 +1835,18 @@ module Program =
             printfn "server-tcp test-blocks source-blocks resolve-manifest tokens"
             0
         elif argv.Length = 1 && argv.[0] = "--version" then
-            printfn "SpiralCompiler alpha418"
+            let identityPath = Path.Combine(AppContext.BaseDirectory, "build-identity.json")
+            let field (doc : System.Text.Json.JsonDocument) (name : string) =
+                match doc.RootElement.TryGetProperty name with
+                | true, value when value.ValueKind = System.Text.Json.JsonValueKind.String -> Some (value.GetString())
+                | _ -> None
+            if File.Exists identityPath then
+                use doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText identityPath)
+                let version = field doc "version" |> Option.defaultValue "0.0.0-unstamped"
+                let hash8 = field doc "content8" |> Option.orElse (field doc "sourceSha16" |> Option.map (fun s -> s.Substring(0, 8).ToLowerInvariant())) |> Option.defaultValue "unknown"
+                let date = field doc "builtUtc" |> Option.map (fun s -> s.Substring(0, min 10 s.Length)) |> Option.defaultValue "unknown"
+                printfn "spiral-compiler %s (%s %s)" version hash8 date
+            else printfn "spiral-compiler 0.0.0-unstamped (no build-identity.json beside %s)" AppContext.BaseDirectory
             0
         elif (argv.Length = 2 || (argv.Length = 4 && argv.[2] = "--stall-seconds")) && argv.[0] = "--server-tcp" then
             let parsed, stallSeconds = if argv.Length = 4 then Int32.TryParse argv.[3] else true, 0
@@ -1698,6 +1858,92 @@ module Program =
             runServer argv.[1] argv.[2]
         elif argv.Length = 3 && argv.[0] = "--test-blocks" then
             runTestBlocks argv.[1] argv.[2]
+        elif argv.Length = 3 && argv.[0] = "--binding-table" && Directory.Exists argv.[1] then
+            let dir = Path.GetFullPath argv.[1]
+            let manifest = [ "package.spiproj"; "spiral.toml" ] |> List.map (fun name -> Path.Combine (dir, name)) |> List.tryFind File.Exists
+            match manifest with
+            | None ->
+                eprintfn "binding-table: %s has no package.spiproj or spiral.toml" dir
+                2
+            | Some manifest ->
+                let readPackage (pdir : string) (pmanifest : string) =
+                    let lines = File.ReadAllLines pmanifest
+                    let section (key : string) =
+                        match lines |> Array.tryFindIndex (fun line -> line.TrimStart().StartsWith key) with
+                        | None -> []
+                        | Some at ->
+                            lines.[at + 1 ..]
+                            |> Array.takeWhile (fun line -> line.Trim () = "" || line.Trim () = "'''" || line.StartsWith " " || not (line.Contains ":" || line.Contains "="))
+                            |> Array.filter (fun line -> line.Trim () <> "" && line.Trim () <> "'''")
+                            |> Array.map (fun line -> line.Length - line.TrimStart().Length, line.Trim ())
+                            |> List.ofArray
+                    let modules =
+                        section "modules"
+                        |> List.fold (fun (parents : (int * string) list, acc) (indent, name) ->
+                            let parents = parents |> List.filter (fun (depth, _) -> depth < indent)
+                            let prefix = parents |> List.rev |> List.map snd |> String.concat ""
+                            if name.EndsWith "/" then (indent, name) :: parents, acc
+                            else parents, (prefix, name) :: acc) ([], [])
+                        |> snd
+                        |> List.rev
+                    let isSpir (_, name : string) = name.TrimEnd('-').EndsWith "*"
+                    let files =
+                        modules
+                        |> List.filter (isSpir >> not)
+                        |> List.map (fun (prefix, name) -> Path.Combine (pdir, prefix + name.TrimEnd '-' + ".spi"), (name.EndsWith "-", prefix = ""))
+                        |> List.filter (fst >> File.Exists)
+                        |> List.map (fun (path, (isInclude, topLevel)) ->
+                            let text = File.ReadAllText path
+                            let edition = FormatterCli.editionOf path
+                            edition, ({ Path = SpiralFileSystem.normalize_path path; Unit = (FormatterLexed.lexText path edition text).FileUnit; Text = text; Include = isInclude; TopLevel = topLevel } : BindingTable.PackageModule))
+                    let packageRoot =
+                        lines
+                        |> Array.tryFind (fun line -> line.TrimStart().StartsWith "packageDir:")
+                        |> Option.map (fun line -> Path.GetFullPath (Path.Combine (pdir, line.Substring(line.IndexOf ':' + 1).Trim ())))
+                        |> Option.defaultValue pdir
+                    let compilerPackages = Environment.GetEnvironmentVariable "SPIRAL_COMPILER_PACKAGE_DIR"
+                    let deps =
+                        section "packages"
+                        |> List.map snd
+                        |> List.choose (fun name ->
+                            let bare = name.TrimEnd '-'
+                            if bare.StartsWith "|" then
+                                if String.IsNullOrEmpty compilerPackages then None else Some (Path.Combine (compilerPackages, bare.Substring 1), name.EndsWith "-")
+                            else Some (Path.Combine (packageRoot, bare), name.EndsWith "-"))
+                    modules, files, deps, modules |> List.filter isSpir |> List.length
+                let modules, files, deps, spir = readPackage dir manifest
+                let edition = match files with (e, _) :: _ -> e | [] -> FormatterCli.editionOf manifest
+                let includes = files |> List.filter (fun (_, f) -> f.Include) |> List.length
+                let depIncluded, depImports, depLoaded =
+                    deps
+                    |> List.fold (fun (included : Map<string, BindingTable.Bound> list, imports : Map<string, Map<string, BindingTable.Bound>>, loaded) (ddir, isInclude) ->
+                        let dmanifest = Path.Combine (ddir, "package.spiproj")
+                        if isInclude && File.Exists dmanifest then
+                            let _, dfiles, _, _ = readPackage ddir dmanifest
+                            let inc, imp = BindingTable.packageScope edition (dfiles |> List.map snd)
+                            included @ inc, Map.fold (fun (m : Map<string, Map<string, BindingTable.Bound>>) k v -> m.Add (k, v)) imports imp, loaded + 1
+                        else included, imports, loaded) ([], Map.empty, 0)
+                let results = BindingTable.rowsOfPackageSeeded depIncluded depImports edition (files |> List.map snd)
+                let body = results |> List.collect (fun (p, rows) -> BindingTable.tsv p rows |> List.tail)
+                let header = BindingTable.tsv "" [] |> List.head
+                let all = header :: body
+                if argv.[2] = "-" then all |> List.iter (printfn "%s") else File.WriteAllLines(argv.[2], all)
+                eprintfn "binding-table ok package=%s modules=%d files=%d includes=%d spir_skipped=%d packages=%d packages_loaded=%d rows=%d" (SpiralFileSystem.normalize_path dir) modules.Length files.Length includes spir deps.Length depLoaded body.Length
+                0
+        elif argv.Length = 3 && argv.[0] = "--binding-table" then
+            let path = Path.GetFullPath argv.[1]
+            if not (File.Exists path) then
+                eprintfn "binding-table: no such file %s" path
+                2
+            else
+                let text = File.ReadAllText path
+                let edition = FormatterCli.editionOf path
+                let unit = (FormatterLexed.lexText path edition text).FileUnit
+                let shown = SpiralFileSystem.normalize_path path
+                let lines = BindingTable.tsv shown (BindingTable.rowsOf edition unit shown text)
+                if argv.[2] = "-" then lines |> List.iter (printfn "%s") else File.WriteAllLines(argv.[2], lines)
+                eprintfn "binding-table ok file=%s rows=%d" shown (lines.Length - 1)
+                0
         elif argv.Length = 2 && argv.[0] = "--resolve-manifest" then
             let dir = Path.GetFullPath argv.[1]
             let manifest = spiproj_suffix dir
@@ -1734,14 +1980,17 @@ module Program =
         elif argv.Length >= 2 && argv.[0] = "--check" then
             match checkOptions (List.ofArray argv.[1 .. argv.Length - 2]) with
             | None ->
-                eprintfn "usage: --check [--cells] [--timeout-ms N] <entry.spi>, N a positive 32-bit integer"
+                eprintfn "usage: --check [--cells] [--peval rust,gleam,...] [--timeout-ms N] <entry.spi>, N a positive 32-bit integer"
                 2
-            | Some (scope, timeoutMs) ->
+            | Some (scope, timeoutMs, peval) ->
                 match lowMemoryCheck () with
                 | Some code -> exit code
                 | None ->
                     watchCheckParent ()
-                    exit (runAttestationBounded "check" timeoutMs (fun () -> runCheck scope argv.[argv.Length - 1]))
+                    exit (runAttestationBounded "check" timeoutMs (fun () ->
+                        let pevalRc = if peval.IsEmpty then 0 else runPevalCells peval argv.[argv.Length - 1]
+                        let rc = runCheck scope argv.[argv.Length - 1]
+                        if rc <> 0 then rc else pevalRc))
         elif (argv.Length = 3 || (argv.Length = 5 && argv.[1] = "--timeout-ms")) && argv.[0] = "--plan-ir" then
             let inputIndex = if argv.Length = 5 then 3 else 1
             let outputIndex = if argv.Length = 5 then 4 else 2

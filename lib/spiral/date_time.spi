@@ -162,6 +162,8 @@
     := q = a / b
     ? a % b <> 0 && (a < 0) <> (b < 0) ?> q - 1 |: q
 
+:= floor_mod (a : i64) (b : i64) : i64 = a - b * floor_div a b
+
 := civil_era (days : i64) : i64 * i64 =
     := z = days + 719468
     := era = floor_div z 146097
@@ -1250,16 +1252,16 @@
     )
 :== stopwatch_switch =
     {
-        Pascal : $'TStopwatch'
+        Pascal : $'Int64'
         Fsharp : $'System.Diagnostics.Stopwatch'
         Python : stopwatch_python
         Rust : $'std::time::Instant'
     }
 :! stopwatch = $'backend_switch `(stopwatch_switch)'
 
-:= pascal_stopwatch () : stopwatch =
-    global "uses System.Diagnostics"
-    $'TStopwatch.StartNew' : stopwatch
+:= pascal_stopwatch () : stopwatch = $'Int64(GetTickCount64)' : stopwatch
+
+:= pascal_elapsed_milliseconds (stopwatch : stopwatch) : i64 = $'Int64(GetTickCount64) - !stopwatch' : i64
 
 := stopwatch () : stopwatch =
     backend_switch {
@@ -1276,7 +1278,11 @@
     (conv seconds : i64) * 1000i64 + conv millis
 
 := stopwatch_elapsed_milliseconds (stopwatch : stopwatch) : i64 =
-    ? is_rust () ?> rust_elapsed_milliseconds stopwatch |: $'!stopwatch.ElapsedMilliseconds'
+    run_target \|
+        | Rust => \ () => rust_elapsed_milliseconds stopwatch
+        | Pascal => \ () => pascal_elapsed_milliseconds stopwatch
+        | Fsharp => \ () => $'!stopwatch.ElapsedMilliseconds' : i64
+        | _ => \ () => $'backend_switch_has_no_arm_in_lib_spiral_stopwatch_elapsed_milliseconds' : i64
 
 := rust_elapsed_microseconds (stopwatch : stopwatch) : i64 =
     := elapsed = $'!stopwatch.elapsed()' : rust_std_duration
@@ -1289,7 +1295,10 @@
     ticks / 10i64
 
 := stopwatch_elapsed_microseconds (stopwatch : stopwatch) : i64 =
-    ? is_rust () ?> rust_elapsed_microseconds stopwatch |: dotnet_elapsed_microseconds stopwatch
+    run_target \|
+        | Rust => \ () => rust_elapsed_microseconds stopwatch
+        | Pascal => \ () => pascal_elapsed_milliseconds stopwatch * 1000i64
+        | _ => \ () => dotnet_elapsed_microseconds stopwatch
 
 := stopwatch_start (stopwatch : stopwatch) : () =
     run_target \|

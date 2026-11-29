@@ -19,6 +19,7 @@
     | ZigTarget
     | LeanTarget
     | WgslTarget
+    | WasmTarget
 
 :~ target_of (tool : string) : option target =
     ? tool = "rust"
@@ -47,6 +48,8 @@
     ?> Some LeanTarget
     |? tool = "wgsl"
     ?> Some WgslTarget
+    |? tool = "wasm"
+    ?> Some WasmTarget
     |: None
 
 :~ backend_name (t : target) : string =
@@ -64,6 +67,7 @@
     | ZigTarget => "Zig"
     | LeanTarget => "Lean"
     | WgslTarget => "Wgsl"
+    | WasmTarget => "Wasm"
 
 :~ extension_name (t : target) : string =
     ?= t ?|
@@ -80,6 +84,7 @@
     | ZigTarget => ".zig"
     | LeanTarget => ".lean"
     | WgslTarget => ".wgsl"
+    | WasmTarget => ".wat"
 
 :~ backend (t : option target) : string =
     ?= t ?|
@@ -236,8 +241,6 @@
     |: s
 
 :~ is_cl (basename : string) : bool = without_exe (text::lowercase basename) = "cl"
-
-:~ is_cl_text (basename : string) : string = ? is_cl basename ?> "true" |: "false"
 
 :| zig_mode =
     | ZigRun

@@ -1,0 +1,60 @@
+///- --package .
+:# new_project static =
+    :< testing
+
+:| refusal =
+    | InvalidName : string
+    | NotEmpty : string
+    | IsFile : string
+
+:| created =
+    | Created : list string
+    | Refused : refusal
+
+:~ placeholder () : string = "PROJECT_NAME"
+
+:~ templates_dir () : string = erlang_file::joined_path (tool_lookup::cells_root ()) "apps/cells/templates/new_project"
+
+:~ placed_name (relative : string) : string =
+    ? relative = "gitignore" ?> ".gitignore"
+    |? relative = "gitattributes" ?> ".gitattributes"
+    |? relative = "editorconfig" ?> ".editorconfig"
+    |: relative
+
+:~ relative_to (dir : string) (file : string) : string = text::drop file (text::length dir + 1i32)
+
+:~ written (path : string) (name : string) (template : string) : string =
+    := relative = text::replace (placed_name (relative_to (templates_dir ()) template)) (placeholder ()) name
+    := target = erlang_file::joined_path path relative
+    erlang_file::make_dir_all (erlang_file::dir_name target) |> ignore
+    erlang_file::file_written target (text::replace (erlang_file::file_text template) (placeholder ()) name) |> ignore
+    relative
+
+:~ write_templates (path : string) (name : string) : list string =
+    := files = listm::fold (\ (acc : list string) (p : string) => ? erlang_file::regular_file p ?> p :: acc |: acc) [] (erlang_file::matching_paths (erlang_file::joined_path (templates_dir ()) "**/*"))
+    erlang_term::sorted_texts (listm::map (written path name) files)
+
+:~ create (path : string) (name : string) : created =
+    ? not (host_text::project_name_ok name) ?> Refused (InvalidName name)
+    |? erlang_file::regular_file path ?> Refused (IsFile path)
+    |? erlang_file::is_directory path && listm::length (erlang_file::list_dir path) > 0i32 ?> Refused (NotEmpty path)
+    |: Created (write_templates path name)
+
+:~ refusal_text (r : refusal) : string =
+    ?= r ?|
+    | InvalidName n => "the project name " ^^ verdict_text::elixir_inspect n ^^ " must be a lowercase Spiral module name (a-z, digits, _)"
+    | NotEmpty p => p ^^ " is not empty; spiral.new only writes into a new or empty directory"
+    | IsFile p => p ^^ " is a file; spiral.new only writes into a new or empty directory"
+
+:~ epic_command (name : string) : string =
+    := id = text::replace (erlang_term::uppercase name) "_" "-"
+    "kit agile add <backlog root> " ^^ id ^^ " Epic P2 D5 \"" ^^ name ^^ ": starter plan (units module, c/wgsl/lua targets, rig run scripts/cells.spi -- gate green)\" " ^^ name
+
+///> gleam
+:# the_texts_keep_their_wording =
+    (refusal_text (IsFile "/x"), refusal_text (NotEmpty "/d"), placed_name "gitignore", placed_name "src/a.spi", relative_to "/t" "/t/src/a.spi")
+    |> _assert_eq ("/x is a file; spiral.new only writes into a new or empty directory", "/d is not empty; spiral.new only writes into a new or empty directory", ".gitignore", "src/a.spi", "src/a.spi")
+
+///> gleam
+:# an_epic_command_names_the_project_in_upper_kebab =
+    epic_command "ledger_v2" |> _assert_eq "kit agile add <backlog root> LEDGER-V2 Epic P2 D5 \"ledger_v2: starter plan (units module, c/wgsl/lua targets, rig run scripts/cells.spi -- gate green)\" ledger_v2"

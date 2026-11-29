@@ -1,0 +1,194 @@
+///- --package .
+:< sm'_operators
+
+:# literals static =
+    :< testing
+
+:| unit_kind =
+    | ByCodePoint
+    | ByUtf8
+    | ByUtf16
+
+:== laid_line = { indent : i32; text : string }
+
+:~ utf8_size (c : i32) : i32 = ? c < 128 ?> 1 |? c < 2048 ?> 2 |? c < 65536 ?> 3 |: 4
+
+:~ utf16_size (c : i32) : i32 = ? c >= 65536 ?> 2 |: 1
+
+:~ sum_of (f : i32 -> i32) (cs : list i32) : i32 = listm::fold (\ (acc : i32) (c : i32) => acc + f c) 0 cs
+
+:~ unit_kind_of (text : string) (cs : list i32) : unit_kind =
+    := n = sm::length text
+    ? sum_of utf8_size cs = n && sum_of utf16_size cs <> n ?> ByUtf8
+    |? sum_of utf16_size cs = n && (listm::length cs : i32) <> n ?> ByUtf16
+    |: ByCodePoint
+
+:~ size_in (k : unit_kind) (c : i32) : i32 =
+    ?= k ?|
+    | ByCodePoint => 1
+    | ByUtf8 => utf8_size c
+    | ByUtf16 => utf16_size c
+
+:== cluster_walk = { previous : i32; regionals : i32; sizes : list i32 }
+
+:~ grown (s : i32) (sizes : list i32) : list i32 =
+    ?= sizes ?|
+    | last :: earlier => (last + s) :: earlier
+    | [] => [ s ]
+
+:~ cluster_step (t : width::tables) (k : unit_kind) (w : cluster_walk) (c : i32) : cluster_walk =
+    := s = size_in k c
+    ? w::previous >= 0 && width::joins t w::previous w::regionals c
+    ?> { previous = c; regionals = ? width::is_regional c ?> w::regionals + 1 |: w::regionals; sizes = grown s w::sizes }
+    |: { previous = c; regionals = ? width::is_regional c ?> 1 |: 0; sizes = s :: w::sizes }
+
+:~ ^ sliced (text : string) (sizes : list i32) (at : i32) (acc : list string) : list string =
+    ?= sizes ?|
+    | [] => listm::rev acc
+    | s :: rest => sliced text rest (at + s) (lexed::piece text at (at + s) :: acc)
+
+:~ text_elements (t : width::tables) (text : string) : list string =
+    := cs = unicode::code_points text
+    := k = unit_kind_of text cs
+    := w = listm::fold (cluster_step t k) { previous = -1; regionals = 0; sizes = [] } cs
+    sliced text (listm::rev w::sizes) 0 []
+
+:~ inline_text (nodes : list layout_nodes::node) : string = marks::rendered (marks::inline_pieces (marks::empty_sets ()) nodes)
+
+:~ utf16_length (s : string) : i32 = sum_of utf16_size (unicode::code_points s)
+
+:~ child_units (t : width::tables) (child : layout_nodes::node) : list string =
+    ?= child ?|
+    | layout_nodes::Leaf l =>
+        ?= l::token ?|
+        | tokens::TokText _ => text_elements t l::text
+        | _ => [ l::text ]
+    | _ => [ inline_text [ child ] ]
+
+:== chain_state = { pieces : list string; current : list string; length : i32; width : i32; last_space : i32; last_newline : i32 }
+
+:~ ^ split_at (units : list string) (cut : i32) (at : i32) (taken : list string) : list string * list string =
+    ?= units ?|
+    | [] => (listm::rev taken, [])
+    | u :: rest =>
+        ? at >= cut ?> (listm::rev taken, units)
+        |: split_at rest cut (at + utf16_length u) (u :: taken)
+
+:~ joined (units : list string) : string = sm'::concat_list "" units
+
+:~ cut_piece (t : width::tables) (room : i32) (pieces : list string) (current : list string) (length : i32) (last_space : i32) (last_newline : i32) : chain_state =
+    := cut = ? last_newline > room / 4 ?> last_newline |? last_space > room / 2 ?> last_space |: length
+    := head, tail = split_at current cut 0 []
+    := rest_text = joined tail
+    { pieces = joined head :: pieces; current = tail; length = utf16_length rest_text; width = width::display_width_with t rest_text; last_space = -1; last_newline = -1 }
+
+:~ chain_step (t : width::tables) (room : i32) (st : chain_state) (unit : string) : chain_state =
+    := current = listm::append st::current [ unit ]
+    := length = st::length + utf16_length unit
+    := width_now = st::width + width::display_width_with t unit
+    := last_space = ? unit = " " ?> length |: st::last_space
+    := last_newline = ? unit = "\\n" ?> length |: st::last_newline
+    ? width_now >= room
+    ?> cut_piece t room st::pieces current length last_space last_newline
+    |: { pieces = st::pieces; current = current; length = length; width = width_now; last_space = last_space; last_newline = last_newline }
+
+:~ laid_of (indent : i32) (index : i32) (piece : string) : laid_line =
+    { indent = indent; text = (? index = 0 ?> "" |: "^^ ") ++# "\"" ++# piece ++# "\"" }
+
+:~ ^ numbered (indent : i32) (pieces : list string) (index : i32) (acc : list laid_line) : list laid_line =
+    ?= pieces ?|
+    | [] => listm::rev acc
+    | p :: rest => numbered indent rest (index + 1) (laid_of indent index p :: acc)
+
+:~ chain_lines (t : width::tables) (indent : i32) (inner : list layout_nodes::node) : list laid_line =
+    := units = listm::fold (\ (acc : list string) (child : layout_nodes::node) => listm::append acc (child_units t child)) [] inner
+    := raw_room = 120 - indent - 3 - 3
+    := room = ? raw_room > 40 ?> raw_room |: 40
+    := st = listm::fold (chain_step t room) { pieces = []; current = []; length = 0; width = 0; last_space = -1; last_newline = -1 } units
+    := pieces = ?= st::current ?| [] => st::pieces | _ => joined st::current :: st::pieces
+    numbered indent (listm::rev pieces) 0 []
+
+:~ literal_chain (t : width::tables) (indent : i32) (node : layout_nodes::node) : option (list laid_line) =
+    ?= node ?|
+    | layout_nodes::Group (opening, inner, _) =>
+        ? layout_nodes::is_string_open opening && not (fit::fits_with t indent (inline_text [ node ]))
+        ?> Some (chain_lines t indent inner)
+        |: None
+    | _ => None
+
+:~ glued_step (words : list (list layout_nodes::node)) (node : layout_nodes::node) : list (list layout_nodes::node) =
+    := first = layout_nodes::first_lexeme node
+    := tight = ?= first::before ?| lexed::Whitespace n => n = 0 | _ => !-
+    ?= words ?|
+    | word :: earlier ?& tight => listm::append word [ node ] :: earlier
+    | _ => [ node ] :: words
+
+:~ glued_words (nodes : list layout_nodes::node) : list (list layout_nodes::node) = listm::rev (listm::fold glued_step [] nodes)
+
+:~ ^ lexemes_of_nodes (nodes : list layout_nodes::node) : list lexed::lexeme =
+    listm::fold (\ (acc : list lexed::lexeme) (n : layout_nodes::node) =>
+        ?= n ?|
+        | layout_nodes::Leaf l => listm::append acc [ l ]
+        | layout_nodes::Group (opening, inner, closing) => listm::append acc (listm::append (opening :: lexemes_of_nodes inner) [ closing ])) [] nodes
+
+:~ escaped (s : string) : string = s |> sm'::replace "\\" "\\\\" |> sm'::replace "\t" "\\t" |> sm'::replace "\n" "\\n" |> sm'::replace "|" "\\p"
+
+:~ ^ string_groups (nodes : list layout_nodes::node) : list layout_nodes::node =
+    listm::fold (\ (acc : list layout_nodes::node) (n : layout_nodes::node) =>
+        ?= n ?|
+        | layout_nodes::Group (opening, inner, _) =>
+            ? layout_nodes::is_string_open opening ?> listm::append acc (n :: string_groups inner) |: listm::append acc (string_groups inner)
+        | layout_nodes::Leaf _ => acc) [] nodes
+
+:~ chain_text (c : option (list laid_line)) : string =
+    ?= c ?|
+    | Some lines => lines |> listm::map (\ (l : laid_line) => sm'::format l::indent ++# ":" ++# escaped l::text) |> sm'::concat_list "|"
+    | None => "-"
+
+:~ ^ element_rows (t : width::tables) (key : string) (lexemes : list lexed::lexeme) (i : i32) (acc : list string) : list string =
+    ?= lexemes ?|
+    | [] => acc
+    | l :: rest =>
+        := row = ?= l::token ?|
+            | tokens::TokText _ => [ key ++# "elements." ++# sm'::format i ++# "\t" ++# sm'::concat_list "|" (listm::map escaped (text_elements t l::text)) ]
+            | _ => []
+        element_rows t key rest (i + 1) (listm::append row acc)
+
+:~ ^ chain_rows (t : width::tables) (key : string) (groups : list layout_nodes::node) (g : i32) (acc : list string) : list string =
+    ?= groups ?|
+    | [] => acc
+    | node :: rest =>
+        := rows = [ 0; 40; 76 ] |> listm::map (\ (indent : i32) => key ++# "chain." ++# sm'::format g ++# "." ++# sm'::format indent ++# "\t" ++# chain_text (literal_chain t indent node))
+        chain_rows t key rest (g + 1) (listm::append rows acc)
+
+:~ line_rows (t : width::tables) (rel : string) (number : i32) (lexemes : list lexed::lexeme) : list string =
+    := raw, _ = layout_nodes::nodes_of lexemes
+    := key = rel ++# "\t" ++# sm'::format number ++# "\t"
+    := glued = glued_words raw |> listm::map (\ (w : list layout_nodes::node) => sm'::format (listm::length w : i32)) |> sm'::concat_list ","
+    := counted = sm'::format (listm::length (lexemes_of_nodes raw) : i32)
+    listm::append (element_rows t key lexemes 0 []) (listm::append (chain_rows t key (string_groups raw) 0 []) [ key ++# "glued\t" ++# glued; key ++# "lexemes\t" ++# counted ])
+
+:~ ^ file_rows (t : width::tables) (rel : string) (lines : list lexed::line) (acc : list string) : list string =
+    ?= lines ?|
+    | [] => acc
+    | line :: rest =>
+        ?= line::shape ?|
+        | lexed::Code (_, lexemes, _) => file_rows t rel rest (listm::append (line_rows t rel line::number lexemes) acc)
+        | _ => file_rows t rel rest acc
+
+:~ ^ rows_from (t : width::tables) (root : string) (files : list string) (acc : list string) : list string =
+    ?= files ?|
+    | [] => acc
+    | rel :: rest => rows_from t root rest (file_rows t rel (lexed::lex_text (file_system::read_all_text (root ++# "/" ++# rel))) acc)
+
+:~ dump_literals (root : string) (list_path : string) (out_path : string) : i32 =
+    := files = file_system::read_all_text list_path |> sm'::replace "\r\n" "\n" |> sm'::split_list "\n" |> listm'::filter (\ (x : string) => x <> "")
+    := rows = rows_from (width::load_tables ()) root files []
+    file_system::write_all_text out_path (sm'::concat_list "\n" rows ++# "\n")
+    (listm::length rows : i32)
+
+///> rust
+:# text_elements_keep_clusters_and_split_plain_text =
+    := t = width::load_tables ()
+    (text_elements t "ab", text_elements t "éx", text_elements t "")
+    |> _assert_eq ([ "a"; "b" ], [ "é"; "x" ], [])

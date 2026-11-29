@@ -1,0 +1,5 @@
+:= main () : i32 =
+    := ~xs : array i32 = ;[ 3i32; 5i32; 7i32; 11i32 ]
+    := ~i = 3i32
+    := ~weighted = index xs 0i32 +. (10i32 *. index xs 1i32) +. (100i32 *. index xs 2i32) +. (1000i32 *. index xs i)
+    ~~ weighted +. length xs -. 11757i32

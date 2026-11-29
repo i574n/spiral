@@ -1,0 +1,581 @@
+///- --package .
+:< sm'_operators
+
+:# derived static =
+    :< testing
+
+:| walk_item =
+    | WalkFile : string
+    | WalkDir : string
+
+:== module_file = { id : string; leaf : string; bottom_up : bool; relative : string }
+
+:~ child_names (dir : string) : list string =
+    file_system::read_directory_names dir
+    |> resultm::unwrap'
+    |> am'::vec_fold' (\ names name => sm'::from_std_string name :: names) []
+
+:~ byte_at (s : string) (i : i32) : i32 = sm'::convert_to_utf32 (sm'::index i s)
+
+:~ ^ before_from (a : string) (b : string) (i : i32) : bool =
+    ? i >= sm'::length a ?> i < sm'::length b
+    |? i >= sm'::length b ?> !-
+    |? byte_at a i <> byte_at b i ?> byte_at a i < byte_at b i
+    |: before_from a b (i + 1i32)
+
+:~ ordinal_first (a : string) (b : string) : bool = before_from a b 0i32
+
+:~ sorted_names (names : list string) : list string = list_sort::sorted_by ordinal_first names
+
+:~ is_module_file (name : string) : bool = sm'::ends_with ".spi" name || sm'::ends_with ".spir" name
+
+:~ skipped_dir (name : string) : bool =
+    listm'::contains name ["target"; "node_modules"; "deps"; "bin"; "obj"; "_build"; "build"; ".git"; ".history"]
+
+:~ holds_manifest (dir : string) : bool =
+    file_system::file_exists (dir ++# "/spiral.toml") || file_system::file_exists (dir ++# "/package.spiproj")
+
+:~ walked_into (path : string) (name : string) : bool =
+    := plain = not (skipped_dir name) && not (file_system::rust_is_symlink path)
+    file_system::directory_exists path && plain && not (holds_manifest path)
+
+:~ file_item (dir : string) (name : string) : walk_item = WalkFile (dir ++# "/" ++# name)
+
+:~ dir_item (dir : string) (name : string) : walk_item = WalkDir (dir ++# "/" ++# name)
+
+:~ is_module_in (dir : string) (name : string) : bool =
+    is_module_file name && file_system::file_exists (dir ++# "/" ++# name)
+
+:~ is_walked_in (dir : string) (name : string) : bool = walked_into (dir ++# "/" ++# name) name
+
+:~ walk_items (dir : string) : list walk_item =
+    := names = sorted_names (child_names dir)
+    := files = names |> listm'::filter (is_module_in dir) |> listm::map (file_item dir)
+    := dirs = names |> listm'::filter (is_walked_in dir) |> listm::map (dir_item dir)
+    listm::append files dirs
+
+:~ ^ walked (items : list walk_item) (acc : list string) : list string =
+    ?= items ?|
+    | [] => listm::rev acc
+    | item :: rest =>
+        ?= item ?|
+        | WalkFile f => walked rest (f :: acc)
+        | WalkDir d => walked (listm::append (walk_items d) rest) acc
+
+:~ module_files (root : string) : list string = walked [WalkDir root] []
+
+:~ leaf_of (id : string) : string =
+    := cut = sm'::last_index_of "/" id
+    ? cut < 0i32 ?> id |: sm'::substring (cut + 1i32) (sm'::length id - cut - 1i32) id
+
+:~ module_of (root : string) (file : string) : module_file =
+    := start = sm'::length root + 1i32
+    := relative = sm'::substring start (sm'::length file - start) file
+    := bottom_up = sm'::ends_with ".spir" relative
+    := extension : i32 = ? bottom_up ?> 5i32 |: 4i32
+    := id = sm'::substring 0i32 (sm'::length relative - extension) relative
+    { id = id; leaf = leaf_of id; bottom_up = bottom_up; relative = relative }
+
+:~ by_id (a : module_file) (b : module_file) : bool = ordinal_first a::id b::id
+
+:~ ^ last_of_runs (ms : list module_file) (acc : list module_file) : list module_file =
+    ?= ms ?|
+    | [] => listm::rev acc
+    | a :: rest =>
+        ?= rest ?|
+        | b :: _ ?& b::id = a::id => last_of_runs rest acc
+        | _ => last_of_runs rest (a :: acc)
+
+:~ modules_of (root : string) : list module_file =
+    last_of_runs (module_files root |> listm::map (module_of root) |> list_sort::sorted_by by_id) []
+
+:~ bool_text (b : bool) : string = ? b ?> "True" |: "False"
+
+:~ module_row (m : module_file) : string =
+    m::id ++# "|" ++# m::leaf ++# "|" ++# bool_text m::bottom_up ++# "|" ++# m::relative
+
+:~ walk_row (rel : string) (i : i32) (m : module_file) : string =
+    rel ++# "\twalk." ++# sm'::format i ++# "\t" ++# module_row m
+
+:~ walk_rows (rel : string) (ms : list module_file) : list string =
+    := step = \ ((i, acc) : i32 * list string) (m : module_file) => i + 1i32, walk_row rel i m :: acc
+    := indexed = listm::fold step (0i32, []) ms
+    (rel ++# "\tcount\t" ++# sm'::format (fst indexed)) :: snd indexed
+
+:~ dir_of (root : string) (rel : string) : string =
+    := cut = sm'::last_index_of "/" rel
+    ? cut < 0i32 ?> root |: root ++# "/" ++# sm'::substring 0i32 cut rel
+
+:~ ^ derived_rows_from (root : string) (manifests : list string) (acc : list string) : list string =
+    ?= manifests ?|
+    | [] => acc
+    | rel :: rest =>
+        := rows = walk_rows rel (modules_of (dir_of root rel))
+        derived_rows_from root rest (listm::append rows acc)
+
+:~ dump_derived_walk (root : string) (list_path : string) (out_path : string) : i32 =
+    := lines = file_system::read_all_text list_path |> sm'::replace "\r\n" "\n" |> sm'::split_list "\n"
+    := manifests = lines |> listm'::filter (\ (x : string) => x <> "")
+    := rows = derived_rows_from root manifests []
+    file_system::write_all_text out_path (sm'::concat_list "\n" rows ++# "\n")
+    (listm::length rows : i32)
+
+:~ missing () : i32 = 0i32 - 1i32
+
+:~ part (s : string) (from : i32) (upto : i32) : string = sm'::substring from (upto - from) s
+
+:~ is_word_byte (b : i32) : bool =
+    := alnum = (b >= 48i32 && b <= 57i32) || (b >= 65i32 && b <= 90i32) || (b >= 97i32 && b <= 122i32)
+    alnum || b = 95i32 || b >= 128i32
+
+:~ blocks_literal (s : string) (i : i32) : bool =
+    := b = byte_at s (i - 1i32)
+    is_word_byte b || b = 39i32
+
+:~ unit_end (s : string) (n : i32) (k : i32) : i32 =
+    := b = byte_at s k
+    := len : i32 = ? b < 128i32 ?> 1i32 |? b < 224i32 ?> 2i32 |? b < 240i32 ?> 3i32 |: 4i32
+    ? len = 4i32 || k + len > n ?> missing () |: k + len
+
+:~ close_quote_at (s : string) (n : i32) (e : i32) : i32 =
+    ? e < 0i32 || e >= n ?> missing () |? byte_at s e = 39i32 ?> e + 1i32 |: missing ()
+
+:~ literal_body_end (s : string) (n : i32) (j : i32) : i32 =
+    := escaped = byte_at s j = 92i32
+    ? escaped && j + 1i32 >= n ?> missing ()
+    |? escaped ?> close_quote_at s n (unit_end s n (j + 1i32))
+    |? byte_at s j = 39i32 ?> missing ()
+    |: close_quote_at s n (unit_end s n j)
+
+:~ char_literal_at (s : string) (n : i32) (i : i32) : i32 =
+    := opens = byte_at s i = 39i32 && i + 1i32 < n
+    ? not opens ?> missing () |? i > 0i32 && blocks_literal s i ?> missing () |: literal_body_end s n (i + 1i32)
+
+:~ ^ quote_from (s : string) (n : i32) (k : i32) : i32 =
+    ? k >= n ?> missing () |? byte_at s k = 39i32 ?> k + 1i32 |: quote_from s n (k + 1i32)
+
+:~ macro_at (s : string) (n : i32) (i : i32) : i32 =
+    ? i + 1i32 < n && byte_at s i = 36i32 && byte_at s (i + 1i32) = 39i32 ?> quote_from s n (i + 2i32) |: missing ()
+
+:~ string_step (n : i32) (k : i32) (b : i32) : i32 =
+    ? b = 34i32 ?> 0i32 - 2i32 |? b = 92i32 && k + 1i32 >= n ?> missing () |? b = 92i32 ?> k + 2i32 |: k + 1i32
+
+:~ ^ string_close (s : string) (n : i32) (k : i32) : i32 =
+    := next = ? k < n ?> string_step n k (byte_at s k) |: missing ()
+    ? next = 0i32 - 2i32 ?> k + 1i32 |? next < 0i32 ?> missing () |: string_close s n next
+
+:~ dollar_string_at (s : string) (n : i32) (i : i32) : i32 =
+    ? i + 1i32 < n && byte_at s i = 36i32 && byte_at s (i + 1i32) = 34i32 ?> string_close s n (i + 2i32) |: missing ()
+
+:~ plain_string_at (s : string) (n : i32) (i : i32) : i32 =
+    ? byte_at s i = 34i32 ?> string_close s n (i + 1i32) |: missing ()
+
+:~ ^ stripped_by
+    (finder : string -> i32 -> i32 -> i32) (s : string) (n : i32) (i : i32) (from : i32) (acc : string)
+    : string
+    =
+    := e = ? i < n ?> finder s n i |: missing ()
+    ? i >= n ?> acc ++# part s from n
+    |? e >= 0i32 ?> stripped_by finder s n e e (acc ++# part s from i)
+    |: stripped_by finder s n (i + 1i32) from acc
+
+:~ strip_pass (finder : string -> i32 -> i32 -> i32) (s : string) : string =
+    stripped_by finder s (sm'::length s) 0i32 0i32 ""
+
+:~ cut_comment (s : string) : string =
+    := k : i32 = sm'::index_of "//" s
+    ? k >= 0i32 ?> part s 0i32 k |: s
+
+:~ strip (line : string) : string =
+    := literals = line |> strip_pass char_literal_at |> strip_pass macro_at
+    literals |> strip_pass dollar_string_at |> strip_pass plain_string_at |> cut_comment
+
+:== scan = { in_test : bool; closing : option string; kept : list string }
+
+:~ is_open (c : option string) : bool =
+    ?= c ?|
+    | None => !+
+    | Some _ => !-
+
+:~ ^ triples_from (s : string) (k : i32) (count : i32) : i32 =
+    := at : i32 = sm'::index_of "\"\"\"" (part s k (sm'::length s))
+    ? at < 0i32 ?> count |: triples_from s (k + at + 3i32) (count + 1i32)
+
+:~ plain_rest (st : scan) (rest : string) : scan =
+    := c = strip rest
+    := continued = sm'::ends_with "\\" (sm'::trim_end [] rest)
+    := macro : i32 = sm'::index_of "$'" c
+    := text : i32 = sm'::index_of "\"" c
+    := macro_first = continued && macro >= 0i32 && (text < 0i32 || macro < text)
+    ? macro_first ?> { st ?| closing = Some "'"; kept = part c 0i32 macro :: st::kept }
+    |? continued && text >= 0i32 ?> { st ?| closing = Some "\""; kept = part c 0i32 text :: st::kept }
+    |: { st ?| kept = c :: st::kept }
+
+:~ triple_opened (st : scan) (rest : string) (triple : i32) : scan =
+    { st ?| closing = Some "\"\"\""; kept = strip (part rest 0i32 triple) :: st::kept }
+
+:~ rest_line (st : scan) (rest : string) : scan =
+    := triple : i32 = sm'::index_of "\"\"\"" rest
+    := odd = triples_from rest 0i32 0i32 % 2i32 = 1i32
+    ? triple >= 0i32 && odd ?> triple_opened st rest triple |: plain_rest st rest
+
+:~ kept_line (st : scan) (line : string) : scan =
+    ?= st::closing ?|
+    | None => rest_line st line
+    | Some close =>
+        := k : i32 = sm'::index_of close line
+        ? k < 0i32 ?> st |: rest_line { st ?| closing = None } (part line (k + sm'::length close) (sm'::length line))
+
+:~ is_space (b : i32) : bool = b = 32i32 || (b >= 9i32 && b <= 13i32)
+
+:~ test_start (line : string) : bool = sm'::starts_with "test " line || sm'::starts_with ":# " line
+
+:~ unindented (line : string) : bool = sm'::length line > 0i32 && not (is_space (byte_at line 0i32))
+
+:~ after_test_check (st : scan) (line : string) : scan =
+    := comment = sm'::starts_with "//" (sm'::trim_start [] line)
+    ? not st::in_test && (not (is_open st::closing) || not comment) ?> kept_line st line |: st
+
+:~ code_step (st : scan) (line : string) : scan =
+    := unclosed = is_open st::closing
+    ? unclosed && test_start line ?> { st ?| in_test = !+ }
+    |: after_test_check { st ?| in_test = st::in_test && not (unclosed && unindented line) } line
+
+:~ file_lines (path : string) : list string =
+    := t = file_system::read_all_text path |> sm'::replace "\r\n" "\n" |> sm'::replace "\r" "\n"
+    := backwards = listm::rev (sm'::split_list "\n" t)
+    := trimmed = ?= backwards ?| "" :: rest => rest | _ => backwards
+    listm::rev trimmed
+
+:~ code_text (path : string) : string =
+    := last = listm::fold code_step { in_test = !-; closing = None; kept = [] } (file_lines path)
+    sm'::concat_list "\n" (listm::rev last::kept)
+
+:~ ^ rolling_from (s : string) (n : i32) (i : i32) (h : i64) : i64 =
+    ? i >= n ?> h |: rolling_from s n (i + 1i32) ((h * 1000003i64 + convert::i64 (byte_at s i) + 1i64) % 2147483647i64)
+
+:~ rolling_hash (s : string) : string = sm'::format (rolling_from s (sm'::length s) 0i32 0i64)
+
+:~ code_row (rel : string) (dir : string) (m : module_file) : string =
+    := text = code_text (dir ++# "/" ++# m::relative)
+    := digest = rolling_hash text
+    rel ++# "\tcode." ++# m::id ++# "\t" ++# digest ++# "|" ++# sm'::format (sm'::length text : i32)
+
+:~ ^ code_rows_from (root : string) (manifests : list string) (acc : list string) : list string =
+    ?= manifests ?|
+    | [] => acc
+    | rel :: rest =>
+        := dir = dir_of root rel
+        := rows = modules_of dir |> listm::map (code_row rel dir)
+        code_rows_from root rest (listm::append rows acc)
+
+:~ dump_derived_code (root : string) (list_path : string) (out_path : string) : i32 =
+    := lines = file_system::read_all_text list_path |> sm'::replace "\r\n" "\n" |> sm'::split_list "\n"
+    := rows = code_rows_from root (lines |> listm'::filter (\ (x : string) => x <> "")) []
+    file_system::write_all_text out_path (sm'::concat_list "\n" rows ++# "\n")
+    (listm::length rows : i32)
+
+:~ is_ident_byte (b : i32) : bool = is_word_byte b || b = 39i32
+
+:~ is_name_start (b : i32) : bool = (b >= 97i32 && b <= 122i32) || b = 95i32
+
+:~ is_follow (b : i32) : bool = is_name_start b || b = 40i32
+
+:~ blocks_name (s : string) (i : i32) : bool =
+    := b = byte_at s (i - 1i32)
+    is_ident_byte b || b = 46i32 || b = 33i32 || b = 36i32
+
+:~ ^ ident_end (s : string) (n : i32) (k : i32) : i32 =
+    ? k < n && is_ident_byte (byte_at s k) ?> ident_end s n (k + 1i32) |: k
+
+:~ follow_end (s : string) (n : i32) (after : i32) : i32 =
+    ? after >= 0i32 && after < n && is_follow (byte_at s after) ?> after + 1i32 |: missing ()
+
+:~ use_end (s : string) (n : i32) (i : i32) : i32 =
+    := e = ident_end s n (i + 1i32)
+    := dot = e < n && byte_at s e = 46i32
+    := colons = e + 1i32 < n && byte_at s e = 58i32 && byte_at s (e + 1i32) = 58i32
+    follow_end s n (? dot ?> e + 1i32 |? colons ?> e + 2i32 |: missing ())
+
+:~ use_at (s : string) (n : i32) (i : i32) : i32 =
+    := starts = is_name_start (byte_at s i) && not (i > 0i32 && blocks_name s i)
+    ? starts ?> use_end s n i |: missing ()
+
+:~ ^ uses_from (s : string) (n : i32) (i : i32) (acc : list string) : list string =
+    := e = ? i < n ?> use_at s n i |: missing ()
+    ? i >= n ?> acc
+    |? e >= 0i32 ?> uses_from s n e (part s i (ident_end s n (i + 1i32)) :: acc)
+    |: uses_from s n (i + 1i32) acc
+
+:~ ^ run_end (s : string) (n : i32) (k : i32) : i32 =
+    ? k < n && (is_ident_byte (byte_at s k) || byte_at s k = 58i32) ?> run_end s n (k + 1i32) |: k
+
+:~ open_after (r : string) : list string =
+    := body = sm'::trim_start [] r
+    := n = sm'::length body
+    := run = part body 0i32 (run_end body n 0i32)
+    ? n = sm'::length r || run = "" ?> [] |: sm'::split_list "::" run |> listm'::filter (\ (x : string) => x <> "")
+
+:~ open_names (line : string) : list string =
+    := t = sm'::trim_start [] line
+    ? sm'::starts_with ":<" t ?> open_after (part t 2i32 (sm'::length t)) |: []
+
+:~ ^ unique_sorted (xs : list string) (acc : list string) : list string =
+    ?= xs ?|
+    | [] => listm::rev acc
+    | x :: rest =>
+        ?= acc ?|
+        | y :: _ ?& y = x => unique_sorted rest acc
+        | _ => unique_sorted rest (x :: acc)
+
+:~ targets_of (ms : list module_file) (name : string) : list string =
+    ms |> listm'::filter (\ (m : module_file) => m::leaf = name) |> listm::map (\ (m : module_file) => m::id)
+
+:~ referenced (ms : list module_file) (id : string) (text : string) : list string =
+    := opens = sm'::split_list "\n" text |> listm::map open_names |> listm::fold listm::append []
+    := names = unique_sorted (sorted_names (listm::append opens (uses_from text (sm'::length text) 0i32 []))) []
+    := targets = names |> listm::map (targets_of ms) |> listm::fold listm::append []
+    unique_sorted (sorted_names (targets |> listm'::filter (\ (t : string) => t <> id))) []
+
+:~ deps_row (rel : string) (dir : string) (ms : list module_file) (m : module_file) : string =
+    := deps = referenced ms m::id (code_text (dir ++# "/" ++# m::relative))
+    rel ++# "\tdeps." ++# m::id ++# "\t" ++# sm'::concat_list "," deps
+
+:~ ^ deps_rows_from (root : string) (manifests : list string) (acc : list string) : list string =
+    ?= manifests ?|
+    | [] => acc
+    | rel :: rest =>
+        := dir = dir_of root rel
+        := ms = modules_of dir
+        deps_rows_from root rest (listm::append (ms |> listm::map (deps_row rel dir ms)) acc)
+
+:~ dump_derived_deps (root : string) (list_path : string) (out_path : string) : i32 =
+    := lines = file_system::read_all_text list_path |> sm'::replace "\r\n" "\n" |> sm'::split_list "\n"
+    := rows = deps_rows_from root (lines |> listm'::filter (\ (x : string) => x <> "")) []
+    file_system::write_all_text out_path (sm'::concat_list "\n" rows ++# "\n")
+    (listm::length rows : i32)
+
+:| block_result =
+    | Block : string
+    | BlockError : string
+
+:~ ^ deps_in (table : list (string * list string)) (id : string) : list string =
+    ?= table ?|
+    | [] => []
+    | (k, v) :: rest => ? k = id ?> v |: deps_in rest id
+
+:~ unseen (seen : list string) (d : string) : bool = not (listm'::contains d seen)
+
+:~ ^ closure_from (table : list (string * list string)) (queue : list string) (seen : list string) : list string =
+    ?= queue ?|
+    | [] => seen
+    | x :: rest =>
+        := fresh = deps_in table x |> listm'::filter (unseen seen)
+        closure_from table (listm::append fresh rest) (listm::append seen fresh)
+
+:~ merged (a : list string) (b : list string) : list string = unique_sorted (sorted_names (listm::append a b)) []
+
+:~ ^ cumulatives_from
+    (table : list (string * list string)) (ps : list string) (acc : list string) (out : list (string * list string))
+    : list (string * list string)
+    =
+    ?= ps ?|
+    | [] => listm::rev out
+    | p :: rest =>
+        := c = merged acc (closure_from table [ p ] [])
+        cumulatives_from table rest c ((p, c) :: out)
+
+:~ ^ earlier_of (ps : list string) (id : string) (acc : list string) : list string =
+    ?= ps ?|
+    | a :: b :: rest => earlier_of (b :: rest) id (? b = id ?> a :: acc |: acc)
+    | _ => acc
+
+:~ prelude_edge (prelude : list string) (id : string) ((p, c) : string * list string) : bool =
+    not (listm'::contains id prelude) && id <> p && not (listm'::contains id c)
+
+:~ edges_of
+    (table : list (string * list string)) (prelude : list string) (cs : list (string * list string)) (id : string)
+    : string * list string
+    =
+    := extra = cs |> listm'::filter (prelude_edge prelude id) |> listm::map fst
+    id, merged (deps_in table id) (listm::append (earlier_of prelude id []) extra)
+
+:~ placed (done : list string) ((_, es) : string * list string) : bool =
+    listm::fold (\ (b : bool) (e : string) => b && listm'::contains e done) !+ es
+
+:~ ^ ordered (pending : list (string * list string)) (done : list string) : list string * list string =
+    ?= listm'::filter (placed done) pending ?|
+    | [] => listm::rev done, listm::map fst pending
+    | (id, _) :: _ => ordered (listm'::filter (\ ((k, _) : string * list string) => k <> id) pending) (id :: done)
+
+:~ ^ indent (k : i32) : string = ? k <= 0i32 ?> "" |: "    " ++# indent (k - 1i32)
+
+:~ ^ common_count (a : list string) (b : list string) (n : i32) : i32 =
+    ?= a ?|
+    | [] => n
+    | x :: xs =>
+        ?= b ?|
+        | y :: ys ?& x = y => common_count xs ys (n + 1i32)
+        | _ => n
+
+:~ ^ drop_n (xs : list string) (n : i32) : list string =
+    ?= xs ?|
+    | _ :: rest ?& n > 0i32 => drop_n rest (n - 1i32)
+    | _ => xs
+
+:~ ^ dir_lines (dirs : list string) (k : i32) (acc : list string) : list string =
+    ?= dirs ?|
+    | [] => acc
+    | d :: rest => dir_lines rest (k + 1i32) ((indent k ++# d ++# "/") :: acc)
+
+:~ ^ split_last (xs : list string) (acc : list string) : list string * string =
+    ?= xs ?|
+    | [] => listm::rev acc, ""
+    | [ x ] => listm::rev acc, x
+    | x :: rest => split_last rest (x :: acc)
+
+:~ flag_of (ms : list module_file) (prelude : list string) (id : string) : string =
+    := bottom_up = ms |> listm'::filter (\ (m : module_file) => m::id = id && m::bottom_up) |> listm::length
+    (? bottom_up > 0i32 ?> "*" |: "") ++# (? listm'::contains id prelude ?> "-" |: "")
+
+:~ ^ emit_from
+    (ms : list module_file) (prelude : list string) (order : list string) (unclosed : list string) (acc : list string)
+    : list string
+    =
+    ?= order ?|
+    | [] => listm::rev acc
+    | id :: rest =>
+        := dirs, leaf = split_last (sm'::split_list "/" id) []
+        := depth : i32 = listm::length dirs
+        := opened = dir_lines (drop_n dirs (common_count unclosed dirs 0i32)) (common_count unclosed dirs 0i32) acc
+        emit_from ms prelude rest dirs ((indent depth ++# leaf ++# flag_of ms prelude id) :: opened)
+
+:~ prelude_matches (ms : list module_file) (p : string) : list string =
+    ms |> listm'::filter (\ (m : module_file) => m::id = p || m::leaf = p) |> listm::map (\ (m : module_file) => m::id)
+
+:~ prelude_error (p : string) (count : i32) : string =
+    "prelude entry '" ++# p ++# "' matches " ++# sm'::format count ++# " modules"
+
+:~ ^ prelude_ids (ms : list module_file) (ps : list string) (acc : list string) : result (list string) string =
+    ?= ps ?|
+    | [] => Ok (listm::rev acc)
+    | p :: rest =>
+        ?= prelude_matches ms p ?|
+        | [ id ] => prelude_ids ms rest (id :: acc)
+        | found => Error (prelude_error p (listm::length found))
+
+:~ ordered_block (ms : list module_file) (prelude : list string) (table : list (string * list string)) : block_result =
+    := cs = cumulatives_from table prelude [] []
+    := order, left = ordered (ms |> listm::map (\ (m : module_file) => edges_of table prelude cs m::id)) []
+    ?= left ?|
+    | [] => Block (sm'::concat_list "\n" (emit_from ms prelude order [] []))
+    | _ => BlockError ("the module reference graph has a cycle among: " ++# sm'::concat_list ", " left)
+
+:~ deps_entry (root : string) (ms : list module_file) (m : module_file) : string * list string =
+    m::id, referenced ms m::id (code_text (root ++# "/" ++# m::relative))
+
+:~ derived_block (root : string) (prelude : list string) : block_result =
+    := ms = modules_of root
+    := table = ms |> listm::map (deps_entry root ms)
+    ?= prelude_ids ms prelude [] ?|
+    | Error e => BlockError e
+    | Ok ids => ordered_block ms ids table
+
+:~ key_of_line (line : string) : string =
+    := t = sm'::trim line
+    := e : i32 = sm'::index_of "=" t
+    ? e > 0i32 && not (sm'::starts_with "#" t) ?> sm'::trim (part t 0i32 e) |: ""
+
+:~ ^ trimmed_both (c : string) (s : string) : string =
+    ? sm'::starts_with c s && sm'::length s > 0i32 ?> trimmed_both c (part s 1i32 (sm'::length s))
+    |? sm'::ends_with c s && sm'::length s > 0i32 ?> trimmed_both c (part s 0i32 (sm'::length s - 1i32))
+    |: s
+
+:~ unquote_value (value : string) : string = sm'::trim value |> trimmed_both "'" |> trimmed_both "\""
+
+:~ after_equals (line : string) : string =
+    := e : i32 = sm'::index_of "=" line
+    part line (e + 1i32) (sm'::length line)
+
+:~ ends_list (collected : string) : bool = sm'::ends_with "]" (sm'::trim_end [] collected)
+
+:~ ^ prelude_text (collected : string) (rest : list string) : string * list string =
+    ?= rest ?|
+    | next :: more ?& not (ends_list collected) => prelude_text (collected ++# " " ++# sm'::trim next) more
+    | _ => collected, rest
+
+:~ ^ left_trimmed (c : string) (s : string) : string =
+    ? sm'::starts_with c s ?> left_trimmed c (part s 1i32 (sm'::length s)) |: s
+
+:~ ^ right_trimmed (c : string) (s : string) : string =
+    ? sm'::ends_with c s ?> right_trimmed c (part s 0i32 (sm'::length s - 1i32)) |: s
+
+:~ prelude_list (collected : string) : list string =
+    := inner = sm'::trim collected |> left_trimmed "[" |> right_trimmed "]"
+    sm'::split_list "," inner |> listm::map unquote_value |> listm'::filter (\ (x : string) => x <> "")
+
+:~ ^ derived_settings
+    (lines : list string) (prelude : list string) (dir : option string)
+    : list string * option string
+    =
+    ?= lines ?|
+    | [] => prelude, dir
+    | line :: rest =>
+        := key = key_of_line line
+        := collected, after = ? key = "prelude" ?> prelude_text (after_equals line) rest |: "", rest
+        ? key = "prelude" ?> derived_settings after (prelude_list collected) dir
+        |? key = "moduleDir" ?> derived_settings rest prelude (Some (unquote_value (after_equals line)))
+        |: derived_settings rest prelude dir
+
+:~ is_derived (text : string) : bool =
+    := lines = sm'::split_list "\n" (sm'::replace "\r\n" "\n" text)
+    manifest::is_toml text && not (listm'::exists' (\ (l : string) => key_of_line l = "modules") lines)
+
+:~ block_digest (r : block_result) : string =
+    ?= r ?|
+    | Block b => rolling_hash b ++# "|" ++# sm'::format (sm'::length b : i32)
+    | BlockError e => "error:" ++# e
+
+:~ derived_row (rel : string) (dir : string) (text : string) (plain : string) : list string =
+    := prelude, module_dir = derived_settings (sm'::split_list "\n" (sm'::replace "\r\n" "\n" text)) [] None
+    := root = ?= module_dir ?| Some d => dir ++# "/" ++# d | None => dir
+    [ plain; rel ++# "\tderived\t" ++# block_digest (derived_block root prelude) ]
+
+:~ block_rows (root : string) (rel : string) : list string =
+    := dir = dir_of root rel
+    := text = file_system::read_all_text (root ++# "/" ++# rel)
+    := plain = rel ++# "\tplain\t" ++# block_digest (derived_block dir [])
+    ? is_derived text ?> derived_row rel dir text plain |: [ plain ]
+
+:~ dump_derived_blocks (root : string) (list_path : string) (out_path : string) : i32 =
+    := lines = file_system::read_all_text list_path |> sm'::replace "\r\n" "\n" |> sm'::split_list "\n"
+    := listed = lines |> listm'::filter (\ (x : string) => x <> "")
+    := rows = listed |> listm::map (block_rows root) |> listm::fold listm::append []
+    file_system::write_all_text out_path (sm'::concat_list "\n" rows ++# "\n")
+    (listm::length rows : i32)
+
+///> rust
+///> gleam
+:# a_use_consumes_the_next_name_so_a_chain_counts_once =
+    uses_from "a.b.c x::y" 10i32 0i32 [] |> listm::rev |> _assert_eq [ "a"; "x" ]
+
+///> rust
+///> gleam
+:# an_open_splits_on_double_colons_and_needs_a_space =
+    (open_names "  :< lib::shapes", open_names ":<shapes") |> _assert_eq ([ "lib"; "shapes" ], [])
+
+///> rust
+///> gleam
+:# a_spir_file_is_real_and_its_leaf_is_the_last_segment =
+    module_of "/r" "/r/shapes/square.spir" |> module_row |> _assert_eq "shapes/square|square|True|shapes/square.spir"
+
+///> rust
+///> gleam
+:# the_later_file_of_one_id_wins_like_a_map =
+    := files = [ module_of "/r" "/r/a.spi"; module_of "/r" "/r/a.spir"; module_of "/r" "/r/b.spi" ]
+    last_of_runs files [] |> listm::map module_row |> _assert_eq [ "a|a|True|a.spir"; "b|b|False|b.spi" ]
+
+///> rust
+///> gleam
+:# a_manifest_at_the_root_maps_to_the_root_itself =
+    (dir_of "/r" "spiral.toml", dir_of "/r" "apps/x/package.spiproj") |> _assert_eq ("/r", "/r/apps/x")

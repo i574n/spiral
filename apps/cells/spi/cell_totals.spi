@@ -1,0 +1,150 @@
+///- --package .
+:# cell_totals static =
+    :< testing
+
+:~ count (rows : list cells_model::verdict_row) (s : cells_model::verdict_status) : i32 =
+    listm::fold (\ (n : i32) (r : cells_model::verdict_row) => ? r::status = s ?> n + 1i32 |: n) 0i32 rows
+
+:~ hits (rows : list cells_model::verdict_row) : i32 =
+    listm::fold (\ (n : i32) (r : cells_model::verdict_row) => ? r::hit ?> n + 1i32 |: n) 0i32 rows
+
+:~ ^ bump (reason : string) (seen : list (string * i32)) : list (string * i32) =
+    ?= seen ?|
+    | [] => [ (reason, 1i32) ]
+    | (r, n) :: rest => ? r = reason ?> (r, n + 1i32) :: rest |: (r, n) :: bump reason rest
+
+:~ reason_step (acc : list (string * i32)) (r : cells_model::verdict_row) : list (string * i32) =
+    ?= r::no_agree ?|
+    | Some reason => bump reason acc
+    | None => acc
+
+:~ tests_of (rows : list cells_model::verdict_row) : cells_model::test_counts =
+    := c = count rows
+    {
+        discovered = listm::length rows - c cells_model::PreludeVerdict
+        executed = c cells_model::Passed + c cells_model::FailedVerdict + c cells_model::AcceptedVerdict + c cells_model::BuiltVerdict
+        passed = c cells_model::Passed
+        failed = c cells_model::FailedVerdict
+        unsupported = c cells_model::UnsupportedVerdict
+        not_run = c cells_model::NotRun
+        skipped = c cells_model::SkippedVerdict
+        timed_out = c cells_model::TimedOutVerdict
+    }
+
+:~ builds_of (rows : list cells_model::verdict_row) (files : i32) : cells_model::build_counts =
+    := c = count rows
+    {
+        filtered = c cells_model::FilteredVerdict
+        accepted = c cells_model::AcceptedVerdict
+        built = c cells_model::BuiltVerdict
+        files = files
+        memo_hits = hits rows
+        preludes = c cells_model::PreludeVerdict
+        static_tests = c cells_model::StaticVerdict
+    }
+
+:~ totals_of (rows : list cells_model::verdict_row) (files : i32) : cells_model::test_totals =
+    { tests = tests_of rows; builds = builds_of rows files; no_agree = listm::fold reason_step [] rows }
+
+:~ totals_pairs (t : cells_model::test_totals) : list (string * i32) =
+    := x = t::tests
+    := b = t::builds
+    [
+        ("discovered", x::discovered)
+        ("preludes", b::preludes)
+        ("executed", x::executed)
+        ("built", b::built)
+        ("static", b::static_tests)
+        ("accepted", b::accepted)
+        ("passed", x::passed)
+        ("failed", x::failed)
+        ("skipped", x::skipped)
+        ("unsupported", x::unsupported)
+        ("timed_out", x::timed_out)
+        ("filtered", b::filtered)
+        ("not_run", x::not_run)
+        ("memo_hits", b::memo_hits)
+    ]
+
+:~ row_text (r : cells_model::verdict_row) : string =
+    := memo = ? r::hit ?> "hit" |: "miss"
+    := head = cell_verdict::status_name r::status ^^ "\t" ^^ memo
+    ?= r::no_agree ?|
+    | Some reason => head ^^ "\t" ^^ reason
+    | None => head
+
+:~ wire_pair (line : string) : list (string * i32) =
+    ?= sm'::split_list "\t" line ?|
+    | key :: n :: [] => [ (key, text::parse_i32 n) ]
+    | _ => []
+
+:~ wire_counts (rows : list cells_model::verdict_row) : list (string * i32) =
+    := text_rows = sm'::concat_list "\n" (listm::map row_text rows)
+    listm::concat (listm::map wire_pair (sm'::split_list "\n" (verdicts::counts_wire text_rows)))
+
+:~ row (s : cells_model::verdict_status) (hit : bool) (reason : option string) : cells_model::verdict_row = { status = s; hit = hit; no_agree = reason }
+
+:~ mixed_rows () : list cells_model::verdict_row =
+    [
+        row cells_model::Passed !+ None
+        row cells_model::Passed !- (Some "float print differs")
+        row cells_model::FailedVerdict !- None
+        row cells_model::TimedOutVerdict !- None
+        row cells_model::BuiltVerdict !- None
+        row cells_model::PreludeVerdict !- None
+        row cells_model::StaticVerdict !- None
+        row cells_model::AcceptedVerdict !+ (Some "float print differs")
+        row cells_model::UnsupportedVerdict !- None
+        row cells_model::SkippedVerdict !- None
+        row cells_model::FilteredVerdict !- None
+        row cells_model::NotRun !- None
+    ]
+
+:~ typed_counts () : list (string * i32) = totals_pairs (totals_of (mixed_rows ()) 0i32)
+
+:~ reasons () : list (string * i32) =
+    := t = totals_of (mixed_rows ()) 0i32
+    t::no_agree
+
+:~ timeout_view () : i32 * i32 * i32 =
+    := t = totals_of [ row cells_model::TimedOutVerdict !- None ] 0i32
+    := x = t::tests
+    (x::timed_out, x::executed, x::discovered)
+
+///> gleam
+:# typed_totals_equal_the_string_counts_for_every_status =
+    typed_counts () |> _assert_eq (wire_counts (mixed_rows ()))
+
+///> gleam
+:# a_timed_out_test_is_counted_and_not_executed =
+    timeout_view () |> _assert_eq (1i32, 0i32, 1i32)
+
+///> gleam
+:# no_agree_reasons_count_in_first_seen_order =
+    reasons () |> _assert_eq [ ("float print differs", 2i32) ]
+
+:~ json_escaped (s : string) : string = text::replace (text::replace s "\\" "\\\\") "\"" "\\\""
+
+:~ json_pair (pair : string * i32) : string =
+    ?= pair ?|
+    | (k, n) =>
+        := key = json_escaped k
+        := num = text::show_i32 n
+        sm'::concat_list "" [ "\""; key; "\":"; num ]
+
+:~ reasons_json (reasons : list (string * i32)) : string =
+    := inner : string = sm'::concat_list "," (listm::map json_pair reasons)
+    sm'::concat_list "" [ "{"; inner; "}" ]
+
+:~ totals_json (t : cells_model::test_totals) : string =
+    := x = t::tests
+    := b = t::builds
+    := n = \ (k : string) (v : i32) => json_pair (k, v)
+    := inner : string = sm'::concat_list "," [ n "accepted" b::accepted; n "built" b::built; n "discovered" x::discovered; n "executed" x::executed; n "failed" x::failed; n "files" b::files; n "filtered" b::filtered; n "memo_hits" b::memo_hits; "\"no_agree_reasons\":" ^^ reasons_json t::no_agree; n "not_run" x::not_run; n "passed" x::passed; n "preludes" b::preludes; n "skipped" x::skipped; n "static" b::static_tests; n "timed_out" x::timed_out; n "unsupported" x::unsupported ]
+    sm'::concat_list "" [ "{"; inner; "}" ]
+
+:~ sample_json () : string = totals_json (totals_of [ row cells_model::Passed !+ (Some "a \"q\"") ] 1i32)
+
+///> gleam
+:# typed_totals_print_the_same_keys_in_the_same_order_as_the_elixir_total_line =
+    sample_json () |> _assert_eq "{\"accepted\":0,\"built\":0,\"discovered\":1,\"executed\":1,\"failed\":0,\"files\":1,\"filtered\":0,\"memo_hits\":1,\"no_agree_reasons\":{\"a \\\"q\\\"\":1},\"not_run\":0,\"passed\":1,\"preludes\":0,\"skipped\":0,\"static\":0,\"timed_out\":0,\"unsupported\":0}"

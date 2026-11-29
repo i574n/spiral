@@ -25,7 +25,8 @@ $imported = foreach ($scope in 'Machine', 'User') {
 $compiler = Split-Path $PSScriptRoot
 $liveCore = Join-Path $compiler 'spiral_compiler.fs'
 $liveHost = Join-Path $compiler 'dotnet/host/Program.fs'
-$root = Join-Path $env:LOCALAPPDATA "spiral-bin-candidates/$Name"
+$localData = $env:LOCALAPPDATA ? $env:LOCALAPPDATA : ($env:XDG_CACHE_HOME ? $env:XDG_CACHE_HOME : (Join-Path $HOME '.cache'))
+$root = Join-Path $localData "spiral-bin-candidates/$Name"
 $source = Join-Path $root 'source'
 New-Item -ItemType Directory -Force $source | Out-Null
 $core = Join-Path $source 'spiral_compiler.fs'
@@ -42,8 +43,17 @@ foreach ($applier in $HostAppliers) {
     pwsh -NoProfile -File (Join-Path $PSScriptRoot $applier) -HostSource $hostSource -Apply
     if ($LASTEXITCODE) { throw "$applier failed on the host copy" }
 }
+$rigExe = if ($Programs) { @(
+    $env:RIG_BIN, $env:KIT_BIN,
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA 'rig/bin/rig.exe' }),
+    (Join-Path $HOME 'rigbin/rig.exe'),
+    (Get-Command rig -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA 'kit/bin/kit.exe' }),
+    (Get-Command kit -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source)
+) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1 }
+if ($Programs -and -not $rigExe) { throw 'neither rig nor kit is installed, and -Programs needs its do verb' }
 foreach ($program in $Programs) {
-    Get-Content -Raw -LiteralPath $program | & (Join-Path $env:LOCALAPPDATA 'kit\bin\kit.exe') do $source -
+    Get-Content -Raw -LiteralPath $program | & $rigExe do $source -
     if ($LASTEXITCODE) { throw "kit do $program failed on the source copy" }
 }
 "candidate core $((Get-FileHash $core -Algorithm SHA256).Hash.Substring(0, 16)), candidate host $((Get-FileHash $hostSource -Algorithm SHA256).Hash.Substring(0, 16))"

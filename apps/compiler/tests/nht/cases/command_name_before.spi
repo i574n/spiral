@@ -1,0 +1,5 @@
+:= run (name : string) (x : i32) : i32 =
+    ? name = "double" ?> x * 2
+    |: (? name = "negate" ?> 0 - x |: x)
+
+:= main () : i32 = run (dyn "dubble") (dyn 21)

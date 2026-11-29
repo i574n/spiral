@@ -28,6 +28,15 @@
 := map_get_or \* k v. (key : k) (fallback : v) (m : erl_map k v) : v =
     erlang_term::apply "maps" "get" [ erlang_term::of key; map_term m; erlang_term::of fallback ] |> erlang_term::cast
 
+///> gleam
+:# a_missing_key_falls_back =
+    map_new () |> map_put "a" 1i32 |> map_get_or "b" 7i32 |> _assert_eq 7i32
+
+///> gleam
+:# a_view_reads_a_map_built_elsewhere =
+    := t = map_new () |> map_put "a" 1i32 |> map_term
+    (map_view t : erl_map string i32) |> map_get_or "a" 0i32 |> _assert_eq 1i32
+
 := map_size \* k v. (m : erl_map k v) : i32 = erlang_term::apply "maps" "size" [ map_term m ] |> erlang_term::cast
 
 := map_keys \* k v. (m : erl_map k v) : list k =
@@ -55,15 +64,6 @@
 :# pairs_become_one_entry_per_key =
     := m = map_of_pairs [ ("b", 2i32); ("a", 1i32); ("b", 3i32) ]
     (map_size m, map_get "b" m) |> _assert_eq (2i32, Some 3i32)
-
-///> gleam
-:# a_missing_key_falls_back =
-    map_new () |> map_put "a" 1i32 |> map_get_or "b" 7i32 |> _assert_eq 7i32
-
-///> gleam
-:# a_view_reads_a_map_built_elsewhere =
-    := t = map_new () |> map_put "a" 1i32 |> map_term
-    (map_view t : erl_map string i32) |> map_get_or "a" 0i32 |> _assert_eq 1i32
 
 ///> gleam
 :# keys_reach_every_value_once =

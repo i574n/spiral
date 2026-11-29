@@ -217,8 +217,6 @@
     | Some (m, s) => head ++ "-" ++ text::show_i32 m ++ "-" ++ text::show_i32 s
     | None => head
 
-:~ dll_stamp_wire (m : i32) (s : i32) (cm : i32) (cs : i32) : string = dll_stamp_text m s (? cm < 0i32 ?> None |: Some (cm, cs))
-
 :~ ^ digits_to (s : string) (i : i32) : i32 =
     ? i < text::length s && text::byte_at s i >= 48i32 && text::byte_at s i <= 57i32 ?> digits_to s (i + 1i32) |: i
 
@@ -299,11 +297,19 @@
 
 :~ pin_stale (now : i32) (complete : option i32) : bool = ?= complete ?| Some m => now - m > 86400i32 | None => !+
 
-:~ pin_stale_wire (now : i32) (complete : i32) : bool = pin_stale now (? complete < 0i32 ?> None |: Some complete)
-
 :~ slot_of (first : i32) (n : i32) (base : i32) (stride : i32) (slots : i32) : i32 =
     := k = (((first - base) / stride) + n) % slots
     base + stride * k
+
+:~ default_port () : i32 = 13905i32
+
+:~ build_stride () : i32 = 8i32
+
+:~ build_slots () : i32 = 12i32
+
+:~ slot_port (first : i32) (n : i32) : i32 = slot_of first n (default_port ()) (build_stride ()) (build_slots ())
+
+:~ build_port_of (slot : i32) : i32 = default_port () + build_stride () * slot
 
 :~ ^ spaced_controls (s : string) (i : i32) (start : i32) (acc : list string) : list string =
     ? i >= text::length s
@@ -400,16 +406,6 @@
     | "status" :: pid :: stamp :: idle :: queue :: retiring :: owner =>
         { pid; stamp; idle; queue; retiring = retiring_of retiring; owner = sm'::concat_list " " owner }
     | _ => { pid = ""; stamp = ""; idle = ""; queue = ""; retiring = NotRetiring; owner = "" }
-
-:~ compile_row (line : string) : string =
-    ?= compile_of line ?|
-    | Compiled (revision, queue) => tabbed [ "ok"; free_text queue; revision ]
-    | CompileTimedOut queue => tabbed [ "timeout"; free_text queue; "" ]
-    | CompileFailed (queue, message) => tabbed [ "failed"; free_text queue; message ]
-
-:~ status_row (line : string) : string =
-    := s = status_of line
-    tabbed [ s::pid; s::stamp; s::idle; s::queue; retiring_text s::retiring; s::owner ]
 
 :~ hello_of (line : string) : hello_reply =
     ?= fields line ?|
@@ -543,6 +539,7 @@
     banner_text "1" "77" "5" "a~b" |> _assert_eq "spiral-cells\t1\t77\t5\ta~b"
     (dll_stamp_text 1700000000i32 4i32 (Some (1700000100i32, 7i32)), dll_stamp_text 1700000000i32 4i32 None) |> _assert_eq ("1700000000-4-1700000100-7", "1700000000-4")
     (slot_of (13905i32 + 8i32 * 11i32) 1i32 13905i32 8i32 12i32, slot_of 13905i32 1i32 13905i32 8i32 12i32) |> _assert_eq (13905i32, 13913i32)
+    (slot_port (13905i32 + 8i32 * 3i32) 1i32, slot_port (13905i32 + 8i32 * 11i32) 1i32, build_port_of 11i32) |> _assert_eq (13937i32, 13905i32, 13993i32)
     owner_text "x\tlane\r\n" |> _assert_eq "x lane  "
     (tool_spelling "C:\\Tools\\bun.exe" !+, tool_spelling "C:\\Tools\\bun.exe" !-) |> _assert_eq ("c:/tools/bun.exe", "C:/Tools/bun.exe")
 
@@ -624,15 +621,9 @@
     reply_of Status (reply_line Status s) |> _assert_eq s
 
 ///> gleam
-:# a_status_row_drops_the_tag_and_joins_owner_fields =
-    := lines = [ "status\t9\t1\t0\t2\t123\tx\tlane"; "status\t9\t1\t0\t2\tfalse"; "ok\tr1" ]
-    listm::map status_row lines |> _assert_eq [ "9\t1\t0\t2\t123\tx lane"; "9\t1\t0\t2\tfalse\t"; "\t\t\t\tfalse\t" ]
-
-///> gleam
-:# a_compile_row_tags_the_outcome_and_keeps_the_queue =
-    := lines = [ "ok\tr1\t7"; "error\ttimeout"; "error\t5\tno\tmain"; "huh" ]
-    := rows = [ "ok\t7\tr1"; "timeout\t-\t"; "failed\t5\tno\tmain"; "failed\t-\tunexpected compiler reply: huh" ]
-    listm::map compile_row lines |> _assert_eq rows
+:# a_status_line_reads_its_fields_and_joins_owner_words =
+    := lines = [ "status\t9\t1\t0\t2\t123\tx\tlane"; "ok\tr1" ]
+    listm::map status_of lines |> listm::map (\ (r : status_reply) => (r::pid, r::owner, retiring_text r::retiring)) |> _assert_eq [ "9", "x lane", "123"; "", "", "false" ]
 
 ///> gleam
 :# a_pool_line_round_trips_and_a_dash_is_no_reading =

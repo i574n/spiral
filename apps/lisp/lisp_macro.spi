@@ -1,0 +1,78 @@
+///- --package .
+:# lisp_macro static =
+    :< testing
+
+:< sm'_operators
+:< lisp_data
+:< lisp_reader
+:< lisp_scopes
+:< lisp_expand
+:< lisp_eval
+
+:== macro = { name : string; transform : stx -> stx }
+
+:~ ^ macro_named (macros : list macro) (name : string) : option macro =
+    ?= macros ?|
+    | m :: rest => ? m::name = name ?> Some m |: macro_named rest name
+    | [] => None
+
+:~ ^ expand (macros : list macro) (next : i32) (x : stx) : stx * i32 =
+    ?= x ?|
+    | Seq ((Id (head, _, _) :: _), _) => expand_call macros next x (macro_named macros head)
+    | Seq (items, s) => expand_seq macros next items s false
+    | Vec (items, s) => expand_seq macros next items s true
+    | other => other, next
+
+:& :~ expand_call (macros : list macro) (next : i32) (x : stx) (found : option macro) : stx * i32 =
+    ?= found ?|
+    | Some m => expand macros (next + 1) (expand_with m::transform (scope next) x)
+    | None => expand_children macros next x
+
+:& :~ expand_children (macros : list macro) (next : i32) (x : stx) : stx * i32 =
+    ?= x ?|
+    | Seq (items, s) => expand_seq macros next items s false
+    | other => other, next
+
+:& :~ expand_step (macros : list macro) ((acc, n) : list stx * i32) (item : stx) : list stx * i32 =
+    := e, n = expand macros n item
+    e :: acc, n
+
+:& :~ expand_seq (macros : list macro) (next : i32) (items : list stx) (s : span) (vec : bool) : stx * i32 =
+    := done, next = listm::fold (expand_step macros) ([], next) items
+    (? vec ?> Vec (listm::rev done, s) |: Seq (listm::rev done, s)), next
+
+:= core (name : string) : bool =
+    name = "let" || name = "if" || name = "fn" || name = "true" || name = "false" || primitive name
+
+:= suffix (name : string) (scopes : list scope) : string =
+    ? core name ?> "" |: scopes |> listm::map (\ ((scope n) : scope) => "#" ++# sm'::show n) |> sm'::concat_list ""
+
+:~ ^ form_of (x : stx) : form =
+    ?= x ?|
+    | Id (name, scopes, s) => Symbol (name ++# suffix name scopes, s)
+    | Seq (items, s) => List (listm::map form_of items, s)
+    | Vec (items, s) => Vector (listm::map form_of items, s)
+    | Atom f => f
+
+:= my_or (call : stx) : stx =
+    ?= call ?|
+    | Seq ((_ :: a :: b :: []), s) =>
+        := t = Id ("t", [], s)
+        Seq ([ Id ("let", [], s); Vec ([ t; a ], s); Seq ([ Id ("if", [], s); t; t; b ], s) ], s)
+    | other => other
+
+:= library () : list macro = [ { name = "my-or"; transform = my_or } ]
+
+:~ run_expanded (text : string) : string =
+    ?= read_all text ?|
+    | Forms (f :: []) => shown (eval [] (form_of (fst (expand (library ()) 1 (syntax_of f)))))
+    | Forms _ => "error: expected one form"
+    | Broken e => "error: " ++# described e
+
+///> gleam
+:# a_macro_does_not_capture_the_users_t =
+    run_expanded "(let [t true] (my-or false t))" |> _assert_eq "true"
+
+///> gleam
+:# without_expansion_the_same_text_is_not_hygienic_lisp =
+    run "(let [t true] (let [t false] (if t t t)))" |> _assert_eq "false"

@@ -1,0 +1,12 @@
+:| tag_id =
+    | SpanId
+    | ParaId
+    | DivId
+
+:= tag_name (t : tag_id) : string =
+    ?= t ?|
+    | SpanId => "span"
+    | ParaId => "p"
+    | DivId => "div"
+
+:= main () : i32 = listm::fold (\ acc t => acc + sm'::length (tag_name t)) 0 [ dyn SpanId; dyn ParaId; dyn DivId ]

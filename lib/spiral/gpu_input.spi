@@ -1,0 +1,50 @@
+:# gpu_input static =
+    :< testing
+
+:! input_view el = u32
+
+:= declare () : () =
+    global "@group(0) @binding(3) var<storage, read> spiral_input: array<u32>;"
+
+:= word (i : u32) : u32 =
+    run_target \|
+        | Wgsl => \ () =>
+            declare ()
+            $'spiral_input[!i]' : u32
+        | _ => \ () => failwith "gpu_input.word / the input binding exists only on Wgsl"
+
+:= word_count () : u32 =
+    run_target \|
+        | Wgsl => \ () =>
+            declare ()
+            $'arrayLength(&spiral_input)' : u32
+        | _ => \ () => failwith "gpu_input.word_count / the input binding exists only on Wgsl"
+
+:= offset_of \* el. ((input_view offset) : input_view el) : u32 = offset
+
+:= words (offset : u32) : input_view u32 = input_view offset
+
+:= ints (offset : u32) : input_view i32 = input_view offset
+
+:= floats (offset : u32) : input_view f32 = input_view offset
+
+:= word_at ((input_view offset) : input_view u32) (i : u32) : u32 = word (offset + i)
+
+:= int_at ((input_view offset) : input_view i32) (i : u32) : i32 = conv (word (offset + i))
+
+:= float_at ((input_view offset) : input_view f32) (i : u32) : f32 = convert::f32_of_bits (word (offset + i))
+
+///> c
+:# views_keep_their_offset =
+    (offset_of (words 3u32), offset_of (ints 0u32), offset_of (floats 7u32)) |> _assert_eq (3u32, 0u32, 7u32)
+
+///> wgsl
+:# the_default_input_is_one_zero_word =
+    := ~i = 0u32
+    ?
+        word_count () = 1u32
+        && word_at (words 0u32) i = 0u32
+        && int_at (ints 0u32) i = 0i32
+        && float_at (floats 0u32) i = 0.0f32
+    ?> 0i32
+    |: 1i32

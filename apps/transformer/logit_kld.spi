@@ -1,0 +1,76 @@
+:# logit_kld static =
+    :< testing
+
+:< f32_kernels
+
+:== row_verdict = { kl : f64; max_abs : f64; same_top1 : bool; exact : bool }
+
+:= wide (x : floats) (i : i32) : f64 = conv (index x i)
+
+:~ ^ max_wide_from (x : floats) (off : i32) (n : i32) (i : i32) (m : f64) : f64 =
+    ? i >= n ?> m |: max_wide_from x off n (i + 1) (max m (wide x (off + i)))
+
+:~ ^ exp_sum_from (x : floats) (off : i32) (n : i32) (m : f64) (i : i32) (acc : f64) : f64 =
+    ? i >= n ?> acc |: exp_sum_from x off n m (i + 1) (acc + exp (wide x (off + i) - m))
+
+:= log_sum_exp (x : floats) (off : i32) (n : i32) : f64 =
+    := m = max_wide_from x off n 1 (wide x off)
+    m + log (exp_sum_from x off n m 0 0.0f64)
+
+:~ ^ kl_from (p : floats) (po : i32) (zp : f64) (q : floats) (qo : i32) (zq : f64) (n : i32) (i : i32) (acc : f64) : f64 =
+    ? i >= n
+    ?> acc
+    |:
+        := lp = wide p (po + i) - zp
+        := lq = wide q (qo + i) - zq
+        kl_from p po zp q qo zq n (i + 1) (acc + exp lp * (lp - lq))
+
+:~ ^ max_abs_from (p : floats) (po : i32) (q : floats) (qo : i32) (n : i32) (i : i32) (m : f64) : f64 =
+    ? i >= n ?> m |: max_abs_from p po q qo n (i + 1) (max m (abs (wide p (po + i) - wide q (qo + i))))
+
+:~ ^ argmax_from (x : floats) (off : i32) (n : i32) (i : i32) (best : i32) : i32 =
+    ? i >= n
+    ?> best
+    |: argmax_from x off n (i + 1) (? index x (off + i) > index x (off + best) ?> i |: best)
+
+:= compare_rows (p : floats) (po : i32) (q : floats) (qo : i32) (n : i32) : row_verdict =
+    := kl = kl_from p po (log_sum_exp p po n) q qo (log_sum_exp q qo n) n 0 0.0f64
+    := max_abs = max_abs_from p po q qo n 0 0.0f64
+    := same_top1 = argmax_from p po n 1 0 = argmax_from q qo n 1 0
+    := exact = max_abs = 0.0f64
+    { kl = max 0.0f64 kl; max_abs = max_abs; same_top1 = same_top1; exact = exact }
+
+///> c
+///> rust
+:# identical_rows_read_zero_and_exact =
+    := ~top = 3.0f32
+    := p = floats_of [ 1.0f32; 2.0f32; top; -1.0f32 ]
+    := v = compare_rows p 0 p 0 4
+    (v::kl = 0.0f64, v::max_abs = 0.0f64, v::same_top1, v::exact) |> _assert_eq (true, true, true, true)
+
+///> c
+///> rust
+:# a_uniform_shift_keeps_the_distribution_but_not_the_bits =
+    := ~top = 3.0f32
+    := p = floats_of [ 1.0f32; 2.0f32; top; -1.0f32 ]
+    := q = floats_of [ 1.5f32; 2.5f32; 3.5f32; -0.5f32 ]
+    := v = compare_rows p 0 q 0 4
+    (v::kl < 0.000000001f64, v::max_abs = 0.5f64, v::same_top1, v::exact) |> _assert_eq (true, true, true, false)
+
+///> c
+///> rust
+:# a_flipped_top_token_reads_positive_kl_and_a_new_argmax =
+    := ~top = 3.0f32
+    := p = floats_of [ 1.0f32; 2.0f32; top; -1.0f32 ]
+    := q = floats_of [ 1.0f32; top; 2.0f32; -1.0f32 ]
+    := v = compare_rows p 0 q 0 4
+    (v::kl > 0.1f64, v::same_top1, v::exact) |> _assert_eq (true, false, false)
+
+///> c
+///> rust
+:# rows_are_read_at_their_offsets =
+    := ~top = 3.0f32
+    := p = floats_of [ 9.0f32; 9.0f32; 1.0f32; 2.0f32; top ]
+    := q = floats_of [ 1.0f32; 2.0f32; top ]
+    := v = compare_rows p 2 q 0 3
+    (v::exact, v::same_top1) |> _assert_eq (true, true)

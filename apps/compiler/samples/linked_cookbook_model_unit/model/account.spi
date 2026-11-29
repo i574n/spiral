@@ -1,0 +1,5 @@
+:= withdraw (balance : i32) (amount : i32) : i32 =
+    := after = !!!!Sub(balance, amount)
+    ? !!!!LT(after, 0i32) ?> balance |: after
+
+:= opening () : i32 = 50i32

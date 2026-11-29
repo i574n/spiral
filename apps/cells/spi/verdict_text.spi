@@ -84,6 +84,15 @@
 
 :~ first_line (s : string) : string = ?= text::next_line s 0i32 ?| LineDone => "" | LineGot (l, _) => l
 
+:~ ^ error_line_from (s : string) (i : i32) : option string =
+    ?= text::next_line s i ?|
+    | LineDone => None
+    | LineGot (l, next) =>
+        := t = text::trim l
+        ? t = "" || text::starts_with t "warning:" ?> (? next > i ?> error_line_from s next |: None) |: Some l
+
+:~ headline (s : string) : string = ?= error_line_from s 0i32 ?| Some l => l | None => first_line s
+
 :~ expected_label (code : string) (substring : string) : string =
     ? code = "" ?> elixir_inspect substring |: code ++ " " ++ elixir_inspect substring
 
@@ -115,6 +124,16 @@
 
 :~ bytes_text (codes : list i32) : string = erlang_term::apply "erlang" "list_to_binary" [ erlang_term::list_term (listm::map (\ (c : i32) => erlang_term::of c) codes) ] |> erlang_term::cast
 
+:~ error_line (acc : string) (line : string) : string =
+    := t = text::trim line
+    ? acc <> "" ?> acc |? text::starts_with t "error" ?> t |: acc
+
+:~ first_error_line (output : string) : string = listm::fold error_line "" (sm'::split_list "\n" output)
+
+:~ rustc_failed_text (output : string) : string =
+    := first = first_error_line output
+    ? first = "" ?> sm'::concat_list "" [ "rustc failed\n\n"; output ] |: sm'::concat_list "" [ "rustc failed: "; first; "\n\n"; output ]
+
 ///> gleam
 :# printable_text_inspects_as_a_quoted_escaped_string =
     (elixir_inspect "abc", elixir_inspect "", elixir_inspect "é", elixir_inspect "tab\tnl\n")
@@ -134,3 +153,26 @@
 :# messages_keep_their_first_line_and_label =
     (first_line "one\ntwo", not_run_reason_text "boom\nmore")
     |> _assert_eq ("one", "the run stopped before this test: boom")
+
+///> gleam
+:# a_message_skips_compiler_warnings_to_reach_the_error =
+    (headline "warning: a.spi:1:2: WTY-X: write 0\r\n\nFatalError: The link: unit u has no unit graph\n", headline "warning: only\n", headline "plain\nwarning: later")
+    |> _assert_eq ("FatalError: The link: unit u has no unit graph", "warning: only", "plain")
+
+:~ tool_absent_text (detail : string) : string = "tool-absent on this machine: " ++ detail
+
+:~ timed_out_text (detail : string) : string = "timed out, a VOID result and not a verdict: " ++ detail
+
+:~ exited_text (status : string) (stdout : string) : string = "cell exited " ++ status ++ "\n" ++ stdout
+
+:~ built_text () : string = "built every target; not run (build_only)\n"
+
+///> gleam
+:# the_verdict_texts_keep_their_wording =
+    (tool_absent_text "no zig", timed_out_text "900 s", exited_text "3" "out", built_text ())
+    |> _assert_eq ("tool-absent on this machine: no zig", "timed out, a VOID result and not a verdict: 900 s", "cell exited 3\nout", "built every target; not run (build_only)\n")
+
+///> gleam
+:# a_rustc_failure_names_its_first_error_in_the_first_line =
+    (rustc_failed_text "warning: x\nerror[E0308]: mismatched types\n  --> main.rs:3", rustc_failed_text "linker died")
+    |> _assert_eq ("rustc failed: error[E0308]: mismatched types\n\nwarning: x\nerror[E0308]: mismatched types\n  --> main.rs:3", "rustc failed\n\nlinker died")

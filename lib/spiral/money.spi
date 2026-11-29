@@ -69,6 +69,17 @@
 
 := same (x : decimal::decimal) (y : decimal::decimal) : bool = decimal::compare x y = 0i32
 
+///> rust
+:# each_rounding_mode_breaks_ties_its_own_way =
+    := tenths (units : i64) : decimal::decimal = { units = units; scale = 1i32 }
+    ? same (rounded HalfUp 0i32 (tenths 25i64)) (decimal::of_int 3i64) = !- ?> failwith "half up: 2.5 -> 3"
+    ? same (rounded HalfEven 0i32 (tenths 25i64)) (decimal::of_int 2i64) = !- ?> failwith "half even: 2.5 -> 2"
+    ? same (rounded HalfEven 0i32 (tenths 35i64)) (decimal::of_int 4i64) = !- ?> failwith "half even: 3.5 -> 4"
+    ? same (rounded Floor 0i32 (tenths (0i64 - 25i64))) (decimal::of_int (0i64 - 3i64)) = !-
+    ?> failwith "floor: -2.5 -> -3"
+    ? same (rounded HalfUp 0i32 (tenths (0i64 - 25i64))) (decimal::of_int (0i64 - 2i64)) = !-
+    ?> failwith "half up matches decimal.round_to: -2.5 -> -2"
+
 := cents (units : i64) : decimal::decimal = { units = units; scale = 2i32 }
 
 ///> rust
@@ -81,17 +92,6 @@
     := via = Via (\? (rate_of Brl Usd (cents 18i64), rate_of Usd Eur (cents 92i64)))
     ? same (value_of (converted HalfUp 2i32 via ten)) (cents 166i64) = !-
     ?> failwith "10 BRL via USD (0.18 then 0.92) is 1.656, so 1.66 EUR"
-
-///> rust
-:# each_rounding_mode_breaks_ties_its_own_way =
-    := tenths (units : i64) : decimal::decimal = { units = units; scale = 1i32 }
-    ? same (rounded HalfUp 0i32 (tenths 25i64)) (decimal::of_int 3i64) = !- ?> failwith "half up: 2.5 -> 3"
-    ? same (rounded HalfEven 0i32 (tenths 25i64)) (decimal::of_int 2i64) = !- ?> failwith "half even: 2.5 -> 2"
-    ? same (rounded HalfEven 0i32 (tenths 35i64)) (decimal::of_int 4i64) = !- ?> failwith "half even: 3.5 -> 4"
-    ? same (rounded Floor 0i32 (tenths (0i64 - 25i64))) (decimal::of_int (0i64 - 3i64)) = !-
-    ?> failwith "floor: -2.5 -> -3"
-    ? same (rounded HalfUp 0i32 (tenths (0i64 - 25i64))) (decimal::of_int (0i64 - 2i64)) = !-
-    ?> failwith "half up matches decimal.round_to: -2.5 -> -2"
 
 ///> rust
 :# ceiling_rounds_up_and_never_undershoots =
@@ -107,3 +107,28 @@
 ///> rust
 :# brl_plus_eur_does_not_type fails "Unification" =
     plus (amount_of Brl (decimal::of_int 1i64)) (amount_of Eur (decimal::of_int 1i64)) |> ignore
+
+:~ ^ holds_over (check : i64 -> bool) (from : i64) (last : i64) : bool =
+    ? from > last ?> true |: check from && holds_over check (from + 1i64) last
+
+:= euclidean_bracket (rounder : rounding -> decimal::decimal -> decimal::decimal) (units : i64) : bool =
+    := d : decimal::decimal = { units = units; scale = 3i32 }
+    := unit : decimal::decimal = { units = 1i64; scale = 1i32 }
+    := half : decimal::decimal = { units = 5i64; scale = 2i32 }
+    := f = rounder Floor d
+    := next = decimal::add f unit
+    := c = rounder Ceiling d
+    := side = decimal::compare (decimal::subtract d f) half
+    := even = ? decimal::at_scale 1i32 f % 2i64 = 0i64 ?> f |: next
+    := ceiling_ok = ? same f d ?> same c d |: same c next
+    := up_ok = same (rounder HalfUp d) (? side >= 0i32 ?> next |: f)
+    := even_ok = same (rounder HalfEven d) (? side > 0i32 ?> next |? side < 0i32 ?> f |: even)
+    decimal::compare f d <= 0i32 && decimal::compare d next < 0i32 && ceiling_ok && up_ok && even_ok
+
+///> rust
+:# every_rounding_mode_obeys_the_euclidean_bracket =
+    ? holds_over (euclidean_bracket (\ mode d => rounded mode 1i32 d)) (0i64 - 2000i64) 2000i64 = !-
+    ?> failwith "floor <= d < floor + 0.1; ceiling is floor or floor + 0.1; half modes pick the neighbour by the distance to the half, ties up or to even"
+    := truncated (_ : rounding) (d : decimal::decimal) : decimal::decimal = decimal::normalized { units = d::units / 100i64; scale = 1i32 }
+    ? holds_over (euclidean_bracket truncated) (0i64 - 2000i64) 2000i64
+    ?> failwith "truncation toward zero breaks the bracket for negatives, so the law can fail"

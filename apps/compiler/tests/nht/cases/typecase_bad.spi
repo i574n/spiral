@@ -1,0 +1,7 @@
+:= code \* t. (x : t) : i32 =
+    ~>
+        ?: t ?|
+        | i32 => 1i32
+        | f64 => 2i32
+
+:= main () : i32 = code 3i32 + code "three"

@@ -7,7 +7,7 @@ param(
 )
 $Site = @($Site | ForEach-Object { "$_" -split ',' } | Where-Object { $_ } | ForEach-Object { [int]$_ })
 $ErrorActionPreference = 'Stop'
-$gate = Join-Path $PSScriptRoot 'lib_gate.ps1'
+$gate = Join-Path $PSScriptRoot 'lib_check.ps1'
 
 function Get-TailSites([string] $Text) {
     $lines = $Text -split "`n"

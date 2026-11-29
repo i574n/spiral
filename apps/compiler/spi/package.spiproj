@@ -3,7 +3,24 @@ packages:
     |core-
     spiral-
 modules:
+    manifest
+    derived
+    resolve
+    shadow
+    order
+    drift_census
+    divergence
+    flat
     tokens
+    lexed
+    layout_nodes
+    spacing
+    width
+    flat_build
+    marks
+    fit
+    literals
+    literals_macro
     blocks
     ops
     ast
@@ -12,7 +29,18 @@ modules:
     patterns
     terms
     top
+    shape
+    check
+    convert
+    guard
     dedup_score
     dedup_gold
-    dedup_gold_v2
     dedup_corpus
+    fuzz_gen
+    fuzz_sweep
+    green_tree
+    peval_core
+    peval_lower
+    peval_oracle
+    infer_core
+    infer_parity

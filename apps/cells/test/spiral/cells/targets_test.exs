@@ -346,21 +346,6 @@ defmodule Spiral.Cells.TargetsTest do
       refute File.exists?(stale)
     end
   end
-  test "gleam compile warnings are not program output" do
-    output = """
-    warning: Unused function argument
-       ┌─ C:\\x\\gleam\\src\\main.gleam:88:17
-       │
-    88 │ pub fn closure0(capt: Nil) -> fn(Int) -> Us0 {
-       │                 ^^^^ This argument is never used
-
-    Hint: You can ignore it with an underscore: `_capt`.
-
-    __assert_eq { expected = 2 }
-    """
-
-    assert Targets.strip_gleam_warnings(output) == "__assert_eq { expected = 2 }\n"
-  end
   test "a spiral rust builder waits for the spiral rust lock" do
     dir = Spiral.Cells.TestHelpers.tmp_dir!("rust-lock")
     lock = Path.join(dir, "rust.lock")

@@ -1,0 +1,196 @@
+///- --package .
+:< sm'_operators
+
+:# literals_macro static =
+    :< testing
+
+:~ ^ nth (xs : list lexed::lexeme) (i : i32) : lexed::lexeme =
+    ?= xs ?|
+    | x :: rest => ? i <= 0 ?> x |: nth rest (i - 1)
+    | [] => failwith "literals_macro: lexeme index out of range"
+
+:~ near (l : lexed::lexeme) : i32 = l::from + sm::length l::text
+
+:~ is_token_open (l : lexed::lexeme) : bool = ?= l::token ?| tokens::TokMacroOpen => !+ | _ => !-
+
+:~ is_token_close (l : lexed::lexeme) : bool = ?= l::token ?| tokens::TokMacroClose => !+ | _ => !-
+
+:~ is_expression_open (l : lexed::lexeme) : bool =
+    ?= l::token ?|
+    | tokens::TokMacroExpression (_, (tokens::Open)) => !+
+    | _ => !-
+
+:~ is_expression_close (l : lexed::lexeme) : bool =
+    ?= l::token ?|
+    | tokens::TokMacroExpression (_, (tokens::Close)) => !+
+    | _ => !-
+
+:~ is_text (l : lexed::lexeme) : bool = ?= l::token ?| tokens::TokText _ => !+ | _ => !-
+
+:~ ^ sm_offset (k : literals::unit_kind) (cs : list i32) (o16 : i32) (at16 : i32) (at : i32) : i32 =
+    ?= cs ?|
+    | [] => at
+    | c :: rest => ? at16 >= o16 ?> at |: sm_offset k rest o16 (at16 + literals::utf16_size c) (at + literals::size_in k c)
+
+:~ slice16 (s : string) (from16 : i32) (to16 : i32) : string =
+    := cs = unicode::code_points s
+    := k = literals::unit_kind_of s cs
+    lexed::piece s (sm_offset k cs from16 0 0) (sm_offset k cs to16 0 0)
+
+:~ ^ matching_close (lexemes : list lexed::lexeme) (count : i32) (start : i32) (index : i32) (depth : i32) : option i32 =
+    ? index >= count ?> None
+    |? is_token_open (nth lexemes index) && index <> start ?> matching_close lexemes count start (index + 1) (depth + 1)
+    |? is_token_close (nth lexemes index) && depth = 0 ?> Some index
+    |? is_token_close (nth lexemes index) ?> matching_close lexemes count start (index + 1) (depth - 1)
+    |: matching_close lexemes count start (index + 1) depth
+
+:~ ^ open_indices (lexemes : list lexed::lexeme) (index : i32) (acc : list i32) : list i32 =
+    ?= lexemes ?|
+    | [] => listm::rev acc
+    | l :: rest => open_indices rest (index + 1) (? is_token_open l ?> index :: acc |: acc)
+
+:~ span_length (line : string) (lexemes : list lexed::lexeme) ((start, stop) : i32 * i32) : i32 =
+    := opening = nth lexemes start
+    literals::utf16_length (lexed::piece line opening::from (near (nth lexemes stop)))
+
+:~ ^ longest (line : string) (lexemes : list lexed::lexeme) (spans : list (i32 * i32)) (best : option (i32 * i32)) (best_length : i32) : option (i32 * i32) =
+    ?= spans ?|
+    | [] => best
+    | s :: rest =>
+        := n = span_length line lexemes s
+        ? n >= 24 && n > best_length ?> longest line lexemes rest (Some s) n |: longest line lexemes rest best best_length
+
+:~ gap_before (line : string) (lexemes : list lexed::lexeme) (at : i32) : string =
+    := current = nth lexemes at
+    lexed::piece line (near (nth lexemes (at - 1))) current::from
+
+:~ ^ expression_close (lexemes : list lexed::lexeme) (stop : i32) (at : i32) (depth : i32) : i32 =
+    ? at >= stop ?> stop - 1
+    |? is_expression_close (nth lexemes at) && depth = 0 ?> at
+    |? is_expression_close (nth lexemes at) ?> expression_close lexemes stop (at + 1) (depth - 1)
+    |? is_expression_open (nth lexemes at) ?> expression_close lexemes stop (at + 1) (depth + 1)
+    |: expression_close lexemes stop (at + 1) depth
+
+:~ next_index (lexemes : list lexed::lexeme) (stop : i32) (index : i32) : i32 =
+    ? is_expression_open (nth lexemes index) ?> expression_close lexemes stop (index + 1) 0 + 1 |: index + 1
+
+:~ next_units (t : width::tables) (line : string) (lexemes : list lexed::lexeme) (stop : i32) (index : i32) : list string =
+    := l = nth lexemes index
+    := gap = gap_before line lexemes index
+    ? is_expression_open l ?> [ gap ++# lexed::piece line l::from (near (nth lexemes (expression_close lexemes stop (index + 1) 0))) ]
+    |? is_text l && gap = "" ?> listm::rev (literals::text_elements t l::text)
+    |: [ gap ++# l::text ]
+
+:~ ^ collect (t : width::tables) (line : string) (lexemes : list lexed::lexeme) (stop : i32) (index : i32) (acc : list string) : list string =
+    ? index >= stop ?> listm::rev acc
+    |: collect t line lexemes stop (next_index lexemes stop index) (listm::append (next_units t line lexemes stop index) acc)
+
+:~ ^ glue_holes (pending : list string) : list string =
+    ?= pending ?|
+    | a :: b :: c :: rest ?& a = "{" && c = "}" && sm'::starts_with "!" b => (a ++# b ++# c) :: glue_holes rest
+    | unit :: rest => unit :: glue_holes rest
+    | [] => []
+
+:~ ^ leading_spaces_from (cs : list i32) (n : i32) : i32 =
+    ?= cs ?|
+    | c :: rest ?& c = 32 => leading_spaces_from rest (n + 1)
+    | _ => n
+
+:~ leading_spaces (s : string) : i32 = leading_spaces_from (unicode::code_points s) 0
+
+:== split_state = { pieces : list string; current : string; length : i32; last_space : i32; last_comma : i32; last_semicolon : i32 }
+
+:~ room_for (prefix : string) (open_text : string) (indent : i32) (index : i32) : i32 =
+    := raw = ? index = 0 ?> 120 - literals::utf16_length prefix - literals::utf16_length open_text - 2 |: 120 - indent - 4 - 2
+    ? raw > 40 ?> raw |: 40
+
+:~ marked (current : string) (after : i32) (before : i32) (mark : string) (previous : i32) : i32 =
+    ? before >= 0 && slice16 current before (before + 1) = mark ?> after |: previous
+
+:~ with_marks (st : split_state) (current : string) (length : i32) (space_at : option (i32 * i32)) : split_state =
+    ?= space_at ?|
+    | Some (after, before) => { pieces = st::pieces; current = current; length = length; last_space = after; last_comma = marked current after before "," st::last_comma; last_semicolon = marked current after before ";" st::last_semicolon }
+    | None => { pieces = st::pieces; current = current; length = length; last_space = st::last_space; last_comma = st::last_comma; last_semicolon = st::last_semicolon }
+
+:~ cut_split (m : split_state) (room : i32) : split_state =
+    := cut = ? m::last_semicolon > room / 2 ?> m::last_semicolon |? m::last_comma > room / 2 ?> m::last_comma |? m::last_space > room / 2 ?> m::last_space |: m::length
+    := rest_text = slice16 m::current cut m::length
+    { pieces = slice16 m::current 0 cut :: m::pieces; current = rest_text; length = literals::utf16_length rest_text; last_space = -1; last_comma = -1; last_semicolon = -1 }
+
+:~ split_step (prefix : string) (open_text : string) (indent : i32) (st : split_state) (unit : string) : split_state =
+    := current = st::current ++# unit
+    := unit_length = literals::utf16_length unit
+    := length = st::length + unit_length
+    := spaces = leading_spaces unit
+    := space_at = ? unit = " " ?> Some (length, length - 2) |? spaces > 0 && spaces < unit_length ?> Some (length - unit_length + spaces, length - unit_length - 1) |: None
+    := m = with_marks st current length space_at
+    := room = room_for prefix open_text indent (listm::length m::pieces : i32)
+    ? length >= room ?> cut_split m room |: m
+
+:~ moved_spaces (kept : list string) (piece : string) : list string =
+    := spaces = leading_spaces piece
+    ?= kept ?|
+    | previous :: earlier ?& spaces > 0 => slice16 piece spaces (literals::utf16_length piece) :: (previous ++# slice16 piece 0 spaces) :: earlier
+    | _ => piece :: kept
+
+:~ ^ framed (prefix : string) (open_text : string) (close_text : string) (suffix : string) (continuation : string) (pieces : list string) (index : i32) (count : i32) (acc : list string) : list string =
+    ?= pieces ?|
+    | [] => listm::rev acc
+    | p :: rest =>
+        := lead = ? index = 0 ?> prefix ++# open_text |: continuation
+        := trail = ? index = count - 1 ?> close_text ++# suffix |: "\\"
+        framed prefix open_text close_text suffix continuation rest (index + 1) count ((lead ++# p ++# trail) :: acc)
+
+:~ any_leading_space (pieces : list string) : bool = listm::fold (\ (any : bool) (p : string) => any || sm'::starts_with " " p) !- pieces
+
+:~ split_span (t : width::tables) (line : string) (indent : i32) (lexemes : list lexed::lexeme) ((start, stop) : i32 * i32) : list string =
+    := opening = nth lexemes start
+    := closing = nth lexemes stop
+    := units = glue_holes (collect t line lexemes stop (start + 1) [])
+    := prefix = lexed::piece line 0 opening::from
+    := suffix = lexed::piece line (near closing) (sm::length line)
+    := st = listm::fold (split_step prefix opening::text indent) { pieces = []; current = ""; length = 0; last_space = -1; last_comma = -1; last_semicolon = -1 } units
+    := cut_pieces = listm::rev (? st::length > 0 ?> st::current :: st::pieces |: st::pieces)
+    := pieces = listm::rev (listm::fold moved_spaces [] cut_pieces) |> listm'::filter (\ (p : string) => p <> "")
+    := count = (listm::length pieces : i32)
+    ? count < 2 || room_for prefix opening::text indent 0 < 12 || any_leading_space pieces ?> [ line ]
+    |: framed prefix opening::text closing::text suffix (sm'::replicate (indent + 4) " ") pieces 0 count []
+
+:~ add_span (lexemes : list lexed::lexeme) (count : i32) (acc : list (i32 * i32)) (start : i32) : list (i32 * i32) =
+    ?= matching_close lexemes count start (start + 1) 0 ?|
+    | Some stop => listm::append acc [ (start, stop) ]
+    | None => acc
+
+:~ split_code_line (t : width::tables) (line : string) : list string =
+    := shape, _ = lexed::lex_line (tokens::lex_state_init ()) line
+    ?= shape ?|
+    | lexed::Code (indent, lexemes, tail) ?& sm'::trim tail = "" =>
+        := count = (listm::length lexemes : i32)
+        := spans = listm::fold (add_span lexemes count) [] (open_indices lexemes 0 [])
+        ?= longest line lexemes spans None (-1) ?|
+        | Some span => split_span t line indent lexemes span
+        | None => [ line ]
+    | _ => [ line ]
+
+:~ split_macro_line (t : width::tables) (line : string) : list string =
+    ? literals::utf16_length line <= 120 ?> [ line ] |: split_code_line t line
+
+:~ macro_row (t : width::tables) (rel : string) (number : i32) (line : string) : string =
+    := pieces = split_macro_line t line
+    rel ++# "\t" ++# sm'::format number ++# "\tmacro\t" ++# sm'::format (listm::length pieces : i32) ++# "|" ++# sm'::concat_list "|" (listm::map literals::escaped pieces)
+
+:~ ^ line_rows (t : width::tables) (rel : string) (lines : list string) (number : i32) (acc : list string) : list string =
+    ?= lines ?|
+    | [] => acc
+    | line :: rest => line_rows t rel rest (number + 1) (? literals::utf16_length line > 120 ?> macro_row t rel number line :: acc |: acc)
+
+:~ ^ rows_from (t : width::tables) (root : string) (files : list string) (acc : list string) : list string =
+    ?= files ?|
+    | [] => acc
+    | rel :: rest => rows_from t root rest (line_rows t rel (lexed::split_lines (file_system::read_all_text (root ++# "/" ++# rel))) 1 acc)
+
+:~ dump_macro_lines (root : string) (list_path : string) (out_path : string) : i32 =
+    := files = file_system::read_all_text list_path |> sm'::replace "\r\n" "\n" |> sm'::split_list "\n" |> listm'::filter (\ (x : string) => x <> "")
+    := rows = rows_from (width::load_tables ()) root files []
+    file_system::write_all_text out_path (sm'::concat_list "\n" rows ++# "\n")
+    (listm::length rows : i32)

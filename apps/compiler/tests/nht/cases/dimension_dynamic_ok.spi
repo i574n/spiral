@@ -1,0 +1,7 @@
+:= main () : i32 =
+    := length : dimension::dimension 1 0 0 0 = dimension::metres (dyn 3.0)
+    := width : dimension::dimension 1 0 0 0 = dimension::metres (dyn 4.0)
+    := time : dimension::dimension 0 0 1 0 = dimension::seconds (dyn 2.0)
+    := area : dimension::dimension 2 0 0 0 = dimension::times length width
+    := speed : dimension::dimension 1 0 -1 0 = dimension::divided length time
+    ? dimension::value_of area + dimension::value_of speed > 13.0 ?> 1 |: 0

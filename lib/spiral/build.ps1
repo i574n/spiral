@@ -57,7 +57,7 @@ if (!$fast) {
 }
 
 if (!$fast) {
-    { pwsh near/wallet/build.ps1 } | Invoke-Block
+    { pwsh ../../apps/near_wallet/build.ps1 } | Invoke-Block
 }
 
 if ($env:CI) {

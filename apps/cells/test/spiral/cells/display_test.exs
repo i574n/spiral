@@ -86,14 +86,6 @@ defmodule Spiral.Cells.DisplayTest do
              displays
   end
 
-  test "displays render as Cells outputs" do
-    assert %Kino.Image{mime_type: "image/svg+xml"} =
-             Spiral.Cells.display_kino(%{mime: "image/svg+xml", data: @svg})
-
-    assert %Kino.JS{module: Kino.HTML} =
-             Spiral.Cells.display_kino(%{mime: "text/html", data: "<b>x</b>"})
-  end
-
   test "a notebook cell's display lands in the ipynb" do
     dir = Spiral.Cells.TestHelpers.tmp_dir!("display")
     path = Path.join(dir, "plots.dib")

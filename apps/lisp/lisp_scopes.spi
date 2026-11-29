@@ -1,0 +1,73 @@
+///- --package .
+:# lisp_scopes static =
+    :< testing
+
+:< sm'_operators
+
+:! scope = i32
+
+:== binding = { name : string; phase : i32; scopes : list scope; target : string }
+
+:| resolution =
+    | Bound : string
+    | Unbound
+    | Ambiguous : list string
+
+:= has (scopes : list scope) (s : scope) : bool =
+    listm::fold (\ (found : bool) (x : scope) => found || x = s) false scopes
+
+:= subset (small : list scope) (large : list scope) : bool =
+    listm::fold (\ (ok : bool) (s : scope) => ok && has large s) true small
+
+:= size (scopes : list scope) : i32 = listm::length scopes
+
+:= flipped (s : scope) (scopes : list scope) : list scope =
+    ? has scopes s ?> listm'::filter (\ (x : scope) => x <> s) scopes |: s :: scopes
+
+:= candidates (name : string) (phase : i32) (scopes : list scope) (table : list binding) : list binding =
+    table |> listm'::filter (\ (b : binding) => b::name = name && b::phase = phase && subset b::scopes scopes)
+
+:= widest (found : list binding) : binding =
+    listm::fold
+        \ (best : binding) (b : binding) => ? size b::scopes > size best::scopes ?> b |: best
+        (listm'::item_ 0 found)
+        found
+
+:= resolve_widest (found : list binding) : resolution =
+    := best = widest found
+    ? listm::fold (\ (ok : bool) (b : binding) => ok && subset b::scopes best::scopes) true found
+    ?> Bound best::target
+    |: Ambiguous (found |> listm::map (\ (b : binding) => b::target))
+
+:= resolve (name : string) (phase : i32) (scopes : list scope) (table : list binding) : resolution =
+    := found = candidates name phase scopes table
+    ? listm::length found = 0
+    ?> Unbound
+    |: resolve_widest found
+
+///> gleam
+:# a_macro_cannot_capture_the_users_variable =
+    := outer = scope 1
+    := intro = scope 2
+    := table =
+        [
+            { name = "tmp"; phase = 0; scopes = [ outer ]; target = "user tmp" }
+            { name = "tmp"; phase = 0; scopes = flipped intro [ outer ]; target = "macro tmp" }
+        ]
+    resolve "tmp" 0 [ outer ] table |> _assert_eq (Bound "user tmp")
+    resolve "tmp" 0 (flipped intro [ outer ]) table |> _assert_eq (Bound "macro tmp")
+
+///> gleam
+:# two_unrelated_scopes_are_ambiguous =
+    := table =
+        [
+            { name = "x"; phase = 0; scopes = [ scope 1 ]; target = "a" }
+            { name = "x"; phase = 0; scopes = [ scope 2 ]; target = "b" }
+        ]
+    resolve "x" 0 [ scope 1; scope 2 ] table |> _assert_eq (Ambiguous [ "a"; "b" ])
+
+///> gleam
+:# a_compile_time_binding_never_answers_a_run_time_reference =
+    := table = [ { name = "helper"; phase = 1; scopes = []; target = "compile-time helper" } ]
+    resolve "helper" 0 [] table |> _assert_eq Unbound
+    resolve "helper" 1 [] table |> _assert_eq (Bound "compile-time helper")

@@ -128,6 +128,30 @@
     | Ok v => v
     | Error _ => failwith "erlang_tcp: unexpected failure in a test"
 
+///> gleam
+:# a_port_nobody_listens_on_refuses =
+    := l = listen_local () |> sure
+    := port = listener_port l
+    stop_listening l
+    := f = connect_local port 2000i32 |> failure
+    (f = Some Refused || f = Some TimedOut) |> _assert_eq !+
+
+///> gleam
+:# a_ms_wait_times_out =
+    := l = listen_local () |> sure
+    := client = connect_local (listener_port l) 2000i32 |> sure
+    := idle = receive_line_within client 50i32 |> failure
+    close client
+    stop_listening l
+    idle |> _assert_eq (Some TimedOut)
+
+///> gleam
+:# a_taken_port_is_refused_to_a_second_listener =
+    := l = listen_raw_local () |> sure
+    := port = listener_port l
+    := again = ?= listen_raw_local_on port ?| Ok _ => !+ | Error _ => !-
+    (port > 0i32, again) |> _assert_eq (!+, !-)
+
 := line_pair () : listener * socket * socket =
     := l = listen_local () |> sure
     := client = connect_local (listener_port l) 2000i32 |> sure
@@ -163,23 +187,6 @@
     released l [ client ]
     outcome |> _assert_eq (Some TimedOut, Some Closed)
 
-///> gleam
-:# a_port_nobody_listens_on_refuses =
-    := l = listen_local () |> sure
-    := port = listener_port l
-    stop_listening l
-    := f = connect_local port 2000i32 |> failure
-    (f = Some Refused || f = Some TimedOut) |> _assert_eq !+
-
-///> gleam
-:# a_ms_wait_times_out =
-    := l = listen_local () |> sure
-    := client = connect_local (listener_port l) 2000i32 |> sure
-    := idle = receive_line_within client 50i32 |> failure
-    close client
-    stop_listening l
-    idle |> _assert_eq (Some TimedOut)
-
 := raw_pair () : listener * socket * socket =
     := l = listen_raw_local () |> sure
     := client = connect_local (listener_port l) 2000i32 |> sure
@@ -198,9 +205,27 @@
 :# raw_bytes_arrive_untrimmed =
     raw_echo "GET / HTTP/1.1\r\n\r\n" |> _assert_eq "GET / HTTP/1.1\r\n\r\n"
 
+:= frame_options () : list term = [ atom "binary"; pair "packet" (of 4i32); pair "active" (atom "false") ]
+
+:= listen_frames_local () : result listener tcp_failure =
+    := extra = [ pair "reuseaddr" (atom "true"); pair "ip" (loopback ()) ]
+    apply "gen_tcp" "listen" [ of 0i32; list_term (listm::append (frame_options ()) extra) ] |> outcome_of |> resultm::map listener
+
+:= connect_frames_local (port : i32) (timeout_ms : i32) : result socket tcp_failure =
+    apply "gen_tcp" "connect" [ loopback (); of port; list_term (frame_options ()); of timeout_ms ] |> outcome_of |> resultm::map socket
+
+:= send_frame (s : socket) (payload : string) : result () tcp_failure = send_text s payload
+
+:= receive_frame (s : socket) (w : tcp_wait) : result string tcp_failure = receive_chunk s w
+
 ///> gleam
-:# a_taken_port_is_refused_to_a_second_listener =
-    := l = listen_raw_local () |> sure
-    := port = listener_port l
-    := again = ?= listen_raw_local_on port ?| Ok _ => !+ | Error _ => !-
-    (port > 0i32, again) |> _assert_eq (!+, !-)
+:# a_frame_round_trips_whole_with_its_newlines =
+    := l = listen_frames_local () |> sure
+    := client = connect_frames_local (listener_port l) 2000i32 |> sure
+    := server = accept l (WithinMs 2000i32) |> sure
+    send_frame client "line one\nline two\n" |> sure
+    send_frame client "" |> sure
+    := got = receive_frame server (WithinMs 2000i32) |> sure
+    := empty = receive_frame server (WithinMs 2000i32) |> sure
+    released l [ client; server ]
+    (got, empty) |> _assert_eq ("line one\nline two\n", "")

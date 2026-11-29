@@ -1,0 +1,14 @@
+:! drift = ()
+
+:| probe side =
+    | A :: probe drift
+    | B :: probe drift
+
+:= name_of \* side. (which : probe side) : i32 =
+    ?= which ?|
+    | A => 1i32
+    | B => 2i32
+
+:= main () : i32 =
+    := counted = \ (which : probe side) (n : i32) => name_of which + n
+    counted A 1i32

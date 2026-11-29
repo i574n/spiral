@@ -40,6 +40,7 @@
     | Text s => escape s
     | Code s => code_of s
     | Strong y => strong (r y)
+    | Emph y => wrap "em" (r y)
     | Link l => link_html l
     | Image i => pic i
     | AutoLink u => linked u u
@@ -49,6 +50,12 @@
     ?= xs ?|
     | x :: rest => inline_by inlines_html x ++ inlines_html rest
     | [] => trusted ""
+
+///> rust
+///> gleam
+:# images_and_badges_render =
+    inlines_html [ Image ("logo", "logo.png"); LinkedImage ("CI", "b.svg", "ci.html") ] |> markup_text
+    |> _assert_eq "<img src=\"logo.png\" alt=\"logo\"><a href=\"ci.html\"><img src=\"b.svg\" alt=\"CI\"></a>"
 
 :~ inline_html (x : inline) : markup = inline_by inlines_html x
 
@@ -117,6 +124,13 @@
 
 :~ table_of ((a, h, r) : list align * list (list inline) * list (list (list inline))) : markup = table_html a h r
 
+:~ ^ quote_lines (ls : list (list inline)) : markup =
+    ?= ls ?|
+    | l :: rest => para_html l ++ quote_lines rest
+    | [] => trusted ""
+
+:~ quote_html (ls : list (list inline)) : markup = trusted "<blockquote>\n" ++ quote_lines ls ++ trusted "</blockquote>\n"
+
 :~ block_html (b : block) : markup =
     ?= b ?|
     | Heading h => heading_html h
@@ -125,6 +139,7 @@
     | Numbered n => numbered_html n
     | CodeBlock (lang, x) => pre_html lang x
     | Rule => hr ()
+    | Quote q => quote_html q
     | Table t => table_of t
 
 :~ ^ blocks_html (bs : list block) : markup =
@@ -135,6 +150,11 @@
 :? to_html t : t -> markup
 :+ to_html inline = \ x => inline_html x
 :+ to_html block = \ b => block_html b
+
+///> rust
+///> gleam
+:# the_prototype_dispatches_per_type =
+    (to_html (Code "c") |> markup_text, to_html Rule |> markup_text) |> _assert_eq ("<code>c</code>", "<hr>\n")
 
 := inline_fixture () : string =
     "a&amp;<code>&lt;</code><strong>b</strong><a href=\"x.html\">l</a>"
@@ -149,11 +169,6 @@
 
 ///> rust
 ///> gleam
-:# images_and_badges_render =
-    inlines_html [ Image ("logo", "logo.png"); LinkedImage ("CI", "b.svg", "ci.html") ] |> markup_text
-    |> _assert_eq "<img src=\"logo.png\" alt=\"logo\"><a href=\"ci.html\"><img src=\"b.svg\" alt=\"CI\"></a>"
-
-///> rust
-///> gleam
-:# the_prototype_dispatches_per_type =
-    (to_html (Code "c") |> markup_text, to_html Rule |> markup_text) |> _assert_eq ("<code>c</code>", "<hr>\n")
+:# emphasis_and_quote_render =
+    (inlines_html [ Emph [ Text "x" ] ] |> markup_text, to_html (Quote [ [ Text "a "; Emph [ Text "b" ] ]; [ Text "c" ] ]) |> markup_text)
+    |> _assert_eq ("<em>x</em>", "<blockquote>\n<p>a <em>b</em></p>\n<p>c</p>\n</blockquote>\n")

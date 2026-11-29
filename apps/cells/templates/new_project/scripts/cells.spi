@@ -1,0 +1,156 @@
+test cells static =
+    :< testing
+
+:< sm'_operators
+
+:| request =
+    | Gate : list string * bool
+    | Trial : string * string * bool
+    | Usage : string
+
+:= comma_items (s : string) : list string =
+    := xs = sm'::split "," s
+    listm::init (am'::length_base xs) (\ i => sm'::trim (am'::index_base i xs))
+    |> listm'::filter \ (x : string) => (x = "") = false
+
+:= flag_each (flag : string) (items : list string) : list string =
+    listm::fold (\ acc (x : string) => listm::append acc [ flag; x ]) [] items
+
+:= notebook_arguments (files : list string) : list string =
+    listm::append [ "spiral.notebook"; "--gate" ] (flag_each "--path" files)
+
+:= trial_arguments (program : string) (target : string) : list string =
+    listm::append [ "spiral.notebook"; "--gate"; "--trial"; program ] (flag_each "--target" (comma_items target))
+
+:= path_arguments (paths : list string) : list string =
+    listm::fold (\ acc (p : string) => listm::append acc (comma_items p)) [] paths
+
+:~ ^ without_valued (flag : string) (xs : list string) : list string =
+    ?= xs ?|
+    | x :: _ :: rest ?& x = flag => without_valued flag rest
+    | x :: rest => x :: without_valued flag rest
+    | [] => []
+
+:~ ^ flag_value (flag : string) (fallback : string) (xs : list string) : string =
+    ?= xs ?|
+    | x :: v :: rest => ? x = flag ?> v |: flag_value flag fallback (v :: rest)
+    | _ => fallback
+
+:= usage () : string =
+    "usage: rig run scripts/cells.spi -- gate [paths...] | trial <main.spi> [--target c,rust] [--inside-heavy-slot]"
+
+:= request_of (args : list string) : request =
+    := inside = listm::fold (\ acc (x : string) => acc || x = "--inside-heavy-slot") !- args
+    := plain = args |> listm'::filter \ (x : string) => x <> "--inside-heavy-slot"
+    ?= plain ?|
+    | "gate" :: rest => Gate (path_arguments rest, inside)
+    | "trial" :: rest =>
+        ?= without_valued "--target" rest ?|
+        | main :: [] => Trial (main, flag_value "--target" "c" rest, inside)
+        | _ => Usage ("trial takes exactly one main .spi; " ++# usage ())
+    | _ => Usage (usage ())
+
+:= ps_quote (s : string) : string = "'" ++# sm'::replace "'" "''" s ++# "'"
+
+:= heavy_command (heavy : string) (label : string) (cells : string) (mix_args : list string) (what : string) : string =
+    := quoted = listm::fold (\ acc (a : string) => acc ++# " " ++# ps_quote a) "" mix_args
+    ". " ++# ps_quote heavy ++# "; Invoke-Heavy -Label " ++# ps_quote label
+    ++# " { Push-Location " ++# ps_quote cells ++# "; try { mix" ++# quoted ++# " } finally { Pop-Location }; "
+    ++# "if ($LASTEXITCODE -ne 0) { throw \"cells.spi / mix " ++# what ++# " exit $LASTEXITCODE\" } }"
+
+:= leaf (path : string) : string =
+    path |> sm'::replace "\\" "/" |> sm'::split_list "/" |> listm'::filter (\ (x : string) => x <> "") |> listm::fold (\ _ (x : string) => x) ""
+
+:= executed (program : string) (args : list string) (directory : string) (lib : string) : i32 =
+    := command = process::command_for program args
+    process::shared_command_directory command directory
+    process::shared_command_env command "SPIRAL_LIB" lib
+    := output = process::shared_command_output command
+    ? process::command_output_ran output
+    ?>
+        console::write_line (process::command_output_stdout output ++# process::command_output_stderr output)
+        process::command_output_code output
+    |:
+        console::write_line ("cells.spi / could not start " ++# program)
+        1i32
+
+:= separator () : string = ? platform::is_windows () ?> "\\" |: "/"
+
+:= native (path : string) : string = ? platform::is_windows () ?> sm'::replace "/" "\\" path |: path
+
+:= source_files (root : string) : list string =
+    := src = native root ++# separator () ++# "src"
+    file_system::read_directory_names src
+    |> resultm::unwrap'
+    |> am'::vec_fold' (\ names name => sm'::from_std_string name :: names) []
+    |> listm::rev
+    |> listm'::filter (\ (f : string) => sm'::ends_with ".spi" f)
+    |> listm::map (\ (f : string) => src ++# separator () ++# f)
+
+///> rust
+test notebook_arguments_match_the_ps1_list_form =
+    notebook_arguments (path_arguments [ "a.spi, b.spi"; "c.spi" ])
+    |> _assert_eq [ "spiral.notebook"; "--gate"; "--path"; "a.spi"; "--path"; "b.spi"; "--path"; "c.spi" ]
+
+///> rust
+test trial_arguments_match_trial_ps1_and_drop_empty_targets =
+    trial_arguments "m.spi" "c, rust ,,"
+    |> _assert_eq [ "spiral.notebook"; "--gate"; "--trial"; "m.spi"; "--target"; "c"; "--target"; "rust" ]
+
+///> rust
+test a_default_trial_targets_c =
+    trial_arguments "m.spi" "c" |> _assert_eq [ "spiral.notebook"; "--gate"; "--trial"; "m.spi"; "--target"; "c" ]
+
+///> rust
+test the_command_line_reads_into_a_typed_request =
+    (
+        request_of [ "gate"; "a.spi,b.spi"; "--inside-heavy-slot" ],
+        request_of [ "trial"; "m.spi"; "--target"; "c,rust" ],
+        request_of [ "trial"; "m.spi" ],
+        request_of [ "trial" ] = Usage ("trial takes exactly one main .spi; " ++# usage ()),
+        request_of [] = Usage (usage ())
+    )
+    |> _assert_eq (Gate ([ "a.spi"; "b.spi" ], !+), Trial ("m.spi", "c,rust", !-), Trial ("m.spi", "c", !-), !+, !+)
+
+///> rust
+test the_heavy_slot_command_quotes_every_argument_for_pwsh =
+    heavy_command "C:/s/heavy.ps1" "cells gate p" "C:/s/apps/cells" [ "spiral.notebook"; "--path"; "C:/it's/a.spi" ] "spiral.notebook --gate"
+    |> _assert_eq (
+        ". 'C:/s/heavy.ps1'; Invoke-Heavy -Label 'cells gate p' { Push-Location 'C:/s/apps/cells'; try { mix 'spiral.notebook' '--path' 'C:/it''s/a.spi' } finally { Pop-Location }; "
+        ++# "if ($LASTEXITCODE -ne 0) { throw \"cells.spi / mix spiral.notebook --gate exit $LASTEXITCODE\" } }"
+    )
+
+///> rust
+test a_leaf_is_the_last_path_segment_on_either_separator =
+    (leaf "C:\\work\\demo", leaf "/home/u/demo/", leaf "m.spi") |> _assert_eq ("demo", "demo", "m.spi")
+
+:= main () : i32 =
+    := root = file_system::get_current_directory ()
+    := beside = file_system::directory_parent root |> optionm'::default_value root
+    := spiral = env::try_get_environment_variable "SPIRAL_ROOT" |> optionm'::default_value (beside ++# "/spiral")
+    := cells = spiral ++# "/apps/cells"
+    := lib = env::try_get_environment_variable "SPIRAL_LIB" |> optionm'::default_value (spiral ++# "/lib/spiral")
+    := heavy = spiral ++# "/apps/compiler/scripts/heavy.ps1"
+    := mix = ? platform::is_windows () ?> "mix.bat" |: "mix"
+    := run = \ (mix_args : list string) (label : string) (what : string) (inside : bool) =>
+        ? file_system::file_exists heavy && inside = false
+        ?> executed "pwsh" [ "-NoProfile"; "-NonInteractive"; "-Command"; heavy_command heavy label cells mix_args what ] root lib
+        |: executed mix mix_args cells lib
+    ? file_system::file_exists (cells ++# "/mix.exs") = false
+    ?>
+        console::write_line ("cells.spi / no Cells at " ++# cells ++# ": clone spiral beside this project or set SPIRAL_ROOT")
+        1i32
+    |:
+        ?= request_of (env::command_line_arguments ()) ?|
+        | Gate (paths, inside) =>
+            := files =
+                ?= paths ?|
+                | [] => source_files root
+                | _ => listm::map (\ (p : string) => native (file_system::get_full_path p)) paths
+            run (notebook_arguments files) ("cells gate " ++# leaf root) "spiral.notebook --gate" inside
+        | Trial (main_file, target, inside) =>
+            := program = native (file_system::get_full_path main_file)
+            run (trial_arguments program target) ("cells trial " ++# leaf program) "spiral.notebook --trial" inside
+        | Usage text =>
+            console::write_line text
+            2i32

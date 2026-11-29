@@ -1,6 +1,5 @@
 defmodule Spiral.Cells.MountsPatchedTest do
   use ExUnit.Case, async: true
-  alias Spiral.Cells.Mounts
 
   setup do
     package = Spiral.Cells.TestHelpers.tmp_dir!("patched_mount")
@@ -14,8 +13,8 @@ defmodule Spiral.Cells.MountsPatchedTest do
     patched = [%{name: "trial", kind: :patched, target: package, patches: [{"trial.spi", "1i32", "2i32"}], package_dir: :siblings}]
     plain = [%{name: "trial", kind: :shadow, target: package}]
 
-    assert {:ok, patched_dir} = Mounts.ensure(patched)
-    assert {:ok, plain_dir} = Mounts.ensure(plain)
+    assert {:ok, patched_dir} = Spiral.Cells.Domain.mounts_ensure(patched)
+    assert {:ok, plain_dir} = Spiral.Cells.Domain.mounts_ensure(plain)
     refute patched_dir == plain_dir
     assert File.read!(Path.join([patched_dir, "trial", "trial.spi"])) == "inl answer () = 2i32\n"
     assert File.read!(Path.join(package, "trial.spi")) == "inl answer () = 1i32\n"
@@ -25,13 +24,13 @@ defmodule Spiral.Cells.MountsPatchedTest do
 
   test "a patched package that does not share mounted deps keeps its packageDir, made absolute", %{package: package} do
     entries = [%{name: "trial", kind: :patched, target: package, patches: [{"trial.spi", "1i32", "4i32"}], package_dir: :absolute}]
-    assert {:ok, dir} = Mounts.ensure(entries)
+    assert {:ok, dir} = Spiral.Cells.Domain.mounts_ensure(entries)
     assert File.read!(Path.join([dir, "trial", "package.spiproj"])) =~ "packageDir: " <> Path.expand("../somewhere", package)
   end
 
   test "a patch whose old text is absent is refused instead of mounting the unpatched file", %{package: package} do
     entries = [%{name: "trial", kind: :patched, target: package, patches: [{"trial.spi", "9i32", "2i32"}], package_dir: :siblings}]
-    assert {:error, message} = Mounts.ensure(entries)
+    assert {:error, message} = Spiral.Cells.Domain.mounts_ensure(entries)
     assert message =~ "does not apply"
   end
 

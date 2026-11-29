@@ -1,0 +1,156 @@
+///- --package .
+:# pipeline static =
+    :< testing
+
+:== step_runner = cell_step::cell_step -> cells_model::run_reply
+
+:~ built_verdict (run : step_runner) (s : cell_step::cell_step) : cells_model::verdict =
+    ? notebook::bare_no_agree s::source ?> cells_model::FailedRun (cell_verdict::no_agree_text ()) |: cell_verdict::judged s::source (run s)
+
+:~ step_verdict (run : step_runner) (s : cell_step::cell_step) : cells_model::verdict =
+    ?= s::work ?|
+    | cell_step::Build _ => built_verdict run s
+    | cell_step::Blank => cells_model::PassedRun cells_model::Fresh
+    | _ => ?= cell_step::failed_text s ?| Some why => cells_model::FailedRun why | None => cells_model::NotRunYet "no work"
+
+:~ row_of (v : cells_model::verdict) : cells_model::verdict_row = { status = cells_model::status_of v; hit = false; no_agree = None }
+
+:~ ran (run : step_runner) (steps : list cell_step::cell_step) : list (i32 * cells_model::verdict) =
+    listm::map (\ (s : cell_step::cell_step) => (cell_step::index_of s, step_verdict run s)) steps
+
+:~ ran_rows (run : step_runner) (steps : list cell_step::cell_step) : list cells_model::verdict_row =
+    listm::map (\ (pair : i32 * cells_model::verdict) => ?= pair ?| (_, v) => row_of v) (ran run steps)
+
+:~ ran_status (v : option cells_model::verdict) : cells_model::verdict_status =
+    ?= v ?|
+    | Some (cells_model::PassedRun _) => cells_model::Passed
+    | Some (cells_model::BuiltRun) => cells_model::BuiltVerdict
+    | Some (cells_model::FailedRun _) => cells_model::FailedVerdict
+    | Some (cells_model::UnsupportedRun _) => cells_model::UnsupportedVerdict
+    | Some (cells_model::TimedOutRun _) => cells_model::TimedOutVerdict
+    | _ => cells_model::NotRun
+
+:~ test_status (mode : cells_model::test_mode) (filtered : bool) (v : option cells_model::verdict) : cells_model::verdict_status =
+    ?= mode ?|
+    | cells_model::IgnoredTest => cells_model::SkippedVerdict
+    | cells_model::StaticTest => cells_model::StaticVerdict
+    | cells_model::PreludeTest => cells_model::PreludeVerdict
+    | _ => ? filtered ?> cells_model::FilteredVerdict |: ran_status v
+
+:~ mode_text (m : cells_model::test_mode) : string =
+    ?= m ?|
+    | cells_model::IgnoredTest => "ignore"
+    | cells_model::StaticTest => "static"
+    | cells_model::PreludeTest => "prelude"
+    | cells_model::FailingTest => "fails"
+    | cells_model::BuildOnlyTest => "build_only"
+    | cells_model::PlainTest => "test"
+
+:~ kind_text (v : option cells_model::verdict) : string =
+    ?= v ?|
+    | Some (cells_model::PassedRun _) => "passed"
+    | Some (cells_model::BuiltRun) => "built"
+    | Some (cells_model::FailedRun _) => "failed!"
+    | Some (cells_model::UnsupportedRun _) => "unsupported!"
+    | Some (cells_model::TimedOutRun _) => "timed_out!"
+    | Some (cells_model::AcceptedRun _) => "accepted"
+    | Some (cells_model::NotRunYet _) => ""
+    | None => ""
+
+:~ all_modes () : list cells_model::test_mode =
+    [ cells_model::IgnoredTest; cells_model::StaticTest; cells_model::PreludeTest; cells_model::FailingTest; cells_model::BuildOnlyTest; cells_model::PlainTest ]
+
+:~ all_verdicts () : list (option cells_model::verdict) =
+    [ None; Some (cells_model::PassedRun cells_model::Fresh); Some cells_model::BuiltRun; Some (cells_model::FailedRun "x"); Some (cells_model::UnsupportedRun "x"); Some (cells_model::TimedOutRun "x"); Some (cells_model::AcceptedRun cells_model::Fresh); Some (cells_model::NotRunYet "x") ]
+
+:~ agrees (mode : cells_model::test_mode) (filtered : bool) (v : option cells_model::verdict) : bool =
+    cell_verdict::status_name (test_status mode filtered v) = notebook::test_state (mode_text mode) filtered (kind_text v)
+
+:~ disagreements () : i32 =
+    listm::fold (\ (n : i32) (mode : cells_model::test_mode) =>
+        listm::fold (\ (m : i32) (filtered : bool) =>
+            listm::fold (\ (k : i32) (v : option cells_model::verdict) => ? agrees mode filtered v ?> k |: k + 1i32) m (all_verdicts ())) n [ true; false ]) 0i32 (all_modes ())
+
+:~ ^ source_from (cells : notebook_document::cells) (i : i32) : string =
+    ?= cells ?|
+    | [] => ""
+    | (_, source) :: rest => ? i = 0i32 ?> source |: source_from rest (i - 1i32)
+
+:~ runnable (m : cells_model::test_mode) : bool =
+    ?= m ?|
+    | cells_model::PlainTest => true
+    | cells_model::FailingTest => true
+    | cells_model::BuildOnlyTest => true
+    | _ => false
+
+:~ name_step (i : i32) (acc : option string) (t : cells_model::test_row) : option string = ? t::at = i && runnable t::mode ?> Some t::name |: acc
+
+:~ test_name_at (tests : list cells_model::test_row) (i : i32) : option string = listm::fold (name_step i) None tests
+
+:~ verdict_step (i : i32) (acc : option cells_model::verdict) (pair : i32 * cells_model::verdict) : option cells_model::verdict =
+    ?= pair ?| (k, v) => ? k = i ?> Some v |: acc
+
+:~ verdict_at (verdicts : list (i32 * cells_model::verdict)) (i : i32) : option cells_model::verdict = listm::fold (verdict_step i) None verdicts
+
+:~ not_static (s : cell_step::cell_step) : bool = not (notebook::directive_flag s::source "--test static")
+
+:~ steps_of (lib : string) (encoded : string) (tests : list cells_model::test_row) : list cell_step::cell_step =
+    := cells = notebook_document::load encoded
+    := planned = notebook::typed_plan notebook::TestsOnly (lib ^^ "\n" ^^ encoded)
+    := steps = listm::map (\ (p : cells_model::plan_step) => cell_step::step_of p (source_from cells p::index) (test_name_at tests p::index)) planned
+    listm::rev (listm::fold (\ (acc : list cell_step::cell_step) (s : cell_step::cell_step) => ? not_static s ?> s :: acc |: acc) [] steps)
+
+:~ report_rows (tests : list cells_model::test_row) (verdicts : list (i32 * cells_model::verdict)) : list cells_model::verdict_row =
+    listm::map (\ (t : cells_model::test_row) => { status = test_status t::mode false (verdict_at verdicts t::at); hit = false; no_agree = None }) tests
+
+:~ evaluate (run : step_runner) (lib : string) (encoded : string) : cells_model::test_totals =
+    := tests = notebook_document::typed_tests encoded
+    cell_totals::totals_of (report_rows tests (ran run (steps_of lib encoded tests))) 1i32
+
+:~ plan_at (i : i32) : cells_model::plan_step = { index = i; timeout_ms = None; program = "p"; real_code = "" }
+
+:~ replied (code : i32) : cells_model::run_reply =
+    := e = cells_model::empty_result ()
+    cells_model::RunOk { e with status = cells_model::Finished { exit_status = code; duration_ms = 1i32; value = None } }
+
+:~ fake_runner (s : cell_step::cell_step) : cells_model::run_reply = ? cell_step::index_of s = 1i32 ?> replied 4i32 |: replied 0i32
+
+:~ sample_steps () : list cell_step::cell_step =
+    [
+        cell_step::step_of (plan_at 0i32) "///> rust\n1i32" (Some "adds")
+        cell_step::step_of (plan_at 1i32) "///> gleam\n1i32" (Some "breaks")
+        cell_step::step_of (plan_at 2i32) "1i32" (Some "lonely")
+        cell_step::step_of (plan_at 3i32) "1i32" None
+        cell_step::step_of (plan_at 4i32) "///> fortran\n1i32" (Some "odd")
+    ]
+
+:~ sample_statuses () : list string =
+    listm::map (\ (r : cells_model::verdict_row) => cell_verdict::status_name r::status) (ran_rows fake_runner (sample_steps ()))
+
+:~ runs_counted () : i32 =
+    := t = cell_totals::totals_of (ran_rows fake_runner (sample_steps ())) 1i32
+    := x = t::tests
+    x::executed
+
+///> gleam
+:# each_step_gets_the_verdict_the_elixir_run_step_gives =
+    sample_statuses () |> _assert_eq [ "passed"; "failed"; "failed"; "passed"; "failed" ]
+
+///> gleam
+:# passed_and_failed_steps_all_count_as_executed =
+    runs_counted () |> _assert_eq 5i32
+
+///> gleam
+:# every_mode_filter_and_verdict_gets_the_state_the_string_report_gives =
+    disagreements () |> _assert_eq 0i32
+
+:~ always_ok (s : cell_step::cell_step) : cells_model::run_reply = replied 0i32
+
+:~ two_test_counts () : i32 * i32 * i32 =
+    := t = evaluate always_ok "-" (notebook_document::parse_dib (notebook_document::two_test_dib ()))
+    := x = t::tests
+    (x::discovered, x::skipped, x::passed + x::failed)
+
+///> gleam
+:# a_notebook_evaluates_end_to_end_on_typed_values =
+    two_test_counts () |> _assert_eq (2i32, 1i32, 1i32)

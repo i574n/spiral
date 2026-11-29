@@ -9,7 +9,7 @@ if (-not $Files) { $Files = Get-ChildItem $Lib -Recurse -Filter *.spi | Where-Ob
 "file`tpassed`tfailed`tdiscovered`ttype_errors`tfirst_error`tseconds" | Set-Content $Out
 foreach ($file in $Files) {
     $watch = [Diagnostics.Stopwatch]::StartNew()
-    $report = & (Join-Path $PSScriptRoot 'lib_gate.ps1') -File $file -Lib $Lib -Candidate $Candidate -Show 1 2>&1 | Out-String
+    $report = & (Join-Path $PSScriptRoot 'lib_check.ps1') -File $file -Lib $Lib -Candidate $Candidate -Show 1 2>&1 | Out-String
     $tests = [regex]::Match($report, 'tests: passed (\d+) failed (\d+) of (\d+)')
     $errors = [regex]::Match($report, 'type errors: (\d+)')
     $first = ($report -split "`n" | Where-Object { $_ -match '^\s{2}\S+:\d+ ETY' } | Select-Object -First 1)

@@ -25,9 +25,5 @@ defmodule Spiral.Cells.MixProject do
     ]
   end
 
-  defp deps do
-    [
-      {:kino, "~> 0.19.1"}
-    ]
-  end
+  defp deps, do: []
 end

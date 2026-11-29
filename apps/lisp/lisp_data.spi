@@ -1,0 +1,73 @@
+///- --package .
+:# lisp_data static =
+    :< testing
+
+:< sm'_operators
+
+:! span = i32 * i32
+
+:| ^ form =
+    | Symbol : string * span
+    | Keyword : string * span
+    | Int : i64 * span
+    | Str : string * span
+    | List : list form * span
+    | Vector : list form * span
+    | Map : list (form * form) * span
+
+:| read_error =
+    | Unclosed : string * span
+    | Unexpected : string * span
+    | BadNumber : string * span
+
+:= at (start : i32) (stop : i32) : span = span (start, stop)
+
+:= span_of (f : form) : span =
+    ?= f ?|
+    | Symbol (_, s) => s
+    | Keyword (_, s) => s
+    | Int (_, s) => s
+    | Str (_, s) => s
+    | List (_, s) => s
+    | Vector (_, s) => s
+    | Map (_, s) => s
+
+:= escaped (text : string) : string = sm'::replace "\"" "\\\"" (sm'::replace "\\" "\\\\" text)
+
+:~ ^ printed (f : form) : string =
+    ?= f ?|
+    | Symbol (name, _) => name
+    | Keyword (name, _) => ":" ++# name
+    | Int (n, _) => sm'::show n
+    | Str (text, _) => "\"" ++# escaped text ++# "\""
+    | List (items, _) => "(" ++# printed_all items ++# ")"
+    | Vector (items, _) => "[" ++# printed_all items ++# "]"
+    | Map (pairs, _) => "{" ++# printed_pairs pairs ++# "}"
+
+:& :~ printed_all (items : list form) : string = items |> listm::map printed |> sm'::concat_list " "
+
+:& :~ printed_pairs (pairs : list (form * form)) : string =
+    pairs |> listm::map (\ ((k, v) : form * form) => printed k ++# " " ++# printed v) |> sm'::concat_list " "
+
+:= described (e : read_error) : string =
+    ?= e ?|
+    | Unclosed (opener, (span (start, _))) => "unclosed " ++# opener ++# " opened at " ++# sm'::show start
+    | Unexpected (text, (span (start, _))) => "unexpected " ++# text ++# " at " ++# sm'::show start
+    | BadNumber (text, (span (start, _))) => "bad number " ++# text ++# " at " ++# sm'::show start
+
+///> gleam
+:# nested_forms_print_as_lisp =
+    := ~s = at 0 0
+    := ~sym = Symbol ("inc", s)
+    := ~form = List ([ Symbol ("map", s); sym; Vector ([ Int (1, s); Int (2, s) ], s); Keyword ("k", s) ], s)
+    printed form |> _assert_eq "(map inc [1 2] :k)"
+
+///> gleam
+:# strings_and_maps_escape_and_pair =
+    := ~s = at 0 0
+    := ~form = Map ([ Keyword ("name", s), Str ("a\"b", s) ], s)
+    printed form |> _assert_eq "{:name \"a\\\"b\"}"
+
+///> gleam
+:# a_read_error_names_where_it_started =
+    described (Unclosed ("(", at 4 9)) |> _assert_eq "unclosed ( opened at 4"

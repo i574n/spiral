@@ -1,0 +1,153 @@
+:# dimension static =
+    :< testing
+
+:< vec3
+
+:! dimension metre kilogram second ampere = f64
+
+:! dvec metre kilogram second ampere = vec
+
+:= of_value \* m k s a. (x : f64) : dimension m k s a = dimension x
+
+:= value_of \* m k s a. ((dimension x) : dimension m k s a) : f64 = x
+
+:= of_vec \* m k s a. (v : vec) : dvec m k s a = dvec v
+
+:= vec_of \* m k s a. ((dvec v) : dvec m k s a) : vec = v
+
+:= metres (x : f64) : dimension 1 0 0 0 = dimension x
+
+:= kilograms (x : f64) : dimension 0 1 0 0 = dimension x
+
+:= seconds (x : f64) : dimension 0 0 1 0 = dimension x
+
+:= coulombs (x : f64) : dimension 0 0 1 1 = dimension x
+
+:= metres_per_second (x : f64) : dimension 1 0 -1 0 = dimension x
+
+:= newtons (x : f64) : dimension 1 1 -2 0 = dimension x
+
+:== exponent_row = i32 * i32 * i32 * i32
+
+:= exponents \* m k s a. (_ : dimension m k s a) : exponent_row =
+    := em : i32 = ~> real_core::type_lit_to_lit `m
+    := ek : i32 = ~> real_core::type_lit_to_lit `k
+    := es : i32 = ~> real_core::type_lit_to_lit `s
+    := ea : i32 = ~> real_core::type_lit_to_lit `a
+    em, ek, es, ea
+
+:= vec_exponents \* m k s a. (_ : dvec m k s a) : exponent_row =
+    := probe : dimension m k s a = of_value 0.0
+    exponents probe
+
+:= summed_exponents ((am, ak, sa, aa) : exponent_row) ((bm, bk, sb, ab) : exponent_row) : exponent_row =
+    am + bm, ak + bk, sa + sb, aa + ab
+
+:= differed_exponents ((am, ak, sa, aa) : exponent_row) ((bm, bk, sb, ab) : exponent_row) : exponent_row =
+    am - bm, ak - bk, sa - sb, aa - ab
+
+:= same_exponents ((am, ak, sa, aa) : exponent_row) ((bm, bk, sb, ab) : exponent_row) : bool =
+    am = bm && ak = bk && sa = sb && aa = ab
+
+:= checked \* r. (result : r) (declared : exponent_row) (expected : exponent_row) (rule : string) : r =
+    ? same_exponents declared expected
+    ?> result
+    |: ~> real_core::error_type (rule, "declared", declared, "expected", expected)
+
+:= plus \* m k s a. ((dimension x) : dimension m k s a) ((dimension y) : dimension m k s a) : dimension m k s a =
+    dimension (x + y)
+
+:= scaled \* m k s a. (w : f64) ((dimension x) : dimension m k s a) : dimension m k s a = dimension (w * x)
+
+:= summed \* m k s a. (xs : list (dimension m k s a)) : dimension m k s a =
+    dimension (listm::fold (\ acc ((dimension x) : dimension m k s a) => acc + x) 0.0 xs)
+
+:= times \* m1 k1 s1 a1 m2 k2 s2 a2 m k s a.
+    (l : dimension m1 k1 s1 a1) (r : dimension m2 k2 s2 a2)
+    : dimension m k s a
+    =
+    := result : dimension m k s a = dimension (value_of l * value_of r)
+    checked result (exponents result) (summed_exponents (exponents l) (exponents r))
+        "dimension: product exponents must be sums"
+
+:= divided \* m1 k1 s1 a1 m2 k2 s2 a2 m k s a.
+    (l : dimension m1 k1 s1 a1) (r : dimension m2 k2 s2 a2)
+    : dimension m k s a
+    =
+    := result : dimension m k s a = dimension (value_of l / value_of r)
+    checked result (exponents result) (differed_exponents (exponents l) (exponents r))
+        "dimension: quotient exponents must be differences"
+
+:= vec_plus \* m k s a. ((dvec x) : dvec m k s a) ((dvec y) : dvec m k s a) : dvec m k s a = dvec (x ^+^ y)
+
+:= vec_scaled \* m k s a. (w : f64) ((dvec x) : dvec m k s a) : dvec m k s a = dvec (w *^ x)
+
+:= vec_summed \* m k s a. (xs : list (dvec m k s a)) : dvec m k s a =
+    dvec (xs |> listm::map (\ ((dvec x) : dvec m k s a) => x) |> sum_vec)
+
+:= vec_times \* m1 k1 s1 a1 m2 k2 s2 a2 m k s a.
+    (c : dimension m1 k1 s1 a1) (v : dvec m2 k2 s2 a2)
+    : dvec m k s a
+    =
+    := result : dvec m k s a = dvec (value_of c *^ vec_of v)
+    checked result (vec_exponents result) (summed_exponents (exponents c) (vec_exponents v))
+        "dimension: product exponents must be sums"
+
+:= vec_divided \* m1 k1 s1 a1 m2 k2 s2 a2 m k s a.
+    (v : dvec m1 k1 s1 a1) (c : dimension m2 k2 s2 a2)
+    : dvec m k s a
+    =
+    := result : dvec m k s a = dvec (vec_of v ^/ value_of c)
+    checked result (vec_exponents result) (differed_exponents (vec_exponents v) (exponents c))
+        "dimension: quotient exponents must be differences"
+
+:= cross \* m1 k1 s1 a1 m2 k2 s2 a2 m k s a.
+    (l : dvec m1 k1 s1 a1) (r : dvec m2 k2 s2 a2)
+    : dvec m k s a
+    =
+    := result : dvec m k s a = dvec (vec_of l >< vec_of r)
+    checked result (vec_exponents result) (summed_exponents (vec_exponents l) (vec_exponents r))
+        "dimension: product exponents must be sums"
+
+:= dot \* m1 k1 s1 a1 m2 k2 s2 a2 m k s a.
+    (l : dvec m1 k1 s1 a1) (r : dvec m2 k2 s2 a2)
+    : dimension m k s a
+    =
+    := result : dimension m k s a = dimension (vec_of l <.> vec_of r)
+    checked result (exponents result) (summed_exponents (vec_exponents l) (vec_exponents r))
+        "dimension: product exponents must be sums"
+
+:= vec_magnitude \* m k s a. ((dvec x) : dvec m k s a) : dimension m k s a = dimension (magnitude x)
+
+///> rust
+:# a_derived_unit_is_a_product_of_base_units =
+    := area : dimension 2 0 0 0 = times (metres 3f64) (metres 4f64)
+    := speed : dimension 1 0 -1 0 = divided (metres 10f64) (seconds 4f64)
+    (value_of area, value_of speed) |> _assert_eq (12f64, 2.5f64)
+
+///> rust
+:# a_velocity_plus_an_acceleration_does_not_type_check fails "Unification" =
+    := a : dimension 1 0 -2 0 = divided (newtons 1f64) (kilograms 1f64)
+    plus (metres_per_second 1f64) a |> value_of |> ignore
+
+///> rust
+:# a_wrongly_declared_product_is_refused fails "dimension: product exponents must be sums" =
+    := wrong : dimension 1 0 -1 0 = times (metres 3f64) (metres 4f64)
+    value_of wrong |> ignore
+
+///> rust
+:# a_wrongly_declared_quotient_is_refused fails "dimension: quotient exponents must be differences" =
+    := wrong : dimension 1 0 -2 0 = divided (metres 10f64) (seconds 4f64)
+    value_of wrong |> ignore
+
+///> rust
+:# a_wrongly_declared_cross_product_is_refused fails "dimension: product exponents must be sums" =
+    := v : dvec 1 0 -1 0 = of_vec (vec 1.0 0.0 0.0)
+    := b : dvec 0 1 -2 -1 = of_vec (vec 0.0 0.0 1.0)
+    := wrong : dvec 1 1 -2 0 = cross v b
+    vec_of wrong |> ignore
+
+///> rust
+:# a_refusal_names_the_declared_and_the_expected_exponents fails "expected, 2i32, 0i32, 0i32, 0i32" =
+    := wrong : dimension 1 0 -1 0 = times (metres 3f64) (metres 4f64)
+    value_of wrong |> ignore

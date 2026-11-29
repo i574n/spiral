@@ -1,0 +1,21 @@
+///- --package .
+:# dict_native static =
+
+:! ts_map k v = $'Map<`k, `v>'
+
+:= ts_new \* d. () : d = $'new Map()' : d
+
+:= ts_with \* d k v. (key : k) (value : v) (m : d) : d = $'new Map(!m).set(!key, !value)' : d
+
+:= ts_without \* d k. (key : k) (m : d) : d =
+    $'(() => { const c = new Map(!m); c.delete(!key); return c })()' : d
+
+:= ts_has \* d k. (key : k) (m : d) : bool = $'!m.has(!key)' : bool
+
+:= ts_get \* d k v. (key : k) (m : d) : v = $'!m.get(!key)' : v
+
+:= ts_size \* d. (m : d) : i32 = $'!m.size' : i32
+
+:= ts_sorted_keys \* d a. (m : d) : a = $'[...!m.keys()].sort((a: any, b: any) => (a < b ? -1 : a > b ? 1 : 0))' : a
+
+:= ts_set_in_place \* d k v. (key : k) (value : v) (m : d) : () = $'!m.set(!key, !value)' : ()

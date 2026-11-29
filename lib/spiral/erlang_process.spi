@@ -55,10 +55,6 @@
     erlang_process_imports ()
     ($'process.receive(!from, !timeout_ms)' : host_received t) |> receipt_of
 
-:= receive_forever \* t. (from : subject t) : t =
-    erlang_process_imports ()
-    $'process.receive_forever(!from)'
-
 ///> gleam
 :# send_then_receive =
     := inbox : subject i32 = new_subject ()
@@ -74,13 +70,13 @@
     |> receipt_value
     |> _assert_eq None
 
+:= receive_forever \* t. (from : subject t) : t =
+    erlang_process_imports ()
+    $'process.receive_forever(!from)'
+
 := spawn (work : () -> ()) : pid =
     erlang_process_imports ()
     $'process.spawn(fn() { !work(Nil) })'
-
-:= spawn_unlinked (work : () -> ()) : pid =
-    erlang_process_imports ()
-    $'process.spawn_unlinked(fn() { !work(Nil) })'
 
 ///> gleam
 :# spawned_reply =
@@ -88,6 +84,10 @@
     spawn (\ () => send inbox 7i32) |> ignore
     receive_forever inbox
     |> _assert_eq 7i32
+
+:= spawn_unlinked (work : () -> ()) : pid =
+    erlang_process_imports ()
+    $'process.spawn_unlinked(fn() { !work(Nil) })'
 
 := new_name \* t. (prefix : string) : name t =
     erlang_process_imports ()
@@ -216,6 +216,53 @@
     erlang_process_imports ()
     $'!event.reason'
 
+:= down_monitor (event : down) : monitor =
+    erlang_process_imports ()
+    $'case !event { process.ProcessDown(monitor: m, ..) -> m process.PortDown(monitor: m, ..) -> m }'
+
+:= same_monitor (a : monitor) (b : monitor) : bool =
+    erlang_process_imports ()
+    $'!a == !b'
+
+:= same_pid (a : pid) (b : pid) : bool =
+    erlang_process_imports ()
+    $'!a == !b'
+
+///> gleam
+:# a_pid_is_the_same_as_itself_and_not_another =
+    := other = spawn_unlinked (\ () => ())
+    (same_pid (self ()) (self ()), same_pid (self ()) other) |> _assert_eq (!+, !-)
+
+:= select_monitors \* u. (mapping : down -> u) (choices : selector u) : selector u =
+    erlang_process_imports ()
+    $'process.select_monitors(!choices, !mapping)'
+
+:= select_subject \* t. (from : subject t) (choices : selector t) : selector t =
+    erlang_process_imports ()
+    $'process.select(!choices, !from)'
+
+:= fixed_name \* t. (registered : string) : name t =
+    erlang_process_imports ()
+    global "@external(erlang, \"erlang\", \"binary_to_atom\") fn erlang_process_fixed_name(name: String) -> process.Name(a)"
+    $'erlang_process_fixed_name(!registered)'
+
+///> gleam
+:# a_fixed_name_is_the_same_name_every_time =
+    := address : name i32 = fixed_name "lib_erlang_process_fixed"
+    := registered = register (self ()) address
+    send (named_subject (fixed_name "lib_erlang_process_fixed")) 11i32
+    (registered, receive_within (named_subject address) 1000i32 |> receipt_value) |> _assert_eq (!+, Some 11i32)
+
+:= monotonic_ms () : i64 =
+    global "import gleam/erlang/atom"
+    global "@external(erlang, \"erlang\", \"monotonic_time\") fn erlang_process_monotonic_time(unit: atom.Atom) -> Int"
+    $'erlang_process_monotonic_time(atom.create("millisecond"))'
+
+///> gleam
+:# the_monotonic_clock_never_goes_back =
+    := a = monotonic_ms ()
+    (monotonic_ms () >= a) |> _assert_eq !+
+
 := exited_normally (reason : exit_reason) : bool =
     erlang_process_imports ()
     $'!reason == process.Normal'
@@ -230,6 +277,15 @@
     := watch = monitor (spawn_unlinked (\ () => hand_back_go ready))
     send (receive_forever ready) ()
     watch
+
+///> gleam
+:# select_monitors_maps_any_down_and_names_its_monitor =
+    := ready : subject (subject ()) = new_subject ()
+    := worker = spawn_unlinked (\ () => hand_back_go ready)
+    := watch = monitor worker
+    := choices : selector monitor = new_selector () |> select_monitors down_monitor
+    send (receive_forever ready) ()
+    selector_receive_within choices 2000i32 |> receipt_value |> optionm::map (same_monitor watch) |> _assert_eq (Some !+)
 
 ///> gleam
 :# monitor_sees_normal_exit =
@@ -425,3 +481,43 @@
     := key = trial_key ()
     := before = dictionary_get key
     (erlang_term::is_atom "undefined" before, stored_after key 3i32) |> _assert_eq (!+, 3i32)
+
+:= flag_key (key : string) : erlang_term::term = erlang_term::tuple [ erlang_term::atom "spiral_flag"; erlang_term::atom key ]
+
+:= persistent_flag (key : string) : bool = erlang_term::is_atom "true" (erlang_term::apply "persistent_term" "get" [ flag_key key; erlang_term::atom "false" ])
+
+:= set_persistent_flag (key : string) : () = erlang_term::apply "persistent_term" "put" [ flag_key key; erlang_term::atom "true" ] |> ignore
+
+:= lock_id (key : string) : erlang_term::term = erlang_term::tuple [ erlang_term::atom key; erlang_term::of (self ()) ]
+
+:= global_locked \* t. (key : string) (work : () -> t) : t =
+    := id = lock_id key
+    erlang_term::apply "global" "set_lock" [ id ] |> ignore
+    := r = erlang_term::try_term (\ () => erlang_term::of (work ()))
+    erlang_term::apply "global" "del_lock" [ id ] |> ignore
+    ? erlang_term::has_tag "ok" r ?> erlang_term::cast (erlang_term::element_at 2i32 r) |: erlang_term::cast (erlang_term::apply "erlang" "error" [ erlang_term::element_at 2i32 r ])
+
+:= flag_probe_key (suffix : string) : string = "spiral_flag_probe_" ^^ suffix
+
+///> gleam
+:# a_persistent_flag_starts_unset_then_reads_set =
+    := key = flag_probe_key (erlang_term::inspect (erlang_term::apply "erlang" "unique_integer" [ erlang_term::list_term [ erlang_term::atom "positive" ] ]))
+    := before = persistent_flag key
+    set_persistent_flag key
+    (before, persistent_flag key) |> _assert_eq (!-, !+)
+
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
+:# a_global_lock_runs_its_work_and_returns_the_result =
+    global_locked "spiral_lock_probe" (\ () => 41i32 + 1i32) |> _assert_eq 42i32
+
+:= lock_free_elsewhere (key : string) : bool =
+    := reply = new_subject ()
+    := try_lock = \ () => erlang_term::apply "global" "set_lock" [ lock_id key; erlang_term::list_term [ erlang_term::apply "erlang" "node" [] ]; erlang_term::of 0i32 ]
+    spawn_unlinked (\ () => send reply (erlang_term::is_atom "true" (try_lock ()))) |> ignore
+    ?= receipt_value (receive_within reply 5000i32) ?| Some got => got | None => !-
+
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
+:# a_held_lock_blocks_other_processes_and_a_raising_holder_still_releases_it =
+    := held = global_locked "spiral_lock_raise_probe" (\ () => lock_free_elsewhere "spiral_lock_raise_probe")
+    := failed = erlang_term::try_term (\ () => erlang_term::of (global_locked "spiral_lock_raise_probe" (\ () => failwith "boom" : i32)))
+    (held, erlang_term::has_tag "error" failed, lock_free_elsewhere "spiral_lock_raise_probe") |> _assert_eq (!-, !+, !+)

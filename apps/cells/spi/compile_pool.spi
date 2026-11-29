@@ -1,0 +1,251 @@
+///- --package .
+:< sm'_operators
+
+:# compile_pool static =
+    :< testing
+
+:== pool_setup a r = { first : erlang_process::pid; max_workers : i32; fair : bool; needed_mb : i32; run : erlang_process::pid -> a -> r; start_worker : option (() -> option erlang_process::pid); free_mb : () -> option i32 }
+
+:== pool_worker = { pid : erlang_process::pid; watch : erlang_process::monitor }
+
+:== free_reading = { at : i64; mb : option i32 }
+
+:== pool_stats = { workers : i32; idle : i32; queued : i32; served : i32; peak_workers : i32; extra_workers : list erlang_process::pid; refused_growth : i32; last_free_mb : option i32 }
+
+:| pool_message a r =
+    | PoolCompile : string * a * erlang_process::subject r
+    | PoolStats : erlang_process::subject pool_stats
+    | PoolDone : erlang_process::pid
+    | PoolFreeMb : option i32
+    | PoolWorkerDown : erlang_process::down
+
+:== pool_state a r = { setup : pool_setup a r; max_workers : i32; workers : list pool_worker; idle : list erlang_process::pid; queue : daemon_pool::fair_queue (a * erlang_process::subject r); served : i32; peak_workers : i32; reading : option free_reading; gauging : bool; refused_growth : i32 }
+
+:~ reading_ttl_ms () : i64 = 10000i64
+
+:~ watched (pid : erlang_process::pid) : pool_worker = { pid = pid; watch = erlang_process::monitor pid }
+
+:~ fresh \* a r. (setup : pool_setup a r) : pool_state a r =
+    { setup = setup; max_workers = setup::max_workers; workers = [ watched setup::first ]; idle = [ setup::first ]; queue = daemon_pool::fair_empty (); served = 0i32; peak_workers = 1i32; reading = None; gauging = false; refused_growth = 0i32 }
+
+:~ ^ pids_without (gone : erlang_process::pid) (pids : list erlang_process::pid) : list erlang_process::pid =
+    ?= pids ?|
+    | [] => []
+    | p :: rest => ? erlang_process::same_pid p gone ?> pids_without gone rest |: p :: pids_without gone rest
+
+:~ ^ workers_without (m : erlang_process::monitor) (ws : list pool_worker) : list pool_worker * option erlang_process::pid =
+    ?= ws ?|
+    | [] => [], None
+    | w :: rest =>
+        ? erlang_process::same_monitor w::watch m
+        ?> rest, Some w::pid
+        |:
+            := kept, hit = workers_without m rest
+            w :: kept, hit
+
+:~ ^ extra_of (first : erlang_process::pid) (ws : list pool_worker) : list erlang_process::pid =
+    ?= ws ?|
+    | [] => []
+    | w :: rest => ? erlang_process::same_pid w::pid first ?> extra_of first rest |: w::pid :: extra_of first rest
+
+:~ last_mb (reading : option free_reading) : option i32 =
+    ?= reading ?|
+    | Some got => got::mb
+    | None => None
+
+:~ stats_of \* a r. (s : pool_state a r) : pool_stats =
+    := setup = s::setup
+    { workers = listm::length s::workers; idle = listm::length s::idle; queued = daemon_pool::fair_len s::queue; served = s::served; peak_workers = s::peak_workers; extra_workers = extra_of setup::first s::workers; refused_growth = s::refused_growth; last_free_mb = last_mb s::reading }
+
+:~ gauge_into \* a r. (me : erlang_process::subject (pool_message a r)) (probe : () -> option i32) : () =
+    erlang_process::send me (PoolFreeMb (probe ()))
+
+:~ gauged \* a r. (me : erlang_process::subject (pool_message a r)) (s : pool_state a r) : pool_state a r =
+    := now = erlang_process::monotonic_ms ()
+    := fresh_enough =
+        ?= s::reading ?|
+        | Some got => now - got::at < reading_ttl_ms ()
+        | None => false
+    ? fresh_enough || s::gauging
+    ?> s
+    |:
+        := setup = s::setup
+        := probe = setup::free_mb
+        erlang_process::spawn_unlinked (\ () => gauge_into me probe) |> ignore
+        { s ?| gauging = true }
+
+:~ room_of \* a r. (s : pool_state a r) : string =
+    := setup = s::setup
+    ?= s::reading ?|
+    | None => daemon_pool::room_verdict false (-1i32) setup::needed_mb
+    | Some got =>
+        ?= got::mb ?|
+        | Some mb => daemon_pool::room_verdict true mb setup::needed_mb
+        | None => daemon_pool::room_verdict true (-1i32) setup::needed_mb
+
+:~ started \* a r. (s : pool_state a r) (start : () -> option erlang_process::pid) : pool_state a r =
+    ?= start () ?|
+    | Some pid =>
+        := workers = watched pid :: s::workers
+        := count = listm::length workers
+        := peak = ? count > s::peak_workers ?> count |: s::peak_workers
+        { s ?| workers = workers; idle = [ pid ]; peak_workers = peak }
+    | None => { s ?| max_workers = listm::length s::workers }
+
+:~ grown \* a r. (me : erlang_process::subject (pool_message a r)) (s : pool_state a r) : pool_state a r =
+    := setup = s::setup
+    ?= setup::start_worker ?|
+    | None => s
+    | Some start =>
+        ? listm::length s::idle > 0i32 || daemon_pool::fair_len s::queue = 0i32 || listm::length s::workers >= s::max_workers
+        ?> s
+        |:
+            := s = gauged me s
+            := verdict = room_of s
+            ? verdict = "room"
+            ?> started s start
+            |? verdict = "no_room"
+            ?> { s ?| refused_growth = s::refused_growth + 1i32 }
+            |: s
+
+:~ worked \* a r. (me : erlang_process::subject (pool_message a r)) (run : erlang_process::pid -> a -> r) (worker : erlang_process::pid) (ask : a) (reply : erlang_process::subject r) : () =
+    := out : mut (option r) = mut None
+    try_finally (\ () => out <- Some (run worker ask)) (\ () => erlang_process::send me (PoolDone worker))
+    ?= *out ?|
+    | Some v => erlang_process::send reply v
+    | None => ()
+
+:~ ^ dispatched \* a r. (me : erlang_process::subject (pool_message a r)) (s : pool_state a r) : pool_state a r =
+    := s = grown me s
+    ?= s::idle ?|
+    | [] => s
+    | worker :: idle =>
+        ?= daemon_pool::fair_pop s::queue ?|
+        | None => s
+        | Some got =>
+            := job, queue = got
+            := ask, reply = job
+            := setup = s::setup
+            := run = setup::run
+            erlang_process::spawn_unlinked (\ () => worked me run worker ask reply) |> ignore
+            dispatched me { s ?| idle = idle; queue = queue }
+
+:~ step \* a r. (me : erlang_process::subject (pool_message a r)) (s : pool_state a r) (m : pool_message a r) : pool_state a r =
+    ?= m ?|
+    | PoolCompile (client, ask, reply) =>
+        := setup = s::setup
+        := lane = ? setup::fair ?> client |: "fifo"
+        dispatched me { s ?| queue = daemon_pool::fair_push lane (ask, reply) s::queue }
+    | PoolStats reply =>
+        erlang_process::send reply (stats_of s)
+        s
+    | PoolDone worker => dispatched me { s ?| idle = worker :: s::idle; served = s::served + 1i32 }
+    | PoolFreeMb mb =>
+        := read : free_reading = { at = erlang_process::monotonic_ms (); mb = mb }
+        dispatched me { s ?| reading = Some read; gauging = false }
+    | PoolWorkerDown d =>
+        := workers, gone = workers_without (erlang_process::down_monitor d) s::workers
+        ?= gone ?|
+        | Some pid => { s ?| workers = workers; idle = pids_without pid s::idle }
+        | None => s
+
+:~ inbox_of \* a r. (me : erlang_process::subject (pool_message a r)) : erlang_process::selector (pool_message a r) =
+    erlang_process::new_selector () |> erlang_process::select_subject me |> erlang_process::select_monitors (\ d => PoolWorkerDown d)
+
+:~ ^ serve \* a r. (me : erlang_process::subject (pool_message a r)) (inbox : erlang_process::selector (pool_message a r)) (s : pool_state a r) : () =
+    serve me inbox (step me s (erlang_process::selector_receive_forever inbox))
+
+:~ own_pool \* a r. (ready : erlang_process::subject (erlang_process::subject (pool_message a r))) (setup : pool_setup a r) : () =
+    := me : erlang_process::subject (pool_message a r) = erlang_process::new_subject ()
+    erlang_process::send ready me
+    serve me (inbox_of me) (fresh setup)
+
+:~ start_pool \* a r. (setup : pool_setup a r) : erlang_process::subject (pool_message a r) =
+    := ready : erlang_process::subject (erlang_process::subject (pool_message a r)) = erlang_process::new_subject ()
+    erlang_process::spawn_unlinked (\ () => own_pool ready setup) |> ignore
+    erlang_process::receive_forever ready
+
+:~ compile \* a r. (pool : erlang_process::subject (pool_message a r)) (client : string) (ask : a) : r =
+    erlang_process::call_forever pool (\ (reply : erlang_process::subject r) => PoolCompile (client, ask, reply))
+
+:~ stats \* a r. (pool : erlang_process::subject (pool_message a r)) : pool_stats =
+    erlang_process::call_forever pool (\ (reply : erlang_process::subject pool_stats) => PoolStats reply)
+
+:~ wait_forever () : () =
+    := never : erlang_process::subject () = erlang_process::new_subject ()
+    erlang_process::receive_forever never
+
+:~ idle_worker () : erlang_process::pid = erlang_process::spawn_unlinked wait_forever
+
+:~ doubled (worker : erlang_process::pid) (n : i32) : i32 = n * 2i32
+
+:~ one_worker_setup () : pool_setup i32 i32 =
+    { first = idle_worker (); max_workers = 1i32; fair = true; needed_mb = 2500i32; run = doubled; start_worker = None; free_mb = \ () => None }
+
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
+:# a_compile_is_answered_by_the_first_worker =
+    := pool = start_pool (one_worker_setup ())
+    := a = compile pool "c1" 3i32
+    := b = compile pool "c2" 20i32
+    := t = stats pool
+    (a, b, t::workers, t::idle, t::queued, t::served, t::peak_workers, listm::length t::extra_workers) |> _assert_eq (6i32, 40i32, 1i32, 1i32, 0i32, 2i32, 1i32, 0i32)
+
+:== gate = erlang_process::subject ()
+
+:~ gated (started : erlang_process::subject (i32 * gate)) (worker : erlang_process::pid) (n : i32) : i32 =
+    := go : gate = erlang_process::new_subject ()
+    erlang_process::send started (n, go)
+    erlang_process::receive_forever go
+    n
+
+:~ asked (pool : erlang_process::subject (pool_message i32 i32)) (client : string) (n : i32) (done : erlang_process::subject i32) : () =
+    erlang_process::send done (compile pool client n)
+
+:~ ^ received_n \* t. (from : erlang_process::subject t) (left : i32) (got : list t) : list t =
+    ? left <= 0i32 ?> listm::rev got |: received_n from (left - 1i32) (erlang_process::receive_forever from :: got)
+
+:~ released (entry : i32 * gate) : () =
+    := _, go = entry
+    erlang_process::send go ()
+
+:~ gated_setup (started : erlang_process::subject (i32 * gate)) (free : i32) : pool_setup i32 i32 =
+    { first = idle_worker (); max_workers = 2i32; fair = true; needed_mb = 2500i32; run = gated started; start_worker = Some (\ () => Some (idle_worker ())); free_mb = \ () => Some free }
+
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
+:# a_queued_compile_grows_a_worker_when_memory_has_room =
+    := started : erlang_process::subject (i32 * gate) = erlang_process::new_subject ()
+    := pool = start_pool (gated_setup started 9000i32)
+    := done : erlang_process::subject i32 = erlang_process::new_subject ()
+    erlang_process::spawn_unlinked (\ () => asked pool "a" 1i32 done) |> ignore
+    erlang_process::spawn_unlinked (\ () => asked pool "b" 2i32 done) |> ignore
+    := both = received_n started 2i32 []
+    := busy = stats pool
+    listm::iter released both
+    := answers = received_n done 2i32 [] |> listm::length
+    (listm::length both, busy::workers, busy::idle, busy::peak_workers, listm::length busy::extra_workers, busy::last_free_mb, answers) |> _assert_eq (2i32, 2i32, 0i32, 2i32, 1i32, Some 9000i32, 2i32)
+
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
+:# a_pool_without_room_refuses_to_grow_and_still_serves =
+    := started : erlang_process::subject (i32 * gate) = erlang_process::new_subject ()
+    := pool = start_pool (gated_setup started 100i32)
+    := done : erlang_process::subject i32 = erlang_process::new_subject ()
+    erlang_process::spawn_unlinked (\ () => asked pool "a" 1i32 done) |> ignore
+    := first = received_n started 1i32 []
+    erlang_process::spawn_unlinked (\ () => asked pool "b" 2i32 done) |> ignore
+    listm::iter released first
+    := second = received_n started 1i32 []
+    listm::iter released second
+    := answers = received_n done 2i32 [] |> listm::length
+    := t = stats pool
+    (answers, t::workers, t::peak_workers, t::served) |> _assert_eq (2i32, 1i32, 1i32, 2i32)
+
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
+:# a_dead_worker_leaves_the_pool =
+    := w = idle_worker ()
+    := setup : pool_setup i32 i32 = { first = w; max_workers = 1i32; fair = true; needed_mb = 2500i32; run = doubled; start_worker = None; free_mb = \ () => None }
+    := pool = start_pool setup
+    erlang_process::kill w
+    := watch = erlang_process::monitor w
+    erlang_process::new_selector () |> erlang_process::select_specific_monitor watch (\ _ => ()) |> erlang_process::selector_receive_forever
+    := t = stats pool
+    (t::workers, t::idle) |> _assert_eq (0i32, 0i32)

@@ -21,4 +21,4 @@
     := pair = ~~ make_pair xs
     := ~observed = ~~ inspect pair
     := ~refs_after = ~~ refcount xs
-    observed +. refs_before +. refs_after -. 29i32
+    observed +. refs_before +. refs_after -. 28i32

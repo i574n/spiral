@@ -40,6 +40,11 @@
     := n = listm::length s
     { low = at (n / 4i32) s; middle = at (n / 2i32) s; high = at ((3i32 * n) / 4i32) s }
 
+///> rust
+:# the_median_and_spread_come_from_the_sorted_samples =
+    := s = spread_of [ 5.0; 1.0; 3.0; 9.0; 7.0 ]
+    (s::low, s::middle, s::high) |> _assert_eq (3.0, 5.0, 7.0)
+
 :~ median (xs : list f64) : f64 =
     := s = spread_of xs
     s::middle
@@ -69,6 +74,10 @@
         ?= arms ?|
         | a :: rest => rotated (k - 1i32) (listm::append rest [ a ])
         | [] => arms
+
+///> rust
+:# arms_rotate_one_place_per_round =
+    rotated 1i32 [ "a"; "b"; "c" ] |> _assert_eq [ "b"; "c"; "a" ]
 
 :~ ^ schedule_from (r : i32) (p : plan) (arms : list string) : list (i32 * string) =
     ? r > p::rounds
@@ -159,6 +168,10 @@
 
 := unit_of (ms : f64) : time_unit = ? ms >= 1.0 ?> Millis |? ms >= 0.001 ?> Micros |: Nanos
 
+///> rust
+:# the_print_unit_keeps_a_thousand_quanta_per_value =
+    (unit_of 1.5, unit_of 0.5, unit_of 0.0005) |> _assert_eq (Millis, Micros, Nanos)
+
 := in_unit (u : time_unit) (ms : f64) : f64 =
     ?= u ?|
     | Millis => ms
@@ -172,11 +185,6 @@
     | Nanos => "ns"
 
 ///> rust
-:# the_median_and_spread_come_from_the_sorted_samples =
-    := s = spread_of [ 5.0; 1.0; 3.0; 9.0; 7.0 ]
-    (s::low, s::middle, s::high) |> _assert_eq (3.0, 5.0, 7.0)
-
-///> rust
 :# a_far_outlier_is_dropped_by_the_mad_cutoff_and_kept_by_keep_all =
     := xs = [ 10.0; 11.0; 10.0; 12.0; 11.0; 90.0 ]
     (listm::length (kept (MadCutoff 3.0) xs), listm::length (kept KeepAll xs)) |> _assert_eq (5i32, 6i32)
@@ -187,17 +195,9 @@
     (aa_of p 1.02, aa_of p 1.2) |> _assert_eq (InBand 1.02, Void 1.2)
 
 ///> rust
-:# arms_rotate_one_place_per_round =
-    rotated 1i32 [ "a"; "b"; "c" ] |> _assert_eq [ "b"; "c"; "a" ]
-
-///> rust
 :# a_sample_taken_on_busy_cores_is_not_quiet =
     := p = default_plan ()
     (quiet p (sample_on (calm ())), quiet p (sample_on { busy_cores = 3.0; load = 2.0 })) |> _assert_eq (!+, !-)
-
-///> rust
-:# the_print_unit_keeps_a_thousand_quanta_per_value =
-    (unit_of 1.5, unit_of 0.5, unit_of 0.0005) |> _assert_eq (Millis, Micros, Nanos)
 
 ///> rust
 :# a_value_scales_into_its_unit =

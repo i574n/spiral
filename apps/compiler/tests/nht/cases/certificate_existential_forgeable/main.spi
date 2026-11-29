@@ -1,0 +1,4 @@
+:= main () : i32 =
+    := honest = cert::amount (cert::certify 7)
+    := forged = cert::amount (cert::Positive (\? ((0 - 5i32), \ (v : i32) => v)))
+    honest + forged

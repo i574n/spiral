@@ -1,5 +1,5 @@
 defmodule Spiral.Cells.Targets do
-  alias Spiral.Cells.{Domain, ProcessError, Runner, TimeoutError}
+  alias Spiral.Cells.Domain
 
   @spec host_key(map()) :: {atom(), String.t()} | nil
   def host_key(cell), do: Spiral.Cells.Domain.host_key(cell)
@@ -133,7 +133,7 @@ defmodule Spiral.Cells.Targets do
 
   defp one_spiral_rust(opts, timeout, deadline, fun) do
     started = System.monotonic_time(:millisecond)
-    lock = opts[:rust_lock] || Path.join(Path.dirname(Spiral.Cells.Mounts.root()), "cells-spiral-rust.lock")
+    lock = opts[:rust_lock] || Path.join(Path.dirname(Spiral.Cells.Domain.mounts_root()), "cells-spiral-rust.lock")
 
     result =
       Spiral.Cells.Domain.with_lock(
@@ -401,9 +401,6 @@ defmodule Spiral.Cells.Targets do
     entry = "try main:main(), halt(0) catch Class:Reason -> io:format(\"~p: ~p~n\", [Class, Reason]), halt(1) end."
     run_program(Domain.tool("erl", opts), "erl", ["-noshell", "-pa" | paths] ++ ["-eval", entry], quiet, timeout, deadline, false)
   end
-  @doc false
-  def strip_gleam_warnings(text), do: Spiral.Cells.Domain.gleam_strip_warnings(text)
-
   @spec tool_stamp(map(), keyword()) :: [term()] | nil
   def tool_stamp(%{tool: :wgsl}, opts), do: [{:wgsl_tools, Enum.map([Domain.tool("wgsl_run", opts), Domain.tool("naga", opts)], &file_stamp/1)}]
   def tool_stamp(_builder, _opts), do: nil
@@ -446,101 +443,22 @@ defmodule Spiral.Cells.Targets do
   defp run_program(exe, shown, args, opts, timeout, deadline, spiral?),
     do: exe |> run_status(shown, args, opts, timeout, deadline, spiral?) |> classified(shown, 0, "")
 
-  defp classified({:ok, %{exit_status: status, output: output}}, shown, unsupported, note) do
-    case Spiral.Cells.Domain.run_outcome(shown, unsupported, note, status, output) do
-      {:ran, _} -> {:ok, %{exit_status: 0, output: output}}
-      {:missing, message} -> {:error, Spiral.Cells.Domain.process_error(message, status, output, :tool_missing)}
-      {:failed, message} -> {:error, Spiral.Cells.Domain.process_error(message, status, output, nil)}
-    end
-  end
-
-  defp classified({:error, %ProcessError{reason: :not_found} = error}, _shown, _unsupported, _note), do: {:error, %ProcessError{error | reason: :tool_missing}}
-  defp classified(other, _shown, _unsupported, _note), do: other
+  defp classified(result, shown, unsupported, note), do: Domain.run_classified(result, shown, unsupported, note)
 
   defp run_status(exe, shown, args, opts, timeout, deadline, spiral?) do
-    cond do
-      not is_binary(exe) ->
-        {:error, Spiral.Cells.Domain.process_error("`#{shown}` was not found", nil, nil, :not_found)}
-
-      not File.regular?(exe) and is_nil(System.find_executable(exe)) ->
-        {:error, Spiral.Cells.Domain.process_error("`#{shown}` was not found at #{exe}", nil, nil, :not_found)}
-
-      true ->
-        last = List.last(args)
-
-        cwd =
-          case Spiral.Cells.Domain.run_cwd_choice(
-                 spiral?,
-                 notebook_dir?(opts[:root]),
-                 is_binary(opts[:cwd]),
-                 args == [],
-                 is_binary(last) and File.regular?(last)
-               ) do
-            0 -> opts[:root]
-            1 -> nil
-            2 -> opts[:cwd]
-            3 -> Path.dirname(exe)
-            4 -> Path.dirname(last)
-          end
-
-        case Runner.run(exe, args,
-               timeout: budget(deadline),
-               cd: cwd,
-               env: tool_env(opts, spiral?)
-             ) do
-          {:ok, %{exit_status: status, output: output}} ->
-            {:ok, %{exit_status: status, output: output}}
-
-          {:error, {:timeout, info}} ->
-            {:error, timeout_error(info, timeout)}
-
-          {:error, reason} ->
-            {:error, Spiral.Cells.Domain.process_error("could not start `#{shown}`: #{inspect(reason)}", nil, nil, nil)}
-        end
+    case Domain.run_plan(exe, shown, args, opts[:root], opts[:cwd], spiral?) do
+      {:run, cwd} -> Domain.run_reply(Domain.runner_run(exe, args, timeout: budget(deadline), cd: cwd, env: tool_env(opts, spiral?)), shown, timeout)
+      error -> error
     end
   end
 
-  defp cell_exit(ran) do
-    %{exit_status: ran.exit_status, output: ran.output}
-  end
+  defp cell_exit(ran), do: %{exit_status: ran.exit_status, output: ran.output}
 
-  defp normalize({:ok, %{exit_status: 0, output: output} = ran}, present?) do
-    text = if present?, do: present(output), else: output
-    {:ok, Spiral.Cells.Domain.shown_map(text, ran[:value])}
-  end
-
-  defp normalize({:ok, %{stdout: stdout}}, _present?) when is_binary(stdout) do
-    {:ok, %{stdout: stdout}}
-  end
-
-  defp normalize({:ok, %{exit_status: status, output: output}}, _present?) do
-    {:error,
-     Spiral.Cells.Domain.process_error(
-       Spiral.Cells.Domain.builder_failed_text(Integer.to_string(status), output),
-       status,
-       output,
-       nil
-     )}
-  end
-
-  defp normalize({:error, {:timeout, info}}, _present?),
-    do: {:error, timeout_error(info, info.timeout)}
-
-  defp normalize({:error, %TimeoutError{} = error}, _present?), do: {:error, error}
-  defp normalize({:error, %ProcessError{} = error}, _present?), do: {:error, error}
-
-  defp normalize({:error, reason}, _present?) do
-    {:error, Spiral.Cells.Domain.process_error("could not run the builder: #{inspect(reason)}", nil, nil, nil)}
-  end
-
-  defp present(output), do: Spiral.Cells.Domain.builder_present(output)
+  defp normalize(result, present?), do: Domain.run_normalized(result, present?)
 
   defp tool_env(opts, spiral?), do: Spiral.Cells.Domain.tool_env(test_name(opts), spiral?)
 
   defp test_name(opts), do: if(is_binary(opts[:test_name]), do: opts[:test_name], else: "")
-
-  @doc false
-  def with_test_name(env, opts), do: Spiral.Cells.Domain.env_with_test_name(env, test_name(opts))
 
   @doc false
   def without_cupy_cuda_path_warning(env), do: Spiral.Cells.Domain.env_without_cupy(env)

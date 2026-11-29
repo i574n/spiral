@@ -47,6 +47,10 @@
 
 := in_range (n : i32) (x : i32) : bool = x >= 0 && x < n
 
+///> c
+:# only_values_below_the_bound_have_an_index =
+    (in_range 3i32 2i32, in_range 3i32 3i32, in_range 3i32 -1i32) |> _assert_eq (!+, !-, !-)
+
 := below_index (n : i32) (x : i32) : i32 = ? in_range n x ?> x |: failwith "pickler: value out of range"
 
 := pick_enum \* a. (n : i32) (to : a -> i32) (from : i32 -> a) : pick a = PLeaf (LeafEnum (to, from, n))
@@ -317,6 +321,14 @@
     | South
     | West
 
+///> c
+///> rust
+///> lua
+:# a_payload_free_union_derives_the_same_enum_pickler =
+    := p : pick (heading * bool) = PPair (pick_cases (), pick_bool ())
+    := ~i = 7i32
+    (pickle p (South, !+), unpickle p i, round_trips p) |> _assert_eq (5i32, (West, !+), !+)
+
 := heading_index (h : heading) : i32 =
     ?= h ?|
     | North => 0
@@ -332,14 +344,6 @@
 :# an_enum_is_a_bounded_index_with_its_inverse =
     (count (headings ()), pickle (headings ()) (South, !+), unpickle (headings ()) 7i32, round_trips (headings ()))
     |> _assert_eq (8i32, 5i32, (West, !+), !+)
-
-///> c
-///> rust
-///> lua
-:# a_payload_free_union_derives_the_same_enum_pickler =
-    := p : pick (heading * bool) = PPair (pick_cases (), pick_bool ())
-    := ~i = 7i32
-    (pickle p (South, !+), unpickle p i, round_trips p) |> _assert_eq (5i32, (West, !+), !+)
 
 ///> c
 ///> rust
@@ -360,7 +364,3 @@
     := ~s = { hp = 3i32; alive = !+ }
     (count p, pickle p s, unpickle p 7i32 = s, decode p (encode p s) = s, hot_count (one_hot p s))
     |> _assert_eq (8i32, 7i32, !+, !+, 3i32)
-
-///> c
-:# only_values_below_the_bound_have_an_index =
-    (in_range 3i32 2i32, in_range 3i32 3i32, in_range 3i32 -1i32) |> _assert_eq (!+, !-, !-)

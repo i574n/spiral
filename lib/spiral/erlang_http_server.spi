@@ -49,14 +49,42 @@
     := path, query = split_once "?" target
     { method = method_of head; path; query; head; raw }
 
+///> gleam
+:# a_request_splits_method_path_and_query =
+    := r = request_of "GET /u?usernames=a%2Cb&x=1#f HTTP/1.1\r\nHost: h\r\n\r\n"
+    (r::method, r::path, r::query, header_value "HOST" r::head)
+    |> _assert_eq ("GET", "/u", "usernames=a%2Cb&x=1", "h")
+
+///> gleam
+:# an_empty_or_partial_request_still_parses =
+    := empty, partial = request_of "", request_of "GET /timeline HTTP/1.1\r\nHost: h"
+    (empty::path, partial::path) |> _assert_eq ("/", "/timeline")
+
+///> gleam
+:# a_headerless_request_still_parses =
+    := bare = request_of "GET /a?b=1 HTTP/1.1\r\n\r\n"
+    (bare::path, bare::query) |> _assert_eq ("/a", "b=1")
+
 := body_of (r : request) : string =
     := start = head_end r::raw + 4i32
     ? head_end r::raw < 0i32 ?> "" |: sm'::substring start (sm'::length r::raw - start) r::raw
+
+///> gleam
+:# a_body_is_complete_at_its_content_length =
+    := head = "POST /p HTTP/1.1\r\ncontent-length: 2\r\n\r\n"
+    (complete (head ++# "a"), complete (head ++# "ab"), complete "POST /p", body_of (request_of (head ++# "ab")))
+    |> _assert_eq (!-, !+, !-, "ab")
 
 := query_value (name : string) (query : string) : string = url_query::query_value name query
 
 := query_list (name : string) (query : string) : list string =
     query_value name query |> pieces "," |> listm'::filter (\ s => s <> "")
+
+///> gleam
+:# query_values_decode_and_split =
+    := q = "usernames=a%2Cb&text=x+y&empty="
+    (query_list "usernames" q, query_value "text" q, query_value "empty" q, query_value "none" q)
+    |> _assert_eq ([ "a"; "b" ], "x y", "", "")
 
 := client_reasons () : list (i32 * string) =
     [ (200i32, "OK"); (201i32, "Created"); (204i32, "No Content"); (400i32, "Bad Request"); (401i32, "Unauthorized");
@@ -89,31 +117,6 @@
 := json_response (status : i32) (body : string) : string =
     response_text status "application/json; charset=utf-8" body
 
-:= ranged_headers (kind : string) (extra : string) (body : string) : string =
-    "\r\nContent-Type: " ++# kind ++# "\r\nContent-Length: " ++# sm'::obj_to_string (erlang_term::byte_size_of body)
-    ++# extra ++# "\r\nConnection: close\r\n\r\n"
-
-:= response_ranged (status : i32) (kind : string) (extra : string) (body : string) : string =
-    status_line status ++# ranged_headers kind extra body ++# body
-
-///> gleam
-:# a_request_splits_method_path_and_query =
-    := r = request_of "GET /u?usernames=a%2Cb&x=1#f HTTP/1.1\r\nHost: h\r\n\r\n"
-    (r::method, r::path, r::query, header_value "HOST" r::head)
-    |> _assert_eq ("GET", "/u", "usernames=a%2Cb&x=1", "h")
-
-///> gleam
-:# a_body_is_complete_at_its_content_length =
-    := head = "POST /p HTTP/1.1\r\ncontent-length: 2\r\n\r\n"
-    (complete (head ++# "a"), complete (head ++# "ab"), complete "POST /p", body_of (request_of (head ++# "ab")))
-    |> _assert_eq (!-, !+, !-, "ab")
-
-///> gleam
-:# query_values_decode_and_split =
-    := q = "usernames=a%2Cb&text=x+y&empty="
-    (query_list "usernames" q, query_value "text" q, query_value "empty" q, query_value "none" q)
-    |> _assert_eq ([ "a"; "b" ], "x y", "", "")
-
 ///> gleam
 :# a_response_counts_body_bytes =
     json_response 201i32 "é"
@@ -122,12 +125,9 @@
         ^^ "Connection: close\r\n\r\né"
     )
 
-///> gleam
-:# an_empty_or_partial_request_still_parses =
-    := empty, partial = request_of "", request_of "GET /timeline HTTP/1.1\r\nHost: h"
-    (empty::path, partial::path) |> _assert_eq ("/", "/timeline")
+:= ranged_headers (kind : string) (extra : string) (body : string) : string =
+    "\r\nContent-Type: " ++# kind ++# "\r\nContent-Length: " ++# sm'::obj_to_string (erlang_term::byte_size_of body)
+    ++# extra ++# "\r\nConnection: close\r\n\r\n"
 
-///> gleam
-:# a_headerless_request_still_parses =
-    := bare = request_of "GET /a?b=1 HTTP/1.1\r\n\r\n"
-    (bare::path, bare::query) |> _assert_eq ("/a", "b=1")
+:= response_ranged (status : i32) (kind : string) (extra : string) (body : string) : string =
+    status_line status ++# ranged_headers kind extra body ++# body

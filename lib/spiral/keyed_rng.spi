@@ -9,6 +9,16 @@
     := d = c * 2221713035u32
     d ^^^ (d >>> 16)
 
+///> c
+///> rust
+///> lua
+:# mix32_reference_values =
+    := ~zero = 0u32
+    := ~one = 1u32
+    := ~sample = 12345u32
+    := ~top = 4294967295u32
+    (mix32 zero, mix32 one, mix32 sample, mix32 top) |> _assert_eq (0u32, 1753845952u32, 2435775735u32, 1734902346u32)
+
 :! seed = u32
 
 :! tick = u32
@@ -52,16 +62,6 @@
         | Nudge gene => 100u32 + gene
 
 := sample_key (t : u32) : roll_key sample_purpose = roll_key (seed 42u32) (tick t) (entity 7u32) (Coded 3u32)
-
-///> c
-///> rust
-///> lua
-:# mix32_reference_values =
-    := ~zero = 0u32
-    := ~one = 1u32
-    := ~sample = 12345u32
-    := ~top = 4294967295u32
-    (mix32 zero, mix32 one, mix32 sample, mix32 top) |> _assert_eq (0u32, 1753845952u32, 2435775735u32, 1734902346u32)
 
 ///> c
 ///> rust

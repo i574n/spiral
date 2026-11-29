@@ -1,0 +1,3 @@
+:= main () : i32 =
+    := walked = dimension::plus (dimension::metres 3.0) (dimension::metres 4.5)
+    ? dimension::value_of walked > 7.0 ?> 1 |: 0

@@ -14,9 +14,20 @@
     | Checkpoint : string
     | Seeded : u64
 
-:== data_plan = { train : string; val : string; window : i32; batch : i32; seed : u64; val_cap : i32; probs : i32 }
+:== data_plan =
+    {
+        train : string
+        val : string
+        window : i32
+        batch : i32
+        seed : u64
+        val_cap : i32
+        probs : i32
+        align : bool
+        from : i32
+    }
 
-:== run_plan = { steps : i32; peak : f32; warmup : i32; every : i32; out : string }
+:== run_plan = { steps : i32; peak : f32; warmup : i32; every : i32; out : string; acc_every : i32; save_every : i32 }
 
 :== plan = { start : start; shape : transformer::config; d : data_plan; r : run_plan }
 
@@ -59,13 +70,33 @@
     := train, val = files_env ()
     := window, batch = window_env ()
     := seed, cap = sampling_env ()
-    { train = train; val = val; window = window; batch = batch; seed = seed; val_cap = cap; probs = probs_env () }
+    {
+        train = train
+        val = val
+        window = window
+        batch = batch
+        seed = seed
+        val_cap = cap
+        probs = probs_env ()
+        align = number_or "TRAIN_ALIGN" 0 > 0
+        from = number_or "TRAIN_LOSS_FROM" 0
+    }
 
 := peak_env () : f32 = conv (number_or "TRAIN_PEAK_MICRO" 1000) / 1000000.0f32
 
 := run_env () : run_plan =
     := steps, warmup, every = number_or "TRAIN_STEPS" 100, number_or "TRAIN_WARMUP" 10, number_or "TRAIN_VAL_EVERY" 0
-    { steps = steps; peak = peak_env (); warmup = warmup; every = every; out = text_of "TRAIN_OUT" }
+    {
+        steps = steps
+        peak = peak_env ()
+        warmup = warmup
+        every = every
+        out = text_of "TRAIN_OUT"
+        acc_every = number_or "TRAIN_ACC_EVERY" 0
+        save_every = number_or "TRAIN_CHECKPOINT_EVERY" 0
+    }
+
+:= decay_env () : f32 = conv (number_or "TRAIN_DECAY_MICRO" 10000) / 1000000.0f32
 
 := plan_env () : plan = { start = start_env (); shape = shape_of (shape_260k ()); d = data_env (); r = run_env () }
 
@@ -136,64 +167,180 @@
     train_grad::for_each (train_grad::steps n) (\ t => set o t (target_loss n xf t))
     o
 
-:= val_count (data : array u8) (window : i32) (cap : i32) : i32 =
-    := all = (length data / 2 - 1) / (window - 1)
+:= stride (d : data_plan) : i32 = ? d::align ?> d::window |: d::window - 1
+
+:= val_count (data : array u8) (d : data_plan) : i32 =
+    := all = ? d::align ?> length data / 2 / d::window |: (length data / 2 - 1) / (d::window - 1)
+    := cap = d::val_cap
     ? cap > 0 && cap < all ?> cap |: all
 
-:= val_tokens (data : array u8) (window : i32) (k : i32) : array i32 =
-    train_grad::window_at data (k * (window - 1)) window
+:= val_tokens (data : array u8) (d : data_plan) (k : i32) : array i32 =
+    train_grad::window_at data (k * stride d) d::window
 
 := val_net (m : transformer::model) (d : data_plan) (data : array u8) (k : i32) : train_grad::net =
-    { m = m; tokens = val_tokens data d::window k }
+    { m = m; tokens = val_tokens data d k }
 
 := val_rows (m : transformer::model) (d : data_plan) (data : array u8) : array floats =
-    parallel::map_index (val_count data d::window d::val_cap) \ k => row_losses (val_net m d data k)
+    parallel::map_index (val_count data d) \ k => row_losses (val_net m d data k)
 
 :~ ^ sum_from (x : floats) (i : i32) (acc : f32) : f32 = ? i >= length x ?> acc |: sum_from x (i + 1) (acc + index x i)
 
-:~ ^ rows_sum (rows : array floats) (k : i32) (acc : f32) : f32 =
-    ? k >= length rows ?> acc |: rows_sum rows (k + 1) (acc + sum_from (index rows k) 0 0.0f32)
+:~ ^ rows_sum (rows : array floats) (from : i32) (k : i32) (acc : f32) : f32 =
+    ? k >= length rows ?> acc |: rows_sum rows from (k + 1) (acc + sum_from (index rows k) from 0.0f32)
 
-:= mean_of (rows : array floats) (window : i32) : f32 = rows_sum rows 0 0.0f32 / conv (length rows * (window - 1))
+:= mean_of (rows : array floats) (window : i32) (from : i32) : f32 =
+    rows_sum rows from 0 0.0f32 / conv (length rows * (window - 1 - from))
+
+:= steps_of (t : train_grad::trainer) : i32 = train_grad::iteration_count t::it
 
 := due (r : run_plan) (it : i32) : bool = r::every > 0 && (it % r::every = 0 || it = r::steps)
 
 := val_mean (p : plan) (data : array u8) (t : train_grad::trainer) : string =
-    ? due p::r t::it ?> "" ++#? mean_of (val_rows t::m p::d data) p::d::window |: "-"
+    ? due p::r (steps_of t) ?> "" ++#? mean_of (val_rows t::m p::d data) p::d::window p::d::from |: "-"
 
 := val_text (p : plan) (val : option (array u8)) (t : train_grad::trainer) : string =
     ?= val ?| | Some data => val_mean p data t | None => "-"
 
-:= step_line (it : i32) (loss : f32) (val : string) (norm : f32) (lr : f32) : string =
-    "step\t" ++#? it ++# "\t" ++#? loss ++# "\t" ++# val ++# "\t" ++#? norm ++# "\t" ++#? lr
+:= step_line (it : i32) (loss : f32) (val : string) (norm : f32) (lr : f32) (tail : list string) : string =
+    csv::tsv_line ("step" :: ("" ++#? it) :: ("" ++#? loss) :: val :: ("" ++#? norm) :: ("" ++#? lr) :: tail)
 
 :== step_io = { p : plan; data : array u8; val : option (array u8) }
 
 :== trainer = train_grad::trainer
 
-:= batch_of (io : step_io) (seed : u64) : list (array i32) * u64 =
-    train_grad::windows_from io::data io::p::d::window io::p::d::batch seed []
+:== sampler = train_grad::sampler_seed
+
+
+:= batch_of (io : step_io) (seed : sampler) : list (array i32) * sampler =
+    train_grad::windows_in io::data io::p::d::window io::p::d::align io::p::d::batch seed []
+
+:= hit (n : train_grad::net) (xf : floats) (t : i32) : f32 =
+    ? transformer::argmax (train_grad::logits_row n xf t) = train_grad::token n (t + 1) ?> 1.0f32 |: 0.0f32
+
+:= window_hits (m : transformer::model) (d : data_plan) (data : array u8) (k : i32) : floats =
+    := n = val_net m d data k
+    := xf, o = last_rows n, train_grad::zeros (train_grad::steps n)
+    train_grad::for_each (train_grad::steps n) (\ t => set o t (hit n xf t))
+    o
+
+:= accuracy (m : transformer::model) (d : data_plan) (data : array u8) : f32 =
+    mean_of (parallel::map_index (val_count data d) (window_hits m d data)) d::window d::from
+
+:= acc_due (r : run_plan) (it : i32) : bool = r::acc_every > 0 && (it % r::acc_every = 0 || it = r::steps)
+
+:= acc_fields (io : step_io) (t : trainer) : list string =
+    ? acc_due io::p::r (steps_of t) ?>
+        := val = ?= io::val ?| | Some data => "" ++#? accuracy t::m io::p::d data | None => "-"
+        [ "acc"; "" ++#? accuracy t::m io::p::d io::data; val ]
+    |: []
+
+:= save_due (r : run_plan) (it : i32) : bool = r::save_every > 0 && r::out <> "" && it % r::save_every = 0
 
 := report (io : step_io) (after : trainer) (loss : f32) (norm : f32) (lr : f32) : () =
-    console::write_line (step_line after::it loss (val_text io::p io::val after) norm lr)
+    console::write_line (step_line (steps_of after) loss (val_text io::p io::val after) norm lr (acc_fields io after))
 
-:= step_of (io : step_io) (t : trainer) (seed : u64) : trainer * u64 =
-    := ws, next = batch_of io seed
-    := lr = f32_optim::rate t::sched t::it
-    := after, loss, norm = train_grad::train_step t ws
-    report io after loss norm lr
-    after, next
+:= micro (x : f32) : i32 = conv (x * 1000000.0f32 + 0.5f32)
 
-:~ ^ train_from (io : step_io) (t : trainer) (seed : u64) : trainer =
-    ? t::it >= io::p::r::steps
-    ?> t
+:= seed_lo (s : u64) : i32 = conv (s &&& 4294967295u64)
+
+:= seed_hi (s : u64) : i32 = conv (s >>> 32)
+
+:= fingerprint (p : plan) (decay : f32) : list i32 =
+    := c = p::shape
+    [
+        c::dim; c::hidden; c::layers; c::heads; c::kv_heads; c::vocab; c::seq
+        p::d::window; p::d::batch; seed_lo p::d::seed; seed_hi p::d::seed; (? p::d::align ?> 1 |: 0); p::d::from
+        p::r::steps; p::r::warmup; micro p::r::peak; micro decay
+    ]
+
+:= state_magic () : u32 = 1414747987u32
+
+:= state_head () : i32 = 4 * 24
+
+:= state_path (prefix : string) : string = prefix ++# ".state"
+
+:~ ^ put_list (o : array u8) (xs : list i32) (at : i32) : () =
+    ?= xs ?|
+    | x :: rest =>
+        transformer::put_u32 o at (conv x)
+        put_list o rest (at + 4)
+    | [] => ()
+
+:~ ^ list_at (b : array u8) (at : i32) (n : i32) : list i32 =
+    ? n <= 0 ?> [] |: transformer::i32_at b at :: list_at b (at + 4) (n - 1)
+
+:= write_state (t : trainer) (seed : sampler) (fp : list i32) (prefix : string) : () =
+    := raw = train_grad::sampler_seed_value seed
+    := n = length t::s::m
+    := o : array u8 = create (state_head () + 8 * n)
+    := head = conv (state_magic ()) :: 1 :: steps_of t :: t::s::step :: seed_lo raw :: seed_hi raw :: n :: fp
+    put_list o head 0
+    transformer::put_f32s o (state_head ()) t::s::m 0 n 0
+    transformer::put_f32s o (state_head () + 4 * n) t::s::v 0 n 0
+    file_system::write_bytes (state_path prefix) o
+    train_grad::write_fp32_file t::m t::m::w prefix
+
+:= read_state
+    (prefix : string)
+    (fp : list i32)
+    (o : f32_optim::adamw)
+    (sched : f32_optim::schedule)
+    : trainer * sampler
+    =
+    := head = file_system::read_prefix (state_path prefix) (state_head ())
+    ? transformer::u32_at head 0 <> state_magic () || transformer::i32_at head 4 <> 1
+    ?> failwith "train_run: not a train state"
     |:
-        := after, next = step_of io t seed
-        train_from io after next
+        ? list_at head 28 17 <> fp
+        ?> failwith "train_run: the resume plan differs from the saved plan"
+        |:
+            := n = transformer::i32_at head 24
+            := at = train_grad::iteration_at (transformer::i32_at head 8)
+            := lo : u64 = conv (transformer::u32_at head 16)
+            := hi : u64 = conv (transformer::u32_at head 20)
+            := s : f32_optim::moments =
+                {
+                    m = file_system::map_f32s (state_path prefix) (state_head ()) n
+                    v = file_system::map_f32s (state_path prefix) (state_head () + 4 * n) n
+                    step = transformer::i32_at head 12
+                }
+            { m = transformer::fp32_model_at prefix; o = o; s = s; sched = sched; it = at },
+            train_grad::sampler_seed_at ((hi <<< 32) ||| lo)
+
+:= save_step (io : step_io) (after : trainer) (next : sampler) : () =
+    ? save_due io::p::r (steps_of after)
+    ?> write_state after next (fingerprint io::p after::o::decay) (io::p::r::out ++# "." ++#? steps_of after)
+    |: ()
+
+:= core_step (io : step_io) (t : trainer) (seed : sampler) : trainer * sampler * f32 * f32 * f32 =
+    := ws, next = batch_of io seed
+    := lr = f32_optim::rate t::sched (steps_of t)
+    := after, loss, norm = train_grad::train_step_from t ws io::p::d::from
+    save_step io after next
+    after, next, loss, norm, lr
+
+:~ ^ train_until (io : step_io) (t : trainer) (seed : sampler) (stop : i32) : trainer * sampler =
+    ? steps_of t >= stop
+    ?> t, seed
+    |:
+        := after, next, loss, norm, lr = core_step io t seed
+        report io after loss norm lr
+        train_until io after next stop
+
+:~ ^ train_quiet (io : step_io) (t : trainer) (seed : sampler) (stop : i32) : trainer * sampler =
+    ? steps_of t >= stop
+    ?> t, seed
+    |:
+        := after, next, _, _, _ = core_step io t seed
+        train_quiet io after next stop
+
+:= train_from (io : step_io) (t : trainer) (seed : sampler) : trainer =
+    := done, _ = train_until io t seed io::p::r::steps
+    done
 
 := token_line (row : floats) (data : array u8) (window : i32) (k : i32) (t : i32) : () =
-    := at = k * (window - 1) + t + 1
-    console::write_line ("token\t" ++#? at ++# "\t" ++#? train_grad::u16_at data at ++# "\t" ++#? index row t)
+    := at = k * window + t + 1
+    console::write_line (csv::tsv_line [ "token"; "" ++#? at; "" ++#? train_grad::u16_at data at; "" ++#? index row t ])
 
 := token_lines (rows : array floats) (data : array u8) (window : i32) (k : i32) : () =
     := row = index rows k
@@ -201,23 +348,24 @@
 
 := dump_tokens (t : train_grad::trainer) (d : data_plan) (data : array u8) : () =
     := rows = val_rows t::m d data
-    train_grad::for_each (length rows) (\ k => token_lines rows data d::window k)
+    train_grad::for_each (length rows) (\ k => token_lines rows data (stride d) k)
 
-:~ ^ top_from (p : floats) (k : i32) (acc : string) : string =
+:~ ^ top_from (p : floats) (k : i32) : list string =
     ? k <= 0
-    ?> acc
+    ?> []
     |:
         := i = transformer::argmax p
         := v = index p i
         set p i (0.0f32 - 1.0f32)
-        top_from p (k - 1) (acc ++# "\t" ++#? i ++# "\t" ++#? v)
+        ("" ++#? i) :: ("" ++#? v) :: top_from p (k - 1)
 
-:= top_text (n : train_grad::net) (xf : floats) (t : i32) (k : i32) : string =
-    top_from (f32_grads::softmax_of (train_grad::logits_row n xf t)) k ""
+:= top_fields (n : train_grad::net) (xf : floats) (t : i32) (k : i32) : list string =
+    top_from (f32_grads::softmax_of (train_grad::logits_row n xf t)) k
 
 := probs_line (n : train_grad::net) (xf : floats) (d : data_plan) (data : array u8) (k : i32) (t : i32) : () =
-    := at = k * (d::window - 1) + t + 1
-    console::write_line ("probs\t" ++#? at ++# "\t" ++#? train_grad::u16_at data at ++# top_text n xf t d::probs)
+    := at = k * stride d + t + 1
+    := head = [ "probs"; "" ++#? at; "" ++#? train_grad::u16_at data at ]
+    console::write_line (csv::tsv_line (listm::append head (top_fields n xf t d::probs)))
 
 := probs_window (m : transformer::model) (d : data_plan) (data : array u8) (k : i32) : () =
     := n = val_net m d data k
@@ -225,7 +373,7 @@
     train_grad::for_each (train_grad::steps n) (\ t => probs_line n xf d data k t)
 
 := dump_probs (t : train_grad::trainer) (d : data_plan) (data : array u8) : () =
-    train_grad::for_each (val_count data d::window d::val_cap) (\ k => probs_window t::m d data k)
+    train_grad::for_each (val_count data d) (\ k => probs_window t::m d data k)
 
 := dump_val (t : train_grad::trainer) (d : data_plan) (data : array u8) : () =
     ? d::probs > 0 ?> dump_probs t d data |: dump_tokens t d data
@@ -244,11 +392,24 @@
 := checked (m : transformer::model) (d : data_plan) : transformer::model =
     ? d::window - 1 > m::c::seq ?> failwith "train_run: TRAIN_WINDOW - 1 exceeds the model seq" |: m
 
+:= adamw_env () : f32_optim::adamw =
+    := o0 : f32_optim::adamw = train_grad::llama2c_adamw ()
+    { o0 ?| decay = decay_env () }
+
 := main () : i32 =
     := io = io_of (plan_env ())
-    := m = checked (model_of io::p) io::p::d
-    console::write_line "step\ttrain_loss\tval_loss\tnorm\tlr"
-    finish io (train_from io (train_grad::trainer_of m (schedule_of io::p::r)) io::p::d::seed)
+    console::write_line (csv::tsv_line [ "step"; "train_loss"; "val_loss"; "norm"; "lr" ])
+    := resume = text_of "TRAIN_RESUME"
+    ? resume = "" ?>
+        := m = checked (model_of io::p) io::p::d
+        := t0 = train_grad::trainer_of m (schedule_of io::p::r)
+        := s0 = train_grad::sampler_seed_at io::p::d::seed
+        finish io (train_from io { t0 ?| o = adamw_env () } s0)
+    |:
+        := t, seed = read_state resume (fingerprint io::p (decay_env ())) (adamw_env ()) (schedule_of io::p::r)
+        := raw = train_grad::sampler_seed_value seed
+        console::write_line (csv::tsv_line [ "resume"; resume; "it"; "" ++#? steps_of t; "seed"; "" ++#? raw ])
+        finish io (train_from io { t ?| m = checked t::m io::p::d } seed)
     0
 
 := is_260k (m : transformer::model) : bool = ?= m::k ?| | transformer::Stories260K => !+ | _ => !-
@@ -259,7 +420,7 @@
     := a, b = seeded_model (shape_260k ()) 7u64, seeded_model (shape_260k ()) 7u64
     (train_grad::same_weights a::w b::w, length a::w, is_260k a) |> _assert_eq (!+, 260032, !+)
 
-:= probe_rows () : floats =
+:= gauge_rows () : floats =
     := tokens = train_grad::ints_of [ 1; 40; 300; 7; 511; 2; 99; 128; 64 ]
     row_losses { m = seeded_model (shape_260k ()) 7u64; tokens = tokens }
 
@@ -268,11 +429,74 @@
 ///> c
 ///> rust
 :# seeded_logits_start_near_uniform =
-    := mean = mean_row (probe_rows ())
+    := mean = mean_row (gauge_rows ())
     (abs (mean - log 512.0f32) < 0.2f32) |> _assert_eq !+
 
 ///> c
 ///> rust
 :# top_from_lists_the_k_most_likely_ids_most_likely_first =
     := p = f32_kernels::floats_of [ 0.1f32; 0.5f32; 0.15f32; 0.25f32 ]
-    top_from p 2 "" |> _assert_eq ("\t1\t" ++#? 0.5f32 ++# "\t3\t" ++#? 0.25f32)
+    top_from p 2 |> _assert_eq [ "1"; "" ++#? 0.5f32; "3"; "" ++#? 0.25f32 ]
+
+:= tiny_shape () : shape = { dim = 8; hidden = 16; layers = 1; heads = 2; kv_heads = 2; vocab = 16; seq = 8 }
+
+:= tiny_byte (i : i32) : u8 = ? i % 2 = 1 ?> 0u8 |: conv ((i / 2 * 7 + i / 6) % 16)
+
+:= tiny_io () : step_io =
+    := d : data_plan =
+        {
+            train = ""
+            val = ""
+            window = 5
+            batch = 2
+            seed = 11u64
+            val_cap = 0
+            probs = 0
+            align = !-
+            from = 0
+        }
+    := r : run_plan = { steps = 6; peak = 0.01f32; warmup = 1; every = 0; out = ""; acc_every = 0; save_every = 0 }
+    := bytes : array u8 = arraym::init (dyn 400) tiny_byte
+    { p = { start = Seeded 3u64; shape = tiny_shape (); d = d; r = r }; data = bytes; val = None }
+
+:= tiny_trainer (io : step_io) : trainer =
+    := t0 = train_grad::trainer_of (seeded_model (tiny_shape ()) 3u64) (schedule_of io::p::r)
+    { t0 ?| o = adamw_env () }
+
+///> c
+///> rust
+:# a_run_saved_and_resumed_halfway_is_bit_identical_to_the_same_run_straight_through =
+    := io = tiny_io ()
+    := o = adamw_env ()
+    := fp = fingerprint io::p o::decay
+    := straight, seed_a = train_quiet io (tiny_trainer io) (train_grad::sampler_seed_at 11u64) 6
+    := half, seed_h = train_quiet io (tiny_trainer io) (train_grad::sampler_seed_at 11u64) 3
+    := prefix = file_system::get_temp_path () ++# "/spiral_train_resume_trial"
+    write_state half seed_h fp prefix
+    := back, seed_b = read_state prefix fp (adamw_env ()) (schedule_of io::p::r)
+    := resumed, seed_r = train_quiet io back seed_b 6
+    (
+        train_grad::same_weights straight::m::w resumed::m::w,
+        train_grad::same_weights straight::s::m resumed::s::m,
+        train_grad::same_weights straight::s::v resumed::s::v,
+        straight::s::step = resumed::s::step,
+        steps_of straight = steps_of resumed,
+        train_grad::sampler_seed_value seed_a = train_grad::sampler_seed_value seed_r,
+        train_grad::sampler_seed_value seed_h = train_grad::sampler_seed_value seed_b
+    )
+    |> _assert_eq (!+, !+, !+, !+, !+, !+, !+)
+
+///> c
+///> rust
+:# a_changed_plan_has_a_different_fingerprint_so_a_resume_refuses_it =
+    := io = tiny_io ()
+    := o = adamw_env ()
+    := fp = fingerprint io::p o::decay
+    := half, seed_h = train_quiet io (tiny_trainer io) (train_grad::sampler_seed_at 11u64) 2
+    := prefix = file_system::get_temp_path () ++# "/spiral_train_resume_plan_trial"
+    write_state half seed_h fp prefix
+    := p0 : plan = io::p
+    := r0 : run_plan = p0::r
+    := r7 : run_plan = { r0 ?| steps = 7 }
+    := p7 : plan = { p0 ?| r = r7 }
+    (fp <> fingerprint p7 o::decay) |> _assert_eq !+

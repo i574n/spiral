@@ -11,7 +11,7 @@
 
 :~ frames_mime () : string = "application/vnd.spiral.plot-frames+json"
 
-:~ shown (mime : string) (data : string) : term = apply "maps" "from_list" [ list_term [ pair "mime" (of mime); pair "data" (of data) ] ]
+:~ shown (mime : string) (data : string) : term = map_of [ pair "mime" (of mime); pair "data" (of data) ]
 
 :~ text_shown (data : string) : term = shown "text/plain" data
 
@@ -69,7 +69,7 @@
     |: failed (inspect (second r))
 
 :~ plotted (exe : string) (input : string) (output : string) (json : string) : term =
-    := _w = apply "file" "write_file" [ of input; of json ]
+    := _w = erlang_file::file_written input json
     plot_outcome (ran_plot exe input output) output
 
 :~ plot_in (exe : string) (dir : string) (json : string) : term =
@@ -90,7 +90,7 @@
 
 :~ render_svg (json : string) (opts : term) : term =
     := hook = render_hook opts
-    ? is_unary hook ?> apply "erlang" "apply" [ hook; list_term [ of json ] ] |: run_plot json opts
+    ? is_unary hook ?> erlang_term::call_host hook [ of json ] |: run_plot json opts
 
 :~ text_of_second (r : term) : string = binary_text (second r)
 
@@ -107,7 +107,7 @@
         := r = frame_svg opts f
         ? ok_of r ?> svgs_of opts t (text_of_second r :: a) |: (None, r)
 
-:~ decoded (json : string) : term = file_lock::evaluated "try {ok, json:decode(B)} catch error:E -> {error, E} end." [ ("B", of json) ]
+:~ decoded (json : string) : term = erlang_term::try_term (\ () => erlang_term::json_decoded json)
 
 :~ frames_failed (why : string) : term = text_shown ("plot frames not rendered: " ++# why)
 
@@ -164,15 +164,15 @@
 
 :~ key_times_seen (svg : string) : bool = sm'::contains "keyTimes=\"0;0.5000;1.0000\"" svg
 
-///> gleam
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
 :# frames_animate_with_fixed_key_times =
     := svg = animated [ "a"; "b" ]
     (key_times_seen svg, sm'::contains "dur=\"0.20s\"" svg, (listm::length (sm'::split_list "<animate " svg) : i32)) |> _assert_eq (!+, !+, 3i32)
 
-///> gleam
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
 :# a_plot_display_renders_through_the_hook_and_others_pass_through =
     listm::map (field_text "data") (items_of (render_values (two_displays ()) (hooked ()))) |> _assert_eq [ "<svg>J</svg>"; "<b/>" ]
 
-///> gleam
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
 :# a_nil_value_stays_nil_with_no_displays =
     equal (from_value (atom "nil") (list_term [])) (tuple [ atom "nil"; list_term [] ]) |> _assert_eq !+

@@ -1,0 +1,17 @@
+:< sm'_operators
+
+:! user_id = i32
+
+:! row_limit = i32
+
+:== orders_by_user = { text : string; user : user_id; limit : row_limit }
+
+:= prepare (user : user_id) (limit : row_limit) : orders_by_user =
+    { text = "select id from orders where user_id = $1 limit $2"; user = user; limit = limit }
+
+:= user_value ((user_id u) : user_id) : i32 = u
+
+:= limit_value ((row_limit n) : row_limit) : i32 = n
+
+:= run (op : orders_by_user) : i32 = user_value op::user * 10i32 + limit_value op::limit
+:= main () : i32 = run (prepare (user_id 4i32))

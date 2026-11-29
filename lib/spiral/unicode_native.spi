@@ -1,0 +1,4 @@
+///- --package .
+:# unicode_native static =
+
+:= ts_code_points \* a. (s : string) : a = $'Array.from(!s, c => c.codePointAt(0) ?? 0)' : a

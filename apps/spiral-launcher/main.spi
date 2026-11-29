@@ -1,0 +1,45 @@
+:< sm'_operators
+
+:# main static =
+    :< testing
+
+:| target_program =
+    | Direct : string
+    | ThroughDotnet : string * string
+
+:~ nonempty (name : string) : option string =
+    ?= env::try_get_environment_variable name ?|
+    | Some v ?& sm'::trim v <> "" => Some (sm'::trim v)
+    | _ => None
+
+:~ installed_dll () : string =
+    ? platform::is_windows ()
+    ?> (?= env::try_get_environment_variable "LOCALAPPDATA" ?| Some d => d | None => "") ++# "/spiral-bin/bin/single-flight/SpiralCompiler/Release/net11.0/SpiralCompiler.dll"
+    |: (?= env::try_get_environment_variable "HOME" ?| Some d => d | None => "") ++# "/.cache/spiral-bin/bin/single-flight/SpiralCompiler/Release/net11.0/SpiralCompiler.dll"
+
+:~ dotnet () : string =
+    ?= nonempty "SPIRAL_DOTNET" ?|
+    | Some d => d
+    | None => "dotnet"
+
+:~ resolve () : target_program =
+    ?= nonempty "SPIRAL_COMPILER" ?|
+    | Some exe => Direct exe
+    | None =>
+        ?= nonempty "SPIRAL_COMPILER_DLL" ?|
+        | Some dll => ThroughDotnet (dotnet (), dll)
+        | None => ThroughDotnet (dotnet (), installed_dll ())
+
+:~ launch (t : target_program) (args : list string) : i32 =
+    ?= t ?|
+    | Direct exe => process::run_inherited exe args
+    | ThroughDotnet (dn, dll) => process::run_inherited dn (dll :: args)
+
+:= main () : i32 =
+    := code = launch (resolve ()) (env::command_line_arguments ())
+    process::exit_with code
+    code
+
+///> rust
+:# an_unset_or_blank_variable_is_none =
+    nonempty "SPIRAL_LAUNCHER_TEST_SURELY_UNSET_VARIABLE" |> _assert_eq None

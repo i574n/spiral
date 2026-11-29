@@ -79,22 +79,22 @@
 
 :~ rust_builder (extra : list term) : term = apply "maps" "from_list" [ list_term (listm::append (rust_base ()) extra) ]
 
-:~ caught (run : term) : term = file_lock::evaluated "try F(nil) catch error:E -> E end." [ ("F", run) ]
+:~ caught (run : term) : term = element_at 2i32 (erlang_term::try_term (\ () => erlang_term::call_host run [ atom "nil" ]))
 
 :~ message_of (e : term) : string = cast (field_or "message" e (of ""))
 
 :~ field_is (key : string) (want : string) (e : term) : bool = is_atom want (field_or key e (atom "nil"))
 
-///> gleam
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
 :# a_plain_rust_builder_is_the_host_and_any_extra_turns_it_off =
     := off = \ (k : string) (v : string) => host_rust (rust_builder [ pair k (atom v) ])
     (host_rust (rust_builder []), off "cleanup" "false", off "wasm" "true") |> _assert_eq (!+, !-, !-)
 
-///> gleam
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
 :# a_builder_error_is_an_elixir_argument_error =
     := e = caught (of (\ () => raised "bad builder"))
     (field_is "__struct__" "Elixir.ArgumentError" e, field_is "__exception__" "true" e, message_of e) |> _assert_eq (!+, !+, "bad builder")
 
-///> gleam
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
 :# wires_split_on_newlines_and_errors_drop_their_marker =
     ((listm::length (lines "a\nb\nc") : i32), error_text "Eboom", error_text "fine") |> _assert_eq (3i32, Some "boom", None)

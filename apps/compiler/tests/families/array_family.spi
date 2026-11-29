@@ -1,4 +1,9 @@
 ///- --package .
+:# array_family static =
+    :< testing
+
+:< sm'_operators
+
 :! array_bool_bool_array = array_base bool
 
 := array_bool_create (n : i32) : array_bool_bool_array = array_bool_bool_array !!!!ArrayCreate(`bool, n)
@@ -11,13 +16,13 @@
 
 ///> c
 ///> zig
-test array_bool_returns_zero =
+:# array_bool_returns_zero =
     := program () : i32 =
         := values = array_bool_create 1i32
         := ~on = !+
         array_bool_set values 0i32 on
         ? array_bool_get values 0i32 ?> 0i32 |: 1i32
-    ? program () <> 0i32 ?> failwith "array_bool"
+    program () |> _assert_eq 0i32
 
 :! array_cell_cell_array = array_base (heap { value : i32 })
 
@@ -32,7 +37,7 @@ test array_bool_returns_zero =
 
 ///> c
 ///> zig
-test array_cell_returns_zero =
+:# array_cell_returns_zero =
     := program () : i32 =
         := ~n = 2i32
         := a = array_cell_create n
@@ -42,12 +47,12 @@ test array_cell_returns_zero =
         array_cell_set a 1i32 !!!!LayoutToHeap({ value = y })
         := left = !!!!LayoutIndex(array_cell_get a 0i32)
         := right = !!!!LayoutIndex(array_cell_get a 1i32)
-        ? left.value +. right.value =. 10i32 ?> 0i32 |: 1i32
-    ? program () <> 0i32 ?> failwith "array_cell"
+        ? left::value +. right::value =. 10i32 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
 
 ///> c
 ///> zig
-test array_create_reads_zero_returns_zero =
+:# array_create_reads_zero_returns_zero =
     := program () : i32 =
         := old : array_base i32 = !!!!ArrayCreate(`i32, 4i32)
         !!!!ArrayIndexSet(old, 0i32, 7i32)
@@ -60,7 +65,7 @@ test array_create_reads_zero_returns_zero =
         := unwritten : i32 = !!!!ArrayIndex(xs, 3i32)
         := written : i32 = !!!!ArrayIndex(xs, 0i32)
         !!!!Add(!!!!Add(!!!!Mult(unwritten, 100i32), written), !!!!Sub(seven, 7i32))
-    ? program () <> 5i32 ?> failwith "array_create_reads_zero"
+    program () |> _assert_eq 5i32
 
 :! array_f32_f32_array = array_base f32
 
@@ -74,13 +79,13 @@ test array_create_reads_zero_returns_zero =
 
 ///> c
 ///> zig
-test array_f32_returns_zero =
+:# array_f32_returns_zero =
     := program () : i32 =
         := values = array_f32_create 1i32
         := ~x = 1.5f32
         array_f32_set values 0i32 x
         ? array_f32_get values 0i32 =. 1.5f32 ?> 0i32 |: 1i32
-    ? program () <> 0i32 ?> failwith "array_f32"
+    program () |> _assert_eq 0i32
 
 :! array_fun_fun_array = array_base (i32 -> i32)
 
@@ -94,7 +99,7 @@ test array_f32_returns_zero =
 
 ///> c
 ///> zig
-test array_fun_returns_zero =
+:# array_fun_returns_zero =
     := program () : i32 =
         := ~n = 3i32
         := f (z : i32) : i32 = z +. n
@@ -104,7 +109,7 @@ test array_fun_returns_zero =
         array_fun_set a 0i32 g
         := h = array_fun_get a 0i32
         ? h 4i32 =. 7i32 ?> 0i32 |: 1i32
-    ? program () <> 0i32 ?> failwith "array_fun"
+    program () |> _assert_eq 0i32
 
 :! array_heap_f32_cell_array = array_base (heap { value : f32 * string })
 
@@ -119,7 +124,7 @@ test array_fun_returns_zero =
 
 ///> c
 ///> zig
-test array_heap_f32_returns_zero =
+:# array_heap_f32_returns_zero =
     := program () : i32 =
         := ~x = 1.5f32
         := ~word = "hi"
@@ -129,9 +134,9 @@ test array_heap_f32_returns_zero =
         array_heap_f32_set a 0i32 cell
         := held = array_heap_f32_get a 0i32
         := opened = !!!!LayoutIndex(held)
-        := ~(left, right) = opened.value
+        := ~(left, right) = opened::value
         ? left =. 1.5f32 && !!!!EQ(right, "hi") ?> 0i32 |: 1i32
-    ? program () <> 0i32 ?> failwith "array_heap_f32"
+    program () |> _assert_eq 0i32
 
 :! array_heap_heap_cell_array = array_base (heap { value : (heap { value : i32 * string }) * i32 })
 
@@ -152,7 +157,7 @@ test array_heap_f32_returns_zero =
 
 ///> c
 ///> zig
-test array_heap_heap_returns_zero =
+:# array_heap_heap_returns_zero =
     := program () : i32 =
         := ~n = 7i32
         := ~word = "hi"
@@ -165,8 +170,1768 @@ test array_heap_heap_returns_zero =
         array_heap_heap_set a 0i32 outer
         := held = array_heap_heap_get a 0i32
         := opened = !!!!LayoutIndex(held)
-        := ~(cell, count) = opened.value
+        := ~(cell, count) = opened::value
         := inner_opened = !!!!LayoutIndex(cell)
-        := ~(left, right) = inner_opened.value
+        := ~(left, right) = inner_opened::value
         ? left =. 7i32 && !!!!EQ(right, "hi") && count =. 1i32 ?> 0i32 |: 1i32
-    ? program () <> 0i32 ?> failwith "array_heap_heap"
+    program () |> _assert_eq 0i32
+
+:| array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_slot =
+    | ArrayClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsNone
+    | ArrayClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsHeld : (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
+
+:| array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_wrap =
+    | ArrayClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsAbsent
+    | ArrayClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsBox : (heap { value : array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_slot })
+    | ArrayClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsMark : i32
+
+:! array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_wrap_array = array_base array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_wrap
+
+:= array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_create (n : i32) : array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_wrap_array = array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_wrap_array !!!!ArrayCreate(`array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_wrap, n)
+:= array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_get (values : array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_wrap_array) (i : i32) : array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_wrap =
+    ?= values ?|
+    | array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_wrap_array raw => !!!!ArrayIndex(raw, i)
+:= array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_set (values : array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_wrap_array) (i : i32) (value : array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_wrap) : () =
+    ?= values ?|
+    | array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_wrap_array raw => !!!!ArrayIndexSet(raw, i, value)
+:~ array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_score x : i32 =
+    ?= x ?|
+    | ArrayClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsAbsent => 1i32
+    | ArrayClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsMark k => ? k =. 0i32 ?> 1i32 |: 1i32
+    | ArrayClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsBox box =>
+        := opened = !!!!LayoutIndex(box)
+        ?= opened::value ?|
+        | ArrayClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsNone => 1i32
+        | ArrayClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsHeld inner =>
+            := inner_opened = !!!!LayoutIndex(inner)
+            := ~(inner_held, flag) = inner_opened::value
+            := deep_opened = !!!!LayoutIndex(inner_held)
+            := ~(left, right) = deep_opened::value
+            := left_opened = !!!!LayoutIndex(left)
+            := ~(a, b) = left_opened::value
+            := right_opened = !!!!LayoutIndex(right)
+            := ~(c, d) = right_opened::value
+            ? a =. 7i32 && !!!!EQ(b, "hi") && c =. 4i32 && !!!!EQ(d, "yo") && flag =. 2i32 ?> 0i32 |: 1i32
+
+///> c
+///> zig
+:# array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        := ~word = "hi"
+        := left_pair = n, word
+        := left_heap = !!!!LayoutToHeap({ value = left_pair })
+        := ~m = 4i32
+        := ~other = "yo"
+        := right_pair = m, other
+        := right_heap = !!!!LayoutToHeap({ value = right_pair })
+        := pair = left_heap, right_heap
+        := inner = !!!!LayoutToHeap({ value = pair })
+        := ~mark = 2i32
+        := outer_pair = inner, mark
+        := outer = !!!!LayoutToHeap({ value = outer_pair })
+        := ~on = !+
+        := held = ? on ?> ArrayClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsHeld outer |: ArrayClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsNone
+        := box = !!!!LayoutToHeap({ value = held })
+        := ~use_box = !+
+        := wrapped = ? use_box ?> ArrayClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsBox box |: ArrayClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsMark 1i32
+        := ~tag = 3i32
+        := marked = ArrayClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsMark tag
+        := absent = ArrayClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsAbsent
+        := f (z : i32) : array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_wrap =
+            ? z =. 0i32 ?>
+                absent
+            |? z =. 1i32 ?>
+                wrapped
+            |:
+                marked
+        := ~g = f
+        := values = array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_create 3i32
+        array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_set values 0i32 (g 1i32)
+        array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_set values 1i32 (g 2i32)
+        array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_set values 2i32 (g 0i32)
+        := box_score = array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_score (array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_get values 0i32)
+        := mark_score = array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_score (array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_get values 1i32)
+        := absent_score = array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_score (array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_get values 2i32)
+        ? box_score =. 0i32 && mark_score =. 1i32 && absent_score =. 1i32 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:! array_f64_f64_array = array_base f64
+
+:= array_f64_create (n : i32) : array_f64_f64_array = array_f64_f64_array !!!!ArrayCreate(`f64, n)
+:= array_f64_get (array : array_f64_f64_array) (i : i32) : f64 =
+    ?= array ?|
+    | array_f64_f64_array values => !!!!ArrayIndex(values, i)
+:= array_f64_set (array : array_f64_f64_array) (i : i32) (value : f64) : () =
+    ?= array ?|
+    | array_f64_f64_array values => !!!!ArrayIndexSet(values, i, value)
+
+///> c
+///> zig
+:# array_f64_returns_zero =
+    := program () : i32 =
+        := ~n = 2i32
+        := a = array_f64_create n
+        := ~x = 1.5f64
+        array_f64_set a 0i32 x
+        array_f64_set a 1i32 2.5f64
+        := y = array_f64_get a 0i32
+        ? !!!!EQ(y, 1.5f64) ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:| array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_slot =
+    | ArrayHeapClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsNone
+    | ArrayHeapClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsHeld : (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
+
+:| array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_wrap =
+    | ArrayHeapClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsAbsent
+    | ArrayHeapClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsBox : (heap { value : array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_slot })
+    | ArrayHeapClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsMark : i32
+
+:! array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_box_array = array_base (heap { value : array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_wrap })
+
+:= array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_create (n : i32) : array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_box_array = array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_box_array !!!!ArrayCreate(`(heap { value : array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_wrap }), n)
+:= array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_get (values : array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_box_array) (i : i32) : heap { value : array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_wrap } =
+    ?= values ?|
+    | array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_box_array raw => !!!!ArrayIndex(raw, i)
+:= array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_set (values : array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_box_array) (i : i32) (value : heap { value : array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_wrap }) : () =
+    ?= values ?|
+    | array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_box_array raw => !!!!ArrayIndexSet(raw, i, value)
+:~ array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_score x : i32 =
+    ?= x ?|
+    | ArrayHeapClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsAbsent => 1i32
+    | ArrayHeapClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsMark k => ? k =. 0i32 ?> 1i32 |: 1i32
+    | ArrayHeapClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsBox box =>
+        := opened = !!!!LayoutIndex(box)
+        ?= opened::value ?|
+        | ArrayHeapClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsNone => 1i32
+        | ArrayHeapClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsHeld inner =>
+            := inner_opened = !!!!LayoutIndex(inner)
+            := ~(inner_held, flag) = inner_opened::value
+            := deep_opened = !!!!LayoutIndex(inner_held)
+            := ~(left, right) = deep_opened::value
+            := left_opened = !!!!LayoutIndex(left)
+            := ~(a, b) = left_opened::value
+            := right_opened = !!!!LayoutIndex(right)
+            := ~(c, d) = right_opened::value
+            ? a =. 7i32 && !!!!EQ(b, "hi") && c =. 4i32 && !!!!EQ(d, "yo") && flag =. 2i32 ?> 0i32 |: 1i32
+
+///> c
+///> zig
+:# array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        := ~word = "hi"
+        := left_pair = n, word
+        := left_heap = !!!!LayoutToHeap({ value = left_pair })
+        := ~m = 4i32
+        := ~other = "yo"
+        := right_pair = m, other
+        := right_heap = !!!!LayoutToHeap({ value = right_pair })
+        := pair = left_heap, right_heap
+        := inner = !!!!LayoutToHeap({ value = pair })
+        := ~mark = 2i32
+        := outer_pair = inner, mark
+        := outer = !!!!LayoutToHeap({ value = outer_pair })
+        := ~on = !+
+        := held = ? on ?> ArrayHeapClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsHeld outer |: ArrayHeapClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsNone
+        := box = !!!!LayoutToHeap({ value = held })
+        := ~use_box = !+
+        := wrapped = ? use_box ?> ArrayHeapClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsBox box |: ArrayHeapClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsMark 1i32
+        := ~tag = 3i32
+        := marked = ArrayHeapClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsMark tag
+        := absent = ArrayHeapClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsAbsent
+        := f (z : i32) : array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_wrap =
+            ? z =. 0i32 ?>
+                absent
+            |? z =. 1i32 ?>
+                wrapped
+            |:
+                marked
+        := ~g = f
+        := cover_box = !!!!LayoutToHeap({ value = g 1i32 })
+        := cover_mark = !!!!LayoutToHeap({ value = g 2i32 })
+        := cover_absent = !!!!LayoutToHeap({ value = g 0i32 })
+        := values = array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_create 3i32
+        array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_set values 0i32 cover_box
+        array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_set values 1i32 cover_mark
+        array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_set values 2i32 cover_absent
+        := opened_box = !!!!LayoutIndex(array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_get values 0i32)
+        := opened_mark = !!!!LayoutIndex(array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_get values 1i32)
+        := opened_absent = !!!!LayoutIndex(array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_get values 2i32)
+        := box_score = array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_score opened_box::value
+        := mark_score = array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_score opened_mark::value
+        := absent_score = array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_score opened_absent::value
+        ? box_score =. 0i32 && mark_score =. 1i32 && absent_score =. 1i32 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:! array_heap_heap_heap_cell_array = array_base (heap { value : (heap { value : (heap { value : i32 * string }) * i32 }) * i32 })
+
+:= array_heap_heap_heap_create (n : i32) : array_heap_heap_heap_cell_array =
+    array_heap_heap_heap_cell_array !!!!ArrayCreate(`(heap { value : (heap { value : (heap { value : i32 * string }) * i32 }) * i32 }), n)
+:= array_heap_heap_heap_get
+    (array : array_heap_heap_heap_cell_array) (i : i32)
+    : heap { value : (heap { value : (heap { value : i32 * string }) * i32 }) * i32 }
+    =
+    ?= array ?|
+    | array_heap_heap_heap_cell_array values => !!!!ArrayIndex(values, i)
+:= array_heap_heap_heap_set
+    (array : array_heap_heap_heap_cell_array) (i : i32)
+    (value : heap { value : (heap { value : (heap { value : i32 * string }) * i32 }) * i32 })
+    : ()
+    =
+    ?= array ?|
+    | array_heap_heap_heap_cell_array values => !!!!ArrayIndexSet(values, i, value)
+
+///> c
+///> zig
+:# array_heap_heap_heap_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        := ~word = "hi"
+        := inner_pair = n, word
+        := inner = !!!!LayoutToHeap({ value = inner_pair })
+        := ~extra = 1i32
+        := mid_pair = inner, extra
+        := mid = !!!!LayoutToHeap({ value = mid_pair })
+        := ~mark = 2i32
+        := outer_pair = mid, mark
+        := outer = !!!!LayoutToHeap({ value = outer_pair })
+        := a = array_heap_heap_heap_create 1i32
+        array_heap_heap_heap_set a 0i32 outer
+        := held = array_heap_heap_heap_get a 0i32
+        := opened = !!!!LayoutIndex(held)
+        := ~(mid_held, flag) = opened::value
+        := mid_opened = !!!!LayoutIndex(mid_held)
+        := ~(inner_held, count) = mid_opened::value
+        := inner_opened = !!!!LayoutIndex(inner_held)
+        := ~(left, right) = inner_opened::value
+        ? left =. 7i32 && !!!!EQ(right, "hi") && count =. 1i32 && flag =. 2i32 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:! array_heap_heap_pair_cell_array =
+    array_base (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
+
+:= array_heap_heap_pair_create (n : i32) : array_heap_heap_pair_cell_array =
+    array_heap_heap_pair_cell_array
+        !!!!ArrayCreate(`(heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 }), n)
+:= array_heap_heap_pair_get
+    (array : array_heap_heap_pair_cell_array) (i : i32)
+    : heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 }
+    =
+    ?= array ?|
+    | array_heap_heap_pair_cell_array values => !!!!ArrayIndex(values, i)
+:= array_heap_heap_pair_set
+    (array : array_heap_heap_pair_cell_array) (i : i32)
+    (value : heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
+    : ()
+    =
+    ?= array ?|
+    | array_heap_heap_pair_cell_array values => !!!!ArrayIndexSet(values, i, value)
+
+///> c
+///> zig
+:# array_heap_heap_pair_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        := ~word = "hi"
+        := left_pair = n, word
+        := left_heap = !!!!LayoutToHeap({ value = left_pair })
+        := ~m = 4i32
+        := ~other = "yo"
+        := right_pair = m, other
+        := right_heap = !!!!LayoutToHeap({ value = right_pair })
+        := pair = left_heap, right_heap
+        := inner = !!!!LayoutToHeap({ value = pair })
+        := ~mark = 2i32
+        := outer_pair = inner, mark
+        := outer = !!!!LayoutToHeap({ value = outer_pair })
+        := a = array_heap_heap_pair_create 1i32
+        array_heap_heap_pair_set a 0i32 outer
+        := held = array_heap_heap_pair_get a 0i32
+        := opened = !!!!LayoutIndex(held)
+        := ~(inner_held, flag) = opened::value
+        := inner_opened = !!!!LayoutIndex(inner_held)
+        := ~(left, right) = inner_opened::value
+        := left_opened = !!!!LayoutIndex(left)
+        := ~(p, q) = left_opened::value
+        := right_opened = !!!!LayoutIndex(right)
+        := ~(r, s) = right_opened::value
+        ? p =. 7i32 && !!!!EQ(q, "hi") && r =. 4i32 && !!!!EQ(s, "yo") && flag =. 2i32 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:! array_heap_mix_cell_array = array_base (heap { value : i32 * string })
+
+:= array_heap_mix_create (n : i32) : array_heap_mix_cell_array = array_heap_mix_cell_array !!!!ArrayCreate(`(heap { value : i32 * string }), n)
+:= array_heap_mix_get (array : array_heap_mix_cell_array) (i : i32) : heap { value : i32 * string } =
+    ?= array ?|
+    | array_heap_mix_cell_array values => !!!!ArrayIndex(values, i)
+:= array_heap_mix_set (array : array_heap_mix_cell_array) (i : i32) (value : heap { value : i32 * string }) : () =
+    ?= array ?|
+    | array_heap_mix_cell_array values => !!!!ArrayIndexSet(values, i, value)
+
+///> c
+///> zig
+:# array_heap_mix_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        := ~word = "hi"
+        := pair = n, word
+        := cell = !!!!LayoutToHeap({ value = pair })
+        := a = array_heap_mix_create 1i32
+        array_heap_mix_set a 0i32 cell
+        := held = array_heap_mix_get a 0i32
+        := opened = !!!!LayoutIndex(held)
+        := ~(left, right) = opened::value
+        ? left =. 7i32 && !!!!EQ(right, "hi") ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:! array_heap_pair_heaps_cell_array = array_base (heap { value : heap { value : i32 * string } * heap { value : i32 * string } })
+
+:= array_heap_pair_heaps_create (n : i32) : array_heap_pair_heaps_cell_array =
+    array_heap_pair_heaps_cell_array !!!!ArrayCreate(`(heap { value : heap { value : i32 * string } * heap { value : i32 * string } }), n)
+:= array_heap_pair_heaps_get
+    (array : array_heap_pair_heaps_cell_array) (i : i32)
+    : heap { value : heap { value : i32 * string } * heap { value : i32 * string } }
+    =
+    ?= array ?|
+    | array_heap_pair_heaps_cell_array values => !!!!ArrayIndex(values, i)
+:= array_heap_pair_heaps_set
+    (array : array_heap_pair_heaps_cell_array) (i : i32)
+    (value : heap { value : heap { value : i32 * string } * heap { value : i32 * string } })
+    : ()
+    =
+    ?= array ?|
+    | array_heap_pair_heaps_cell_array values => !!!!ArrayIndexSet(values, i, value)
+
+///> c
+///> zig
+:# array_heap_pair_heaps_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        := ~word = "hi"
+        := left_pair = n, word
+        := left_heap = !!!!LayoutToHeap({ value = left_pair })
+        := ~m = 4i32
+        := ~other = "yo"
+        := right_pair = m, other
+        := right_heap = !!!!LayoutToHeap({ value = right_pair })
+        := pair = left_heap, right_heap
+        := box = !!!!LayoutToHeap({ value = pair })
+        := a = array_heap_pair_heaps_create 1i32
+        array_heap_pair_heaps_set a 0i32 box
+        := held = array_heap_pair_heaps_get a 0i32
+        := opened = !!!!LayoutIndex(held)
+        := ~(left, right) = opened::value
+        := left_opened = !!!!LayoutIndex(left)
+        := ~(a0, b) = left_opened::value
+        := right_opened = !!!!LayoutIndex(right)
+        := ~(c, d) = right_opened::value
+        ? a0 =. 7i32 && !!!!EQ(b, "hi") && c =. 4i32 && !!!!EQ(d, "yo") ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:! array_heap_triple_heaps_cell_array =
+    array_base
+        (heap { value : heap { value : i32 * string } * heap { value : i32 * string } * heap { value : i32 * string } })
+
+:= array_heap_triple_heaps_create (n : i32) : array_heap_triple_heaps_cell_array =
+    array_heap_triple_heaps_cell_array
+        !!!!ArrayCreate(`(heap { value : heap { value : i32 * string } * heap { value : i32 * string } * heap { value : i32 * string } }), n)
+:= array_heap_triple_heaps_get
+    (array : array_heap_triple_heaps_cell_array) (i : i32)
+    : heap { value : heap { value : i32 * string } * heap { value : i32 * string } * heap { value : i32 * string } }
+    =
+    ?= array ?|
+    | array_heap_triple_heaps_cell_array values => !!!!ArrayIndex(values, i)
+:= array_heap_triple_heaps_set
+    (array : array_heap_triple_heaps_cell_array) (i : i32)
+    (value :
+        heap { value : heap { value : i32 * string } * heap { value : i32 * string } * heap { value : i32 * string } })
+    : ()
+    =
+    ?= array ?|
+    | array_heap_triple_heaps_cell_array values => !!!!ArrayIndexSet(values, i, value)
+
+///> c
+///> zig
+:# array_heap_triple_heaps_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        := ~word = "hi"
+        := left_pair = n, word
+        := left_heap = !!!!LayoutToHeap({ value = left_pair })
+        := ~m = 4i32
+        := ~other = "yo"
+        := mid_pair = m, other
+        := mid_heap = !!!!LayoutToHeap({ value = mid_pair })
+        := ~k = 9i32
+        := ~tail = "ok"
+        := right_pair = k, tail
+        := right_heap = !!!!LayoutToHeap({ value = right_pair })
+        := trip = left_heap, mid_heap, right_heap
+        := box = !!!!LayoutToHeap({ value = trip })
+        := a = array_heap_triple_heaps_create 1i32
+        array_heap_triple_heaps_set a 0i32 box
+        := held = array_heap_triple_heaps_get a 0i32
+        := opened = !!!!LayoutIndex(held)
+        := ~(left, mid, right) = opened::value
+        := left_opened = !!!!LayoutIndex(left)
+        := ~(p, q) = left_opened::value
+        := mid_opened = !!!!LayoutIndex(mid)
+        := ~(r, s) = mid_opened::value
+        := right_opened = !!!!LayoutIndex(right)
+        := ~(t, u) = right_opened::value
+        ? p =. 7i32 && !!!!EQ(q, "hi") && r =. 4i32 && !!!!EQ(s, "yo") && t =. 9i32 && !!!!EQ(u, "ok") ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:| array_heap_union_heap_pair_heaps_slot =
+    | ArrayHeapUnionHeapPairHeapsNone
+    | ArrayHeapUnionHeapPairHeapsHeld : (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
+
+:! array_heap_union_heap_pair_heaps_box_array = array_base (heap { value : array_heap_union_heap_pair_heaps_slot })
+
+:= array_heap_union_heap_pair_heaps_create (n : i32) : array_heap_union_heap_pair_heaps_box_array = array_heap_union_heap_pair_heaps_box_array !!!!ArrayCreate(`(heap { value : array_heap_union_heap_pair_heaps_slot }), n)
+:= array_heap_union_heap_pair_heaps_get (values : array_heap_union_heap_pair_heaps_box_array) (i : i32) : heap { value : array_heap_union_heap_pair_heaps_slot } =
+    ?= values ?|
+    | array_heap_union_heap_pair_heaps_box_array raw => !!!!ArrayIndex(raw, i)
+:= array_heap_union_heap_pair_heaps_set (values : array_heap_union_heap_pair_heaps_box_array) (i : i32) (value : heap { value : array_heap_union_heap_pair_heaps_slot }) : () =
+    ?= values ?|
+    | array_heap_union_heap_pair_heaps_box_array raw => !!!!ArrayIndexSet(raw, i, value)
+
+:~ array_heap_union_heap_pair_heaps_score x : i32 =
+    ?= x ?|
+    | ArrayHeapUnionHeapPairHeapsNone => 1i32
+    | ArrayHeapUnionHeapPairHeapsHeld box =>
+        := opened = !!!!LayoutIndex(box)
+        := ~(inner_held, flag) = opened::value
+        := inner_opened = !!!!LayoutIndex(inner_held)
+        := ~(left, right) = inner_opened::value
+        := left_opened = !!!!LayoutIndex(left)
+        := ~(a, b) = left_opened::value
+        := right_opened = !!!!LayoutIndex(right)
+        := ~(c, d) = right_opened::value
+        ? a =. 7i32 && !!!!EQ(b, "hi") && c =. 4i32 && !!!!EQ(d, "yo") && flag =. 2i32 ?> 0i32 |: 1i32
+
+///> c
+///> zig
+:# array_heap_union_heap_pair_heaps_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        := ~word = "hi"
+        := left_pair = n, word
+        := left_heap = !!!!LayoutToHeap({ value = left_pair })
+        := ~m = 4i32
+        := ~other = "yo"
+        := right_pair = m, other
+        := right_heap = !!!!LayoutToHeap({ value = right_pair })
+        := pair = left_heap, right_heap
+        := inner = !!!!LayoutToHeap({ value = pair })
+        := ~mark = 2i32
+        := outer_pair = inner, mark
+        := outer = !!!!LayoutToHeap({ value = outer_pair })
+        := ~on = !+
+        := held = ? on ?> ArrayHeapUnionHeapPairHeapsHeld outer |: ArrayHeapUnionHeapPairHeapsNone
+        := box = !!!!LayoutToHeap({ value = held })
+        := values = array_heap_union_heap_pair_heaps_create 1i32
+        array_heap_union_heap_pair_heaps_set values 0i32 box
+        := loaded = array_heap_union_heap_pair_heaps_get values 0i32
+        := opened = !!!!LayoutIndex(loaded)
+        array_heap_union_heap_pair_heaps_score opened::value
+    program () |> _assert_eq 0i32
+
+:| array_heap_union_heap_union_heap_pair_heaps_slot =
+    | ArrayHeapUnionHeapUnionHeapPairHeapsNone
+    | ArrayHeapUnionHeapUnionHeapPairHeapsHeld : (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
+
+:| array_heap_union_heap_union_heap_pair_heaps_wrap =
+    | ArrayHeapUnionHeapUnionHeapPairHeapsAbsent
+    | ArrayHeapUnionHeapUnionHeapPairHeapsBox : (heap { value : array_heap_union_heap_union_heap_pair_heaps_slot })
+
+:! array_heap_union_heap_union_heap_pair_heaps_box_array = array_base (heap { value : array_heap_union_heap_union_heap_pair_heaps_wrap })
+
+:= array_heap_union_heap_union_heap_pair_heaps_create (n : i32) : array_heap_union_heap_union_heap_pair_heaps_box_array = array_heap_union_heap_union_heap_pair_heaps_box_array !!!!ArrayCreate(`(heap { value : array_heap_union_heap_union_heap_pair_heaps_wrap }), n)
+:= array_heap_union_heap_union_heap_pair_heaps_get (values : array_heap_union_heap_union_heap_pair_heaps_box_array) (i : i32) : heap { value : array_heap_union_heap_union_heap_pair_heaps_wrap } =
+    ?= values ?|
+    | array_heap_union_heap_union_heap_pair_heaps_box_array raw => !!!!ArrayIndex(raw, i)
+:= array_heap_union_heap_union_heap_pair_heaps_set (values : array_heap_union_heap_union_heap_pair_heaps_box_array) (i : i32) (value : heap { value : array_heap_union_heap_union_heap_pair_heaps_wrap }) : () =
+    ?= values ?|
+    | array_heap_union_heap_union_heap_pair_heaps_box_array raw => !!!!ArrayIndexSet(raw, i, value)
+
+:~ array_heap_union_heap_union_heap_pair_heaps_score x : i32 =
+    ?= x ?|
+    | ArrayHeapUnionHeapUnionHeapPairHeapsAbsent => 1i32
+    | ArrayHeapUnionHeapUnionHeapPairHeapsBox box =>
+        := opened = !!!!LayoutIndex(box)
+        ?= opened::value ?|
+        | ArrayHeapUnionHeapUnionHeapPairHeapsNone => 1i32
+        | ArrayHeapUnionHeapUnionHeapPairHeapsHeld inner =>
+            := inner_opened = !!!!LayoutIndex(inner)
+            := ~(inner_held, flag) = inner_opened::value
+            := deep_opened = !!!!LayoutIndex(inner_held)
+            := ~(left, right) = deep_opened::value
+            := left_opened = !!!!LayoutIndex(left)
+            := ~(a, b) = left_opened::value
+            := right_opened = !!!!LayoutIndex(right)
+            := ~(c, d) = right_opened::value
+            ? a =. 7i32 && !!!!EQ(b, "hi") && c =. 4i32 && !!!!EQ(d, "yo") && flag =. 2i32 ?> 0i32 |: 1i32
+
+///> c
+///> zig
+:# array_heap_union_heap_union_heap_pair_heaps_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        := ~word = "hi"
+        := left_pair = n, word
+        := left_heap = !!!!LayoutToHeap({ value = left_pair })
+        := ~m = 4i32
+        := ~other = "yo"
+        := right_pair = m, other
+        := right_heap = !!!!LayoutToHeap({ value = right_pair })
+        := pair = left_heap, right_heap
+        := inner = !!!!LayoutToHeap({ value = pair })
+        := ~mark = 2i32
+        := outer_pair = inner, mark
+        := outer = !!!!LayoutToHeap({ value = outer_pair })
+        := ~on = !+
+        := held = ? on ?> ArrayHeapUnionHeapUnionHeapPairHeapsHeld outer |: ArrayHeapUnionHeapUnionHeapPairHeapsNone
+        := box = !!!!LayoutToHeap({ value = held })
+        := ~use_box = !+
+        := wrapped = ? use_box ?> ArrayHeapUnionHeapUnionHeapPairHeapsBox box |: ArrayHeapUnionHeapUnionHeapPairHeapsAbsent
+        := cover = !!!!LayoutToHeap({ value = wrapped })
+        := values = array_heap_union_heap_union_heap_pair_heaps_create 1i32
+        array_heap_union_heap_union_heap_pair_heaps_set values 0i32 cover
+        := loaded = array_heap_union_heap_union_heap_pair_heaps_get values 0i32
+        := opened = !!!!LayoutIndex(loaded)
+        array_heap_union_heap_union_heap_pair_heaps_score opened::value
+    program () |> _assert_eq 0i32
+
+:! array_i16_i16_array = array_base i16
+
+:= array_i16_create (n : i32) : array_i16_i16_array = array_i16_i16_array !!!!ArrayCreate(`i16, n)
+:= array_i16_get (values : array_i16_i16_array) (i : i32) : i16 =
+    ?= values ?|
+    | array_i16_i16_array raw => !!!!ArrayIndex(raw, i)
+:= array_i16_set (values : array_i16_i16_array) (i : i32) (value : i16) : () =
+    ?= values ?|
+    | array_i16_i16_array raw => !!!!ArrayIndexSet(raw, i, value)
+
+///> c
+///> zig
+:# array_i16_returns_zero =
+    := program () : i32 =
+        := values = array_i16_create 1i32
+        := ~n = 20000i16
+        array_i16_set values 0i32 n
+        ? array_i16_get values 0i32 =. 20000i16 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:! array_i32_i32_array = array_base i32
+
+:= array_i32_create (n : i32) : array_i32_i32_array = array_i32_i32_array !!!!ArrayCreate(`i32, n)
+:= array_i32_get (array : array_i32_i32_array) (i : i32) : i32 =
+    ?= array ?|
+    | array_i32_i32_array values => !!!!ArrayIndex(values, i)
+:= array_i32_set (array : array_i32_i32_array) (i : i32) (value : i32) : () =
+    ?= array ?|
+    | array_i32_i32_array values => !!!!ArrayIndexSet(values, i, value)
+:= array_i32_len (array : array_i32_i32_array) : i32 =
+    ?= array ?|
+    | array_i32_i32_array values => !!!!ArrayLength(`i32, values)
+
+///> c
+///> zig
+:# array_i32_returns_zero =
+    := program () : i32 =
+        := ~n = 4i32
+        := a = array_i32_create n
+        array_i32_set a 0i32 10i32
+        array_i32_set a 1i32 20i32
+        array_i32_set a 2i32 30i32
+        := x = array_i32_get a 0i32
+        := y = array_i32_get a 1i32
+        array_i32_set a 3i32 (x +. y)
+        := z = array_i32_get a 2i32
+        := w = array_i32_get a 3i32
+        := total = z +. w
+        ? array_i32_len a =. n && total =. 60i32 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:! array_i64_i64_array = array_base i64
+
+:= array_i64_create (n : i32) : array_i64_i64_array = array_i64_i64_array !!!!ArrayCreate(`i64, n)
+:= array_i64_get (values : array_i64_i64_array) (i : i32) : i64 =
+    ?= values ?|
+    | array_i64_i64_array raw => !!!!ArrayIndex(raw, i)
+:= array_i64_set (values : array_i64_i64_array) (i : i32) (value : i64) : () =
+    ?= values ?|
+    | array_i64_i64_array raw => !!!!ArrayIndexSet(raw, i, value)
+
+///> c
+///> zig
+:# array_i64_returns_zero =
+    := program () : i32 =
+        := values = array_i64_create 1i32
+        := ~n = 5000000000i64
+        array_i64_set values 0i32 n
+        ? array_i64_get values 0i32 =. 5000000000i64 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:! array_i64_at1_i64_array = array_base i64
+
+:= array_i64_at1_create (n : i32) : array_i64_at1_i64_array = array_i64_at1_i64_array !!!!ArrayCreate(`i64, n)
+:= array_i64_at1_get (values : array_i64_at1_i64_array) (i : i32) : i64 =
+    ?= values ?|
+    | array_i64_at1_i64_array raw => !!!!ArrayIndex(raw, i)
+:= array_i64_at1_set (values : array_i64_at1_i64_array) (i : i32) (value : i64) : () =
+    ?= values ?|
+    | array_i64_at1_i64_array raw => !!!!ArrayIndexSet(raw, i, value)
+
+///> c
+///> zig
+:# array_i64_at1_returns_zero =
+    := program () : i32 =
+        := values = array_i64_at1_create 2i32
+        := ~n = 5000000000i64
+        array_i64_at1_set values 1i32 n
+        ? array_i64_at1_get values 1i32 =. 5000000000i64 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:! array_i8_i8_array = array_base i8
+
+:= array_i8_create (n : i32) : array_i8_i8_array = array_i8_i8_array !!!!ArrayCreate(`i8, n)
+:= array_i8_get (values : array_i8_i8_array) (i : i32) : i8 =
+    ?= values ?|
+    | array_i8_i8_array raw => !!!!ArrayIndex(raw, i)
+:= array_i8_set (values : array_i8_i8_array) (i : i32) (value : i8) : () =
+    ?= values ?|
+    | array_i8_i8_array raw => !!!!ArrayIndexSet(raw, i, value)
+
+///> c
+///> zig
+:# array_i8_returns_zero =
+    := program () : i32 =
+        := values = array_i8_create 1i32
+        := ~n = 100i8
+        array_i8_set values 0i32 n
+        ? array_i8_get values 0i32 =. 100i8 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:! array_mut_cell_array = array_base (mut { q : i32 })
+
+:= array_mut_create (n : i32) : array_mut_cell_array = array_mut_cell_array !!!!ArrayCreate(`(mut { q : i32 }), n)
+:= array_mut_get (array : array_mut_cell_array) (i : i32) : mut { q : i32 } =
+    ?= array ?|
+    | array_mut_cell_array values => !!!!ArrayIndex(values, i)
+:= array_mut_set (array : array_mut_cell_array) (i : i32) (value : mut { q : i32 }) : () =
+    ?= array ?|
+    | array_mut_cell_array values => !!!!ArrayIndexSet(values, i, value)
+
+///> c
+///> zig
+:# array_mut_returns_zero =
+    := program () : i32 =
+        := a = array_mut_create 1i32
+        := cell = !!!!LayoutToHeapMutable({ q = 1i32 })
+        array_mut_set a 0i32 cell
+        := held = array_mut_get a 0i32
+        held <- { q = 7i32 }
+        := opened = !!!!LayoutIndex(held)
+        ? opened::q =. 7i32 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:! array_mut_f32_cell_array = array_base (mut { value : f32 * string })
+
+:= array_mut_f32_create (n : i32) : array_mut_f32_cell_array = array_mut_f32_cell_array !!!!ArrayCreate(`(mut { value : f32 * string }), n)
+:= array_mut_f32_get (array : array_mut_f32_cell_array) (i : i32) : mut { value : f32 * string } =
+    ?= array ?|
+    | array_mut_f32_cell_array values => !!!!ArrayIndex(values, i)
+:= array_mut_f32_set (array : array_mut_f32_cell_array) (i : i32) (value : mut { value : f32 * string }) : () =
+    ?= array ?|
+    | array_mut_f32_cell_array values => !!!!ArrayIndexSet(values, i, value)
+
+///> c
+///> zig
+:# array_mut_f32_returns_zero =
+    := program () : i32 =
+        := ~x = 1.5f32
+        := ~word = "no"
+        := pair = x, word
+        := cell : mut { value : f32 * string } = !!!!LayoutToHeapMutable({ value = pair })
+        := a = array_mut_f32_create 1i32
+        array_mut_f32_set a 0i32 cell
+        := held = array_mut_f32_get a 0i32
+        := ~y = 2.5f32
+        := ~next = "hi"
+        := replaced = y, next
+        held <- { value = replaced }
+        := opened = !!!!LayoutIndex(held)
+        := ~(left, right) = opened::value
+        ? left =. 2.5f32 && !!!!EQ(right, "hi") ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:! array_mut_heap_heap_cell_array = array_base (mut { value : heap { value : (heap { value : i32 * string }) * i32 } })
+
+:= array_mut_heap_heap_create (n : i32) : array_mut_heap_heap_cell_array =
+    array_mut_heap_heap_cell_array !!!!ArrayCreate(`(mut { value : heap { value : (heap { value : i32 * string }) * i32 } }), n)
+:= array_mut_heap_heap_get (array : array_mut_heap_heap_cell_array) (i : i32) : mut { value : heap { value : (heap { value : i32 * string }) * i32 } } =
+    ?= array ?|
+    | array_mut_heap_heap_cell_array values => !!!!ArrayIndex(values, i)
+:= array_mut_heap_heap_set
+    (array : array_mut_heap_heap_cell_array) (i : i32) (value : mut { value : heap { value : (heap { value : i32 * string }) * i32 } })
+    : ()
+    =
+    ?= array ?|
+    | array_mut_heap_heap_cell_array values => !!!!ArrayIndexSet(values, i, value)
+
+///> c
+///> zig
+:# array_mut_heap_heap_returns_zero =
+    := program () : i32 =
+        := ~n = 3i32
+        := ~word = "no"
+        := inner_pair = n, word
+        := inner = !!!!LayoutToHeap({ value = inner_pair })
+        := ~extra = 1i32
+        := outer_pair = inner, extra
+        := outer = !!!!LayoutToHeap({ value = outer_pair })
+        := cell : mut { value : heap { value : (heap { value : i32 * string }) * i32 } } =
+            !!!!LayoutToHeapMutable({ value = outer })
+        := a = array_mut_heap_heap_create 1i32
+        array_mut_heap_heap_set a 0i32 cell
+        := ~m = 7i32
+        := ~next = "hi"
+        := next_pair = m, next
+        := next_inner = !!!!LayoutToHeap({ value = next_pair })
+        := ~count = 4i32
+        := next_outer_pair = next_inner, count
+        := next_outer = !!!!LayoutToHeap({ value = next_outer_pair })
+        := held = array_mut_heap_heap_get a 0i32
+        held <- { value = next_outer }
+        := opened = !!!!LayoutIndex(held)
+        := heap_held = opened::value
+        := outer_opened = !!!!LayoutIndex(heap_held)
+        := ~(inner_held, seen) = outer_opened::value
+        := inner_opened = !!!!LayoutIndex(inner_held)
+        := ~(left, right) = inner_opened::value
+        ? left =. 7i32 && !!!!EQ(right, "hi") && seen =. 4i32 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:! array_mut_heap_heap_pair_cell_array =
+    array_base
+        (
+            mut
+                {
+                    value :
+                        heap
+                            {
+                                value :
+                                    (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) *
+                                    i32
+                            }
+                }
+        )
+
+:= array_mut_heap_heap_pair_create (n : i32) : array_mut_heap_heap_pair_cell_array =
+    array_mut_heap_heap_pair_cell_array
+        !!!!ArrayCreate(`(mut { value : heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 } }), n)
+:= array_mut_heap_heap_pair_get
+    (array : array_mut_heap_heap_pair_cell_array) (i : i32)
+    : mut
+        {
+            value :
+                heap
+                    { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 }
+        }
+    =
+    ?= array ?|
+    | array_mut_heap_heap_pair_cell_array values => !!!!ArrayIndex(values, i)
+:= array_mut_heap_heap_pair_set
+    (array : array_mut_heap_heap_pair_cell_array) (i : i32)
+    (value :
+        mut
+            {
+                value :
+                    heap
+                        {
+                            value :
+                                (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32
+                        }
+            })
+    : ()
+    =
+    ?= array ?|
+    | array_mut_heap_heap_pair_cell_array values => !!!!ArrayIndexSet(values, i, value)
+
+///> c
+///> zig
+:# array_mut_heap_heap_pair_returns_zero =
+    := program () : i32 =
+        := ~n = 1i32
+        := ~word = "no"
+        := left_pair = n, word
+        := left_heap = !!!!LayoutToHeap({ value = left_pair })
+        := ~m = 2i32
+        := ~other = "zz"
+        := right_pair = m, other
+        := right_heap = !!!!LayoutToHeap({ value = right_pair })
+        := pair = left_heap, right_heap
+        := inner = !!!!LayoutToHeap({ value = pair })
+        := ~mark = 3i32
+        := outer_pair = inner, mark
+        := outer = !!!!LayoutToHeap({ value = outer_pair })
+        := cell
+            : mut
+                {
+                    value :
+                        heap
+                            {
+                                value :
+                                    (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32
+                            }
+                }
+            =
+            !!!!LayoutToHeapMutable({ value = outer })
+        := a = array_mut_heap_heap_pair_create 1i32
+        array_mut_heap_heap_pair_set a 0i32 cell
+        := ~a0 = 7i32
+        := ~b0 = "hi"
+        := next_left_pair = a0, b0
+        := next_left = !!!!LayoutToHeap({ value = next_left_pair })
+        := ~c0 = 4i32
+        := ~d0 = "yo"
+        := next_right_pair = c0, d0
+        := next_right = !!!!LayoutToHeap({ value = next_right_pair })
+        := next_pair = next_left, next_right
+        := next_inner = !!!!LayoutToHeap({ value = next_pair })
+        := ~flag = 2i32
+        := next_outer_pair = next_inner, flag
+        := next_outer = !!!!LayoutToHeap({ value = next_outer_pair })
+        := held = array_mut_heap_heap_pair_get a 0i32
+        held <- { value = next_outer }
+        := opened = !!!!LayoutIndex(held)
+        := heap_held = opened::value
+        := outer_opened = !!!!LayoutIndex(heap_held)
+        := ~(inner_held, seen) = outer_opened::value
+        := inner_opened = !!!!LayoutIndex(inner_held)
+        := ~(left, right) = inner_opened::value
+        := left_opened = !!!!LayoutIndex(left)
+        := ~(p, q) = left_opened::value
+        := right_opened = !!!!LayoutIndex(right)
+        := ~(r, s) = right_opened::value
+        ? p =. 7i32 && !!!!EQ(q, "hi") && r =. 4i32 && !!!!EQ(s, "yo") && seen =. 2i32 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:| array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_slot =
+    | ArrayMutHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsNone
+    | ArrayMutHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsHeld : (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
+
+:| array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_wrap =
+    | ArrayMutHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsAbsent
+    | ArrayMutHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsBox : (heap { value : array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_slot })
+    | ArrayMutHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsMark : i32
+
+:! array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_cell_array = array_base (mut { value : heap { value : array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_wrap } })
+
+:= array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_create (n : i32) : array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_cell_array = array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_cell_array !!!!ArrayCreate(`(mut { value : heap { value : array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_wrap } }), n)
+:= array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_get (array : array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_cell_array) (i : i32) : mut { value : heap { value : array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_wrap } } =
+    ?= array ?|
+    | array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_cell_array values => !!!!ArrayIndex(values, i)
+:= array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_set (array : array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_cell_array) (i : i32) (value : mut { value : heap { value : array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_wrap } }) : () =
+    ?= array ?|
+    | array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_cell_array values => !!!!ArrayIndexSet(values, i, value)
+:~ array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_score x : i32 =
+    ?= x ?|
+    | ArrayMutHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsAbsent => 1i32
+    | ArrayMutHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsMark k => ? k =. 0i32 ?> 1i32 |: 1i32
+    | ArrayMutHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsBox box =>
+        := opened = !!!!LayoutIndex(box)
+        ?= opened::value ?|
+        | ArrayMutHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsNone => 1i32
+        | ArrayMutHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsHeld inner =>
+            := inner_opened = !!!!LayoutIndex(inner)
+            := ~(inner_held, flag) = inner_opened::value
+            := deep_opened = !!!!LayoutIndex(inner_held)
+            := ~(left, right) = deep_opened::value
+            := left_opened = !!!!LayoutIndex(left)
+            := ~(a, b) = left_opened::value
+            := right_opened = !!!!LayoutIndex(right)
+            := ~(c, d) = right_opened::value
+            ? a =. 7i32 && !!!!EQ(b, "hi") && c =. 4i32 && !!!!EQ(d, "yo") && flag =. 2i32 ?> 0i32 |: 1i32
+
+///> c
+///> zig
+:# array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        := ~word = "hi"
+        := left_pair = n, word
+        := left_heap = !!!!LayoutToHeap({ value = left_pair })
+        := ~m = 4i32
+        := ~other = "yo"
+        := right_pair = m, other
+        := right_heap = !!!!LayoutToHeap({ value = right_pair })
+        := pair = left_heap, right_heap
+        := inner = !!!!LayoutToHeap({ value = pair })
+        := ~mark = 2i32
+        := outer_pair = inner, mark
+        := outer = !!!!LayoutToHeap({ value = outer_pair })
+        := ~on = !+
+        := held = ? on ?> ArrayMutHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsHeld outer |: ArrayMutHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsNone
+        := box = !!!!LayoutToHeap({ value = held })
+        := ~use_box = !+
+        := wrapped = ? use_box ?> ArrayMutHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsBox box |: ArrayMutHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsMark 1i32
+        := ~tag = 3i32
+        := marked = ArrayMutHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsMark tag
+        := cover_box = !!!!LayoutToHeap({ value = wrapped })
+        := cover_mark = !!!!LayoutToHeap({ value = marked })
+        := cell : mut { value : heap { value : array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_wrap } } = !!!!LayoutToHeapMutable({ value = cover_box })
+        := cells = array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_create 1i32
+        array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_set cells 0i32 cell
+        := held = array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_get cells 0i32
+        := before = !!!!LayoutIndex(held)
+        := before_heap = before::value
+        := before_opened = !!!!LayoutIndex(before_heap)
+        := before_score = array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_score before_opened::value
+        held <- { value = cover_mark }
+        := after = !!!!LayoutIndex(held)
+        := after_heap = after::value
+        := after_opened = !!!!LayoutIndex(after_heap)
+        := after_score = array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_score after_opened::value
+        ? before_score =. 0i32 && after_score =. 1i32 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:| array_mut_heap_union_heap_pair_heaps_slot =
+    | ArrayMutHeapUnionHeapPairHeapsNone
+    | ArrayMutHeapUnionHeapPairHeapsHeld : (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
+
+:! array_mut_heap_union_heap_pair_heaps_cell_array = array_base (mut { value : heap { value : array_mut_heap_union_heap_pair_heaps_slot } })
+
+:= array_mut_heap_union_heap_pair_heaps_create (n : i32) : array_mut_heap_union_heap_pair_heaps_cell_array = array_mut_heap_union_heap_pair_heaps_cell_array !!!!ArrayCreate(`(mut { value : heap { value : array_mut_heap_union_heap_pair_heaps_slot } }), n)
+:= array_mut_heap_union_heap_pair_heaps_get (array : array_mut_heap_union_heap_pair_heaps_cell_array) (i : i32) : mut { value : heap { value : array_mut_heap_union_heap_pair_heaps_slot } } =
+    ?= array ?|
+    | array_mut_heap_union_heap_pair_heaps_cell_array values => !!!!ArrayIndex(values, i)
+:= array_mut_heap_union_heap_pair_heaps_set (array : array_mut_heap_union_heap_pair_heaps_cell_array) (i : i32) (value : mut { value : heap { value : array_mut_heap_union_heap_pair_heaps_slot } }) : () =
+    ?= array ?|
+    | array_mut_heap_union_heap_pair_heaps_cell_array values => !!!!ArrayIndexSet(values, i, value)
+
+:~ array_mut_heap_union_heap_pair_heaps_score x : i32 =
+    ?= x ?|
+    | ArrayMutHeapUnionHeapPairHeapsNone => 1i32
+    | ArrayMutHeapUnionHeapPairHeapsHeld box =>
+        := opened = !!!!LayoutIndex(box)
+        := ~(inner_held, flag) = opened::value
+        := inner_opened = !!!!LayoutIndex(inner_held)
+        := ~(left, right) = inner_opened::value
+        := left_opened = !!!!LayoutIndex(left)
+        := ~(a, b) = left_opened::value
+        := right_opened = !!!!LayoutIndex(right)
+        := ~(c, d) = right_opened::value
+        ? a =. 7i32 && !!!!EQ(b, "hi") && c =. 4i32 && !!!!EQ(d, "yo") && flag =. 2i32 ?> 0i32 |: 1i32
+
+///> c
+///> zig
+:# array_mut_heap_union_heap_pair_heaps_returns_zero =
+    := program () : i32 =
+        := ~n = 1i32
+        := ~word = "no"
+        := left_pair = n, word
+        := left_heap = !!!!LayoutToHeap({ value = left_pair })
+        := ~m = 2i32
+        := ~other = "zz"
+        := right_pair = m, other
+        := right_heap = !!!!LayoutToHeap({ value = right_pair })
+        := pair = left_heap, right_heap
+        := inner = !!!!LayoutToHeap({ value = pair })
+        := ~mark = 3i32
+        := outer_pair = inner, mark
+        := outer = !!!!LayoutToHeap({ value = outer_pair })
+        := ~on = !+
+        := held0 = ? on ?> ArrayMutHeapUnionHeapPairHeapsHeld outer |: ArrayMutHeapUnionHeapPairHeapsNone
+        := box0 = !!!!LayoutToHeap({ value = held0 })
+        := cell : mut { value : heap { value : array_mut_heap_union_heap_pair_heaps_slot } } = !!!!LayoutToHeapMutable({ value = box0 })
+        := a = array_mut_heap_union_heap_pair_heaps_create 1i32
+        array_mut_heap_union_heap_pair_heaps_set a 0i32 cell
+        := ~a0 = 7i32
+        := ~b0 = "hi"
+        := next_left_pair = a0, b0
+        := next_left = !!!!LayoutToHeap({ value = next_left_pair })
+        := ~c0 = 4i32
+        := ~d0 = "yo"
+        := next_right_pair = c0, d0
+        := next_right = !!!!LayoutToHeap({ value = next_right_pair })
+        := next_pair = next_left, next_right
+        := next_inner = !!!!LayoutToHeap({ value = next_pair })
+        := ~flag = 2i32
+        := next_outer_pair = next_inner, flag
+        := next_outer = !!!!LayoutToHeap({ value = next_outer_pair })
+        := ~next_on = !+
+        := held1 = ? next_on ?> ArrayMutHeapUnionHeapPairHeapsHeld next_outer |: ArrayMutHeapUnionHeapPairHeapsNone
+        := box1 = !!!!LayoutToHeap({ value = held1 })
+        := held = array_mut_heap_union_heap_pair_heaps_get a 0i32
+        held <- { value = box1 }
+        := opened = !!!!LayoutIndex(held)
+        := heap_held = opened::value
+        := heap_opened = !!!!LayoutIndex(heap_held)
+        array_mut_heap_union_heap_pair_heaps_score heap_opened::value
+    program () |> _assert_eq 0i32
+
+:| array_mut_heap_union_heap_union_heap_pair_heaps_slot =
+    | ArrayMutHeapUnionHeapUnionHeapPairHeapsNone
+    | ArrayMutHeapUnionHeapUnionHeapPairHeapsHeld : (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
+
+:| array_mut_heap_union_heap_union_heap_pair_heaps_wrap =
+    | ArrayMutHeapUnionHeapUnionHeapPairHeapsAbsent
+    | ArrayMutHeapUnionHeapUnionHeapPairHeapsBox : (heap { value : array_mut_heap_union_heap_union_heap_pair_heaps_slot })
+
+:! array_mut_heap_union_heap_union_heap_pair_heaps_cell_array = array_base (mut { value : heap { value : array_mut_heap_union_heap_union_heap_pair_heaps_wrap } })
+
+:= array_mut_heap_union_heap_union_heap_pair_heaps_create (n : i32) : array_mut_heap_union_heap_union_heap_pair_heaps_cell_array = array_mut_heap_union_heap_union_heap_pair_heaps_cell_array !!!!ArrayCreate(`(mut { value : heap { value : array_mut_heap_union_heap_union_heap_pair_heaps_wrap } }), n)
+:= array_mut_heap_union_heap_union_heap_pair_heaps_get (array : array_mut_heap_union_heap_union_heap_pair_heaps_cell_array) (i : i32) : mut { value : heap { value : array_mut_heap_union_heap_union_heap_pair_heaps_wrap } } =
+    ?= array ?|
+    | array_mut_heap_union_heap_union_heap_pair_heaps_cell_array values => !!!!ArrayIndex(values, i)
+:= array_mut_heap_union_heap_union_heap_pair_heaps_set (array : array_mut_heap_union_heap_union_heap_pair_heaps_cell_array) (i : i32) (value : mut { value : heap { value : array_mut_heap_union_heap_union_heap_pair_heaps_wrap } }) : () =
+    ?= array ?|
+    | array_mut_heap_union_heap_union_heap_pair_heaps_cell_array values => !!!!ArrayIndexSet(values, i, value)
+
+:~ array_mut_heap_union_heap_union_heap_pair_heaps_score x : i32 =
+    ?= x ?|
+    | ArrayMutHeapUnionHeapUnionHeapPairHeapsAbsent => 1i32
+    | ArrayMutHeapUnionHeapUnionHeapPairHeapsBox box =>
+        := opened = !!!!LayoutIndex(box)
+        ?= opened::value ?|
+        | ArrayMutHeapUnionHeapUnionHeapPairHeapsNone => 1i32
+        | ArrayMutHeapUnionHeapUnionHeapPairHeapsHeld inner =>
+            := inner_opened = !!!!LayoutIndex(inner)
+            := ~(inner_held, flag) = inner_opened::value
+            := deep_opened = !!!!LayoutIndex(inner_held)
+            := ~(left, right) = deep_opened::value
+            := left_opened = !!!!LayoutIndex(left)
+            := ~(a, b) = left_opened::value
+            := right_opened = !!!!LayoutIndex(right)
+            := ~(c, d) = right_opened::value
+            ? a =. 7i32 && !!!!EQ(b, "hi") && c =. 4i32 && !!!!EQ(d, "yo") && flag =. 2i32 ?> 0i32 |: 1i32
+
+///> c
+///> zig
+:# array_mut_heap_union_heap_union_heap_pair_heaps_returns_zero =
+    := program () : i32 =
+        := ~n = 1i32
+        := ~word = "no"
+        := left_pair = n, word
+        := left_heap = !!!!LayoutToHeap({ value = left_pair })
+        := ~m = 2i32
+        := ~other = "zz"
+        := right_pair = m, other
+        := right_heap = !!!!LayoutToHeap({ value = right_pair })
+        := pair = left_heap, right_heap
+        := inner = !!!!LayoutToHeap({ value = pair })
+        := ~mark = 3i32
+        := outer_pair = inner, mark
+        := outer = !!!!LayoutToHeap({ value = outer_pair })
+        := ~on = !+
+        := held0 = ? on ?> ArrayMutHeapUnionHeapUnionHeapPairHeapsHeld outer |: ArrayMutHeapUnionHeapUnionHeapPairHeapsNone
+        := box0 = !!!!LayoutToHeap({ value = held0 })
+        := ~use0 = !+
+        := wrapped0 = ? use0 ?> ArrayMutHeapUnionHeapUnionHeapPairHeapsBox box0 |: ArrayMutHeapUnionHeapUnionHeapPairHeapsAbsent
+        := cover0 = !!!!LayoutToHeap({ value = wrapped0 })
+        := cell : mut { value : heap { value : array_mut_heap_union_heap_union_heap_pair_heaps_wrap } } = !!!!LayoutToHeapMutable({ value = cover0 })
+        := cells = array_mut_heap_union_heap_union_heap_pair_heaps_create 1i32
+        array_mut_heap_union_heap_union_heap_pair_heaps_set cells 0i32 cell
+        := ~a0 = 7i32
+        := ~b0 = "hi"
+        := next_left_pair = a0, b0
+        := next_left = !!!!LayoutToHeap({ value = next_left_pair })
+        := ~c0 = 4i32
+        := ~d0 = "yo"
+        := next_right_pair = c0, d0
+        := next_right = !!!!LayoutToHeap({ value = next_right_pair })
+        := next_pair = next_left, next_right
+        := next_inner = !!!!LayoutToHeap({ value = next_pair })
+        := ~flag = 2i32
+        := next_outer_pair = next_inner, flag
+        := next_outer = !!!!LayoutToHeap({ value = next_outer_pair })
+        := ~next_on = !+
+        := held1 = ? next_on ?> ArrayMutHeapUnionHeapUnionHeapPairHeapsHeld next_outer |: ArrayMutHeapUnionHeapUnionHeapPairHeapsNone
+        := box1 = !!!!LayoutToHeap({ value = held1 })
+        := ~use1 = !+
+        := wrapped1 = ? use1 ?> ArrayMutHeapUnionHeapUnionHeapPairHeapsBox box1 |: ArrayMutHeapUnionHeapUnionHeapPairHeapsAbsent
+        := cover1 = !!!!LayoutToHeap({ value = wrapped1 })
+        := held = array_mut_heap_union_heap_union_heap_pair_heaps_get cells 0i32
+        held <- { value = cover1 }
+        := opened = !!!!LayoutIndex(held)
+        := heap_held = opened::value
+        := heap_opened = !!!!LayoutIndex(heap_held)
+        array_mut_heap_union_heap_union_heap_pair_heaps_score heap_opened::value
+    program () |> _assert_eq 0i32
+
+:! array_mut_pair_cell_array = array_base (mut { value : i32 * string })
+
+:= array_mut_pair_create (n : i32) : array_mut_pair_cell_array = array_mut_pair_cell_array !!!!ArrayCreate(`(mut { value : i32 * string }), n)
+:= array_mut_pair_get (array : array_mut_pair_cell_array) (i : i32) : mut { value : i32 * string } =
+    ?= array ?|
+    | array_mut_pair_cell_array values => !!!!ArrayIndex(values, i)
+:= array_mut_pair_set (array : array_mut_pair_cell_array) (i : i32) (value : mut { value : i32 * string }) : () =
+    ?= array ?|
+    | array_mut_pair_cell_array values => !!!!ArrayIndexSet(values, i, value)
+
+///> c
+///> zig
+:# array_mut_pair_returns_zero =
+    := program () : i32 =
+        := ~n = 3i32
+        := ~word = "no"
+        := pair = n, word
+        := cell : mut { value : i32 * string } = !!!!LayoutToHeapMutable({ value = pair })
+        := a = array_mut_pair_create 1i32
+        array_mut_pair_set a 0i32 cell
+        := held = array_mut_pair_get a 0i32
+        := ~m = 7i32
+        := ~next = "hi"
+        := replaced = m, next
+        held <- { value = replaced }
+        := opened = !!!!LayoutIndex(held)
+        := ~(left, right) = opened::value
+        ? left =. 7i32 && !!!!EQ(right, "hi") ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:! array_mut_pair_heaps_cell_array = array_base (mut { value : heap { value : i32 * string } * heap { value : i32 * string } })
+
+:= array_mut_pair_heaps_create (n : i32) : array_mut_pair_heaps_cell_array =
+    array_mut_pair_heaps_cell_array !!!!ArrayCreate(`(mut { value : heap { value : i32 * string } * heap { value : i32 * string } }), n)
+:= array_mut_pair_heaps_get (array : array_mut_pair_heaps_cell_array) (i : i32) : mut { value : heap { value : i32 * string } * heap { value : i32 * string } } =
+    ?= array ?|
+    | array_mut_pair_heaps_cell_array values => !!!!ArrayIndex(values, i)
+:= array_mut_pair_heaps_set
+    (array : array_mut_pair_heaps_cell_array) (i : i32)
+    (value : mut { value : heap { value : i32 * string } * heap { value : i32 * string } })
+    : ()
+    =
+    ?= array ?|
+    | array_mut_pair_heaps_cell_array values => !!!!ArrayIndexSet(values, i, value)
+
+///> c
+///> zig
+:# array_mut_pair_heaps_returns_zero =
+    := program () : i32 =
+        := ~n = 1i32
+        := ~word = "no"
+        := left_pair = n, word
+        := left_heap = !!!!LayoutToHeap({ value = left_pair })
+        := ~m = 2i32
+        := ~other = "zz"
+        := right_pair = m, other
+        := right_heap = !!!!LayoutToHeap({ value = right_pair })
+        := cell : mut { value : heap { value : i32 * string } * heap { value : i32 * string } } =
+            !!!!LayoutToHeapMutable({ value = left_heap, right_heap })
+        := a = array_mut_pair_heaps_create 1i32
+        array_mut_pair_heaps_set a 0i32 cell
+        := ~a0 = 7i32
+        := ~b0 = "hi"
+        := next_left_pair = a0, b0
+        := next_left = !!!!LayoutToHeap({ value = next_left_pair })
+        := ~c0 = 4i32
+        := ~d0 = "yo"
+        := next_right_pair = c0, d0
+        := next_right = !!!!LayoutToHeap({ value = next_right_pair })
+        := replaced = next_left, next_right
+        := held = array_mut_pair_heaps_get a 0i32
+        held <- { value = replaced }
+        := opened = !!!!LayoutIndex(held)
+        := ~(left, right) = opened::value
+        := left_opened = !!!!LayoutIndex(left)
+        := ~(p, q) = left_opened::value
+        := right_opened = !!!!LayoutIndex(right)
+        := ~(r, s) = right_opened::value
+        ? p =. 7i32 && !!!!EQ(q, "hi") && r =. 4i32 && !!!!EQ(s, "yo") ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:! array_mut_triple_heaps_cell_array =
+    array_base
+        (mut { value : heap { value : i32 * string } * heap { value : i32 * string } * heap { value : i32 * string } })
+
+:= array_mut_triple_heaps_create (n : i32) : array_mut_triple_heaps_cell_array =
+    array_mut_triple_heaps_cell_array
+        !!!!ArrayCreate(`(mut { value : heap { value : i32 * string } * heap { value : i32 * string } * heap { value : i32 * string } }), n)
+:= array_mut_triple_heaps_get
+    (array : array_mut_triple_heaps_cell_array) (i : i32)
+    : mut { value : heap { value : i32 * string } * heap { value : i32 * string } * heap { value : i32 * string } }
+    =
+    ?= array ?|
+    | array_mut_triple_heaps_cell_array values => !!!!ArrayIndex(values, i)
+:= array_mut_triple_heaps_set
+    (array : array_mut_triple_heaps_cell_array) (i : i32)
+    (value :
+        mut { value : heap { value : i32 * string } * heap { value : i32 * string } * heap { value : i32 * string } })
+    : ()
+    =
+    ?= array ?|
+    | array_mut_triple_heaps_cell_array values => !!!!ArrayIndexSet(values, i, value)
+
+///> c
+///> zig
+:# array_mut_triple_heaps_returns_zero =
+    := program () : i32 =
+        := ~n = 1i32
+        := ~word = "no"
+        := left_pair = n, word
+        := left_heap = !!!!LayoutToHeap({ value = left_pair })
+        := ~m = 2i32
+        := ~other = "zz"
+        := mid_pair = m, other
+        := mid_heap = !!!!LayoutToHeap({ value = mid_pair })
+        := ~k = 3i32
+        := ~tail = "aa"
+        := right_pair = k, tail
+        := right_heap = !!!!LayoutToHeap({ value = right_pair })
+        := cell
+            : mut { value : heap { value : i32 * string } * heap { value : i32 * string } * heap { value : i32 * string } }
+            =
+            !!!!LayoutToHeapMutable({ value = left_heap, mid_heap, right_heap })
+        := a = array_mut_triple_heaps_create 1i32
+        array_mut_triple_heaps_set a 0i32 cell
+        := ~a0 = 7i32
+        := ~b0 = "hi"
+        := next_left_pair = a0, b0
+        := next_left = !!!!LayoutToHeap({ value = next_left_pair })
+        := ~c0 = 4i32
+        := ~d0 = "yo"
+        := next_mid_pair = c0, d0
+        := next_mid = !!!!LayoutToHeap({ value = next_mid_pair })
+        := ~e0 = 9i32
+        := ~h0 = "ok"
+        := next_right_pair = e0, h0
+        := next_right = !!!!LayoutToHeap({ value = next_right_pair })
+        := replaced = next_left, next_mid, next_right
+        := held = array_mut_triple_heaps_get a 0i32
+        held <- { value = replaced }
+        := opened = !!!!LayoutIndex(held)
+        := ~(left, mid, right) = opened::value
+        := left_opened = !!!!LayoutIndex(left)
+        := ~(p, q) = left_opened::value
+        := mid_opened = !!!!LayoutIndex(mid)
+        := ~(r, s) = mid_opened::value
+        := right_opened = !!!!LayoutIndex(right)
+        := ~(t, u) = right_opened::value
+        ? p =. 7i32 && !!!!EQ(q, "hi") && r =. 4i32 && !!!!EQ(s, "yo") && t =. 9i32 && !!!!EQ(u, "ok") ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:! array_text_text_array = array_base string
+
+:= array_text_create (n : i32) : array_text_text_array = array_text_text_array !!!!ArrayCreate(`string, n)
+:= array_text_get (array : array_text_text_array) (i : i32) : string =
+    ?= array ?|
+    | array_text_text_array values => !!!!ArrayIndex(values, i)
+:= array_text_set (array : array_text_text_array) (i : i32) (value : string) : () =
+    ?= array ?|
+    | array_text_text_array values => !!!!ArrayIndexSet(values, i, value)
+
+///> c
+///> zig
+:# array_text_returns_zero =
+    := program () : i32 =
+        := ~n = 2i32
+        := a = array_text_create n
+        := ~word = "hi"
+        array_text_set a 0i32 word
+        array_text_set a 1i32 "yo"
+        ? !!!!EQ(array_text_get a 0i32, "hi") ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:! array_text_at1_text_array = array_base string
+
+:= array_text_at1_create (n : i32) : array_text_at1_text_array = array_text_at1_text_array !!!!ArrayCreate(`string, n)
+:= array_text_at1_get (values : array_text_at1_text_array) (i : i32) : string =
+    ?= values ?|
+    | array_text_at1_text_array raw => !!!!ArrayIndex(raw, i)
+:= array_text_at1_set (values : array_text_at1_text_array) (i : i32) (value : string) : () =
+    ?= values ?|
+    | array_text_at1_text_array raw => !!!!ArrayIndexSet(raw, i, value)
+
+///> c
+///> zig
+:# array_text_at1_returns_zero =
+    := program () : i32 =
+        := values = array_text_at1_create 2i32
+        := ~word = "hi"
+        array_text_at1_set values 1i32 word
+        ? !!!!EQ(array_text_at1_get values 1i32, "hi") ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:! array_u16_u16_array = array_base u16
+
+:= array_u16_create (n : i32) : array_u16_u16_array = array_u16_u16_array !!!!ArrayCreate(`u16, n)
+:= array_u16_get (values : array_u16_u16_array) (i : i32) : u16 =
+    ?= values ?|
+    | array_u16_u16_array raw => !!!!ArrayIndex(raw, i)
+:= array_u16_set (values : array_u16_u16_array) (i : i32) (value : u16) : () =
+    ?= values ?|
+    | array_u16_u16_array raw => !!!!ArrayIndexSet(raw, i, value)
+
+///> c
+///> zig
+:# array_u16_returns_zero =
+    := program () : i32 =
+        := values = array_u16_create 1i32
+        := ~n = 40000u16
+        array_u16_set values 0i32 n
+        ? array_u16_get values 0i32 =. 40000u16 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:! array_u32_u32_array = array_base u32
+
+:= array_u32_create (n : i32) : array_u32_u32_array = array_u32_u32_array !!!!ArrayCreate(`u32, n)
+:= array_u32_get (array : array_u32_u32_array) (i : i32) : u32 =
+    ?= array ?|
+    | array_u32_u32_array values => !!!!ArrayIndex(values, i)
+:= array_u32_set (array : array_u32_u32_array) (i : i32) (value : u32) : () =
+    ?= array ?|
+    | array_u32_u32_array values => !!!!ArrayIndexSet(values, i, value)
+:= array_u32_len (array : array_u32_u32_array) : i32 =
+    ?= array ?|
+    | array_u32_u32_array values => !!!!ArrayLength(`i32, values)
+
+///> c
+///> zig
+:# array_u32_returns_zero =
+    := program () : i32 =
+        := ~n = 3i32
+        := a = array_u32_create n
+        array_u32_set a 0i32 4000000000u32
+        array_u32_set a 1i32 1u32
+        := x = array_u32_get a 0i32
+        := y = array_u32_get a 1i32
+        := s = x +. y
+        ? array_u32_len a =. n && s =. 4000000001u32 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:! array_u64_u64_array = array_base u64
+
+:= array_u64_create (n : i32) : array_u64_u64_array = array_u64_u64_array !!!!ArrayCreate(`u64, n)
+:= array_u64_get (values : array_u64_u64_array) (i : i32) : u64 =
+    ?= values ?|
+    | array_u64_u64_array raw => !!!!ArrayIndex(raw, i)
+:= array_u64_set (values : array_u64_u64_array) (i : i32) (value : u64) : () =
+    ?= values ?|
+    | array_u64_u64_array raw => !!!!ArrayIndexSet(raw, i, value)
+
+///> c
+///> zig
+:# array_u64_returns_zero =
+    := program () : i32 =
+        := values = array_u64_create 1i32
+        := ~n = 4294967297u64
+        array_u64_set values 0i32 n
+        ? array_u64_get values 0i32 =. 4294967297u64 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:! array_u8_u8_array = array_base u8
+
+:= array_u8_create (n : i32) : array_u8_u8_array = array_u8_u8_array !!!!ArrayCreate(`u8, n)
+:= array_u8_get (values : array_u8_u8_array) (i : i32) : u8 =
+    ?= values ?|
+    | array_u8_u8_array raw => !!!!ArrayIndex(raw, i)
+:= array_u8_set (values : array_u8_u8_array) (i : i32) (value : u8) : () =
+    ?= values ?|
+    | array_u8_u8_array raw => !!!!ArrayIndexSet(raw, i, value)
+
+///> c
+///> zig
+:# array_u8_returns_zero =
+    := program () : i32 =
+        := values = array_u8_create 1i32
+        := ~n = 200u8
+        array_u8_set values 0i32 n
+        ? array_u8_get values 0i32 =. 200u8 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:| array_union_slot =
+    | ArrayUnionNone
+    | ArrayUnionSome : i32
+
+:! array_union_slot_array = array_base array_union_slot
+
+:= array_union_create (n : i32) : array_union_slot_array = array_union_slot_array !!!!ArrayCreate(`array_union_slot, n)
+:= array_union_get (array : array_union_slot_array) (i : i32) : array_union_slot =
+    ?= array ?|
+    | array_union_slot_array values => !!!!ArrayIndex(values, i)
+:= array_union_set (array : array_union_slot_array) (i : i32) (value : array_union_slot) : () =
+    ?= array ?|
+    | array_union_slot_array values => !!!!ArrayIndexSet(values, i, value)
+
+///> c
+///> zig
+:# array_union_returns_zero =
+    := program () : i32 =
+        := ~n = 2i32
+        := a = array_union_create n
+        := ~x = 7i32
+        array_union_set a 0i32 (ArrayUnionSome x)
+        array_union_set a 1i32 ArrayUnionNone
+        ?= array_union_get a 0i32 ?|
+        | ArrayUnionSome value =>
+            ?= array_union_get a 1i32 ?|
+            | ArrayUnionNone => ? value =. 7i32 ?> 0i32 |: 1i32
+            | ArrayUnionSome other => 1i32
+        | ArrayUnionNone => 1i32
+    program () |> _assert_eq 0i32
+
+:| array_union3_both_heap_union_heap_union_heap_pair_heaps_slot =
+    | ArrayUnion3BothHeapUnionHeapUnionHeapPairHeapsNone
+    | ArrayUnion3BothHeapUnionHeapUnionHeapPairHeapsHeld : (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
+
+:| array_union3_both_heap_union_heap_union_heap_pair_heaps_wrap =
+    | ArrayUnion3BothHeapUnionHeapUnionHeapPairHeapsAbsent
+    | ArrayUnion3BothHeapUnionHeapUnionHeapPairHeapsBox : (heap { value : array_union3_both_heap_union_heap_union_heap_pair_heaps_slot })
+    | ArrayUnion3BothHeapUnionHeapUnionHeapPairHeapsMark : i32
+
+:! array_union3_both_heap_union_heap_union_heap_pair_heaps_wrap_array = array_base array_union3_both_heap_union_heap_union_heap_pair_heaps_wrap
+
+:= array_union3_both_heap_union_heap_union_heap_pair_heaps_create (n : i32) : array_union3_both_heap_union_heap_union_heap_pair_heaps_wrap_array = array_union3_both_heap_union_heap_union_heap_pair_heaps_wrap_array !!!!ArrayCreate(`array_union3_both_heap_union_heap_union_heap_pair_heaps_wrap, n)
+:= array_union3_both_heap_union_heap_union_heap_pair_heaps_get (values : array_union3_both_heap_union_heap_union_heap_pair_heaps_wrap_array) (i : i32) : array_union3_both_heap_union_heap_union_heap_pair_heaps_wrap =
+    ?= values ?|
+    | array_union3_both_heap_union_heap_union_heap_pair_heaps_wrap_array raw => !!!!ArrayIndex(raw, i)
+:= array_union3_both_heap_union_heap_union_heap_pair_heaps_set (values : array_union3_both_heap_union_heap_union_heap_pair_heaps_wrap_array) (i : i32) (value : array_union3_both_heap_union_heap_union_heap_pair_heaps_wrap) : () =
+    ?= values ?|
+    | array_union3_both_heap_union_heap_union_heap_pair_heaps_wrap_array raw => !!!!ArrayIndexSet(raw, i, value)
+:~ array_union3_both_heap_union_heap_union_heap_pair_heaps_score x : i32 =
+    ?= x ?|
+    | ArrayUnion3BothHeapUnionHeapUnionHeapPairHeapsAbsent => 1i32
+    | ArrayUnion3BothHeapUnionHeapUnionHeapPairHeapsMark k => ? k =. 0i32 ?> 1i32 |: 1i32
+    | ArrayUnion3BothHeapUnionHeapUnionHeapPairHeapsBox box =>
+        := opened = !!!!LayoutIndex(box)
+        ?= opened::value ?|
+        | ArrayUnion3BothHeapUnionHeapUnionHeapPairHeapsNone => 1i32
+        | ArrayUnion3BothHeapUnionHeapUnionHeapPairHeapsHeld inner =>
+            := inner_opened = !!!!LayoutIndex(inner)
+            := ~(inner_held, flag) = inner_opened::value
+            := deep_opened = !!!!LayoutIndex(inner_held)
+            := ~(left, right) = deep_opened::value
+            := left_opened = !!!!LayoutIndex(left)
+            := ~(a, b) = left_opened::value
+            := right_opened = !!!!LayoutIndex(right)
+            := ~(c, d) = right_opened::value
+            ? a =. 7i32 && !!!!EQ(b, "hi") && c =. 4i32 && !!!!EQ(d, "yo") && flag =. 2i32 ?> 0i32 |: 1i32
+
+///> c
+///> zig
+:# array_union3_both_heap_union_heap_union_heap_pair_heaps_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        := ~word = "hi"
+        := left_pair = n, word
+        := left_heap = !!!!LayoutToHeap({ value = left_pair })
+        := ~m = 4i32
+        := ~other = "yo"
+        := right_pair = m, other
+        := right_heap = !!!!LayoutToHeap({ value = right_pair })
+        := pair = left_heap, right_heap
+        := inner = !!!!LayoutToHeap({ value = pair })
+        := ~mark = 2i32
+        := outer_pair = inner, mark
+        := outer = !!!!LayoutToHeap({ value = outer_pair })
+        := ~on = !+
+        := held = ? on ?> ArrayUnion3BothHeapUnionHeapUnionHeapPairHeapsHeld outer |: ArrayUnion3BothHeapUnionHeapUnionHeapPairHeapsNone
+        := box = !!!!LayoutToHeap({ value = held })
+        := ~use_box = !+
+        := wrapped = ? use_box ?> ArrayUnion3BothHeapUnionHeapUnionHeapPairHeapsBox box |: ArrayUnion3BothHeapUnionHeapUnionHeapPairHeapsMark 1i32
+        := ~tag = 3i32
+        := marked = ArrayUnion3BothHeapUnionHeapUnionHeapPairHeapsMark tag
+        := values = array_union3_both_heap_union_heap_union_heap_pair_heaps_create 2i32
+        array_union3_both_heap_union_heap_union_heap_pair_heaps_set values 0i32 wrapped
+        array_union3_both_heap_union_heap_union_heap_pair_heaps_set values 1i32 marked
+        := loaded_box = array_union3_both_heap_union_heap_union_heap_pair_heaps_get values 0i32
+        := loaded_mark = array_union3_both_heap_union_heap_union_heap_pair_heaps_get values 1i32
+        := box_score = array_union3_both_heap_union_heap_union_heap_pair_heaps_score loaded_box
+        := mark_score = array_union3_both_heap_union_heap_union_heap_pair_heaps_score loaded_mark
+        ? box_score =. 0i32 && mark_score =. 1i32 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:| array_union_heap_heap_slot =
+    | ArrayUnionHeapHeapNone
+    | ArrayUnionHeapHeapHeld : (heap { value : (heap { value : i32 * string }) * i32 })
+
+:! array_union_heap_heap_slot_array = array_base array_union_heap_heap_slot
+
+:= array_union_heap_heap_create (n : i32) : array_union_heap_heap_slot_array = array_union_heap_heap_slot_array !!!!ArrayCreate(`array_union_heap_heap_slot, n)
+:= array_union_heap_heap_get (values : array_union_heap_heap_slot_array) (i : i32) : array_union_heap_heap_slot =
+    ?= values ?|
+    | array_union_heap_heap_slot_array raw => !!!!ArrayIndex(raw, i)
+:= array_union_heap_heap_set (values : array_union_heap_heap_slot_array) (i : i32) (value : array_union_heap_heap_slot) : () =
+    ?= values ?|
+    | array_union_heap_heap_slot_array raw => !!!!ArrayIndexSet(raw, i, value)
+
+:~ array_union_heap_heap_score x : i32 =
+    ?= x ?|
+    | ArrayUnionHeapHeapNone => 1i32
+    | ArrayUnionHeapHeapHeld box =>
+        := opened = !!!!LayoutIndex(box)
+        := ~(cell, count) = opened::value
+        := inner_opened = !!!!LayoutIndex(cell)
+        := ~(left, right) = inner_opened::value
+        ? left =. 7i32 && !!!!EQ(right, "hi") && count =. 1i32 ?> 0i32 |: 1i32
+
+///> c
+///> zig
+:# array_union_heap_heap_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        := ~word = "hi"
+        := inner_pair = n, word
+        := inner = !!!!LayoutToHeap({ value = inner_pair })
+        := ~extra = 1i32
+        := outer_pair = inner, extra
+        := outer = !!!!LayoutToHeap({ value = outer_pair })
+        := values = array_union_heap_heap_create 1i32
+        := ~flag = !+
+        := held = ? flag ?> ArrayUnionHeapHeapHeld outer |: ArrayUnionHeapHeapNone
+        array_union_heap_heap_set values 0i32 held
+        := loaded = array_union_heap_heap_get values 0i32
+        array_union_heap_heap_score loaded
+    program () |> _assert_eq 0i32
+
+:| array_union_heap_pair_heaps_slot =
+    | ArrayUnionHeapPairHeapsNone
+    | ArrayUnionHeapPairHeapsHeld : (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
+
+:! array_union_heap_pair_heaps_slot_array = array_base array_union_heap_pair_heaps_slot
+
+:= array_union_heap_pair_heaps_create (n : i32) : array_union_heap_pair_heaps_slot_array = array_union_heap_pair_heaps_slot_array !!!!ArrayCreate(`array_union_heap_pair_heaps_slot, n)
+:= array_union_heap_pair_heaps_get (values : array_union_heap_pair_heaps_slot_array) (i : i32) : array_union_heap_pair_heaps_slot =
+    ?= values ?|
+    | array_union_heap_pair_heaps_slot_array raw => !!!!ArrayIndex(raw, i)
+:= array_union_heap_pair_heaps_set (values : array_union_heap_pair_heaps_slot_array) (i : i32) (value : array_union_heap_pair_heaps_slot) : () =
+    ?= values ?|
+    | array_union_heap_pair_heaps_slot_array raw => !!!!ArrayIndexSet(raw, i, value)
+
+:~ array_union_heap_pair_heaps_score x : i32 =
+    ?= x ?|
+    | ArrayUnionHeapPairHeapsNone => 1i32
+    | ArrayUnionHeapPairHeapsHeld box =>
+        := opened = !!!!LayoutIndex(box)
+        := ~(inner_held, flag) = opened::value
+        := inner_opened = !!!!LayoutIndex(inner_held)
+        := ~(left, right) = inner_opened::value
+        := left_opened = !!!!LayoutIndex(left)
+        := ~(a, b) = left_opened::value
+        := right_opened = !!!!LayoutIndex(right)
+        := ~(c, d) = right_opened::value
+        ? a =. 7i32 && !!!!EQ(b, "hi") && c =. 4i32 && !!!!EQ(d, "yo") && flag =. 2i32 ?> 0i32 |: 1i32
+
+///> c
+///> zig
+:# array_union_heap_pair_heaps_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        := ~word = "hi"
+        := left_pair = n, word
+        := left_heap = !!!!LayoutToHeap({ value = left_pair })
+        := ~m = 4i32
+        := ~other = "yo"
+        := right_pair = m, other
+        := right_heap = !!!!LayoutToHeap({ value = right_pair })
+        := pair = left_heap, right_heap
+        := inner = !!!!LayoutToHeap({ value = pair })
+        := ~mark = 2i32
+        := outer_pair = inner, mark
+        := outer = !!!!LayoutToHeap({ value = outer_pair })
+        := values = array_union_heap_pair_heaps_create 1i32
+        := ~on = !+
+        := held = ? on ?> ArrayUnionHeapPairHeapsHeld outer |: ArrayUnionHeapPairHeapsNone
+        array_union_heap_pair_heaps_set values 0i32 held
+        := loaded = array_union_heap_pair_heaps_get values 0i32
+        array_union_heap_pair_heaps_score loaded
+    program () |> _assert_eq 0i32
+
+:| array_union_heap_union_heap_pair_heaps_slot =
+    | ArrayUnionHeapUnionHeapPairHeapsNone
+    | ArrayUnionHeapUnionHeapPairHeapsHeld : (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
+
+:| array_union_heap_union_heap_pair_heaps_wrap =
+    | ArrayUnionHeapUnionHeapPairHeapsAbsent
+    | ArrayUnionHeapUnionHeapPairHeapsBox : (heap { value : array_union_heap_union_heap_pair_heaps_slot })
+
+:! array_union_heap_union_heap_pair_heaps_wrap_array = array_base array_union_heap_union_heap_pair_heaps_wrap
+
+:= array_union_heap_union_heap_pair_heaps_create (n : i32) : array_union_heap_union_heap_pair_heaps_wrap_array = array_union_heap_union_heap_pair_heaps_wrap_array !!!!ArrayCreate(`array_union_heap_union_heap_pair_heaps_wrap, n)
+:= array_union_heap_union_heap_pair_heaps_get (values : array_union_heap_union_heap_pair_heaps_wrap_array) (i : i32) : array_union_heap_union_heap_pair_heaps_wrap =
+    ?= values ?|
+    | array_union_heap_union_heap_pair_heaps_wrap_array raw => !!!!ArrayIndex(raw, i)
+:= array_union_heap_union_heap_pair_heaps_set (values : array_union_heap_union_heap_pair_heaps_wrap_array) (i : i32) (value : array_union_heap_union_heap_pair_heaps_wrap) : () =
+    ?= values ?|
+    | array_union_heap_union_heap_pair_heaps_wrap_array raw => !!!!ArrayIndexSet(raw, i, value)
+
+:~ array_union_heap_union_heap_pair_heaps_score x : i32 =
+    ?= x ?|
+    | ArrayUnionHeapUnionHeapPairHeapsAbsent => 1i32
+    | ArrayUnionHeapUnionHeapPairHeapsBox box =>
+        := opened = !!!!LayoutIndex(box)
+        ?= opened::value ?|
+        | ArrayUnionHeapUnionHeapPairHeapsNone => 1i32
+        | ArrayUnionHeapUnionHeapPairHeapsHeld inner =>
+            := inner_opened = !!!!LayoutIndex(inner)
+            := ~(inner_held, flag) = inner_opened::value
+            := deep_opened = !!!!LayoutIndex(inner_held)
+            := ~(left, right) = deep_opened::value
+            := left_opened = !!!!LayoutIndex(left)
+            := ~(a, b) = left_opened::value
+            := right_opened = !!!!LayoutIndex(right)
+            := ~(c, d) = right_opened::value
+            ? a =. 7i32 && !!!!EQ(b, "hi") && c =. 4i32 && !!!!EQ(d, "yo") && flag =. 2i32 ?> 0i32 |: 1i32
+
+///> c
+///> zig
+:# array_union_heap_union_heap_pair_heaps_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        := ~word = "hi"
+        := left_pair = n, word
+        := left_heap = !!!!LayoutToHeap({ value = left_pair })
+        := ~m = 4i32
+        := ~other = "yo"
+        := right_pair = m, other
+        := right_heap = !!!!LayoutToHeap({ value = right_pair })
+        := pair = left_heap, right_heap
+        := inner = !!!!LayoutToHeap({ value = pair })
+        := ~mark = 2i32
+        := outer_pair = inner, mark
+        := outer = !!!!LayoutToHeap({ value = outer_pair })
+        := ~on = !+
+        := held = ? on ?> ArrayUnionHeapUnionHeapPairHeapsHeld outer |: ArrayUnionHeapUnionHeapPairHeapsNone
+        := box = !!!!LayoutToHeap({ value = held })
+        := ~use_box = !+
+        := wrapped = ? use_box ?> ArrayUnionHeapUnionHeapPairHeapsBox box |: ArrayUnionHeapUnionHeapPairHeapsAbsent
+        := values = array_union_heap_union_heap_pair_heaps_create 1i32
+        array_union_heap_union_heap_pair_heaps_set values 0i32 wrapped
+        := loaded = array_union_heap_union_heap_pair_heaps_get values 0i32
+        array_union_heap_union_heap_pair_heaps_score loaded
+    program () |> _assert_eq 0i32
+
+:| array_union_pair_heaps_slot =
+    | ArrayUnionPairHeapsNone
+    | ArrayUnionPairHeapsHeld : (heap { value : i32 * string } * heap { value : i32 * string })
+
+:! array_union_pair_heaps_slot_array = array_base array_union_pair_heaps_slot
+
+:= array_union_pair_heaps_create (n : i32) : array_union_pair_heaps_slot_array = array_union_pair_heaps_slot_array !!!!ArrayCreate(`array_union_pair_heaps_slot, n)
+:= array_union_pair_heaps_get (values : array_union_pair_heaps_slot_array) (i : i32) : array_union_pair_heaps_slot =
+    ?= values ?|
+    | array_union_pair_heaps_slot_array raw => !!!!ArrayIndex(raw, i)
+:= array_union_pair_heaps_set (values : array_union_pair_heaps_slot_array) (i : i32) (value : array_union_pair_heaps_slot) : () =
+    ?= values ?|
+    | array_union_pair_heaps_slot_array raw => !!!!ArrayIndexSet(raw, i, value)
+
+:~ array_union_pair_heaps_score x : i32 =
+    ?= x ?|
+    | ArrayUnionPairHeapsNone => 1i32
+    | ArrayUnionPairHeapsHeld (left, right) =>
+        := left_opened = !!!!LayoutIndex(left)
+        := ~(a, b) = left_opened::value
+        := right_opened = !!!!LayoutIndex(right)
+        := ~(c, d) = right_opened::value
+        ? a =. 7i32 && !!!!EQ(b, "hi") && c =. 4i32 && !!!!EQ(d, "yo") ?> 0i32 |: 1i32
+
+///> c
+///> zig
+:# array_union_pair_heaps_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        := ~word = "hi"
+        := left_pair = n, word
+        := left_heap = !!!!LayoutToHeap({ value = left_pair })
+        := ~m = 4i32
+        := ~other = "yo"
+        := right_pair = m, other
+        := right_heap = !!!!LayoutToHeap({ value = right_pair })
+        := values = array_union_pair_heaps_create 1i32
+        := ~flag = !+
+        := held = ? flag ?> ArrayUnionPairHeapsHeld (left_heap, right_heap) |: ArrayUnionPairHeapsNone
+        array_union_pair_heaps_set values 0i32 held
+        := loaded = array_union_pair_heaps_get values 0i32
+        array_union_pair_heaps_score loaded
+    program () |> _assert_eq 0i32
+
+:| array_union_text_slot =
+    | ArrayUnionTextNone
+    | ArrayUnionTextBoth : string * string
+
+:! array_union_text_slot_array = array_base array_union_text_slot
+
+:= array_union_text_create (n : i32) : array_union_text_slot_array = array_union_text_slot_array !!!!ArrayCreate(`array_union_text_slot, n)
+:= array_union_text_get (values : array_union_text_slot_array) (i : i32) : array_union_text_slot =
+    ?= values ?|
+    | array_union_text_slot_array raw => !!!!ArrayIndex(raw, i)
+:= array_union_text_set (values : array_union_text_slot_array) (i : i32) (value : array_union_text_slot) : () =
+    ?= values ?|
+    | array_union_text_slot_array raw => !!!!ArrayIndexSet(raw, i, value)
+
+:~ array_union_text_score x : i32 =
+    ?= x ?|
+    | ArrayUnionTextNone => 1i32
+    | ArrayUnionTextBoth (left, right) =>
+        ? !!!!EQ(left, "hi") && !!!!EQ(right, "yo") ?> 0i32 |: 1i32
+
+///> c
+///> zig
+:# array_union_text_returns_zero =
+    := program () : i32 =
+        := values = array_union_text_create 1i32
+        := ~a = "hi"
+        := ~b = "yo"
+        := ~flag = !+
+        := held = ? flag ?> ArrayUnionTextBoth (a, b) |: ArrayUnionTextNone
+        array_union_text_set values 0i32 held
+        := loaded = array_union_text_get values 0i32
+        array_union_text_score loaded
+    program () |> _assert_eq 0i32
+
+:| array_union_triple_heaps_slot =
+    | ArrayUnionTripleHeapsNone
+    | ArrayUnionTripleHeapsHeld : (heap { value : i32 * string } * heap { value : i32 * string } * heap { value : i32 * string })
+
+:! array_union_triple_heaps_slot_array = array_base array_union_triple_heaps_slot
+
+:= array_union_triple_heaps_create (n : i32) : array_union_triple_heaps_slot_array = array_union_triple_heaps_slot_array !!!!ArrayCreate(`array_union_triple_heaps_slot, n)
+:= array_union_triple_heaps_get (values : array_union_triple_heaps_slot_array) (i : i32) : array_union_triple_heaps_slot =
+    ?= values ?|
+    | array_union_triple_heaps_slot_array raw => !!!!ArrayIndex(raw, i)
+:= array_union_triple_heaps_set (values : array_union_triple_heaps_slot_array) (i : i32) (value : array_union_triple_heaps_slot) : () =
+    ?= values ?|
+    | array_union_triple_heaps_slot_array raw => !!!!ArrayIndexSet(raw, i, value)
+
+:~ array_union_triple_heaps_score x : i32 =
+    ?= x ?|
+    | ArrayUnionTripleHeapsNone => 1i32
+    | ArrayUnionTripleHeapsHeld (left, mid, right) =>
+        := left_opened = !!!!LayoutIndex(left)
+        := ~(a, b) = left_opened::value
+        := mid_opened = !!!!LayoutIndex(mid)
+        := ~(c, d) = mid_opened::value
+        := right_opened = !!!!LayoutIndex(right)
+        := ~(e, h) = right_opened::value
+        ? a =. 7i32 && !!!!EQ(b, "hi") && c =. 4i32 && !!!!EQ(d, "yo") && e =. 9i32 && !!!!EQ(h, "ok")
+        ?> 0i32
+        |: 1i32
+
+///> c
+///> zig
+:# array_union_triple_heaps_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        := ~word = "hi"
+        := left_pair = n, word
+        := left_heap = !!!!LayoutToHeap({ value = left_pair })
+        := ~m = 4i32
+        := ~other = "yo"
+        := mid_pair = m, other
+        := mid_heap = !!!!LayoutToHeap({ value = mid_pair })
+        := ~k = 9i32
+        := ~tail = "ok"
+        := right_pair = k, tail
+        := right_heap = !!!!LayoutToHeap({ value = right_pair })
+        := values = array_union_triple_heaps_create 1i32
+        := ~flag = !+
+        := held = ? flag ?> ArrayUnionTripleHeapsHeld (left_heap, mid_heap, right_heap) |: ArrayUnionTripleHeapsNone
+        array_union_triple_heaps_set values 0i32 held
+        := loaded = array_union_triple_heaps_get values 0i32
+        array_union_triple_heaps_score loaded
+    program () |> _assert_eq 0i32

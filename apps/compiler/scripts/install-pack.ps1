@@ -30,6 +30,30 @@ foreach ($scope in 'Machine', 'User') {
     }
 }
 Remove-Item Env:SPIRAL_BIN_CACHE_DIR -ErrorAction Ignore
+function Get-DescendantCompilers([object[]] $Processes, [int] $Root) {
+    $children = @{}
+    foreach ($p in $Processes) { $k = [int]$p.ParentProcessId; if (-not $children.ContainsKey($k)) { $children[$k] = [Collections.Generic.List[object]]::new() }; $children[$k].Add($p) }
+    $seen = [Collections.Generic.HashSet[int]]::new()
+    $queue = [Collections.Generic.Queue[int]]::new()
+    $queue.Enqueue($Root)
+    $found = [Collections.Generic.List[string]]::new()
+    while ($queue.Count) {
+        $id = $queue.Dequeue()
+        if (-not $seen.Add($id) -or -not $children.ContainsKey($id)) { continue }
+        foreach ($child in $children[$id]) {
+            foreach ($m in [regex]::Matches("$($child.CommandLine)", '"([^"]*SpiralCompiler\.dll)"|([^\s"]*SpiralCompiler\.dll)')) { $found.Add(($m.Groups[1].Value + $m.Groups[2].Value).Replace([string][char]92, '/')) }
+            $queue.Enqueue([int]$child.ProcessId)
+        }
+    }
+    @($found | Select-Object -Unique)
+}
+function Select-BlockingDaemons([object[]] $Processes, [object[]] $Daemons, [string] $InstalledPattern) {
+    foreach ($d in $Daemons) {
+        $compilers = @(Get-DescendantCompilers $Processes ([int]$d.ProcessId))
+        $elsewhere = $compilers.Count -gt 0 -and @($compilers | Where-Object { $_ -match $InstalledPattern }).Count -eq 0
+        [pscustomobject]@{ Daemon = $d; Blocks = -not $elsewhere; Compilers = $compilers }
+    }
+}
 function Get-Short([string] $path) { (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.Substring(0, 16) }
 function Get-Sha([string] $path) { (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() }
 function Get-StoreKeys([string] $Core, [string] $HostSource, [string] $Projects, [string] $Sdk, [string] $Rid) {
@@ -114,7 +138,14 @@ $compiler = Split-Path $PSScriptRoot
 $liveCore = Join-Path $compiler 'spiral_compiler.fs'
 $liveHost = Join-Path $compiler 'dotnet/host/Program.fs'
 $cacheRoot = $env:LOCALAPPDATA ?? $env:XDG_CACHE_HOME ?? (Join-Path $HOME '.cache')
-$kitExe = if ($IsWindows) { Join-Path $cacheRoot 'kit/bin/kit.exe' } else { $env:KIT_BIN ?? 'kit' }
+$kitExe = @(
+    $env:RIG_BIN, $env:KIT_BIN,
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA 'rig/bin/rig.exe' }),
+    (Join-Path $HOME 'rigbin/rig.exe'),
+    (Get-Command rig -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA 'kit/bin/kit.exe' }),
+    (Get-Command kit -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source)
+) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
 $candidate = Join-Path $cacheRoot "spiral-bin-candidates/$Name"
 $candidateCore = Join-Path $candidate 'source/spiral_compiler.fs'
 $candidateHost = Join-Path $candidate 'source/Program.fs'
@@ -192,11 +223,14 @@ if ($FromDir) {
     "from dir: $fetched, built from the reviewed candidate core $built"
 }
 $installed = Join-Path $cacheRoot 'spiral-bin/bin'
-$processes =if ($IsWindows) { @(Get-CimInstance Win32_Process) } else { @(Get-Process | ForEach-Object { [pscustomobject]@{ ProcessId = $_.Id; Name = $_.ProcessName; CommandLine = $_.CommandLine; CreationDate = $_.StartTime } }) }
+$processes =if ($IsWindows) { @(Get-CimInstance Win32_Process) } else { @(Get-Process | ForEach-Object { [pscustomobject]@{ ProcessId = $_.Id; ParentProcessId = $(if ($_.Parent) { $_.Parent.Id } else { 0 }); Name = $_.ProcessName; CommandLine = $_.CommandLine; CreationDate = $_.StartTime } }) }
 $installedPattern = [regex]::Escape(($installed -replace '\\', '/'))
 $users = @($processes | Where-Object { $_.CommandLine -and ($_.CommandLine -replace '\\', '/') -match $installedPattern -and $_.ProcessId -ne $PID })
 $pinCode = (Get-Item -LiteralPath (Join-Path $compiler '../cells/lib/spiral/cells/compiler_daemon.ex')).LastWriteTime
-$daemons = @($processes | Where-Object { $_.Name -in 'erl.exe', 'beam.smp', 'erl' } | Where-Object { ($_.CommandLine -match 'spiral\.notebook' -and $_.CommandLine -notmatch '--gate\b') -or ($_.CommandLine -match 'CompilerDaemon' -and $_.CreationDate -lt $pinCode) })
+$candidateDaemons = @($processes | Where-Object { $_.Name -in 'erl.exe', 'beam.smp', 'erl' } | Where-Object { ($_.CommandLine -match 'spiral\.notebook' -and $_.CommandLine -notmatch '--gate\b') -or ($_.CommandLine -match 'CompilerDaemon' -and $_.CreationDate -lt $pinCode) })
+$classified = @(Select-BlockingDaemons $processes $candidateDaemons $installedPattern)
+$classified | Where-Object { -not $_.Blocks } | ForEach-Object { "pinned elsewhere pid=$($_.Daemon.ProcessId) $($_.Daemon.Name): its compiler is $($_.Compilers -join ', '), not the installed bin" }
+$daemons = @($classified | Where-Object Blocks | ForEach-Object Daemon)
 if ($users -or $daemons) { @($users) + @($daemons) | ForEach-Object { "IN USE pid=$($_.ProcessId) $($_.Name)" }; throw 'the installed compiler is in use; not installing' }
 if (-not $Apply) { Remove-Item -Recurse -Force $stage; "dry run ok: the candidate reproduces from today's live source$(if ($fetched) { ', the store copy fetched and matched its manifests' }) and nothing uses the installed compiler; rerun with -Apply"; return }
 

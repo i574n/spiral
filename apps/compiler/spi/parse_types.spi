@@ -7,7 +7,7 @@
 :~ col (c : cursor::cursor) : i32 =
     ?= cursor::current c ?|
     | Some ((from, _), _) => from::character
-    | None => -1i32
+    | None => -1
 
 := indented \* a. (i : i32) (ok : i32 -> i32 -> bool) (p : cursor::cursor -> cursor::step a) : cursor::cursor -> cursor::step a =
     \ c => ? ok i (col c) ?> p c |: cursor::Failed ([], c)
@@ -60,9 +60,19 @@
     := refused = ?= indented 5i32 (\ i at => i <= at) cursor::read_var c ?| | cursor::Failed (e, at) => ((listm::length e : i32), at::at) | cursor::Took _ => (-1i32, -1i32)
     (ok, refused, col c) |> _assert_eq (Some "x", (0i32, 0i32), 2i32)
 
-:== type_flags = { allow_wildcard : bool; allow_typecase_metavars : bool; allow_term : bool }
+:== type_flags = { allow_wildcard : bool; allow_typecase_metavars : bool; allow_term : bool; term_p : option (cursor::cursor -> cursor::step ast::raw_expr) }
 
-:~ type_defaults () : type_flags = { allow_wildcard = !-; allow_typecase_metavars = !-; allow_term = !- }
+:~ type_defaults () : type_flags = { allow_wildcard = !-; allow_typecase_metavars = !-; allow_term = !-; term_p = None }
+
+:~ default_literal (x : string) : option tokens::literal =
+    ? sm'::contains "." x ?>
+        ?= convert::try_convert x ?|
+        | Some (v : f64) => Some (tokens::LitFloat64 v)
+        | None => None
+    |:
+        ?= convert::try_convert x ?|
+        | Some (v : i32) => Some (tokens::LitInt32 v)
+        | None => None
 
 :~ read_symbol (c : cursor::cursor) : cursor::step ast::named =
     cursor::take c (\ r t => ?= t ?| | tokens::TokSymbol (x, _) => Some (r, x) | _ => None) ast::ExpectedSymbol
@@ -83,7 +93,7 @@
 
 :~ expr_tight \* a. (p : cursor::cursor -> cursor::step a) (c : cursor::cursor) : cursor::step a =
     ?= cursor::current c ?|
-    | Some ((from, _), _) ?& c::at > 0i32 =>
+    | Some ((from, _), _) ?& c::at > 0 =>
         := (_, prev_end) = c::last
         ? prev_end::line = from::line && prev_end::character = from::character ?> p c |: cursor::Failed ([], c)
     | _ => cursor::Failed ([], c)
@@ -99,7 +109,7 @@
     ?= cursor::current c ?|
     | Some ((from, _), _) =>
         := first = cursor::first_column_of_line from::line c::firsts
-        ? first < 0i32 || col c < first ?> col c |: first
+        ? first < 0 || col c < first ?> col c |: first
     | None => col c
 
 :~ ^ fold_applies (a : ast::raw_texpr) (xs : list ast::raw_texpr) : ast::raw_texpr =
@@ -126,7 +136,7 @@
 :~ ^ index_fields \* t. (i : i32) (xs : list (ast::named * t)) (acc : list ((i32 * string) * t)) : list ((i32 * string) * t) =
     ?= xs ?|
     | [] => listm::rev acc
-    | ((_, n), x) :: rest => index_fields (i + 1i32) rest (((i, n), x) :: acc)
+    | ((_, n), x) :: rest => index_fields (i + 1) rest (((i, n), x) :: acc)
 
 :~ read_small_var (c : cursor::cursor) : cursor::step ast::named =
     ?= c::rest ?|
@@ -178,7 +188,7 @@
     ?= body c ?|
     | cursor::Took ((r, xs), next) =>
         ?= duplicates ast::DuplicateRecordTypeVar (listm::map fst xs) ?|
-        | [] => cursor::Took (ast::RawTRecord (r, index_fields 0i32 xs []), next)
+        | [] => cursor::Took (ast::RawTRecord (r, index_fields 0 xs []), next)
         | er => cursor::Failed (er, next)
     | cursor::Failed (e, at) => cursor::Failed (e, at)
 
@@ -193,7 +203,28 @@
     := metavar = \ c => ? flags::allow_typecase_metavars ?> cursor::map_p (\ ((r, x) : ast::named) => ast::RawTMetaVar (r, x)) (cursor::right_p (cursor::skip_unary_op "~") cursor::read_var) c |: cursor::Failed ([], c)
     := existential = cursor::map_p (\ ((r, (l, b)) : ast::range * (list ast::type_var * ast::raw_texpr)) => ast::RawTExists (r, l, b)) (cursor::ranged_p (cursor::pair_p exists_p next))
     := foralls = cursor::map_p (\ ((l, b) : list ast::type_var * ast::raw_texpr) => wrap_foralls l b) (cursor::pair_p forall_p next)
-    cursor::alt_p rounds (cursor::alt_p lit (cursor::alt_p wildcard (cursor::alt_p metavar (cursor::alt_p var (cursor::alt_p (root_type_record flags) (cursor::alt_p symbol (cursor::alt_p existential foralls))))))) c
+    := lit_default = \ c =>
+        ?= cursor::take c (\ r t => ?= t ?| | tokens::TokDefaultValue x => Some (r, x) | _ => None) ast::ExpectedLit ?|
+        | cursor::Took ((r, x), after) =>
+            ?= default_literal x ?|
+            | Some l => cursor::Took (ast::RawTLit (r, l), after)
+            | None => cursor::Failed ([ (r, ast::BottomUpNumberParseError (x, ? sm'::contains "." x ?> "f64" |: "i32")) ], after)
+        | cursor::Failed (er, at) => cursor::Failed (er, at)
+    := term = \ c =>
+        ?= flags::allow_term, flags::term_p ?|
+        | true, Some p =>
+            := inner = cursor::right_p (cursor::skip_unary_op "`") (cursor::alt_p (cursor::map_p ast::rawv cursor::read_var) (cursor::rounds_p p))
+            cursor::map_p (\ ((r, x) : ast::range * ast::raw_expr) => ast::RawTTerm (r, x)) (cursor::ranged_p inner) c
+        | _ => cursor::Failed ([], c)
+    := macro = \ c =>
+        := within = \ (kind : tokens::macro_kind) (p : cursor::cursor -> cursor::step ast::raw_macro) => cursor::left_p (cursor::right_p (cursor::skip_macro_expression kind tokens::Open) p) (cursor::skip_macro_expression kind tokens::Close)
+        := typed = within tokens::MType (cursor::map_p (\ (x : ast::raw_texpr) => ast::RawMacroType (ast::range_of_texpr x, x)) (root_type (type_defaults ())))
+        := type_lit = within tokens::MTypeLit (cursor::map_p (\ (x : ast::raw_texpr) => ast::RawMacroTypeLit (ast::range_of_texpr x, x)) (root_type (type_defaults ())))
+        := text = cursor::map_p (\ ((r, s) : ast::range * string) => ast::RawMacroText (r, s)) (cursor::read_text !-)
+        := tvar = \ c => cursor::take c (\ r t => ?= t ?| | tokens::TokMacroTypeVar x => Some (ast::RawMacroType (r, ast::RawTVar (r, x))) | tokens::TokMacroTypeLitVar x => Some (ast::RawMacroTypeLit (r, ast::RawTVar (r, x))) | _ => None) ast::ExpectedMacroTypeVar
+        := body = cursor::many_p (cursor::alt_p text (cursor::alt_p tvar (cursor::alt_p typed type_lit)))
+        cursor::bind_p cursor::skip_macro_open (\ (a : ast::range) => cursor::bind_p body (\ (l : list ast::raw_macro) => cursor::map_p (\ (b : ast::range) => ast::RawTMacro (ast::joined a b, l)) cursor::skip_macro_close)) c
+    cursor::alt_p rounds (cursor::alt_p lit (cursor::alt_p lit_default (cursor::alt_p wildcard (cursor::alt_p term (cursor::alt_p metavar (cursor::alt_p var (cursor::alt_p (root_type_record flags) (cursor::alt_p symbol (cursor::alt_p macro (cursor::alt_p existential foralls)))))))))) c
 
 :& :~ root_type (flags : type_flags) (c : cursor::cursor) : cursor::step ast::raw_texpr =
     := cases = type_cases flags
@@ -221,7 +252,7 @@
 
 :~ shown_type (text : string) : string =
     ?= root_type (type_defaults ()) (cursor::line_cursor text) ?|
-    | cursor::Took (t, next) => ? (listm::length next::rest : i32) = 0i32 ?> type_text t |: type_text t ++# " +rest"
+    | cursor::Took (t, next) => ? (listm::length next::rest : i32) = 0 ?> type_text t |: type_text t ++# " +rest"
     | cursor::Failed (e, _) => "fail " ++# sm'::format (listm::length e : i32)
 
 ///> rust
@@ -285,7 +316,7 @@
     | [] => listm::rev acc
     | ((r, n), body) :: rest =>
         := chosen = ?= body ?| | Some x => x | None => (!-, ast::RawTB r)
-        index_cases (i + 1i32) rest (((i, n), chosen) :: acc)
+        index_cases (i + 1) rest (((i, n), chosen) :: acc)
 
 :~ root_type_union (flags : type_flags) (c : cursor::cursor) : cursor::step union_cases =
     := separator = bar (col c)
@@ -294,7 +325,7 @@
     ?= cursor::ranged_p cases c ?|
     | cursor::Took ((r, xs), next) =>
         ?= duplicates ast::DuplicateUnionKey (listm::map fst xs) ?|
-        | [] => cursor::Took ((r, index_cases 0i32 xs []), next)
+        | [] => cursor::Took ((r, index_cases 0 xs []), next)
         | er => cursor::Failed (er, next)
     | cursor::Failed (e, at) => cursor::Failed (e, at)
 

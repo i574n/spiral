@@ -164,11 +164,10 @@ jobs:
 
       - env:
           SPIRAL_CELLS_OPTIONAL_TARGETS: "cuda,wgsl,lua"
-        run: pwsh apps/cells/spi/ci_gate.ps1 -Out "${{ runner.temp }}/cells-gate" -Roots lib/spiral,apps/transformer,apps/compiler/samples/mega_zeta_structural_laboratory,apps/compiler/samples/mega_spiral_proves_spiral_relative_consistency,apps/compiler/samples/mega_omniledger_erp_kernel,apps/compiler/samples/mega_brzozowski_derivatives
+        run: pwsh apps/cells/spi/ci_check.ps1 -Out "${{ runner.temp }}/cells-gate" -Roots lib/spiral,apps/transformer,apps/compiler/samples/mega_zeta_structural_laboratory,apps/compiler/samples/mega_spiral_proves_spiral_relative_consistency,apps/compiler/samples/mega_omniledger_erp_kernel,apps/compiler/samples/mega_brzozowski_derivatives
 
       - name: publish cells-gate metrics to the job summary
         if: always()
-        continue-on-error: true
         shell: pwsh
         run: |
           $dir = "${{ runner.temp }}/cells-gate"
@@ -193,6 +192,7 @@ jobs:
             $out.Add("metrics folders: $($metrics.Count) (per-test timings in metrics-*/tests.tsv, in the cells-gate artifact)")
           }
           [IO.File]::AppendAllText($env:GITHUB_STEP_SUMMARY, ($out -join "`n") + "`n")
+        continue-on-error: true
 
       - uses: actions/upload-artifact@v7.0.2
         if: always()
@@ -239,6 +239,21 @@ jobs:
           if [ ${#files[@]} -eq 0 ]; then echo "no lib module changed"; exit 0; fi
           rig/src/target/debug/rig lint macros lib/spiral "${files[@]}" --baseline .github/granular-baseline.spi
 
+  nix:
+    timeout-minutes: 420
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: cachix/install-nix-action@31.11.3
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      - run: nix develop . --command pwsh scripts/workflow.ps1
+        if: github.event_name != 'schedule'
+        continue-on-error: true
+
   push:
     needs: [build, cells-gate, granular-lint]
     if: github.event_name == 'push'
@@ -254,8 +269,6 @@ jobs:
           name: gh-pages
           path: gh-pages
 
-      - run: echo "$GITHUB_SHA" > gh-pages/_deploy.txt
-
       - uses: actions/download-artifact@v8.0.2
         if: always()
         continue-on-error: true
@@ -265,7 +278,6 @@ jobs:
 
       - name: emit the cells-gate metrics page
         if: always()
-        continue-on-error: true
         shell: pwsh
         run: |
           $tsv = 'cells-gate-artifact/cells-gate.tsv'
@@ -286,6 +298,9 @@ jobs:
           [void]$sb.Append('</table>')
           New-Item -ItemType Directory -Force gh-pages | Out-Null
           [IO.File]::WriteAllText('gh-pages/cells-gate.html', $sb.ToString())
+        continue-on-error: true
+
+      - run: echo "$GITHUB_SHA" > gh-pages/_deploy.txt
 
       - uses: peaceiris/actions-gh-pages@v4.1.0
         with:

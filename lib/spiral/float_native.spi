@@ -53,6 +53,7 @@
 := try_parse_f64 (s : string) : option f64 =
     backend_switch {
         Rust = \ () => ? rust_f64_parses s ?> Some (rust_f64_or_zero s) |: None
+        Wasm = \ () => (convert::try_convert s : option f64)
     }
 
 ///> rust
@@ -160,13 +161,18 @@
             |: search (p + 1i64)
         float_text::concat sign (search 1i64)
 
-:= native_shortest \* t. (v : t) : string =
-    backend_switch {
+:= typescript_shortest \* t. (v : t) : string =
+    ~>
+        ?: t ?|
+        | f32 => $'((x: number) => { for (let p = 1; p <= 9; p++) { const s = x.toPrecision(p); if (Math.fround(Number(s)) === x) { return String(Number(s)); } } return String(x); })(!v)' : string
+        | _ => $'String(!v)' : string
+
+:= native_shortest \* t. (v : t) : string =    backend_switch {
         Lua = \ () => shortest_by_precision (lua_format_g v) lua_parse v
         Fsharp = \ () => $'(!v).ToString("R", System.Globalization.CultureInfo.InvariantCulture)' : string
         Python = \ () => $'repr(float(!v))' : string
         Rust = \ () => $'Rc::<str>::from(format\!("{:?}", !v))' : string
-        TypeScript = \ () => $'String(!v)' : string
+        TypeScript = \ () => typescript_shortest v
         Zig = \ () => $'spiralFloatText(!v)' : string
         Lean = \ () => lean_shortest v
         Kotlin = \ () => $'(!v).toString()' : string

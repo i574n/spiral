@@ -57,5 +57,11 @@
 :~ env_term (env : term) (f : list term -> list term) : term = erlang_term::list_term (f (erlang_term::items_of env))
 
 ///> gleam
+:# a_test_name_is_appended_or_replaces_the_old_one =
+    := env_shown = \ (env : list term) => erlang_term::inspect (erlang_term::list_term env)
+    (env_shown (with_test_name [ pair "PATH" "p" ] "golden_seed"), env_shown (with_test_name [ pair "SPIRAL_CELLS_TEST" "old" ] "new"))
+    |> _assert_eq (env_shown [ pair "PATH" "p"; pair "SPIRAL_CELLS_TEST" "golden_seed" ], env_shown [ pair "SPIRAL_CELLS_TEST" "new" ])
+
+///> gleam
 :# an_empty_test_name_leaves_the_env_alone =
     erlang_term::inspect (erlang_term::list_term (with_test_name [ pair "P" "p" ] "")) |> _assert_eq (erlang_term::inspect (erlang_term::list_term [ pair "P" "p" ]))

@@ -3,8 +3,10 @@ packages:
     |core-
     spiral-
 modules:
+    cells_model
     text
     toolchain
+    build_identity
     tool_lookup
     file_lock
     tables
@@ -16,12 +18,13 @@ modules:
     html_page
     main_shape
     fsi_text
+    fsi_submission
     accept
     livemd
     cell
     directives
     json_value
-    document
+    notebook_document
     ipynb
     verdict_text
     notebook
@@ -31,6 +34,8 @@ modules:
     slot_table
     memory_guard
     client
+    client_life
+    client_spawn
     memo_store
     memo
     tool_env
@@ -52,7 +57,9 @@ modules:
     memo_bounds
     mount_stats
     runner_edges
+    fsi_actor
     mount_plan
+    typed_drawdown
     cell_budget
     cell_budget_ruled
     cell_result
@@ -63,8 +70,8 @@ modules:
     runner_loop
     display_render
     result_shape
-    process_loop
     slots_server
+    compile_pool
     main_text
     memo_key
     fs_probe
@@ -82,6 +89,17 @@ modules:
     source_stamp
     target_record
     compile_plan
+    cells_server
     cells_boot
     memo_context
+    target_run
+    runner
+    rust_toolchain
+    mount_fs
+    new_project
+    cell_step
+    model_wire
+    cell_verdict
+    cell_totals
+    pipeline
     main

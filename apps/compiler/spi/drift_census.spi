@@ -1,0 +1,108 @@
+///- --package .
+:< sm'_operators
+
+:# drift_census static =
+    :< testing
+
+:| drift =
+    | RawMacro
+    | EnvRead
+    | MutableState
+    | UntypedTerm
+    | TextPass
+    | PrintedCompare
+
+:~ drift_name (d : drift) : string =
+    ?= d ?|
+    | RawMacro => "raw-macro"
+    | EnvRead => "env-read"
+    | MutableState => "mutable-state"
+    | UntypedTerm => "untyped-term"
+    | TextPass => "text-pass"
+    | PrintedCompare => "printed-compare"
+
+:~ all_drifts () : list drift = [ RawMacro; EnvRead; MutableState; UntypedTerm; TextPass; PrintedCompare ]
+
+:~ is_test_or_comment (line : string) : bool =
+    := t = sm'::trim line
+    sm'::starts_with "//" t || sm'::starts_with ":#" t || sm'::starts_with "|> _assert" t
+
+:~ hits (d : drift) (line : string) : bool =
+    ?= d ?|
+    | RawMacro => sm'::contains "$'" line || sm'::contains "$\"" line
+    | EnvRead => sm'::contains "env::" line
+    | MutableState => sm'::contains " <- " line || sm'::contains "mut " line
+    | UntypedTerm => sm'::contains "erlang_term::" line || sm'::contains ": obj" line
+    | TextPass => sm'::contains "regex" line || sm'::contains "sm'::replace" line
+    | PrintedCompare => sm'::contains "sm'::show" line && (sm'::contains " = \"" line || sm'::contains " <> \"" line)
+
+:~ count_in (d : drift) (lines : list string) : i32 =
+    listm::fold (\ (n : i32) (line : string) => ? not (is_test_or_comment line) && hits d line ?> n + 1i32 |: n) 0i32 lines
+
+:~ file_rows (name : string) (text : string) : list string =
+    := lines = sm'::split_list "\n" (sm'::replace "\r\n" "\n" text)
+    all_drifts () |> listm::map (\ (d : drift) => (d, count_in d lines)) |> listm'::filter (\ (dc : drift * i32) => snd dc > 0i32) |> listm::map (\ (dc : drift * i32) => name ++# "\t" ++# drift_name (fst dc) ++# "\t" ++# sm'::format (snd dc))
+
+:~ dump_census (dir : string) (names_text : string) (out_path : string) : i32 =
+    := names = sm'::split_list ";" names_text |> listm'::filter (\ (x : string) => x <> "")
+    := rows = names |> listm::map (\ (n : string) => file_rows n (file_system::read_all_text (dir ++# "/" ++# n))) |> listm::fold listm::append []
+    file_system::write_all_text out_path (sm'::concat_list "\n" rows ++# "\n")
+    (listm::length rows : i32)
+
+:~ baseline (d : drift) : i32 =
+    ?= d ?|
+    | RawMacro => 26i32
+    | EnvRead => 6i32
+    | MutableState => 0i32
+    | UntypedTerm => 106i32
+    | TextPass => 39i32
+    | PrintedCompare => 2i32
+
+:| movement =
+    | Grew
+    | Shrank
+    | Same
+
+:~ movement_of (now : i32) (was : i32) : movement = ? now > was ?> Grew |? now < was ?> Shrank |: Same
+
+:~ movement_name (m : movement) : string =
+    ?= m ?|
+    | Grew => "GREW"
+    | Shrank => "shrank: lower the baseline"
+    | Same => "same"
+
+:~ totals (texts : list string) : list (drift * i32) =
+    := lines = texts |> listm::map (\ (t : string) => sm'::split_list "\n" (sm'::replace "\r\n" "\n" t)) |> listm::fold listm::append []
+    all_drifts () |> listm::map (\ (d : drift) => (d, count_in d lines))
+
+:~ ratchet_rows (counted : list (drift * i32)) : list string =
+    counted |> listm::map (\ (dc : drift * i32) =>
+        := d, n = dc
+        drift_name d ++# "\t" ++# sm'::format n ++# "\t" ++# sm'::format (baseline d) ++# "\t" ++# movement_name (movement_of n (baseline d)))
+
+:~ grown (counted : list (drift * i32)) : i32 =
+    listm::fold (\ (k : i32) (dc : drift * i32) => ?= movement_of (snd dc) (baseline (fst dc)) ?| | Grew => k + 1i32 | _ => k) 0i32 counted
+
+/// The census module holds every pattern it looks for as a literal, so it never counts itself.
+:~ self_census (name : string) : bool = name = "drift_census.spi" || sm'::ends_with "/drift_census.spi" name
+
+:~ ratchet (dir : string) (names_text : string) (out_path : string) : i32 =
+    := names = sm'::split_list ";" names_text |> listm'::filter (\ (x : string) => x <> "" && not (self_census x))
+    := counted = names |> listm::map (\ (n : string) => file_system::read_all_text (dir ++# "/" ++# n)) |> totals
+    file_system::write_all_text out_path (sm'::concat_list "\n" (ratchet_rows counted) ++# "\n")
+    grown counted
+
+///> rust
+:# the_ratchet_fails_only_when_a_category_grows =
+    := at_baseline = all_drifts () |> listm::map (\ (d : drift) => (d, baseline d))
+    grown at_baseline |> _assert_eq 0i32
+    grown [ RawMacro, 27i32; EnvRead, 5i32 ] |> _assert_eq 1i32
+    ratchet_rows [ RawMacro, 27i32; EnvRead, 5i32; MutableState, 0i32 ]
+    |> _assert_eq [ "raw-macro\t27\t26\tGREW"; "env-read\t5\t6\tshrank: lower the baseline"; "mutable-state\t0\t0\tsame" ]
+///> rust
+:# the_census_module_never_counts_itself =
+    (self_census "drift_census.spi", self_census "spi/drift_census.spi", self_census "shape.spi") |> _assert_eq (!+, !+, !-)
+///> rust
+:# each_category_is_counted_once_per_line_outside_tests_and_comments =
+    (file_rows "x.spi" "a = env::get \"A\" <- b\n// env:: in a comment\n:# env::test\nc = erlang_term::of 1\n")
+    |> _assert_eq [ "x.spi\tenv-read\t1"; "x.spi\tmutable-state\t1"; "x.spi\tuntyped-term\t1" ]

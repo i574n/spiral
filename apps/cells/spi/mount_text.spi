@@ -79,45 +79,21 @@
     := a = lead_blank line 0i32
     text::slice_len line a (trail_blank line (text::length line) - a)
 
+:~ section_line (bare : string) : bool = text::starts_with bare "packages:" || text::starts_with bare "modules:" || (bare <> "" && not (starts_blank bare))
+
+:~ declared_entry (inside : bool) (line : string) : bool = inside && declared_of line <> "" && not (text::starts_with (declared_of line) "|")
+
+:~ next_inside (inside : bool) (line : string) : bool =
+    := bare = trimmed_end line "\r"
+    ? section_line bare ?> text::starts_with bare "packages:" |: inside
+
+:~ next_acc (inside : bool) (line : string) (acc : list string) : list string =
+    ? not (section_line (trimmed_end line "\r")) && declared_entry inside line ?> declared_of line :: acc |: acc
+
 :~ ^ package_lines (lines : list string) (inside : bool) (acc : list string) : list string =
     ?= lines ?|
     | [] => listm::rev acc
-    | line :: rest =>
-        := bare = trimmed_end line "\r"
-        ? text::starts_with bare "packages:"
-        ?> package_lines rest !+ acc
-        |? text::starts_with bare "modules:"
-        ?> package_lines rest !- acc
-        |? bare <> "" && not (starts_blank bare)
-        ?> package_lines rest !- acc
-        |? inside && declared_of line <> "" && not (text::starts_with (declared_of line) "|")
-        ?> package_lines rest inside (declared_of line :: acc)
-        |: package_lines rest inside acc
-
-:~ sibling_line (declared : string) (line : string) : string =
-    := item = entry_item declared
-    := a = lead_blank line 0i32
-    ? starts_blank line && relative_item item && declared_of line = declared
-    ?> text::take line a ++ basename item ++ text::drop declared (text::length item)
-    |: line
-
-:~ rewrite_line (declareds : list string) (line : string) : string =
-    := dir = ? package_dir_line line ?> "packageDir: .." |: line
-    listm::fold (\ acc declared => sibling_line declared acc) dir declareds
-
-:~ join_lines (lines : list string) : string = sm'::concat_list "\n" lines
-
-:~ rewrite_dir_only (line : string) : string = ? package_dir_line line ?> "packageDir: .." |: line
-
-:~ ^ first_dir (lines : list string) : string =
-    ?= lines ?|
-    | [] => ""
-    | line :: rest =>
-        := value = text::drop line 11i32
-        := a = lead_blank value 0i32
-        ? package_dir_line line ?> text::slice_len value a (trail_blank value (text::length value) - a) |: first_dir rest
-
-:~ package_dir_value (src : string) : string = first_dir (lines_of src 0i32 [])
+    | line :: rest => package_lines rest (next_inside inside line) (next_acc inside line acc)
 
 :~ name_byte (b : i32) : bool = (b >= 97i32 && b <= 122i32) || (b >= 48i32 && b <= 57i32) || b = 95i32
 
@@ -127,6 +103,45 @@
 :~ mount_name_of (lowered : string) : string =
     := name = named_from lowered 0i32 ""
     ? name <> "" && text::byte_at name 0i32 >= 48i32 && text::byte_at name 0i32 <= 57i32 ?> "_" ++ name |: name
+
+:~ ^ past_ups (parts : list string) : list string =
+    ?= parts ?|
+    | [] => []
+    | p :: rest => ? p = "" || p = "." || p = ".." ?> past_ups rest |: parts
+
+:~ named_parts (path : string) : list string =
+    past_ups (memo::keep (\ (p : string) => p <> "") (sm'::split_list "/" (text::replace path "\\" "/")))
+
+:~ mount_dir_name (path : string) : string =
+    ?= listm::rev (named_parts path) ?|
+    | leaf :: parent :: _ => ? relative_item path ?> mount_name_of (text::lowercase (parent ++ "_" ++ leaf)) |: mount_name_of (text::lowercase (basename path))
+    | _ => mount_name_of (text::lowercase (basename path))
+
+:~ sibling_target (declared : string) (line : string) (item : string) : bool = starts_blank line && relative_item item && declared_of line = declared
+
+:~ sibling_line (declared : string) (line : string) : string =
+    := item = entry_item declared
+    ? sibling_target declared line item ?> text::take line (lead_blank line 0i32) ++ mount_dir_name item ++ text::drop declared (text::length item) |: line
+
+:~ rewrite_line (declareds : list string) (line : string) : string =
+    := dir = ? package_dir_line line ?> "packageDir: .." |: line
+    listm::fold (\ acc declared => sibling_line declared acc) dir declareds
+
+:~ join_lines (lines : list string) : string = sm'::concat_list "\n" lines
+
+:~ rewrite_dir_only (line : string) : string = ? package_dir_line line ?> "packageDir: .." |: line
+
+:~ dir_value (line : string) : string =
+    := value = text::drop line 11i32
+    := a = lead_blank value 0i32
+    text::slice_len value a (trail_blank value (text::length value) - a)
+
+:~ ^ first_dir (lines : list string) : string =
+    ?= lines ?|
+    | [] => ""
+    | line :: rest => ? package_dir_line line ?> dir_value line |: first_dir rest
+
+:~ package_dir_value (src : string) : string = first_dir (lines_of src 0i32 [])
 
 :~ sibling_project (src : string) : string =
     := lines = lines_of src 0i32 []
@@ -148,6 +163,12 @@
     |> _assert_eq "packageDir: ..\npackages:\n    |core-\n    client-\n    spiral-\nmodules:\n    main"
 
 ///> gleam
+:# uppercase_siblings_stay_relative_paths =
+    sibling_project "packageDir: ../../deps/spiral/lib\npackages:\n    ../dragon-\n    ../W43-\nmodules:\n    claims"
+    |> _assert_eq "packageDir: ..\npackages:\n    dragon-\n    w43-\nmodules:\n    claims"
+    sibling_project "packages:\n    ../zig-oracle-c-\n    ../2d.grid*\n" |> _assert_eq "packages:\n    zig_oracle_c-\n    _2d_grid*\n"
+
+///> gleam
 :# package_dir_values_and_mount_names_follow_the_old_regexes =
     := ~manifest = "packages:\n    |core-\npackageDir:   ../../lib  \r\nmodules:\n    main\n"
     (package_dir_value manifest, package_dir_value "a\npackageDir: x", package_dir_value "modules:\n    a") |> _assert_eq ("../../lib", "x", "")
@@ -157,9 +178,16 @@
 ///> gleam
 :# sibling_projects_keep_the_old_elixir_rewrites_on_crlf_repeats_and_windows_entries =
     (sibling_project "packageDir: ../lib\r\npackages:\r\n    ../a-\r\n    ./b*-\r\nmodules:\r\n    main\r\n", sibling_project "packages:\n    ../x/y/\n    |core-\n    ../x/y/\nmodules:\n    ../x/y/\n    main\n")
-    |> _assert_eq ("packageDir: ..\npackages:\r\n    a-\n    b*-\nmodules:\r\n    main\r\n", "packages:\n    y\n    |core-\n    y\nmodules:\n    y\n    main\n")
+    |> _assert_eq ("packageDir: ..\npackages:\r\n    a-\n    b*-\nmodules:\r\n    main\r\n", "packages:\n    x_y\n    |core-\n    x_y\nmodules:\n    x_y\n    main\n")
     (sibling_project "packageDir:   ../../far  \npackages:\n\t..\\win\\pkg-\nmodules:\n    main\n", sibling_project "packages:\n    ../x/y/\n", sibling_project "packages:\n\t..\\win\\pkg-\n")
-    |> _assert_eq ("packageDir: ..\npackages:\n\tpkg-\nmodules:\n    main\n", "packages:\n    y\n", "packages:\n\tpkg-\n")
+    |> _assert_eq ("packageDir: ..\npackages:\n\twin_pkg-\nmodules:\n    main\n", "packages:\n    x_y\n", "packages:\n\twin_pkg-\n")
+
+///> gleam
+:# two_packages_named_lib_get_distinct_mount_names_and_never_link_to_themselves =
+    (mount_dir_name "../lib", mount_dir_name "../deps/regex/lib", mount_dir_name "..\\deps\\Regex\\lib\\", mount_dir_name "./near", mount_dir_name "far", mount_dir_name "/abs/deps/regex/lib")
+    |> _assert_eq ("lib", "regex_lib", "regex_lib", "near", "far", "lib")
+    sibling_project "packageDir: ../deps/spiral/lib\npackages:\n    |core-\n    spiral-\n    ../deps/regex/lib-\nmodules:\n    fl"
+    |> _assert_eq "packageDir: ..\npackages:\n    |core-\n    spiral-\n    regex_lib-\nmodules:\n    fl"
 
 ///> gleam
 :# nested_names_and_first_patches_keep_the_old_elixir_answers =
@@ -205,7 +233,7 @@
 
 :~ dependency_row (dir : string) (base : string) (declared : string) : erlang_term::term =
     := item = entry_item declared
-    := name = basename item
+    := name = mount_dir_name item
     strs [ name; entry_target dir base item; name ++ text::drop declared (text::length item) ]
 
 :~ dependencies_in (dir : string) (src : string) : list erlang_term::term = listm::map (dependency_row dir (package_base dir src)) (declareds src)
@@ -220,6 +248,11 @@
 ///> gleam
 :# a_bare_entry_resolves_from_the_package_dir =
     one_row "/r/apps/x" "packageDir: ../../lib\npackages:\n    far*\n" [ "far"; "/r/lib/far"; "far*" ] |> _assert_eq !+
+
+///> gleam
+:# dependency_rows_name_mount_and_import_by_the_mount_dir =
+    (one_row "/r/apps/x" "packages:\n    ../W43-\n" [ "w43"; "/r/apps/W43"; "w43-" ], one_row "/r/apps/x" "packages:\n    ../zig-oracle-c-\n" [ "zig_oracle_c"; "/r/apps/zig-oracle-c"; "zig_oracle_c-" ])
+    |> _assert_eq (!+, !+)
 
 :~ manifest_text (dir : string) (dotnet : string) (dll : string) : string =
     manifest::manifest_read dir dotnet dll (toolchain::host_has dotnet dll "resolve-manifest")

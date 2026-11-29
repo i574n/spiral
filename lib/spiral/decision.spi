@@ -1,0 +1,351 @@
+:# decision static =
+    :< testing
+
+:< sm'_operators
+
+:| centre = | FirstHalf | SecondHalf
+
+:| mediator =
+    | TypedConversion : string
+    | PublishedTable : string
+    | CertifiedBoth : string
+    | CrossCheckOnly : string
+    | YearlyExchange : string
+
+:| mediator_holder = | HeldByTheOtherHalf | HeldByNeither | NeitherButRunInTheCentre | HeldByTheCentre
+
+:| outsider_reading =
+    | PhysicalAnchor : string
+    | Recomputable : string
+    | HumanOnly
+
+:| bound =
+    | AtLeast : f64
+    | AtMost : f64
+    | VerdictIs : string
+
+:! !! measure = { quantity : string; value : f64; measured_by : string }
+
+:| condition = | Condition : string * bound
+
+:| reading =
+    | Number : string * f64
+    | Verdict : string * string
+
+:| flip_outcome =
+    | Flips
+    | Stays
+    | StillMissing : string
+
+:| parameter_evidence =
+    | MeasuredAt : measure
+    | Unmeasured : string
+
+:| centre_basis =
+    | DefaultOnly
+    | MeasuredBy : measure
+    | FlipsWhen : list condition
+
+:| data_state =
+    | Complete
+    | Missing : string
+
+:! !! half = { name : string; keeps : string }
+
+:! !! choice =
+    {
+        question : string
+        first : half
+        second : half
+        centre : centre
+        mediator : mediator
+        holder : mediator_holder
+        outsider : outsider_reading
+        basis : centre_basis
+        data : data_state
+        refused : list string
+    }
+
+:! !! parameter_choice = { name : string; value : f64; evidence : parameter_evidence; refused_values : list f64 }
+
+:= half_of (name : string) (keeps : string) : option half =
+    ? name = "" || keeps = ""
+    ?> None
+    |: Some (half { name = name; keeps = keeps })
+
+:= half_name ((half h) : half) : string = h::name
+
+:= captured (h : mediator_holder) : bool =
+    ?= h ?|
+    | HeldByTheCentre => true
+    | _ => false
+
+:= decide
+    (question : string) (first : option half) (second : option half) (c : centre) (m : mediator)
+    (holder : mediator_holder) (o : outsider_reading)
+    : option choice
+    =
+    first
+    |> optionm::bind \ (a : half) =>
+        second
+        |> optionm::bind \ (b : half) =>
+            ? question = "" || half_name a = half_name b || captured holder
+            ?> None
+            |:
+                Some (
+                    choice {
+                        question = question
+                        first = a
+                        second = b
+                        centre = c
+                        mediator = m
+                        holder = holder
+                        outsider = o
+                        basis = DefaultOnly
+                        data = Complete
+                        refused = []
+                    }
+                )
+
+:= rebuild ((choice d) : choice) (basis : centre_basis) (data : data_state) (refused : list string) : choice =
+    choice {
+        question = d::question
+        first = d::first
+        second = d::second
+        centre = d::centre
+        mediator = d::mediator
+        holder = d::holder
+        outsider = d::outsider
+        basis = basis
+        data = data
+        refused = refused
+    }
+
+:= question_of ((choice d) : choice) : string = d::question
+
+:= basis_of ((choice d) : choice) : centre_basis = d::basis
+
+:= data_of ((choice d) : choice) : data_state = d::data
+
+:= refused_of ((choice d) : choice) : list string = d::refused
+
+:= measure_of (quantity : string) (value : f64) (who : string) : option measure =
+    ? quantity = "" || who = ""
+    ?> None
+    |: Some (measure { quantity = quantity; value = value; measured_by = who })
+
+:= measured_by (quantity : string) (value : f64) (who : string) (d : option choice) : option choice =
+    measure_of quantity value who
+    |> optionm::bind \ (m : measure) =>
+        d |> optionm::map \ (x : choice) => rebuild x (MeasuredBy m) (data_of x) (refused_of x)
+
+:= condition_name (c : condition) : string =
+    ?= c ?|
+    | Condition (q, _) => q
+
+:= flips_when_all (cs : list condition) (d : option choice) : option choice =
+    ?
+        listm::length cs = 0i32
+        || listm::length (cs |> listm'::filter (\ (c : condition) => condition_name c = "")) > 0i32
+    ?> None
+    |: d |> optionm::map \ (x : choice) => rebuild x (FlipsWhen cs) (data_of x) (refused_of x)
+
+:= flips_when (quantity : string) (b : bound) (d : option choice) : option choice =
+    flips_when_all [ Condition (quantity, b) ] d
+
+:= missing_data (what : string) (d : option choice) : option choice =
+    ? what = "" ?> None |: d |> optionm::map (\ (x : choice) => rebuild x (basis_of x) (Missing what) (refused_of x))
+
+:= refusing (alternatives : list string) (d : option choice) : option choice =
+    d |> optionm::map (\ (x : choice) => rebuild x (basis_of x) (data_of x) alternatives)
+
+:= centre_name ((choice d) : choice) : string =
+    := c = d::centre
+    ?= c ?|
+    | FirstHalf => half_name d::first
+    | SecondHalf => half_name d::second
+
+:= survives_outsider ((choice d) : choice) : bool =
+    := o = d::outsider
+    ?= o ?|
+    | PhysicalAnchor _ => true
+    | Recomputable _ => true
+    | HumanOnly => false
+
+:= is_settled (x : choice) : bool =
+    := s = data_of x
+    ?= s ?|
+    | Complete => true
+    | Missing _ => false
+
+:= conditions_of (x : choice) : list condition =
+    := b = basis_of x
+    ?= b ?|
+    | FlipsWhen cs => cs
+    | _ => []
+
+:= reading_name (r : reading) : string =
+    ?= r ?|
+    | Number (q, _) => q
+    | Verdict (q, _) => q
+
+:= number_of (r : reading) : option f64 =
+    ?= r ?|
+    | Number (_, x) => Some x
+    | Verdict (_, _) => None
+
+:= verdict_of (r : reading) : option string =
+    ?= r ?|
+    | Number (_, _) => None
+    | Verdict (_, x) => Some x
+
+:= holds (b : bound) (r : reading) : bool =
+    ?= b ?|
+    | AtLeast v => number_of r |> optionm::map (\ (x : f64) => x >= v) |> optionm'::default_value false
+    | AtMost v => number_of r |> optionm::map (\ (x : f64) => x <= v) |> optionm'::default_value false
+    | VerdictIs w => verdict_of r |> optionm::map (\ (x : string) => x = w) |> optionm'::default_value false
+
+:= find_reading (q : string) (rs : list reading) : option reading =
+    rs |> listm::fold (\ (acc : option reading) (r : reading) => ? reading_name r = q ?> Some r |: acc) None
+
+:= judge (rs : list reading) (c : condition) : flip_outcome =
+    ?= c ?|
+    | Condition (q, b) =>
+        ?= find_reading q rs ?|
+        | None => StillMissing q
+        | Some r => ? holds b r ?> Flips |: Stays
+
+:= outcome_rank (o : flip_outcome) : i32 =
+    ?= o ?|
+    | StillMissing _ => 2i32
+    | Stays => 1i32
+    | Flips => 0i32
+
+:= evaluate (x : choice) (rs : list reading) : flip_outcome =
+    := cs = conditions_of x
+    ? listm::length cs = 0i32
+    ?> Stays
+    |:
+        cs
+        |> listm::map (judge rs)
+        |> listm::fold \ (acc : flip_outcome) (o : flip_outcome) =>
+                ? outcome_rank o > outcome_rank acc
+                ?> o
+                |: acc
+            Flips
+
+:= outcome_text (o : flip_outcome) : string =
+    ?= o ?|
+    | Flips => "flips"
+    | Stays => "stays"
+    | StillMissing q => "missing: " ++# q
+
+:= choose_parameter
+    (name : string) (value : f64) (e : parameter_evidence) (refused : list f64)
+    : option parameter_choice
+    =
+    ? name = ""
+    ?> None
+    |: Some (parameter_choice { name = name; value = value; evidence = e; refused_values = refused })
+
+:= parameter_is_measured ((parameter_choice p) : parameter_choice) : bool =
+    := e = p::evidence
+    ?= e ?|
+    | MeasuredAt _ => true
+    | Unmeasured _ => false
+
+:= example_choice () : option choice =
+    decide
+        "Which store keeps the log?"
+        (half_of "local disk" "fast and private")
+        (half_of "remote copy" "survives a lost machine")
+        FirstHalf
+        (CertifiedBoth "the same restore drill")
+        HeldByNeither
+        (Recomputable "a restore anyone can rerun")
+
+:= centre_of (d : option choice) : string = d |> optionm::map centre_name |> optionm'::default_value ""
+
+///> rust
+///> gleam
+:# a_choice_names_its_centre_and_refuses_bad_shapes =
+    := mk = dyn \ (q : string) (a : string) (b : string) (h : mediator_holder) =>
+        decide q (half_of a "one side") (half_of b "the other side") SecondHalf (PublishedTable "a table") h HumanOnly
+        |> centre_of
+    (
+        example_choice () |> centre_of,
+        mk "a question" "x" "y" HeldByNeither,
+        mk "a question" "x" "x" HeldByNeither,
+        mk "" "x" "y" HeldByNeither,
+        mk "a question" "x" "y" HeldByTheCentre
+    )
+    |> _assert_eq ("local disk", "y", "", "", "")
+
+///> rust
+///> gleam
+:# evaluate_flips_only_when_every_bound_holds =
+    := gate = dyn \ (rs : list reading) =>
+        example_choice ()
+        |> flips_when_all [ Condition ("replicas", AtLeast 2.0); Condition ("drill", VerdictIs "pass") ]
+        |> optionm::map (\ (x : choice) => outcome_text (evaluate x rs))
+        |> optionm'::default_value ""
+    (
+        gate [ Number ("replicas", 2.0); Verdict ("drill", "pass") ],
+        gate [ Number ("replicas", 1.0); Verdict ("drill", "pass") ],
+        gate [ Number ("replicas", 3.0) ],
+        gate []
+    )
+    |> _assert_eq ("flips", "stays", "missing: drill", "missing: replicas")
+
+///> rust
+///> gleam
+:# settled_refused_and_measured_are_recorded =
+    := d = dyn (example_choice ())
+    (
+        d
+        |> missing_data "a second restore"
+        |> optionm::map is_settled
+        |> optionm'::default_value true,
+        d
+        |> refusing [ "no copy at all" ]
+        |> optionm::map refused_of
+        |> optionm'::default_value [],
+        d |> optionm::map survives_outsider |> optionm'::default_value false,
+        d |> flips_when_all [] |> centre_of,
+        measure_of "MB per second" 80.0 "a bench"
+        |> optionm::bind (\ (m : measure) => choose_parameter "requests in flight" 24.0 (MeasuredAt m) [])
+        |> optionm::map parameter_is_measured
+        |> optionm'::default_value false
+    )
+    |> _assert_eq (false, [ "no copy at all" ], true, "", true)
+
+///> rust
+:# a_centre_cannot_be_free_text fails "Unification" =
+    decide
+        "a question"
+        (half_of "a" "one side")
+        (half_of "b" "the other side")
+        "the first one"
+        (PublishedTable "a table")
+        HeldByNeither
+        HumanOnly
+    |> ignore
+
+///> rust
+:# the_holder_of_the_mediator_must_be_named fails "Unification" =
+    decide
+        "a question"
+        (half_of "a" "one side")
+        (half_of "b" "the other side")
+        FirstHalf
+        (PublishedTable "a table")
+        HumanOnly
+    |> ignore
+
+///> rust
+:# a_flip_bound_cannot_be_free_text fails "Unification" =
+    example_choice () |> flips_when "replicas" "at least two" |> ignore
+
+///> rust
+:# a_parameter_evidence_cannot_be_free_text fails "Unification" =
+    choose_parameter "a threshold" 1.0 "measured once" [] |> ignore

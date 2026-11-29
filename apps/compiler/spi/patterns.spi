@@ -4,7 +4,7 @@
 :# patterns static =
     :< testing
 
-:~ annot_flags () : parse_types::type_flags = { allow_wildcard = !+; allow_typecase_metavars = !-; allow_term = !- }
+:~ annot_flags () : parse_types::type_flags = { allow_wildcard = !+; allow_typecase_metavars = !-; allow_term = !-; term_p = None }
 
 :~ joined_patterns (a : ast::pattern) (b : ast::pattern) : ast::range = ast::joined (ast::range_of_pattern a) (ast::range_of_pattern b)
 
@@ -108,6 +108,8 @@
 
 :& :~ pattern_body (c : cursor::cursor) : cursor::step ast::pattern =
     := value = cursor::map_p (\ ((r, x) : ast::range * tokens::literal) => ast::PatValue (r, x)) parse_types::read_value
+    := default_value = \ c => cursor::take c (\ r t => ?= t ?| | tokens::TokDefaultValue x => Some (ast::PatDefaultValue (r, x)) | _ => None) ast::ExpectedLit
+    := value = cursor::alt_p value default_value
     := text = cursor::map_p (\ ((a, s, b) : ast::range * string * ast::range) => ast::PatValue (ast::joined a b, tokens::LitString s)) parse_types::read_string
     := symbol = cursor::map_p (\ (a : ast::named) => ast::PatSymbol a) parse_types::read_symbol
     cursor::alt_p root_pattern_rounds (cursor::alt_p root_pattern_var_nominal_union (cursor::alt_p root_pattern_wildcard (cursor::alt_p root_pattern_dyn (cursor::alt_p value (cursor::alt_p text (cursor::alt_p root_pattern_record (cursor::alt_p symbol (cursor::alt_p pat_array (cursor::alt_p pat_list pat_exists))))))))) c
@@ -261,7 +263,7 @@
 
 :~ shown_pattern (text : string) : string =
     ?= root_pattern (cursor::line_cursor text) ?|
-    | cursor::Took (p, next) => ? (listm::length next::rest : i32) = 0i32 ?> pattern_text p |: pattern_text p ++# " +rest"
+    | cursor::Took (p, next) => ? (listm::length next::rest : i32) = 0 ?> pattern_text p |: pattern_text p ++# " +rest"
     | cursor::Failed (e, _) => "fail " ++# sm'::format (listm::length e : i32)
 
 ///> rust

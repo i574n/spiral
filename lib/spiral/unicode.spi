@@ -74,6 +74,30 @@
 := char_of (n : i32) : string =
     ? is_scalar_value n ?> scalar_text n |: ""
 
+///> rust
+///> gleam
+///> c
+///> pascal
+///> zig
+:# char_of_encodes_utf8_and_rejects_surrogates =
+    := ~e = 233i32
+    (sm::length (char_of e), sm::length (char_of 128512i32), sm::length (char_of 55296i32))
+    |> _assert_eq (2i32, 4i32, 0i32)
+
+///> rust
+///> gleam
+///> c
+///> zig
+:# char_of_covers_every_utf8_width =
+    := ~a = 65i32
+    (
+        sm::length (char_of a),
+        sm::length (char_of 2047i32),
+        sm::length (char_of 65535i32),
+        sm::length (char_of 1114111i32)
+    )
+    |> _assert_eq (1i32, 2i32, 3i32, 4i32)
+
 := grapheme_list (s : string) : listm'::list' string =
     unicode_types ()
     backend_switch {
@@ -129,20 +153,25 @@
 := rust_scalars (s : string) : listm'::list' rust_scalar =
     $'Rc::new((&*!s).chars().collect())' : listm'::list' rust_scalar
 
+:= ts_code_points (s : string) : list i32 =
+    (unicode_native::ts_code_points s : listm'::list' i32) |> listm'::rev' |> listm'::fold' id []
+
 := code_points (s : string) : list i32 =
     backend_switch {
         Gleam = \ () => s |> gleam_codepoints |> listm'::rev' |> listm'::fold' gleam_codepoint_code []
         Rust = \ () => s |> rust_scalars |> listm'::rev' |> listm'::fold' (\ c => (conv (rust_char_code c) : i32)) []
+        TypeScript = \ () => ts_code_points s
     }
+
+///> rust
+///> gleam
+///> typescript
+:# code_points_list_scalars_in_order =
+    "a" ++# char_of 228i32 ++# char_of 128077i32 |> code_points |> _assert_eq [ 97i32; 228i32; 128077i32 ]
 
 := is_white_space (c : i32) : bool =
     (c >= 9i32 && c <= 13i32) || c = 32i32 || c = 133i32 || c = 160i32 || c = 5760i32 || (c >= 8192i32 && c <= 8202i32)
     || c = 8232i32 || c = 8233i32 || c = 8239i32 || c = 8287i32 || c = 12288i32
-
-///> rust
-///> gleam
-:# code_points_list_scalars_in_order =
-    "a" ++# char_of 228i32 ++# char_of 128077i32 |> code_points |> _assert_eq [ 97i32; 228i32; 128077i32 ]
 
 ///> rust
 ///> gleam
@@ -206,30 +235,6 @@
     := ~s = unicode_thumb_with_tone ()
     (code_point_count s, first_code_point s, code_point_count (unicode_decomposed_e ()), first_code_point "")
     |> _assert_eq (2i32, 128077i32, 2i32, 0i32)
-
-///> rust
-///> gleam
-///> c
-///> pascal
-///> zig
-:# char_of_encodes_utf8_and_rejects_surrogates =
-    := ~e = 233i32
-    (sm::length (char_of e), sm::length (char_of 128512i32), sm::length (char_of 55296i32))
-    |> _assert_eq (2i32, 4i32, 0i32)
-
-///> rust
-///> gleam
-///> c
-///> zig
-:# char_of_covers_every_utf8_width =
-    := ~a = 65i32
-    (
-        sm::length (char_of a),
-        sm::length (char_of 2047i32),
-        sm::length (char_of 65535i32),
-        sm::length (char_of 1114111i32)
-    )
-    |> _assert_eq (1i32, 2i32, 3i32, 4i32)
 
 ///> rust -d unicode-normalization
 ///> gleam
@@ -303,6 +308,13 @@
 
 := byte_at (s : string) (i : i32) : i32 = ? i < 0i32 || i >= byte_count s ?> -1i32 |: raw_byte_at s i
 
+///> rust
+///> gleam
+:# byte_text_counts_and_cuts_utf8_bytes =
+    := ~s = "a" ++# char_of 233i32 ++# "b"
+    (byte_count s, byte_at s 1i32, byte_at s 3i32, byte_at s 4i32, byte_part s 3i32 5i32, byte_part s 0i32 1i32, byte_part s 9i32 1i32)
+    |> _assert_eq (4i32, 195i32, 98i32, -1i32, "b", "a", "")
+
 := raw_byte_find (pat : string) (s : string) : i32 =
     backend_switch {
         Gleam = \ () =>
@@ -319,13 +331,6 @@
     |:
         := found = raw_byte_find pat (byte_part s at (size - at))
         ? found < 0i32 ?> -1i32 |: at + found
-
-///> rust
-///> gleam
-:# byte_text_counts_and_cuts_utf8_bytes =
-    := ~s = "a" ++# char_of 233i32 ++# "b"
-    (byte_count s, byte_at s 1i32, byte_at s 3i32, byte_at s 4i32, byte_part s 3i32 5i32, byte_part s 0i32 1i32, byte_part s 9i32 1i32)
-    |> _assert_eq (4i32, 195i32, 98i32, -1i32, "b", "a", "")
 
 ///> rust
 ///> gleam

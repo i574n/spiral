@@ -55,6 +55,15 @@
     | Some e => repeated_outcome hash e
     | None => fresh_append expected id hash event log
 
+///> rust
+:# a_payload_hash_is_not_a_command_id fails "Unification" =
+    append 0i64 (payload_hash "h1") (command_id "nfe-1") "authorized" (empty_log ()) |> ignore
+
+///> rust
+:# a_log_of_one_event_type_takes_no_other fails "Unification" =
+    := log : event_log string = empty_log ()
+    append 0i64 (command_id "nfe-1") (payload_hash "h1") 7i32 log |> ignore
+
 := outcome_position \* ev. (outcome : append_outcome ev) : i64 =
     ?= outcome ?|
     | Appended log => head_of log
@@ -278,15 +287,6 @@
 ///> rust
 :# a_queued_submission_cannot_be_acknowledged fails "Unification" =
     acknowledge (Queued "nfe-1") "135260000000001" |> ignore
-
-///> rust
-:# a_payload_hash_is_not_a_command_id fails "Unification" =
-    append 0i64 (payload_hash "h1") (command_id "nfe-1") "authorized" (empty_log ()) |> ignore
-
-///> rust
-:# a_log_of_one_event_type_takes_no_other fails "Unification" =
-    := log : event_log string = empty_log ()
-    append 0i64 (command_id "nfe-1") (payload_hash "h1") 7i32 log |> ignore
 
 ///> rust
 :# a_recorded_command_is_a_member_at_its_position =

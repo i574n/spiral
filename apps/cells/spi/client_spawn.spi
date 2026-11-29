@@ -1,0 +1,148 @@
+///- --package .
+:# client_spawn static =
+    :< testing
+
+:= (++) (left : string) (right : string) : string = left ^^ right
+
+:== spawn_probe = { env : string -> string; on_path : string -> string; regular : string -> bool; is_dir : string -> bool; read : string -> string; write : string -> string -> bool; rename : string -> string -> bool; mkdir : string -> bool; run : string -> list string -> list (string * string) -> i32 * string; now : () -> i64; sleep : i32 -> (); home : string; windows : bool; app_dir : string; lib_dir : string; argv : string; os_pid : string; mix_env : string; cwd : string }
+
+:~ joined (dir : string) (rest : string) : string = dir ++ "/" ++ rest
+
+:~ first_set (values : list string) : string = listm::fold (\ found v => ? found <> "" ?> found |: v) "" values
+
+:~ runtime_dir (p : spawn_probe) : string = joined (first_set [ p::env "LOCALAPPDATA"; joined p::home ".cache" ]) "spiral-bin"
+
+:~ scoop (p : spawn_probe) : string = first_set [ p::env "SCOOP"; joined p::home "scoop" ]
+
+:~ elixir_exe (p : spawn_probe) : string =
+    := candidate = joined (scoop p) "apps/elixir/current/bin/elixir.bat"
+    ? not p::windows ?> first_set [ p::on_path "elixir"; "elixir" ]
+    |? p::regular candidate ?> candidate
+    |: first_set [ p::on_path "elixir.bat"; p::on_path "elixir"; "elixir" ]
+
+:~ toolchain_path (p : spawn_probe) : string =
+    := s = scoop p
+    := present = listm::rev (listm::fold (\ acc d => ? p::is_dir d ?> d :: acc |: acc) [] [ joined s "apps/erlang/current/bin"; joined s "apps/elixir/current/bin" ])
+    sm'::concat_list (? p::windows ?> ";" |: ":") (listm::append present [ p::env "PATH" ])
+
+:~ parent_of (dir : string) : string = erlang_file::dir_name dir
+
+:~ ^ project_from (p : spawn_probe) (dir : string) : string =
+    := mix = joined dir "mix.exs"
+    := parent = parent_of dir
+    ? p::regular mix && text::contains (p::read mix) ":spiral_cells" ?> dir
+    |? parent = dir ?> p::cwd
+    |: project_from p parent
+
+:~ project_dir (p : spawn_probe) : string = project_from p p::app_dir
+
+:~ ebins (p : spawn_probe) : string =
+    := lib = parent_of p::lib_dir
+    ? p::lib_dir <> "" && p::is_dir (joined lib "spiral_cells/ebin") ?> joined lib "*/ebin" |: ""
+
+:~ owner_command (argv : string) : string =
+    := spaced = listm::fold (\ s c => text::replace s c " ") argv [ "\t"; "\r"; "\n"; "'"; "\"" ]
+    text::take spaced 160i32
+
+:~ default_launcher (p : spawn_probe) : option string = ?= client::default_shell_launcher (p::env "LOCALAPPDATA") ?| "" => None | l => Some l
+
+:~ shell_launcher (p : spawn_probe) : option string =
+    ?= p::env "SPIRAL_CELLS_SHELL_LAUNCHER" ?|
+    | "" => default_launcher p
+    | "none" => None
+    | v => Some v
+
+:~ daemon_owner (p : spawn_probe) : string =
+    := job = p::env "KIT_JOB_ID"
+    := launcher = ?= shell_launcher p ?| Some l => l | None => "none"
+    := job_part = ? job = "" ?> "" |: "job " ++ job ++ " "
+    sm'::concat_list "" [ job_part; "os_pid "; p::os_pid; " launcher "; launcher; " argv "; owner_command p::argv ]
+
+:~ previous_of (path : string) : string = text::take path (text::length path - 4i32) ++ ".prev.log"
+
+:~ after (u : ()) (k : () -> bool) : bool = k ()
+
+:~ ^ keep_from (p : spawn_probe) (path : string) (deadline : i64) : bool =
+    ? not (p::regular path) || p::rename path (previous_of path) ?> !+
+    |? p::now () > deadline ?> !-
+    |: after (p::sleep 200i32) (\ () => keep_from p path deadline)
+
+:~ keep_previous (p : spawn_probe) (path : string) : bool = keep_from p path (p::now () + 30000i64)
+
+:~ started ((code, out) : i32 * string) : result () string =
+    ? code = 0i32 ?> Ok () |: Error (sm'::concat_list "" [ "could not start the compiler daemon ("; text::show_i32 code; "): "; text::trim out ])
+
+:~ spawn_unix (p : spawn_probe) (elixir : string) (log : string) (err : string) (path : string) (port : i32) : result () string =
+    := detach = ? p::on_path "setsid" <> "" ?> "setsid" |: "nohup"
+    := script = client::unix_spawn_script detach (ebins p)
+    := env = [ ("PATH", path); ("MIX_ENV", p::mix_env); ("SPIRAL_CELLS_COMPILER_PORT", text::show_i32 port); ("SPIRAL_CELLS_DAEMON_OWNER", daemon_owner p) ]
+    started (p::run "sh" [ "-c"; script; "sh"; project_dir p; elixir; log; err ] env)
+
+:~ command_line (command : string) : string = "/d /c \"" ++ command ++ "\""
+
+:~ daemon_start (p : spawn_probe) (elixir : string) (log : string) (err : string) (port : i32) : string =
+    := command = daemon::daemon_command elixir log err (ebins p)
+    ?= shell_launcher p ?|
+    | None => client::start_process_line (project_dir p) (command_line command)
+    | Some launcher =>
+        := start = joined (runtime_dir p) (client::runtime_file port ".start.cmd")
+        p::write start (client::start_cmd_text (project_dir p) command) |> ignore
+        client::launcher_line launcher start
+
+:~ spawn_windows (p : spawn_probe) (elixir : string) (log : string) (err : string) (path : string) (port : i32) : result () string =
+    := script = client::spawn_script path p::mix_env port (daemon_owner p) (daemon_start p elixir log err port)
+    started (p::run "pwsh" [ "-NoProfile"; "-NonInteractive"; "-Command"; script ] [])
+
+:~ spawn_daemon (p : spawn_probe) (port : i32) : result () string =
+    := dir = runtime_dir p
+    p::mkdir dir |> ignore
+    := log = joined dir (client::runtime_file port ".log")
+    := err = joined dir (client::runtime_file port ".err.log")
+    keep_previous p log |> ignore
+    keep_previous p err |> ignore
+    := path = toolchain_path p
+    := elixir = elixir_exe p
+    ? p::windows ?> spawn_windows p elixir log err path port |: spawn_unix p elixir log err path port
+
+:~ log_tail (p : spawn_probe) (port : i32) : string =
+    := path = joined (runtime_dir p) (client::runtime_file port ".err.log")
+    := t = ? p::regular path ?> text::trim (p::read path) |: ""
+    := n = text::length t
+    ? n > 1000i32 ?> text::drop t (n - 1000i32) |: t
+
+:~ ^ lookup_in (env : list (string * string)) (k : string) : string =
+    ?= env ?|
+    | (name, v) :: rest => ? name = k ?> v |: lookup_in rest k
+    | [] => ""
+
+:~ listed (files : list string) (f : string) : bool = listm::fold (\ hit (x : string) => hit || x = f) !- files
+
+:~ test_probe (env : list (string * string)) (files : list string) (windows : bool) : spawn_probe =
+    := lookup = lookup_in env
+    := has = listed files
+    { env = lookup; on_path = \ n => ? has ("bin/" ++ n) ?> "/usr/bin/" ++ n |: ""; regular = has; is_dir = has; read = \ _ => "app :spiral_cells"; write = \ _ _ => !+; rename = \ _ _ => !+; mkdir = \ _ => !+; run = \ prog args _ => (0i32, prog); now = \ () => 0i64; sleep = \ _ => (); home = "/h"; windows = windows; app_dir = "/w/cells/_build/dev/lib/spiral_cells"; lib_dir = "/w/cells/_build/dev/lib/spiral_cells"; argv = "mix\ttest \"x\""; os_pid = "42"; mix_env = "test"; cwd = "/cwd" }
+
+///> gleam
+:# paths_follow_the_environment_like_the_elixir_client =
+    := p = test_probe [ ("LOCALAPPDATA", "/l"); ("PATH", "/usr/bin") ] [ "/h/scoop/apps/erlang/current/bin"; "/w/cells/mix.exs"; "/w/cells/_build/dev/lib/spiral_cells/ebin" ] !-
+    (runtime_dir p, toolchain_path p, project_dir p, ebins p) |> _assert_eq ("/l/spiral-bin", "/h/scoop/apps/erlang/current/bin:/usr/bin", "/w/cells", "/w/cells/_build/dev/lib/*/ebin")
+    (runtime_dir (test_probe [] [] !-), elixir_exe p) |> _assert_eq ("/h/.cache/spiral-bin", "elixir")
+
+///> gleam
+:# the_daemon_owner_names_the_job_pid_launcher_and_flattened_argv =
+    := p = test_probe [ ("KIT_JOB_ID", "j1"); ("SPIRAL_CELLS_SHELL_LAUNCHER", "none") ] [] !-
+    daemon_owner p |> _assert_eq "job j1 os_pid 42 launcher none argv mix test  x "
+    (previous_of "/l/cells-1.err.log", previous_of "/l/cells-1.log") |> _assert_eq ("/l/cells-1.err.prev.log", "/l/cells-1.prev.log")
+    (started (0i32, ""), started (3i32, " boom\n")) |> _assert_eq (Ok (), Error "could not start the compiler daemon (3): boom")
+
+///> gleam
+:# the_windows_daemon_starts_through_cmd_from_mix_or_straight_from_its_ebins =
+    command_line (daemon::daemon_command "C:\\e\\elixir.bat" "C:\\r\\k.log" "C:\\r\\k.err.log" "")
+    |> _assert_eq "/d /c \"\"C:\\e\\elixir.bat\" -S mix spiral.compiler_daemon 1>\"C:\\r\\k.log\" 2>\"C:\\r\\k.err.log\"\""
+    command_line (daemon::daemon_command "C:\\e\\elixir.bat" "C:\\r\\k.log" "C:\\r\\k.err.log" "C:/k/_build/dev/lib/*/ebin")
+    |> _assert_eq "/d /c \"\"C:\\e\\elixir.bat\" -pa \"C:/k/_build/dev/lib/*/ebin\" -e Spiral.Cells.CompilerDaemon.serve_app() 1>\"C:\\r\\k.log\" 2>\"C:\\r\\k.err.log\"\""
+
+///> gleam
+:# the_shell_launcher_is_the_override_or_hidden_with_none =
+    (shell_launcher (test_probe [ ("SPIRAL_CELLS_SHELL_LAUNCHER", "C:\\k\\kit.exe") ] [] !+), shell_launcher (test_probe [ ("SPIRAL_CELLS_SHELL_LAUNCHER", "none") ] [] !+), shell_launcher (test_probe [] [] !+))
+    |> _assert_eq (Some "C:\\k\\kit.exe", None, None)

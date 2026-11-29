@@ -1,0 +1,181 @@
+///- --package .
+:# typed_drawdown static =
+    :< testing
+
+:= (++) (left : string) (right : string) : string = left ^^ right
+
+:| site_kind =
+    | ErlEval
+    | ByName
+    | TermDef
+
+:== file_sites = { file : string; erl_eval : i32; by_name : i32; term_defs : i32 }
+
+:== rise = { file : string; kind : site_kind; by : i32 }
+
+:| verdict =
+    | Drawn : i32
+    | Level
+    | Rose : list rise
+
+:~ site (file : string) (erl_eval : i32) (by_name : i32) (term_defs : i32) : file_sites = { file; erl_eval; by_name; term_defs }
+
+:~ none (file : string) : file_sites = site file 0i32 0i32 0i32
+
+:~ by_name_marks () : list string = [ "apply \""; "call \""; "apc \""; " ap \""; "(ap \"" ]
+
+:~ term_marks () : list string = [ ": term"; ": trm"; ": job"; "-> term"; "-> trm"; "-> job"; "list term"; "list trm"; "option term"; "erlang_term::term" ]
+
+:~ word_ends (s : string) (e : i32) : bool = e >= text::length s || not (text::ident_char (text::index s e))
+
+:~ ^ word_hits (s : string) (w : string) (at : i32) (n : i32) : i32 =
+    := k = text::find_from s w at
+    ? k < 0i32 ?> n |: word_hits s w (k + 1i32) (? word_ends s (k + text::length w) ?> n + 1i32 |: n)
+
+:~ marks_in (s : string) (marks : list string) : i32 = listm::fold (\ (n : i32) (m : string) => n + main_shape::count_from s m 0i32 0i32) 0i32 marks
+
+:~ signature_of (line : string) : string =
+    := k = text::find_from line " = " 0i32
+    ? k < 0i32 ?> line |: text::take line k
+
+:~ is_def (line : string) : bool = text::starts_with line ":~ " || text::starts_with line ":= "
+
+:~ term_def (line : string) : bool =
+    is_def line && listm::fold (\ (n : i32) (m : string) => n + word_hits (signature_of line) m 0i32 0i32) 0i32 (term_marks ()) > 0i32
+
+:~ one_if (b : bool) : i32 = ? b ?> 1i32 |: 0i32
+
+:~ line_sites (file : string) (line : string) : file_sites =
+    site file (one_if (text::contains line "erl_eval")) (marks_in line (by_name_marks ())) (one_if (term_def line))
+
+:~ plus (a : file_sites) (b : file_sites) : file_sites = site a::file (a::erl_eval + b::erl_eval) (a::by_name + b::by_name) (a::term_defs + b::term_defs)
+
+:~ add_line (acc : file_sites) (line : string) : file_sites = plus acc (line_sites acc::file line)
+
+:~ sites_of (file : string) (src : string) : file_sites = listm::fold add_line (none file) (mount_text::lines_of src 0i32 [])
+
+:~ total (s : file_sites) : i32 = s::erl_eval + s::by_name + s::term_defs
+
+:~ excluded (file : string) : bool = file = "main.spi" || file = "model_wire.spi" || file = "typed_drawdown.spi"
+
+:~ counted (file : string) : bool = sm'::ends_with ".spi" file && not (excluded file)
+
+:~ ^ base_of (file : string) (rows : list file_sites) : file_sites =
+    ?= rows ?|
+    | [] => none file
+    | r :: rest => ? r::file = file ?> r |: base_of file rest
+
+:~ rise_of (file : string) (kind : site_kind) (now : i32) (was : i32) : list rise = ? now > was ?> [ { file; kind; by = now - was } ] |: []
+
+:~ rises_between (f : string) (now : file_sites) (was : file_sites) : list rise =
+    listm::concat [ rise_of f ErlEval now::erl_eval was::erl_eval; rise_of f ByName now::by_name was::by_name; rise_of f TermDef now::term_defs was::term_defs ]
+
+:~ rises_of (base : list file_sites) (now : file_sites) : list rise = rises_between now::file now (base_of now::file base)
+
+:~ sum_by (f : file_sites -> i32) (rows : list file_sites) : i32 = listm::fold (\ (n : i32) (r : file_sites) => n + f r) 0i32 rows
+
+:~ sum_of (rows : list file_sites) : i32 = sum_by total rows
+
+:~ verdict_of (base : list file_sites) (now : list file_sites) : verdict =
+    := rises = listm::concat (listm::map (rises_of base) now)
+    := drawn = sum_of base - sum_of now
+    ? listm::length rises > 0i32 ?> Rose rises |? drawn > 0i32 ?> Drawn drawn |: Level
+
+:~ kind_text (k : site_kind) : string =
+    ?= k ?|
+    | ErlEval => "erl_eval"
+    | ByName => "by-name"
+    | TermDef => "term def"
+
+:~ rise_text (r : rise) : string = r::file ++ " " ++ kind_text r::kind ++ " +" ++ sm'::show r::by
+
+:~ totals_of (now : list file_sites) : file_sites = site "all" (sum_by (\ r => r::erl_eval) now) (sum_by (\ r => r::by_name) now) (sum_by (\ r => r::term_defs) now)
+
+:~ rose_texts (v : verdict) : list string =
+    ?= v ?|
+    | Rose l => listm::map rise_text l
+    | _ => []
+
+:~ spi_dir_in (dir : string) : bool = dir <> "" && erlang_file::regular_file (erlang_file::joined_path dir "typed_drawdown.spi")
+
+:~ ^ first_dir (dirs : list string) : string =
+    ?= dirs ?|
+    | [] => ""
+    | d :: rest => ? spi_dir_in d ?> d |: first_dir rest
+
+:~ under (dir : string) (rel : string) : string = erlang_file::joined_path dir rel
+
+:~ cells_spi_dir () : string =
+    := here = mount_text::cwd ()
+    := root = toolchain::beam_env "SPIRAL_WORKSPACE_ROOT"
+    first_dir [ toolchain::beam_env "SPIRAL_CELLS_SPI_DIR"; under here "spi"; under here "apps/cells/spi"; here; under root "apps/cells/spi" ]
+
+:~ spi_files (dir : string) : list string = listm::fold (\ (acc : list string) (f : string) => ? counted f ?> f :: acc |: acc) [] (erlang_file::list_dir dir)
+
+:~ census (dir : string) : list file_sites = listm::map (\ (f : string) => sites_of f (erlang_file::file_text (under dir f))) (spi_files dir)
+
+:~ baseline_0 () : list file_sites =
+    [ site "accept.spi" 0i32 1i32 17i32; site "accept_mark.spi" 0i32 2i32 36i32; site "builder_calls.spi" 0i32 7i32 30i32; site "builders.spi" 0i32 1i32 12i32; site "cell.spi" 0i32 0i32 1i32 ]
+
+:~ baseline_1 () : list file_sites =
+    [ site "cell_budget.spi" 0i32 3i32 0i32; site "cell_collect.spi" 0i32 3i32 31i32; site "cell_display.spi" 0i32 0i32 10i32; site "cell_result.spi" 0i32 3i32 16i32; site "cells_boot.spi" 0i32 19i32 23i32 ]
+
+:~ baseline_2 () : list file_sites =
+    [ site "cli_text.spi" 0i32 3i32 7i32; site "client.spi" 0i32 1i32 0i32; site "compile_outcome.spi" 0i32 0i32 16i32; site "daemon.spi" 0i32 8i32 26i32; site "daemon_host.spi" 0i32 43i32 62i32 ]
+
+:~ baseline_3 () : list file_sites =
+    [ site "directives.spi" 0i32 5i32 6i32; site "display_render.spi" 0i32 12i32 40i32; site "display_value.spi" 0i32 8i32 4i32; site "notebook_document.spi" 0i32 3i32 30i32 ]
+
+:~ baseline_4 () : list file_sites =
+    [ site "error_terms.spi" 0i32 1i32 6i32; site "file_lock.spi" 3i32 21i32 22i32; site "gleam_project.spi" 0i32 14i32 5i32; site "host_text.spi" 0i32 1i32 0i32; site "html.spi" 0i32 3i32 0i32 ]
+
+:~ baseline_5 () : list file_sites =
+    [ site "html_page.spi" 0i32 5i32 4i32; site "ipynb.spi" 0i32 11i32 53i32; site "json_value.spi" 0i32 8i32 10i32; site "manifest.spi" 0i32 13i32 6i32; site "memo.spi" 0i32 15i32 32i32 ]
+
+:~ baseline_6 () : list file_sites =
+    [ site "memo_bounds.spi" 0i32 5i32 18i32; site "memo_context.spi" 0i32 5i32 42i32; site "memo_key.spi" 0i32 2i32 13i32; site "memo_store.spi" 0i32 22i32 23i32; site "memory_guard.spi" 0i32 18i32 10i32 ]
+
+:~ baseline_7 () : list file_sites =
+    [ site "missing_notes.spi" 0i32 3i32 8i32; site "mount_place.spi" 0i32 2i32 14i32; site "mount_plan.spi" 0i32 4i32 19i32; site "mount_stats.spi" 0i32 8i32 23i32; site "mount_text.spi" 0i32 8i32 15i32 ]
+
+:~ baseline_8 () : list file_sites =
+    [ site "notebook.spi" 0i32 1i32 6i32; site "package_reach.spi" 0i32 7i32 27i32; site "package_write.spi" 0i32 1i32 6i32; site "phase_clock.spi" 0i32 5i32 21i32; site "prepared.spi" 0i32 4i32 17i32 ]
+
+:~ baseline_9 () : list file_sites =
+    [ site "report_row.spi" 0i32 4i32 43i32; site "report_tail.spi" 0i32 2i32 16i32; site "result_shape.spi" 0i32 6i32 10i32; site "run_result.spi" 0i32 5i32 3i32 ]
+
+:~ baseline_10 () : list file_sites =
+    [ site "runner_edges.spi" 0i32 9i32 15i32; site "runner_loop.spi" 0i32 5i32 15i32; site "shown_text.spi" 0i32 10i32 5i32; site "slot_table.spi" 0i32 0i32 13i32; site "slots_server.spi" 0i32 6i32 23i32 ]
+
+:~ baseline_11 () : list file_sites =
+    [ site "source_blocks.spi" 0i32 3i32 0i32; site "source_stamp.spi" 0i32 1i32 4i32; site "tables.spi" 0i32 2i32 10i32; site "target_agree.spi" 0i32 7i32 24i32; site "target_record.spi" 0i32 4i32 8i32 ]
+
+:~ baseline_12 () : list file_sites =
+    [ site "targets.spi" 0i32 8i32 36i32; site "temp_sweep.spi" 0i32 12i32 6i32; site "tool_env.spi" 0i32 1i32 16i32; site "tool_lookup.spi" 0i32 9i32 19i32; site "toolchain.spi" 0i32 9i32 7i32 ]
+
+:~ baseline_13 () : list file_sites =
+    [ site "verdict_text.spi" 0i32 3i32 2i32; site "verdicts.spi" 0i32 1i32 4i32; site "watch_probe.spi" 0i32 1i32 3i32 ]
+
+:~ baseline () : list file_sites = listm::concat [ baseline_0 (); baseline_1 (); baseline_2 (); baseline_3 (); baseline_4 (); baseline_5 (); baseline_6 (); baseline_7 (); baseline_8 (); baseline_9 (); baseline_10 (); baseline_11 (); baseline_12 (); baseline_13 () ]
+
+///> gleam
+:# sites_are_counted_per_line_and_per_def_signature =
+    := src = ":~ f (x : trm) : i32 = erlang_term::apply \"m\" \"f\" []\n:~ g (t : terminal) : i32 = call \"a\" \"b\" []\n    erl_eval here\n:= h : list term = []"
+    sites_of "x.spi" src |> _assert_eq (site "x.spi" 1i32 2i32 2i32)
+
+///> gleam
+:# a_rise_is_refused_and_names_the_file_and_kind =
+    := base = [ site "a.spi" 0i32 3i32 2i32 ]
+    (verdict_of base [ site "a.spi" 0i32 4i32 2i32 ], verdict_of base [ site "b.spi" 1i32 0i32 0i32 ])
+    |> _assert_eq (Rose [ { file = "a.spi"; kind = ByName; by = 1i32 } ], Rose [ { file = "b.spi"; kind = ErlEval; by = 1i32 } ])
+
+///> gleam
+:# a_shrink_draws_down_and_no_change_is_level =
+    := base = [ site "a.spi" 0i32 3i32 2i32 ]
+    (verdict_of base [ site "a.spi" 0i32 1i32 2i32 ], verdict_of base [ site "a.spi" 0i32 3i32 2i32 ], verdict_of base [])
+    |> _assert_eq (Drawn 2i32, Level, Drawn 5i32)
+
+///> gleam
+:# the_cells_tree_never_rises_above_its_baseline =
+    := dir = cells_spi_dir ()
+    (dir <> "", rose_texts (verdict_of (baseline ()) (census dir))) |> _assert_eq (!+, [])

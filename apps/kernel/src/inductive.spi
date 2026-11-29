@@ -38,14 +38,27 @@
     | (Const ((name m), _), args) => named_in ns m && none_mention ns args
     | _ => !-
 
-:~ ^ positive_arg (ns : list string) (t : term) : bool =
-    ?= t ?|
-    | Pi (_, _, dom, body) => ? mentions ns dom ?> !- |: positive_arg ns body
-    | _ => ? mentions ns t ?> applies ns t |: !+
+:~ head_normal (env : list decl) (t : term) : term =
+    ?= whnf env t 50i32 ?|
+    | Whnf (u, _) => u
+    | OutOfFuel (u, _) => u
 
-:~ ^ all_positive (ns : list string) (t : term) : bool =
+:~ fresh_local (depth : i32) : name = name ("_pos" ++# sm'::obj_to_string depth)
+
+:~ ^ positive_arg (env : list decl) (ns : list string) (depth : i32) (t : term) : bool =
+    ? mentions ns t
+    ?>
+        := u = head_normal env t
+        ?= u ?|
+        | Pi (_, _, dom, body) =>
+            ? mentions ns dom ?> !- |: positive_arg env ns (depth + 1i32) (open_with body (fresh_local depth))
+        | _ => applies ns u
+    |: !+
+
+:~ ^ all_positive (env : list decl) (ns : list string) (depth : i32) (t : term) : bool =
     ?= t ?|
-    | Pi (_, _, dom, body) => positive_arg ns dom && all_positive ns body
+    | Pi (_, _, dom, body) =>
+        positive_arg env ns depth dom && all_positive env ns (depth + 1i32) (open_with body (fresh_local depth))
     | _ => !+
 
 :~ ^ ends_in_sort (t : term) : bool =
@@ -110,8 +123,8 @@
     := _, targs = spine ty []
     drop targs np
 
-:~ positivity_refusal (ns : list string) (c : name) (ty : term) : option refusal =
-    ? all_positive ns ty ?> None |: Some (NotPositive (name_text c))
+:~ positivity_refusal (env : list decl) (ns : list string) (c : name) (ty : term) : option refusal =
+    ? all_positive env ns 0i32 ty ?> None |: Some (NotPositive (name_text c))
 
 :~ concludes_uniformly
     (ns : list string) (n : name) (ps : list name) (params : list (name * term)) (np : i32) (ni : i32)
@@ -125,14 +138,15 @@
     own_head && own_params && arity && none_mention ns (drop targs np)
 
 :~ constructor_refusal
-    (ns : list string) (n : name) (ps : list name) (params : list (name * term)) (np : i32) (ni : i32) (c : name)
+    (env : list decl) (ns : list string)
+    (n : name) (ps : list name) (params : list (name * term)) (np : i32) (ni : i32) (c : name)
     (cty : term)
     : option refusal
     =
     := cparams, body = params_of cty np
     := _, conclusion = args_of body
     := uniform = (listm::length cparams : i32) = np && concludes_uniformly ns n ps params np ni conclusion
-    ? uniform ?> positivity_refusal ns c cty |: Some (NotConstructorOf (name_text c))
+    ? uniform ?> positivity_refusal env ns c cty |: Some (NotConstructorOf (name_text c))
 
 :~ ^ admit_constructors
     (env : list decl) (ns : list string) (n : name) (ps : list name) (params : list (name * term)) (np : i32) (ni : i32)
@@ -141,7 +155,7 @@
     =
     ?= cs ?|
     | (c, cty) :: rest =>
-        ?= constructor_refusal ns n ps params np ni c cty ?|
+        ?= constructor_refusal env ns n ps params np ni c cty ?|
         | Some why => Refused why
         | None =>
             ?= admit env (Axiom (c, ps, cty)) ?|
@@ -149,15 +163,24 @@
             | other => other
     | [] => Admitted env
 
-:~ branches_of (n : name) (ty : term) : list (name * term) * term =
-    opened_from ty (name_text n ++# "_x") 1000000i32 0i32
+:~ ^ opened_whnf (env : list decl) (prefix : string) (i : i32) (ty : term) : list (name * term) * term =
+    := u = head_normal env ty
+    ?= u ?|
+    | Pi (_, _, dom, body) =>
+        := n = name (prefix ++# sm'::obj_to_string i)
+        := rest, conclusion = opened_whnf env prefix (i + 1i32) (open_with body n)
+        ((n, dom) :: rest), conclusion
+    | _ => [], u
 
-:~ recursive_call (np : i32) (head : term) (n : name) (ty : term) : term =
-    := xs, conclusion = branches_of n ty
+:~ branches_of (env : list decl) (n : name) (ty : term) : list (name * term) * term =
+    opened_whnf env (name_text n ++# "_x") 0i32 ty
+
+:~ recursive_call (env : list decl) (np : i32) (head : term) (n : name) (ty : term) : term =
+    := xs, conclusion = branches_of env n ty
     lams xs (apply_all head (joined (index_args np conclusion) [ apply_all (FVar n) (arg_vars xs) ]))
 
-:~ recursive_type (np : i32) (motive : term) (n : name) (ty : term) : term =
-    := xs, conclusion = branches_of n ty
+:~ recursive_type (env : list decl) (np : i32) (motive : term) (n : name) (ty : term) : term =
+    := xs, conclusion = branches_of env n ty
     pis xs (apply_all motive (joined (index_args np conclusion) [ apply_all (FVar n) (arg_vars xs) ]))
 
 :~ ^ target_in (fams : list (string * term * term)) (conclusion : term) : option (term * term) =
@@ -165,30 +188,30 @@
     | (f, motive, head) :: rest => ? applies [ f ] conclusion ?> Some (motive, head) |: target_in rest conclusion
     | [] => None
 
-:~ recursive_target (fams : list (string * term * term)) (n : name) (ty : term) : option (term * term) =
-    := _, conclusion = branches_of n ty
+:~ recursive_target (env : list decl) (fams : list (string * term * term)) (n : name) (ty : term) : option (term * term) =
+    := _, conclusion = branches_of env n ty
     target_in fams conclusion
 
-:~ ^ ih_binders (fams : list (string * term * term)) (np : i32) (args : list (name * term)) : list (name * term) =
+:~ ^ ih_binders (env : list decl) (fams : list (string * term * term)) (np : i32) (args : list (name * term)) : list (name * term) =
     ?= args ?|
     | (n, ty) :: rest =>
-        := more = ih_binders fams np rest
-        ?= recursive_target fams n ty ?|
-        | Some (motive, _) => (name ("ih_" ++# name_text n), recursive_type np motive n ty) :: more
+        := more = ih_binders env fams np rest
+        ?= recursive_target env fams n ty ?|
+        | Some (motive, _) => (name ("ih_" ++# name_text n), recursive_type env np motive n ty) :: more
         | None => more
     | [] => []
 
-:~ ^ ih_terms (fams : list (string * term * term)) (np : i32) (args : list (name * term)) : list term =
+:~ ^ ih_terms (env : list decl) (fams : list (string * term * term)) (np : i32) (args : list (name * term)) : list term =
     ?= args ?|
     | (n, ty) :: rest =>
-        := more = ih_terms fams np rest
-        ?= recursive_target fams n ty ?|
-        | Some (_, head) => recursive_call np head n ty :: more
+        := more = ih_terms env fams np rest
+        ?= recursive_target env fams n ty ?|
+        | Some (_, head) => recursive_call env np head n ty :: more
         | None => more
     | [] => []
 
 :~ minor_type
-    (fams : list (string * term * term)) (us : list level) (params : list (name * term)) (np : i32) (motive : term)
+    (env : list decl) (fams : list (string * term * term)) (us : list level) (params : list (name * term)) (np : i32) (motive : term)
     (c : name) (cty : term)
     : term
     =
@@ -196,30 +219,30 @@
     := args, conclusion = args_of body
     := own = apply_all (Const (c, us)) (joined (arg_vars params) (arg_vars args))
     := result = apply_all motive (joined (index_args np conclusion) [ own ])
-    pis (binders_then args (ih_binders fams np args)) result
+    pis (binders_then args (ih_binders env fams np args)) result
 
 :~ ^ minors
-    (fams : list (string * term * term)) (us : list level) (params : list (name * term)) (np : i32) (motive : term)
+    (env : list decl) (fams : list (string * term * term)) (us : list level) (params : list (name * term)) (np : i32) (motive : term)
     (cs : list (name * term))
     : list (name * term)
     =
     ?= cs ?|
     | (c, cty) :: rest =>
-        := minor = minor_type fams us params np motive c cty
-        (name ("m_" ++# name_text c), minor) :: minors fams us params np motive rest
+        := minor = minor_type env fams us params np motive c cty
+        (name ("m_" ++# name_text c), minor) :: minors env fams us params np motive rest
     | [] => []
 
 :~ ^ rules_of
-    (fams : list (string * term * term)) (np : i32) (front : list (name * term)) (cs : list (name * term))
-    : list (name * term)
+    (env : list decl) (fams : list (string * term * term)) (np : i32) (front : list (name * term)) (cs : list (name * term))
+    : list (name * i32 * term)
     =
     ?= cs ?|
     | (c, cty) :: rest =>
         := _, body = params_of cty np
         := args, _ = args_of body
         := minor = FVar (name ("m_" ++# name_text c))
-        := reduct = apply_all minor (joined (arg_vars args) (ih_terms fams np args))
-        (c, lams (binders_then front args) reduct) :: rules_of fams np front rest
+        := reduct = apply_all minor (joined (arg_vars args) (ih_terms env fams np args))
+        (c, (listm::length args : i32), lams (binders_then front args) reduct) :: rules_of env fams np front rest
     | [] => []
 
 :~ rec_level () : name = name "rec_u"
@@ -243,12 +266,12 @@
     | [] => []
 
 :~ ^ group_minors
-    (fams : list (string * term * term)) (us : list level) (params : list (name * term)) (np : i32) (ms : list member)
+    (env : list decl) (fams : list (string * term * term)) (us : list level) (params : list (name * term)) (np : i32) (ms : list member)
     : list (name * term)
     =
     ?= ms ?|
     | (Member (n, _, cs)) :: rest =>
-        binders_then (minors fams us params np (member_motive n) cs) (group_minors fams us params np rest)
+        binders_then (minors env fams us params np (member_motive n) cs) (group_minors env fams us params np rest)
     | [] => []
 
 :~ ^ group_fams (rec_ps : list name) (front : list (name * term)) (ms : list member) : list (string * term * term) =
@@ -270,10 +293,14 @@
         := ty = pis (binders_then front (binders_then indices [ name "t", major ])) conclusion
         := ni = (listm::length indices : i32)
         := nfront = (listm::length front : i32)
-        := recursor = Recursor (name (name_text n ++# ".rec"), rec_ps, ty, np, ni, rules_of fams np front cs, nfront)
-        ?= sort_of env [] ty ?|
-        | IsSort _ => admit_recursors (recursor :: env) us params np rec_ps fams front rest
-        | NotSort why => Refused why
+        := rn = name_text n ++# ".rec"
+        := recursor = Recursor (name rn, rec_ps, ty, np, ni, rules_of env fams np front cs, nfront)
+        ?= find_decl env rn ?|
+        | Some _ => Refused (AlreadyDeclared rn)
+        | None =>
+            ?= sort_of env [] ty ?|
+            | IsSort _ => admit_recursors (recursor :: env) us params np rec_ps fams front rest
+            | NotSort why => Refused why
     | [] => Admitted env
 
 :~ admit_group_recursors
@@ -284,7 +311,7 @@
     := us = levels_of ps
     := motives = motive_binders us params target ms
     := draft = group_fams rec_ps [] ms
-    := minors_all = group_minors draft us params np ms
+    := minors_all = group_minors env draft us params np ms
     := front = binders_then params (binders_then motives minors_all)
     := fams = group_fams rec_ps front ms
     admit_recursors env us params np rec_ps fams front ms
@@ -377,7 +404,28 @@
     | Sort l => ? never_zero l || large_prop ?> large |: admit_group_recursors env ps params np ms ps Zero
     | _ => Admitted env
 
-:~ admit_mutual (env : list decl) (group : list inductive) : admitted =
+:~ ^ duplicate_param (ps : list name) : option string =
+    ?= ps ?|
+    | p :: rest => ? declares rest (name_text p) ?> Some (name_text p) |: duplicate_param rest
+    | [] => None
+
+:~ ^ pi_binders (t : term) : i32 =
+    ?= t ?|
+    | Pi (_, _, _, body) => 1i32 + pi_binders body
+    | _ => 0i32
+
+:~ ^ shape_refusal (group : list inductive) : option refusal =
+    ?= group ?|
+    | (Inductive (n, ps, np, ty, _)) :: rest =>
+        ?= duplicate_param ps ?|
+        | Some p => Some (DuplicateLevelParam (p, name_text n))
+        | None =>
+            ? pi_binders ty < np
+            ?> Some (TooManyParams (name_text n))
+            |: shape_refusal rest
+    | [] => None
+
+:~ admit_shaped (env : list decl) (group : list inductive) : admitted =
     ?= group ?|
     | (Inductive (_, ps, np, ty, cs)) :: rest =>
         := params, after = params_of ty np
@@ -391,6 +439,11 @@
             | other => other
         | other => other
     | [] => Admitted env
+
+:~ admit_mutual (env : list decl) (group : list inductive) : admitted =
+    ?= shape_refusal group ?|
+    | Some why => Refused why
+    | None => admit_shaped env group
 
 :~ admit_inductive (env : list decl) (ind : inductive) : admitted = admit_mutual env [ ind ]
 
@@ -408,6 +461,88 @@
         | Refused _ => []
     := one = App (Const (name "succ", []), Const (name "zero", []))
     (admitted_text (admit_inductive [] (nat_decl ())), type_text (infer env [] one)) |> _assert_eq ("admitted 4", "Nat")
+
+///> rust
+:# a_constructor_argument_that_unfolds_to_the_family_is_positive =
+    := fam = Const (name "I", [])
+    := pick = Lam (name "a", Default, type_sort (), Lam (name "b", Default, type_sort (), BVar 1i32))
+    := pick_type = Pi (name "a", Default, type_sort (), Pi (name "b", Default, type_sort (), type_sort ()))
+    := env = [ Def (name "F", [], pick_type, pick) ]
+    := mk = Pi (name "x", Default, App (App (Const (name "F", []), fam), fam), fam)
+    := r = admit_inductive env (Inductive (name "I", [], 0i32, type_sort (), [ name "mk", mk ]))
+    := got =
+        ?= r ?|
+        | Admitted _ => "admitted"
+        | other => admitted_text other
+    got |> _assert_eq "admitted"
+
+///> rust
+:# a_parameterized_argument_that_unfolds_to_the_family_is_positive =
+    := fam = Const (name "P", [])
+    := pick = Lam (name "a", Default, type_sort (), Lam (name "b", Default, type_sort (), BVar 1i32))
+    := pick_type = Pi (name "a", Default, type_sort (), Pi (name "b", Default, type_sort (), type_sort ()))
+    := env = [ Def (name "F", [], pick_type, pick) ]
+    := at_param = App (fam, BVar 0i32)
+    := arg = App (App (Const (name "F", []), at_param), at_param)
+    := mk = Pi (name "p", Default, type_sort (), Pi (name "x", Default, arg, App (fam, BVar 1i32)))
+    := ty = Pi (name "p", Default, type_sort (), type_sort ())
+    := r = admit_inductive env (Inductive (name "P", [], 1i32, ty, [ name "mk", mk ]))
+    := got =
+        ?= r ?|
+        | Admitted _ => "admitted"
+        | other => admitted_text other
+    got |> _assert_eq "admitted"
+
+:~ second_domain (t : term) : term =
+    ?= t ?|
+    | Pi (_, _, _, Pi (_, _, d, _)) => d
+    | _ => Sort Zero
+
+:~ ^ pi_depth (t : term) : i32 =
+    ?= t ?|
+    | Pi (_, _, _, body) => 1i32 + pi_depth body
+    | _ => 0i32
+
+///> rust
+:# a_field_that_unfolds_to_the_family_gets_an_induction_hypothesis =
+    := fam = Const (name "I", [])
+    := pick = Lam (name "a", Default, type_sort (), Lam (name "b", Default, type_sort (), BVar 1i32))
+    := pick_type = Pi (name "a", Default, type_sort (), Pi (name "b", Default, type_sort (), type_sort ()))
+    := env = [ Def (name "F", [], pick_type, pick) ]
+    := mk = Pi (name "x", Default, App (App (Const (name "F", []), fam), fam), fam)
+    := depth =
+        ?= admit_inductive env (Inductive (name "I", [], 0i32, type_sort (), [ name "mk", mk ])) ?|
+        | Admitted e =>
+            ?= find_decl e "I.rec" ?|
+            | Some (Recursor (_, _, ty, _, _, _, _)) => pi_depth (second_domain ty)
+            | _ => 99i32
+        | _ => 98i32
+    depth |> _assert_eq 2i32
+
+///> rust
+:# a_declaration_already_named_like_the_recursor_is_refused =
+    := fam = Const (name "I", [])
+    := taken = Def (name "I.rec", [], type_sort (), Sort Zero)
+    := mk = Inductive (name "I", [], 0i32, type_sort (), [ name "mk", fam ])
+    := named_rec = Inductive (name "J", [], 0i32, type_sort (), [ name "J.rec", Const (name "J", []) ])
+    := texts = admitted_text (admit_inductive [ taken ] mk), admitted_text (admit_inductive [] named_rec)
+    texts |> _assert_eq ("already declared I.rec", "already declared J.rec")
+
+///> rust
+:# a_repeated_universe_or_too_many_parameters_is_refused =
+    := twice = Inductive (name "Twice", [ name "u"; name "u" ], 0i32, type_sort (), [])
+    := many = Inductive (name "Many", [], 2i32, Pi (name "x", Default, Sort Zero, Sort Zero), [])
+    := typed =
+        ?= admit_inductive [] twice, admit_inductive [] many ?|
+        | Refused (DuplicateLevelParam (p, i)), Refused (TooManyParams m) => p ++# " " ++# i ++# " " ++# m
+        | _ => "not the typed refusals"
+    := texts = admitted_text (admit_inductive [] twice), admitted_text (admit_inductive [] many), typed
+    texts
+    |> _assert_eq (
+        "duplicate universe parameter u in Twice",
+        "Many declares more parameters than its type binds",
+        "u Twice Many"
+    )
 
 ///> rust
 :# a_negative_occurrence_or_a_foreign_conclusion_is_refused =

@@ -1,0 +1,5 @@
+:= tag_name (t : string) : string =
+    ? t = "span" ?> "span"
+    |: (? t = "p" ?> "p" |: "unknown")
+
+:= main () : i32 = listm::fold (\ acc t => acc + sm'::length (tag_name t)) 0 [ dyn "span"; dyn "p"; dyn "dvi" ]

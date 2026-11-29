@@ -1,0 +1,81 @@
+///- --package .
+:< sm'_operators
+
+:# divergence static =
+    :< testing
+
+:== divergence = { stage : string; key : string; fsharp : string; corrected : string; reason : string; test : string }
+
+:~ ledger () : list divergence = []
+
+:~ excused (rows : list divergence) (stage : string) (key : string) : option divergence =
+    rows |> listm'::try_find_ (\ (d : divergence) => d::stage = stage && d::key = key)
+
+:== verdict = { same : i32; differ : i32; excused : list divergence }
+
+:~ judge (rows : list divergence) (stage : string) (differing : list string) (same : i32) : verdict =
+    := step = \ (v : verdict) (key : string) =>
+        ?= excused rows stage key ?|
+        | Some d => { v ?| excused = d :: v::excused }
+        | None => { v ?| differ = v::differ + 1i32 }
+    listm::fold step { same = same; differ = 0i32; excused = [] } differing
+
+:~ verdict_line (stage : string) (v : verdict) : string =
+    stage ++# " parity: same " ++# sm'::format v::same ++# ", differ " ++# sm'::format v::differ ++# ", ledger " ++# sm'::format (listm::length v::excused : i32)
+
+:~ ledger_lines (v : verdict) : list string =
+    v::excused |> listm::map (\ (d : divergence) => "    LEDGER " ++# d::stage ++# " " ++# d::key ++# ": F# '" ++# d::fsharp ++# "' -> '" ++# d::corrected ++# "' (" ++# d::reason ++# "; test " ++# d::test ++# ")")
+
+:== parity_counts = { same : i32; differing : list string; missing : list string; extra : i32 }
+
+:~ row_pair (line : string) : option (string * string) =
+    ?= sm'::split_list "\t" line ?|
+    | a :: b :: rest => Some (a ++# "\t" ++# b, sm'::concat_list "\t" rest)
+    | _ => None
+
+:~ rows_of (text : string) : list (string * string) =
+    sm'::split_list "\n" (sm'::replace "\r\n" "\n" text) |> listm::map row_pair |> listm'::choose id
+
+:~ keyed (rows : list (string * string)) : hash_table::table string string =
+    listm::fold (\ (t : hash_table::table string string) (kv : string * string) => hash_table::insert (fst kv) (snd kv) t) (hash_table::empty (hash_table::string_ops ())) rows
+
+:~ count_rows (want : list (string * string)) (have : list (string * string)) : parity_counts =
+    := got = keyed have
+    := wanted = keyed want
+    := step = \ (c : parity_counts) (kv : string * string) =>
+        ?= hash_table::find got (fst kv) ?|
+        | Some v => ? v = snd kv ?> { c ?| same = c::same + 1i32 } |: { c ?| differing = fst kv :: c::differing }
+        | None => { c ?| missing = fst kv :: c::missing }
+    := counted = listm::fold step { same = 0i32; differing = []; missing = []; extra = 0i32 } want
+    := extra = listm::fold (\ (n : i32) (kv : string * string) => ? hash_table::contains wanted (fst kv) ?> n |: n + 1i32) 0i32 have
+    { same = counted::same; differing = listm::rev counted::differing; missing = listm::rev counted::missing; extra = extra }
+
+:~ ^ first_n (n : i32) (xs : list string) : list string =
+    ?= xs ?|
+    | x :: rest ?& n > 0i32 => x :: first_n (n - 1i32) rest
+    | _ => []
+
+:~ compare_tsv (stage : string) (oracle_path : string) (port_path : string) (out_path : string) : i32 =
+    := c = count_rows (rows_of (file_system::read_all_text oracle_path)) (rows_of (file_system::read_all_text port_path))
+    := v = judge (ledger ()) stage c::differing c::same
+    := head = verdict_line stage v ++# ", missing " ++# sm'::format (listm::length c::missing : i32) ++# ", extra " ++# sm'::format c::extra
+    := diffs = c::differing |> first_n 8i32 |> listm::map (\ (k : string) => "    DIFF " ++# k)
+    := gone = c::missing |> first_n 4i32 |> listm::map (\ (k : string) => "    MISSING " ++# k)
+    := lines = head :: listm::append (ledger_lines v) (listm::append diffs gone)
+    file_system::write_all_text out_path (sm'::concat_list "\n" lines ++# "\n")
+    v::differ + (listm::length c::missing : i32)
+
+///> rust
+:# parity_counts_same_differing_missing_and_extra_by_key =
+    := c = count_rows [ "a\tx", "1"; "a\ty", "2"; "a\tz", "3" ] [ "a\tx", "1"; "a\ty", "9"; "a\tw", "4" ]
+    (c::same, c::differing, c::missing, c::extra) |> _assert_eq (1i32, [ "a\ty" ], [ "a\tz" ], 1i32)
+
+///> rust
+:# a_row_keeps_its_value_tabs_after_the_two_key_fields =
+    rows_of "r\tterm.x\tinclude lib\textra\nbad line\n" |> _assert_eq [ "r\tterm.x", "include lib\textra" ]
+///> rust
+:# a_ledger_row_is_excused_and_listed_and_others_still_differ =
+    := rows = [ { stage = "S2B"; key = "a\tstatus"; fsharp = "error"; corrected = "ok"; reason = "planted"; test = "t" } ]
+    := v = judge rows "S2B" [ "a\tstatus"; "b\tstatus" ] 10i32
+    (verdict_line "S2B" v, (listm::length (ledger_lines v) : i32))
+    |> _assert_eq ("S2B parity: same 10, differ 1, ledger 1", 1i32)

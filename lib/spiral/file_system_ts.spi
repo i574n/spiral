@@ -1,0 +1,13 @@
+:< sm'_operators
+:< rust_operators
+:< unsupported
+
+:# file_system_ts static =
+    :< testing
+
+/// ## typescript
+:= path_join (b : string) (a : string) : string =
+    global "import * as spiral_node_path from 'node:path';"
+    $'spiral_node_path.join(!a, !b)' : string
+
+/// ## file_system

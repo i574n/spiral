@@ -6,15 +6,26 @@
 
 :~ ets (f : string) (args : list term) : term = apply "ets" f args
 
-:~ made_source () : string = "Made = try ets:new(N, [named_table, public | O]) of _ -> true catch error:badarg -> false end"
+:~ owner (create : () -> ()) (ready : erlang_process::subject ()) : () =
+    create ()
+    erlang_process::send ready ()
+    := park : erlang_process::subject () = erlang_process::new_subject ()
+    erlang_process::receive_forever park
 
-:~ owner_fun () : string =
-    "fun() -> " ^^ made_source () ^^ ", Caller ! {Ref, N}, case Made of true -> receive after infinity -> ok end; false -> ok end end"
+:~ watched_owner (create : () -> ()) (ready : erlang_process::subject ()) : erlang_process::monitor =
+    erlang_process::monitor (erlang_process::spawn_unlinked \ () => owner create ready)
 
-:~ owner_source () : string =
-    "Caller = self(), Ref = make_ref(), spawn(" ^^ owner_fun () ^^ "), receive {Ref, N} -> N after 5000 -> N end."
+:~ ready_or_down (ready : erlang_process::subject ()) : () =
+    := choices = erlang_process::new_selector () |> erlang_process::select_subject ready
+    erlang_process::selector_receive_within (choices |> erlang_process::select_monitors \ _ => ()) 5000i32 |> ignore
 
-:~ created (name : term) (opts : term) : term = file_lock::evaluated (owner_source ()) [ ("N", name); ("O", opts) ]
+:~ created (name : term) (opts : term) : term =
+    := named = list_term (listm::append [ atom "named_table"; atom "public" ] (items_of opts))
+    := ready : erlang_process::subject () = erlang_process::new_subject ()
+    := watch = watched_owner (\ () => ets "new" [ name; named ] |> ignore) ready
+    ready_or_down ready
+    erlang_process::demonitor watch
+    name
 
 :~ missing (name : term) : bool = equal (ets "whereis" [ name ]) (atom "undefined")
 

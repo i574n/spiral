@@ -123,8 +123,15 @@
 
 :! stdin_error = $'std::io::Error'
 
+:= read_to_end_gleam () : string =
+    := got =
+        erlang_term::apply "io" "get_chars"
+            [ erlang_term::atom "standard_io"; erlang_term::charlist ""; erlang_term::of 1073741824i32 ]
+    ? erlang_term::equal got (erlang_term::atom "eof") ?> "" |: erlang_term::charlist_text got
+
 := read_to_end () : string =
     backend_switch {
+        Gleam = \ () => read_to_end_gleam ()
         Rust = \ () =>
             := handle = $'std::io::stdin()' : stdin_handle
             := read = $'std::io::read_to_string(!handle)' : resultm::result' sm'::std_string stdin_error
@@ -137,6 +144,11 @@
 
 ///> rust
 :# read_to_end_types_without_reading =
+    := far = sm'::length "x" > 1i32
+    ? far ?> read_to_end () |> ignore |: ()
+
+///> gleam
+:# read_to_end_gleam_types_without_reading =
     := far = sm'::length "x" > 1i32
     ? far ?> read_to_end () |> ignore |: ()
 
@@ -224,6 +236,10 @@
         | Gleam _ => \ () => $'"\\u{001b}[0m"'
         | Lua _ => \ () => $'""'
         | Rust => \ () => $'Rc::<str>::from("\\u{001b}[0m")' : string
+        | Swift => \ () => $'"\\u{001b}[0m"' : string
+        | C => \ () => $'StringLit(5, "\\x1b[0m")' : string
+        | Cpp => \ () => $'"\\x1b[0m"' : string
+        | Pascal => \ () => $'Chr(27)+\'[0m\'' : string
         | _ => \ () => $'"\\u001b[0m"'
 
 := color_bright_black () =
@@ -233,6 +249,10 @@
         | Gleam _ => \ () => $'"\\u{001b}[90m"'
         | Lua _ => \ () => $'""'
         | Rust => \ () => $'Rc::<str>::from("\\u{001b}[90m")' : string
+        | Swift => \ () => $'"\\u{001b}[90m"' : string
+        | C => \ () => $'StringLit(6, "\\x1b[90m")' : string
+        | Cpp => \ () => $'"\\x1b[90m"' : string
+        | Pascal => \ () => $'Chr(27)+\'[90m\'' : string
         | _ => \ () => $'"\\u001b[90m"'
 
 := color_bright_red () =
@@ -242,6 +262,10 @@
         | Gleam _ => \ () => $'"\\u{001b}[91m"'
         | Lua _ => \ () => $'""'
         | Rust => \ () => $'Rc::<str>::from("\\u{001b}[91m")' : string
+        | Swift => \ () => $'"\\u{001b}[91m"' : string
+        | C => \ () => $'StringLit(6, "\\x1b[91m")' : string
+        | Cpp => \ () => $'"\\x1b[91m"' : string
+        | Pascal => \ () => $'Chr(27)+\'[91m\'' : string
         | _ => \ () => $'"\\u001b[91m"'
 
 := color_bright_green () =
@@ -251,6 +275,10 @@
         | Gleam _ => \ () => $'"\\u{001b}[92m"'
         | Lua _ => \ () => $'""'
         | Rust => \ () => $'Rc::<str>::from("\\u{001b}[92m")' : string
+        | Swift => \ () => $'"\\u{001b}[92m"' : string
+        | C => \ () => $'StringLit(6, "\\x1b[92m")' : string
+        | Cpp => \ () => $'"\\x1b[92m"' : string
+        | Pascal => \ () => $'Chr(27)+\'[92m\'' : string
         | _ => \ () => $'"\\u001b[92m"'
 
 := color_yellow () =
@@ -260,6 +288,10 @@
         | Gleam _ => \ () => $'"\\u{001b}[93m"'
         | Lua _ => \ () => $'""'
         | Rust => \ () => $'Rc::<str>::from("\\u{001b}[93m")' : string
+        | Swift => \ () => $'"\\u{001b}[93m"' : string
+        | C => \ () => $'StringLit(6, "\\x1b[93m")' : string
+        | Cpp => \ () => $'"\\x1b[93m"' : string
+        | Pascal => \ () => $'Chr(27)+\'[93m\'' : string
         | _ => \ () => $'"\\u001b[93m"'
 
 := color_bright_blue () =
@@ -269,6 +301,10 @@
         | Gleam _ => \ () => $'"\\u{001b}[94m"'
         | Lua _ => \ () => $'""'
         | Rust => \ () => $'Rc::<str>::from("\\u{001b}[94m")' : string
+        | Swift => \ () => $'"\\u{001b}[94m"' : string
+        | C => \ () => $'StringLit(6, "\\x1b[94m")' : string
+        | Cpp => \ () => $'"\\x1b[94m"' : string
+        | Pascal => \ () => $'Chr(27)+\'[94m\'' : string
         | _ => \ () => $'"\\u001b[94m"'
 
 := color_bright_magenta () =
@@ -278,6 +314,10 @@
         | Gleam _ => \ () => $'"\\u{001b}[95m"'
         | Lua _ => \ () => $'""'
         | Rust => \ () => $'Rc::<str>::from("\\u{001b}[95m")' : string
+        | Swift => \ () => $'"\\u{001b}[95m"' : string
+        | C => \ () => $'StringLit(6, "\\x1b[95m")' : string
+        | Cpp => \ () => $'"\\x1b[95m"' : string
+        | Pascal => \ () => $'Chr(27)+\'[95m\'' : string
         | _ => \ () => $'"\\u001b[95m"'
 
 := color_bright_cyan () =
@@ -287,6 +327,10 @@
         | Gleam _ => \ () => $'"\\u{001b}[96m"'
         | Lua _ => \ () => $'""'
         | Rust => \ () => $'Rc::<str>::from("\\u{001b}[96m")' : string
+        | Swift => \ () => $'"\\u{001b}[96m"' : string
+        | C => \ () => $'StringLit(6, "\\x1b[96m")' : string
+        | Cpp => \ () => $'"\\x1b[96m"' : string
+        | Pascal => \ () => $'Chr(27)+\'[96m\'' : string
         | _ => \ () => $'"\\u001b[96m"'
 
 := color_bright_white () =
@@ -296,4 +340,14 @@
         | Gleam _ => \ () => $'"\\u{001b}[97m"'
         | Lua _ => \ () => $'""'
         | Rust => \ () => $'Rc::<str>::from("\\u{001b}[97m")' : string
+        | Swift => \ () => $'"\\u{001b}[97m"' : string
+        | C => \ () => $'StringLit(6, "\\x1b[97m")' : string
+        | Cpp => \ () => $'"\\x1b[97m"' : string
+        | Pascal => \ () => $'Chr(27)+\'[97m\'' : string
         | _ => \ () => $'"\\u001b[97m"'
+
+///> c
+///> pascal
+///> rust
+:# color_codes_are_the_escape_character_and_a_bracketed_code =
+    (sm'::length (color_reset ()), sm'::length (color_bright_red ())) |> _assert_eq (4i32, 5i32)

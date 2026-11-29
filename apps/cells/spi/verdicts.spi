@@ -29,30 +29,20 @@
 :~ reasons_of (ts : list verdict_row) : list (string * i32) =
     listm::fold (\ acc (t : verdict_row) => ? t::reason = "" ?> acc |: bump t::reason acc) [] ts
 
+:~ plain_statuses () : list string = [ "built"; "static"; "accepted"; "passed"; "failed"; "skipped"; "unsupported"; "timed_out"; "filtered"; "not_run" ]
+
+:~ memo_hits (ts : list verdict_row) : i32 = listm::fold (\ n (t : verdict_row) => ? t::hit ?> n + 1i32 |: n) 0i32 ts
+
+:~ head_counts (ts : list verdict_row) : list string =
+    := c = count_status ts
+    [ count_line "discovered" (listm::length ts - c "prelude"); count_line "preludes" (c "prelude"); count_line "executed" (c "passed" + c "failed" + c "accepted" + c "built") ]
+
+:~ reason_lines (ts : list verdict_row) : list string = listm::map (\ (r, n) => "no_agree\t" ++ r ++ "\t" ++ text::show_i32 n) (reasons_of ts)
+
 :~ counts_wire (rows : string) : string =
     := ts = verdict_rows_of rows
-    := c = count_status ts
-    := executed = c "passed" + c "failed" + c "accepted" + c "built"
-    := hits = listm::fold (\ n (t : verdict_row) => ? t::hit ?> n + 1i32 |: n) 0i32 ts
-    := fixed =
-        [
-            count_line "discovered" (listm::length ts - c "prelude")
-            count_line "preludes" (c "prelude")
-            count_line "executed" executed
-            count_line "built" (c "built")
-            count_line "static" (c "static")
-            count_line "accepted" (c "accepted")
-            count_line "passed" (c "passed")
-            count_line "failed" (c "failed")
-            count_line "skipped" (c "skipped")
-            count_line "unsupported" (c "unsupported")
-            count_line "timed_out" (c "timed_out")
-            count_line "filtered" (c "filtered")
-            count_line "not_run" (c "not_run")
-            count_line "memo_hits" hits
-        ]
-    := reasons = listm::map (\ (r, n) => "no_agree\t" ++ r ++ "\t" ++ text::show_i32 n) (reasons_of ts)
-    sm'::concat_list "\n" (listm::append fixed reasons)
+    := plain = listm::map (\ (k : string) => count_line k (count_status ts k)) (plain_statuses ())
+    sm'::concat_list "\n" (listm::concat [ head_counts ts; plain; [ count_line "memo_hits" (memo_hits ts) ]; reason_lines ts ])
 
 :== trm = erlang_term::term
 
@@ -89,10 +79,13 @@
 
 :~ joined (sep : string) (acc : string) (e : string) : string = ? e = "" ?> acc |: ? acc = "" ?> e |: acc ++ sep ++ e
 
-:~ void_text (path : string) (count : i32) (rows : string) (load : string) : string =
+:~ void_detail (rows : string) (load : string) : string =
     := named = ? rows = "" ?> [] |: sm'::split_list "\n" rows |> listm::map timed_entry
     := shown = joined "; " (listm::fold (joined ", ") "" named) load
-    := detail = ? shown = "" ?> "" |: " (" ++ shown ++ ")"
+    ? shown = "" ?> "" |: " (" ++ shown ++ ")"
+
+:~ void_text (path : string) (count : i32) (rows : string) (load : string) : string =
+    := detail = void_detail rows load
     path
     ++ ": VOID, "
     ++ text::show_i32 count

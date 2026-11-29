@@ -134,7 +134,7 @@ defmodule Spiral.Cells.NotebookCli do
   defp report_result(paths, results, opts) do
     reports = for {path, _status, report} <- results, report != nil, do: {path, report}
     if opts[:metrics], do: Notebook.write_metrics(opts[:metrics], reports)
-    lines = cell_budget_lines(paths, opts) ++ if(reports == [], do: [], else: Notebook.summary_lines(reports))
+    lines = cell_budget_lines(paths, opts) ++ if(reports == [], do: [], else: [Spiral.Cells.Domain.identity_line() | Notebook.summary_lines(reports)])
 
     case for({path, {:error, message}, _report} <- results, do: "#{path}: #{message}") do
       [] -> void_result(results, lines)

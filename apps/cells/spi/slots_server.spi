@@ -1,111 +1,185 @@
 ///- --package .
-:< erlang_term
 :< sm'_operators
 
 :# slots_server static =
     :< testing
 
-:~ name () : string = "spiral_cells_slots"
+:== slots = erlang_process::subject cells_model::slot_message
 
-:~ schedulers () : i32 = apply "erlang" "system_info" [ atom "schedulers_online" ] |> cast
-
-:~ configured () : i32 =
-    := v = apply "application" "get_env" [ atom "spiral_cells"; atom "jobs" ]
-    ? has_tag "ok" v ?> (cast (element_at 2i32 v) : i32) |: daemon_pool::default_slots (schedulers ())
-
-:~ bad_jobs (raw : string) : i32 =
-    := message = "SPIRAL_CELLS_JOBS must be a positive integer, got: " ++# inspect (of raw)
-    apply "erlang" "error" [ builder_calls::argument_error message ] |> cast
-
-:~ jobs_limit () : i32 =
+:= jobs_limit () : i32 =
     := raw = toolchain::beam_env "SPIRAL_CELLS_JOBS"
-    := n = daemon_pool::slots_limit raw (configured ())
-    ? n = -1i32 ?> bad_jobs raw |: n
+    := n = daemon_pool::slots_limit raw (daemon_pool::default_slots (erlang_process::schedulers_online ()))
+    ? n = -1i32 ?> failwith ("SPIRAL_CELLS_JOBS must be a positive integer, got: \"" ++# raw ++# "\"") |: n
 
-:~ grant_all (grants : term) : () = listm::iter (\ (w : term) => process_loop::reply (element_at 1i32 w) (element_at 3i32 w) |> ignore) (items_of grants)
+:= has_room (s : cells_model::slot_state) : bool = listm::length s::held < s::limit
 
-:~ demonitored (ref : term) : term = apply "erlang" "demonitor" [ ref; list_term [ atom "flush" ] ]
+:= held_by (w : cells_model::waiter) : cells_model::held_slot = { owner = w::owner; watch = erlang_process::monitor w::owner }
 
-:~ regranted (table : term) (grants : term) : term =
-    := _g = grant_all grants
-    process_loop::next table
+:~ ^ promoted (s : cells_model::slot_state) (grants : list cells_model::waiter) : cells_model::slot_state * list cells_model::waiter =
+    ?= s::waiting ?|
+    | w :: rest ?& has_room s => promoted { s ?| held = held_by w :: s::held; waiting = rest } (w :: grants)
+    | _ => s, listm::rev grants
 
-:~ owner_of (m : term) : term = element_at 2i32 (process_loop::request m)
+:= admitted (s : cells_model::slot_state) (w : cells_model::waiter) : cells_model::slot_state * list cells_model::waiter =
+    ? has_room s && listm::length s::waiting = 0i32 ?> { s ?| held = held_by w :: s::held }, [ w ]
+    |: { s ?| waiting = listm::append s::waiting [ w ] }, []
 
-:~ granted_or_queued (m : term) (mref : term) (r : term) : term =
-    ? is_atom "granted" (element_at 1i32 r) ?> process_loop::replied (process_loop::caller m) mref (element_at 2i32 r) |: process_loop::next (element_at 2i32 r)
+:~ ^ without_first (keep : cells_model::held_slot -> bool) (rest : list cells_model::held_slot) (kept : list cells_model::held_slot) : list cells_model::held_slot * option cells_model::held_slot =
+    ?= rest ?|
+    | [] => listm::rev kept, None
+    | h :: tail => ? keep h ?> without_first keep tail (h :: kept) |: listm::append (listm::rev kept) tail, Some h
 
-:~ acquired (s : term) (m : term) : term =
-    := mref = process_loop::watch (owner_of m)
-    granted_or_queued m mref (slot_table::acquire_term s (tuple [ process_loop::caller m; owner_of m; mref ]))
+:= dropped (s : cells_model::slot_state) (gone : cells_model::held_slot -> bool) : cells_model::slot_state * list cells_model::waiter =
+    := held, hit = without_first (\ h => not (gone h)) s::held []
+    ?= hit ?|
+    | Some h =>
+        erlang_process::demonitor h::watch
+        promoted { s ?| held = held } []
+    | None => s, []
 
-:~ freed (r : term) (ref : term) : term =
-    := _d = demonitored ref
-    regranted (element_at 2i32 r) (element_at 3i32 r)
+:= status_of (s : cells_model::slot_state) : cells_model::slot_status = { limit = s::limit; held = listm::length s::held; waiting = listm::length s::waiting }
 
-:~ released (s : term) (ref : term) : term =
-    := r = slot_table::release_term s ref
-    ? is_atom "released" (element_at 1i32 r) ?> freed r ref |: process_loop::next s
+:= granted (outcome : cells_model::slot_state * list cells_model::waiter) : cells_model::slot_state =
+    := s, grants = outcome
+    listm::iter (\ (w : cells_model::waiter) => erlang_process::send w::reply cells_model::Granted) grants
+    s
 
-:~ downed (s : term) (m : term) : term =
-    := r = slot_table::down_term s (element_at 2i32 m)
-    regranted (element_at 1i32 r) (element_at 2i32 r)
+:= step (s : cells_model::slot_state) (m : cells_model::slot_message) : cells_model::slot_state =
+    ?= m ?|
+    | cells_model::Acquire (owner, reply) => granted (admitted s { owner = owner; reply = reply })
+    | cells_model::Release owner => granted (dropped s (\ (h : cells_model::held_slot) => erlang_process::same_pid h::owner owner))
+    | cells_model::OwnerDown d =>
+        := m = erlang_process::down_monitor d
+        granted (dropped s (\ (h : cells_model::held_slot) => erlang_process::same_monitor h::watch m))
+    | cells_model::Status reply =>
+        erlang_process::send reply (status_of s)
+        s
 
-:~ status_map (s : term) : term =
-    := t = slot_table::status_term s
-    map_of [ pair "limit" (element_at 1i32 t); pair "held" (element_at 2i32 t); pair "waiting" (element_at 3i32 t) ]
+:= inbox_of (me : slots) : erlang_process::selector cells_model::slot_message =
+    erlang_process::new_selector () |> erlang_process::select_subject me |> erlang_process::select_monitors (\ d => cells_model::OwnerDown d)
 
-:~ asks_status (m : term) : bool = process_loop::is_call m && is_atom "status" (process_loop::request m)
+:~ ^ serve (inbox : erlang_process::selector cells_model::slot_message) (s : cells_model::slot_state) : () =
+    serve inbox (step s (erlang_process::selector_receive_forever inbox))
 
-:~ status_reply (s : term) (m : term) : term = process_loop::replied (process_loop::caller m) (status_map s) s
+:= served (me : slots) (limit : i32) : () = serve (inbox_of me) { limit = limit; held = []; waiting = [] }
 
-:~ cast_ref (m : term) : term = element_at 2i32 (process_loop::request m)
+:= own_server (ready : erlang_process::subject slots) (limit : i32) : () =
+    := me : slots = erlang_process::new_subject ()
+    erlang_process::send ready me
+    served me limit
 
-:~ step (s : term) (m : term) : term =
-    ? process_loop::is_down m ?> downed s m
-    |? process_loop::is_cast m ?> released s (cast_ref m)
-    |? asks_status m ?> status_reply s m
-    |? process_loop::is_call m ?> acquired s m
-    |: process_loop::next s
+:= start_server (limit : i32) : slots =
+    := ready : erlang_process::subject slots = erlang_process::new_subject ()
+    erlang_process::spawn_unlinked (\ () => own_server ready limit) |> ignore
+    erlang_process::receive_forever ready
 
-:~ handle (ms : term) : term = step (element_at 2i32 ms) (element_at 1i32 ms)
+:= address () : erlang_process::name cells_model::slot_message = erlang_process::fixed_name "spiral_cells_slots"
 
-:~ slots_start (limit : i32) : term = process_loop::start (of (slot_table::slots_new limit)) handle
+:= named_server (ready : erlang_process::subject bool) : () =
+    := won = erlang_process::register (erlang_process::self ()) (address ())
+    erlang_process::send ready won
+    ? won ?> served (erlang_process::named_subject (address ())) (jobs_limit ()) |: ()
 
-:~ pid_of_start (r : term) : term = ? has_tag "ok" r ?> element_at 2i32 r |: element_at 2i32 (element_at 2i32 r)
+:= ensure () : slots =
+    := ready : erlang_process::subject bool = erlang_process::new_subject ()
+    erlang_process::spawn_unlinked (\ () => named_server ready) |> ignore
+    erlang_process::receive_forever ready |> ignore
+    erlang_process::named_subject (address ())
 
-:~ ensure () : term = pid_of_start (process_loop::start_named (name ()) (of (slot_table::slots_new (jobs_limit ()))) handle)
+:= acquire (server : slots) : cells_model::slot_reply =
+    := reply : erlang_process::subject cells_model::slot_reply = erlang_process::new_subject ()
+    erlang_process::send server (cells_model::Acquire (erlang_process::self (), reply))
+    erlang_process::receive_forever reply
 
-:~ acquire_ref (server : term) : term =
-    := request = tuple [ atom "acquire"; apply "erlang" "self" [] ]
-    element_at 2i32 (file_lock::evaluated (process_loop::call_source ()) [ ("P", server); ("R", request); ("T", atom "infinity") ])
+:= release (server : slots) : () = erlang_process::send server (cells_model::Release (erlang_process::self ()))
 
-:~ run_source () : string =
-    "W = erlang:monotonic_time(millisecond) - T0, try begin case OnWait of nil -> ok; _ -> OnWait(W) end, {F(), W} end after S ! {pl_cast, {release, Ref}} end."
+:= status (server : slots) : cells_model::slot_status = erlang_process::call_forever server cells_model::Status
 
-:~ slots_run (f : term) (on_wait : term) (server : term) : term =
-    := s = ? is_atom "nil" server ?> ensure () |: server
-    := t0 = apply "erlang" "monotonic_time" [ atom "millisecond" ]
-    := ref = acquire_ref s
-    file_lock::evaluated (run_source ()) [ ("T0", t0); ("OnWait", on_wait); ("F", f); ("S", s); ("Ref", ref) ]
+:= waited_work \* r. (on_wait : i64 -> ()) (waited : i64) (work : () -> r) : r =
+    on_wait waited
+    work ()
 
-:~ slots_status_of (server : term) : term = element_at 2i32 (process_loop::call server (atom "status") 5000i32)
+:= held_run \* r. (server : slots) (on_wait : i64 -> ()) (work : () -> r) : r * i64 =
+    := t0 = erlang_process::monotonic_ms ()
+    ?= acquire server ?|
+    | cells_model::Refused why => failwith ("slots_server: the slot was refused: " ++# why)
+    | cells_model::Granted =>
+        := waited = erlang_process::monotonic_ms () - t0
+        := out : mut (option r) = mut None
+        try_finally (\ () => out <- Some (waited_work on_wait waited work)) (\ () => release server)
+        ?= *out ?|
+        | Some v => v, waited
+        | None => failwith "slots_server: the guarded work returned no value"
 
-:~ nullary_value (n : i32) : term = file_lock::evaluated "fun() -> N end." [ ("N", of n) ]
+:= host_server (server : erlang_term::term) : slots =
+    ? erlang_term::is_atom "nil" server ?> ensure () |: erlang_term::cast server
 
-:~ count_of_key (key : string) (m : term) : i32 = cast (field_or key m (of -1i32))
+:~ host_on_wait (on_wait : erlang_term::term) : i64 -> () =
+    ? erlang_term::is_atom "nil" on_wait ?> (\ _ => ()) |: \ (ms : i64) => erlang_term::call_host on_wait [ erlang_term::of ms ] |> ignore
 
-///> gleam
-:# a_run_returns_the_function_value =
-    := srv = slots_start 1i32
-    (cast (element_at 1i32 (slots_run (nullary_value 7i32) (atom "nil") srv)) : i32) |> _assert_eq 7i32
+:~ slots_start (limit : i32) : erlang_term::term = erlang_term::of (start_server limit)
 
-///> gleam
-:# a_finished_run_gives_its_slot_back =
-    := srv = slots_start 1i32
-    := _r = slots_run (nullary_value 7i32) (atom "nil") srv
-    := st = slots_status_of srv
-    (count_of_key "held" st, count_of_key "waiting" st, count_of_key "limit" st) |> _assert_eq (0i32, 0i32, 1i32)
+:~ slots_run (work : erlang_term::term) (on_wait : erlang_term::term) (server : erlang_term::term) : erlang_term::term =
+    := v, waited = held_run (host_server server) (host_on_wait on_wait) (erlang_term::host_thunk work)
+    erlang_term::tuple [ v; erlang_term::of waited ]
+
+:~ slots_status_of (server : erlang_term::term) : erlang_term::term =
+    := t = status (host_server server)
+    erlang_term::map_of [ erlang_term::pair "limit" (erlang_term::of t::limit); erlang_term::pair "held" (erlang_term::of t::held); erlang_term::pair "waiting" (erlang_term::of t::waiting) ]
+
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
+:# a_run_returns_the_work_value_and_gives_the_slot_back =
+    := srv = start_server 1i32
+    := v, _ = held_run srv (\ _ => ()) (\ () => 7i32)
+    := t = status srv
+    (v, t::held, t::waiting, t::limit) |> _assert_eq (7i32, 0i32, 0i32, 1i32)
+
+:= second_holder (srv : slots) (done : erlang_process::subject i32) : () =
+    := v, _ = held_run srv (\ _ => ()) (\ () => 2i32)
+    erlang_process::send done v
+
+:= hold_forever (srv : slots) (ready : erlang_process::subject ()) : () =
+    acquire srv |> ignore
+    erlang_process::send ready ()
+    := never : erlang_process::subject () = erlang_process::new_subject ()
+    erlang_process::receive_forever never
+
+:= release_on_go (srv : slots) (ready : erlang_process::subject (erlang_process::subject ())) : () =
+    acquire srv |> ignore
+    := go : erlang_process::subject () = erlang_process::new_subject ()
+    erlang_process::send ready go
+    erlang_process::receive_forever go
+    release srv
+
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
+:# a_second_holder_waits_until_the_first_releases =
+    := srv = start_server 1i32
+    := ready : erlang_process::subject (erlang_process::subject ()) = erlang_process::new_subject ()
+    erlang_process::spawn_unlinked (\ () => release_on_go srv ready) |> ignore
+    := go = erlang_process::receive_forever ready
+    := done : erlang_process::subject i32 = erlang_process::new_subject ()
+    erlang_process::spawn_unlinked (\ () => second_holder srv done) |> ignore
+    := queued = erlang_process::receive_within done 100i32 |> erlang_process::receipt_value
+    := t = status srv
+    erlang_process::send go ()
+    (queued, t::waiting, erlang_process::receive_within done 2000i32 |> erlang_process::receipt_value) |> _assert_eq (None, 1i32, Some 2i32)
+
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
+:# a_holder_that_dies_gives_its_slot_back =
+    := srv = start_server 1i32
+    := ready : erlang_process::subject () = erlang_process::new_subject ()
+    := holder = erlang_process::spawn_unlinked (\ () => hold_forever srv ready)
+    erlang_process::receive_forever ready
+    erlang_process::kill holder
+    := v, _ = held_run srv (\ _ => ()) (\ () => 5i32)
+    := t = status srv
+    (v, t::held) |> _assert_eq (5i32, 0i32)
+
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
+:# the_named_server_is_one_server =
+    := a = status (ensure ())
+    := b = status (ensure ())
+    (a::limit = jobs_limit (), b::limit = a::limit) |> _assert_eq (!+, !+)
 
 ///> gleam
 :# the_default_job_limit_is_positive =

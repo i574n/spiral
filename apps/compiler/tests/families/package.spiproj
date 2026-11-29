@@ -1,6 +1,7 @@
-packageDir: ../../samples
+packageDir: ../../../../lib
 packages:
-    core-
+    |core-
+    spiral-
 modules:
     ebpf_family
     tagged_union_family

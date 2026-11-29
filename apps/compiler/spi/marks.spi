@@ -1,0 +1,224 @@
+///- --package .
+:< sm'_operators
+
+:# marks static =
+    :< testing
+
+:| mark_piece =
+    | Plain : string
+    | AuthoredBreak
+    | Synthetic
+
+:== mark_sets = { breaks : list i32; synthetic : list i32; line_of : list (i32 * i32); counts : list i32 }
+
+:| marking =
+    | Aligned : mark_sets
+    | Unaligned
+
+:== mark_found = { breaks : list i32; synthetic : list i32; line_of : list (i32 * i32) }
+
+:== mark_scan = { rest : list flat::line_start; seen : i32; line : i32; aligned : bool; found : mark_found }
+
+:== relay = { only : option (list i32); spans : list (i32 * i32) }
+
+:~ empty_sets () : mark_sets = { breaks = []; synthetic = []; line_of = []; counts = [] }
+
+:~ sets_of (m : marking) : mark_sets =
+    ?= m ?|
+    | Aligned s => s
+    | Unaligned => empty_sets ()
+
+:~ started (st : mark_scan) (s : flat::line_start) (more : list flat::line_start) (n : i32) (from : i32) : mark_scan =
+    := line = ? s::starts_line ?> st::line + 1i32 |: st::line
+    := f = st::found
+    := breaks = ? s::starts_line && st::seen > 0i32 ?> from :: f::breaks |: f::breaks
+    := ok = line >= 0i32 && line < n
+    := line_of = ? ok ?> (from, line) :: f::line_of |: f::line_of
+    := found = { f ?| breaks = breaks; line_of = line_of }
+    { st ?| rest = more; seen = st::seen + 1i32; line = line; aligned = st::aligned && ok; found = found }
+
+:~ unmatched (st : mark_scan) (from : i32) : mark_scan =
+    := f = st::found
+    { st ?| found = { f ?| synthetic = from :: f::synthetic } }
+
+:~ scan_step (n : i32) (st : mark_scan) (l : lexed::lexeme) : mark_scan =
+    ?= st::rest ?|
+    | s :: more ?& s::text = l::text => started st s more n l::from
+    | _ => unmatched st l::from
+
+:~ ^ counts_from (line_of : list (i32 * i32)) (k : i32) (n : i32) (acc : list i32) : list i32 =
+    := here = line_of |> listm'::filter (\ ((_, line) : i32 * i32) => line = k) |> listm::length
+    ? k >= n ?> listm::rev acc |: counts_from line_of (k + 1i32) n (here :: acc)
+
+:~ sets_from (f : mark_found) (n : i32) : mark_sets =
+    := counts = counts_from f::line_of 0i32 n []
+    := breaks = listm::rev f::breaks
+    { breaks = breaks; synthetic = listm::rev f::synthetic; line_of = listm::rev f::line_of; counts = counts }
+
+:~ mark_authored_breaks
+    (lexemes : list lexed::lexeme) (starts : list flat::line_start) (sources : list flat::source_line)
+    : marking
+    =
+    := n : i32 = listm::length sources
+    := none = { breaks = []; synthetic = []; line_of = [] }
+    := init = { rest = starts; seen = 0i32; line = 0i32 - 1i32; aligned = !+; found = none }
+    := last = listm::fold (scan_step n) init lexemes
+    ?= last::rest ?|
+    | [] ?& last::aligned => Aligned (sets_from last::found n)
+    | _ => Unaligned
+
+:| emit_step =
+    | Visit : layout_nodes::node * bool
+    | Lex : lexed::lexeme
+    | Text : string
+
+:== emitted = { pieces : list mark_piece; len : i32 }
+
+:~ glued_gap (l : lexed::lexeme) : bool =
+    ?= l::before ?|
+    | lexed::Whitespace n ?& n = 0i32 => !+
+    | _ => !-
+
+:~ curly_padded (inner : list layout_nodes::node) : bool =
+    ?= inner ?|
+    | [] => !-
+    | first :: _ => not (glued_gap (layout_nodes::first_lexeme first))
+
+:~ opening_shape (opening : lexed::lexeme) (inner : list layout_nodes::node) : bool =
+    ?= opening::token ?|
+    | tokens::TokParenthesis (tokens::Square, tokens::Open) => !+
+    | tokens::TokParenthesis (tokens::Curly, tokens::Open) => curly_padded inner
+    | _ => !-
+
+:~ padded (opening : lexed::lexeme) (inner : list layout_nodes::node) : bool =
+    layout_nodes::nonempty inner && not opening::inside_macro && opening_shape opening inner
+
+:~ ^ visits (inner : list layout_nodes::node) (first : bool) (acc : list emit_step) : list emit_step =
+    ?= inner ?|
+    | [] => listm::rev acc
+    | n :: rest => visits rest !- (Visit (n, first) :: acc)
+
+:~ gap_step (first : bool) (l : lexed::lexeme) : list emit_step = ? first ?> [] |: [ Text (layout_nodes::gap_before l) ]
+
+:~ expanded (n : layout_nodes::node) (first : bool) : list emit_step =
+    ?= n ?|
+    | layout_nodes::Leaf l => listm::append (gap_step first l) [ Lex l ]
+    | layout_nodes::Group (o, inner, c) =>
+        := pad = ? padded o inner ?> [ Text " " ] |: []
+        := head = listm::append (gap_step first o) (Lex o :: pad)
+        listm::append head (listm::append (visits inner !+ []) (listm::append pad [ Lex c ]))
+
+:~ appended (sets : mark_sets) (e : emitted) (l : lexed::lexeme) : emitted =
+    := breaking = e::len > 0i32 && listm'::contains l::from sets::breaks
+    := with_break = ? breaking ?> { pieces = AuthoredBreak :: e::pieces; len = e::len + 1i32 } |: e
+    := synthetic = listm'::contains l::from sets::synthetic
+    := marked = { pieces = Synthetic :: with_break::pieces; len = with_break::len + 1i32 }
+    := with_mark = ? synthetic ?> marked |: with_break
+    { pieces = Plain l::text :: with_mark::pieces; len = with_mark::len + sm'::length l::text }
+
+:~ ^ emitting (sets : mark_sets) (steps : list emit_step) (e : emitted) : list mark_piece =
+    ?= steps ?|
+    | [] => listm::rev e::pieces
+    | step :: rest =>
+        ?= step ?|
+        | Visit (n, first) => emitting sets (listm::append (expanded n first) rest) e
+        | Lex l => emitting sets rest (appended sets e l)
+        | Text s => emitting sets rest { pieces = Plain s :: e::pieces; len = e::len + sm'::length s }
+
+:~ inline_pieces (sets : mark_sets) (raw : list layout_nodes::node) : list mark_piece =
+    emitting sets (visits (layout_nodes::simplify raw) !+ []) { pieces = []; len = 0i32 }
+
+:~ piece_text (p : mark_piece) : string =
+    ?= p ?|
+    | Plain s => s
+    | AuthoredBreak => "⟦B⟧"
+    | Synthetic => "⟦S⟧"
+
+:~ rendered (ps : list mark_piece) : string = ps |> listm::map piece_text |> sm'::concat_list ""
+
+:~ plain_of (p : mark_piece) : string =
+    ?= p ?|
+    | Plain s => s
+    | _ => ""
+
+:~ strip_marks (ps : list mark_piece) : string = ps |> listm::map plain_of |> sm'::concat_list ""
+
+:~ is_nonempty_piece (p : mark_piece) : bool =
+    ?= p ?|
+    | Plain s => s <> ""
+    | _ => !+
+
+:~ ^ dropped_from (ps : list mark_piece) (acc : list string) : string =
+    ?= ps ?|
+    | [] => sm'::concat_list "" (listm::rev acc)
+    | Synthetic :: (Plain s) :: rest ?& sm'::starts_with "(" s || sm'::starts_with ")" s =>
+        dropped_from rest (sm'::substring 1i32 (sm'::length s - 1i32) s :: acc)
+    | p :: rest => dropped_from rest (plain_of p :: acc)
+
+:~ drop_synthetic_parentheses (ps : list mark_piece) : string = dropped_from (listm'::filter is_nonempty_piece ps) []
+
+:~ ^ index_from (lexemes : list lexed::lexeme) (from : i32) (i : i32) : i32 =
+    ?= lexemes ?|
+    | [] => 0i32 - 1i32
+    | l :: rest => ? l::from = from ?> i |: index_from rest from (i + 1i32)
+
+:~ ints_text (xs : list i32) : string = xs |> listm::map (\ (x : i32) => sm'::format x) |> sm'::concat_list ","
+
+:~ line_text (lexemes : list lexed::lexeme) ((from, line) : i32 * i32) : string =
+    sm'::format (index_from lexemes from 0i32) ++# ":" ++# sm'::format line
+
+:~ aligned_rows (prefix : string) (lexemes : list lexed::lexeme) (s : mark_sets) : list string =
+    := at = \ (from : i32) => index_from lexemes from 0i32
+    := a = prefix ++# "aligned\tTrue"
+    := b = prefix ++# "breaks\t" ++# ints_text (listm::map at s::breaks)
+    := c = prefix ++# "synthetic\t" ++# ints_text (listm::map at s::synthetic)
+    := d = prefix ++# "lines\t" ++# sm'::concat_list "," (listm::map (line_text lexemes) s::line_of)
+    := e = prefix ++# "counts\t" ++# ints_text s::counts
+    [ a; b; c; d; e ]
+
+:~ marking_rows (prefix : string) (lexemes : list lexed::lexeme) (m : marking) : list string =
+    ?= m ?|
+    | Unaligned => [ prefix ++# "aligned\tFalse" ]
+    | Aligned s => aligned_rows prefix lexemes s
+
+:~ joined_rows
+    (prefix : string) (pieces : list flat::piece) (starts : list flat::line_start) (sources : list flat::source_line)
+    : list string
+    =
+    := shape, _ = lexed::lex_line (tokens::lex_state_init ()) (flat::render pieces)
+    ?= shape ?|
+    | lexed::Code (indent, lexemes, tail) ?& indent = 0i32 && sm'::trim tail = "" =>
+        := m = mark_authored_breaks lexemes starts sources
+        := raw, _ = layout_nodes::nodes_of lexemes
+        := ps = inline_pieces (sets_of m) raw
+        := a = prefix ++# "inline\t" ++# rendered ps
+        := b = prefix ++# "stripped\t" ++# strip_marks ps
+        := c = prefix ++# "dropped\t" ++# drop_synthetic_parentheses ps
+        listm::append (marking_rows prefix lexemes m) [ a; b; c ]
+    | _ => []
+
+:~ line_rows (prefix : string) (j : i32) (l : flat::flat_line) : list string =
+    ?= l ?|
+    | flat::Kept _ => []
+    | flat::Joined (pieces, starts, sources) => joined_rows (prefix ++# sm'::format j ++# "\t") pieces starts sources
+
+:~ block_rows (prefix : string) (b : flat::flat_block) : list string =
+    ?= b ?|
+    | flat::Refused _ => []
+    | flat::Flattened (lines, _) =>
+        := step = \ ((j, acc) : i32 * list string) (l : flat::flat_line) =>
+            j + 1i32, listm::append acc (line_rows prefix j l)
+        snd (listm::fold step (0i32, []) lines)
+
+:~ file_rows (root : string) (rel : string) : list string =
+    := blocks = flat_build::flatten_text (file_system::read_all_text (root ++# "/" ++# rel))
+    := step = \ ((i, acc) : i32 * list string) (b : flat::flat_block) =>
+        i + 1i32, listm::append acc (block_rows (rel ++# "\t" ++# sm'::format i ++# "\t") b)
+    snd (listm::fold step (0i32, []) blocks)
+
+:~ dump_marks (root : string) (list_path : string) (out_path : string) : i32 =
+    := lines = file_system::read_all_text list_path |> sm'::replace "\r\n" "\n" |> sm'::split_list "\n"
+    := listed = lines |> listm'::filter (\ (x : string) => x <> "")
+    := rows = listed |> listm::map (file_rows root) |> listm::fold listm::append []
+    file_system::write_all_text out_path (sm'::concat_list "\n" rows ++# "\n")
+    (listm::length rows : i32)

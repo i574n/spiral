@@ -293,6 +293,16 @@
     | Some x => render x
     | None => fallback
 
+///> rust
+///> gleam
+:# json_tree_accessors_read_fields_and_reemit_compactly =
+    := doc = "{\"cell_type\":\"code\",\"source\":[\"a\\n\",\"b\"],\"metadata\":{\"x\":1},\"outputs\":[]}"
+    := v = ?= parse doc ?| Some j => j | None => JNull
+    := src = sm'::concat_list "" (listm::map (\ x => ?= str_of x ?| Some s => s | None => "") (field_array "source" v))
+    := outputs : i32 = listm::length (field_array "outputs" v)
+    (field_string "cell_type" v, src, field_text "metadata" v "{}", field_text "nope" v "{}", outputs)
+    |> _assert_eq ("code", "a\nb", "{\"x\":1}", "{}", 0i32)
+
 := canonical (s : string) : string =
     ?= parse s ?|
     | Some v => render v
@@ -309,16 +319,6 @@
     canonical "\"\\ud83d\\ude00\"" |> _assert_eq ("\"" ++# unicode::char_of 128512i32 ++# "\"")
     canonical "[] x" |> _assert_eq ""
     canonical "" |> _assert_eq ""
-
-///> rust
-///> gleam
-:# json_tree_accessors_read_fields_and_reemit_compactly =
-    := doc = "{\"cell_type\":\"code\",\"source\":[\"a\\n\",\"b\"],\"metadata\":{\"x\":1},\"outputs\":[]}"
-    := v = ?= parse doc ?| Some j => j | None => JNull
-    := src = sm'::concat_list "" (listm::map (\ x => ?= str_of x ?| Some s => s | None => "") (field_array "source" v))
-    := outputs : i32 = listm::length (field_array "outputs" v)
-    (field_string "cell_type" v, src, field_text "metadata" v "{}", field_text "nope" v "{}", outputs)
-    |> _assert_eq ("code", "a\nb", "{\"x\":1}", "{}", 0i32)
 
 ///> rust
 ///> gleam

@@ -1,0 +1,20 @@
+:< sm'_operators
+:< rust_operators
+:< unsupported
+
+:# file_system_lua static =
+    :< testing
+
+:! file = $'any'
+
+:= file_open (path : string) (mode : string) : file = $'io.open(!path, !mode)' : file
+
+:= file_present (file : file) : bool = $'(!file) ~= nil' : bool
+
+:= file_write (file : file) (text : string) : () = $'(!file):write(!text)' : ()
+
+:= file_read_all (file : file) : string = $'(!file):read("*a")' : string
+
+:= file_close (file : file) : () = $'(!file):close()' : ()
+
+:= file_remove (path : string) : () = $'os.remove(!path)' : ()

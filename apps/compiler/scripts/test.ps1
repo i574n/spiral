@@ -58,7 +58,7 @@ if ($BackendsFrom -and -not $Backend) {
     for (; $j -lt $b.Length; $j++) { & $mark 1 $j }    if (-not $shared -and $owners.Count) { $Backend = @($owners | Sort-Object) }
     Write-Host "-BackendsFrom: $(if ($shared) { 'a change outside the codegen sections, so every backend' } elseif ($owners.Count) { "codegen sections changed: $($Backend -join ',')" } else { 'no change found' })"
 }
-foreach ($s in $Suite) { if ($s -notin 'frontier', 'smoke', 'examples', 'contracts', 'mega', 'all', 'fast', 'linked', 'families', 'split', 'split-corpus', 'typescript', 'linkgate') { throw "unknown suite '$s'" } }
+foreach ($s in $Suite) { if ($s -notin 'frontier', 'smoke', 'examples', 'contracts', 'mega', 'all', 'fast', 'linked', 'families', 'split', 'split-corpus', 'typescript', 'nht', 'linkgate') { throw "unknown suite '$s'" } }
 if ($Suite -contains 'linkgate') {
     if ($Suite.Count -gt 1) { throw "-Suite linkgate runs split then split-corpus and does not combine with '$($Suite -join ',')'" }
     $passOn = @('-Mode', $Mode, '-Configuration', $Configuration)
@@ -76,6 +76,7 @@ if ($Suite -contains 'linked' -and $Suite.Count -gt 1) { throw "-Suite linked bu
 if ($Suite -contains 'split' -and $Suite.Count -gt 1) { throw "-Suite split cuts samples into linked units and does not combine with '$($Suite -join ',')'" }
 if ($Suite -contains 'split-corpus' -and $Suite.Count -gt 1) { throw "-Suite split-corpus cuts real packages at module boundaries and does not combine with '$($Suite -join ',')'" }
 if ($Suite -contains 'typescript' -and $Suite.Count -gt 1) { throw "-Suite typescript checks --types-out declarations with tsc and does not combine with '$($Suite -join ',')'" }
+if ($Suite -contains 'nht' -and $Suite.Count -gt 1) { throw "-Suite nht reports --check and Rust codegen per NHT case and does not combine with '$($Suite -join ',')'" }
 if ($Suite -contains 'families' -and $Suite.Count -gt 1) { throw "-Suite families runs the test-block families through Cells and does not combine with '$($Suite -join ',')'" }
 $fastSuite = $Suite -contains 'fast'
 if ($fastSuite -and $Suite.Count -gt 1) { throw "-Suite fast picks its rows from every suite and does not combine with '$($Suite -join ',')'" }
@@ -173,6 +174,69 @@ if ($Suite -contains 'typescript') {
     Write-Host "typescript $(@($rows).Count) cases, $failed failed, tsc $tscVersion; results: $(Join-Path $runDir 'results.tsv')"
     if ($lockHeld) { $lock.ReleaseMutex() }
     exit ([int]($failed -ne 0))
+}
+
+if ($Suite -contains 'nht') {
+    $libDir = (Resolve-Path $(if ($env:SPIRAL_CELLS_LIB) { $env:SPIRAL_CELLS_LIB } else { Join-Path $BundleRoot '../../lib' })).Path
+    $limitMs = 1000 * $(if ($TimeoutSec -gt 0) { $TimeoutSec } else { 300 })
+    $runCompiler = { param($dir, $log, [string[]]$arguments)
+        $start = [Diagnostics.ProcessStartInfo]::new($dotnet)
+        foreach ($a in @($compiler) + $arguments) { $start.ArgumentList.Add($a) }
+        $start.WorkingDirectory = $dir
+        $start.UseShellExecute = $false
+        $start.RedirectStandardOutput = $true
+        $start.RedirectStandardError = $true
+        $process = [Diagnostics.Process]::Start($start)
+        try { $process.PriorityClass = 'BelowNormal' } catch { }
+        $out = $process.StandardOutput.ReadToEndAsync()
+        $err = $process.StandardError.ReadToEndAsync()
+        $code = if ($process.WaitForExit($limitMs)) { $process.ExitCode } else { $process.Kill($true); $process.WaitForExit(); 124 }
+        Set-Content -LiteralPath $log ($out.Result + $err.Result) -NoNewline
+        $code }
+    $clip = { param([string]$text, [int]$width) if ($text.Length -gt $width) { $text.Substring(0, $width) } else { $text } }
+    $rows = foreach ($set in 'cases', 'law') {
+        $root = Join-Path $runDir "nht/$set"
+        $hide = @((($root -replace '\\', '/') + '/'), (($root -replace '/', '\') + '\'))
+        $strip = { param([string]$text) foreach ($h in $hide) { $text = $text.Replace($h, '') }; $text }
+        $caseRoot = Join-Path $BundleRoot "tests/nht/$set"
+        $cases = @(Get-ChildItem $caseRoot -Filter '*.spi' -File) + @(Get-ChildItem $caseRoot -Directory)
+        foreach ($case in $cases | Where-Object { -not $Filter -or $_.BaseName -match $Filter } | Sort-Object Name) {
+            $dir = Join-Path $root $case.BaseName
+            New-Item -ItemType Directory -Force $dir | Out-Null
+            $main = Join-Path $dir 'main.spi'
+            $owners = @()
+            if ($case.PSIsContainer) {
+                Copy-Item (Join-Path $case.FullName '*.spi') $dir
+                $owners = @(Get-ChildItem $case.FullName -Filter '*.spi' -File | Where-Object BaseName -ne 'main' | Sort-Object Name | ForEach-Object BaseName)
+            }
+            else { Copy-Item -LiteralPath $case.FullName $main }
+            $modules = (@($owners) + 'main' | ForEach-Object { "    $_`n" }) -join ''
+            Set-Content -LiteralPath (Join-Path $dir 'package.spiproj') "packageDir: $libDir`npackages:`n    |core-`n    spiral-`nmodules:`n$modules" -NoNewline
+            $checkLog = Join-Path $dir 'check.log'
+            $code = & $runCompiler $dir $checkLog @('--check', $main)
+            $kept = @(Get-Content -LiteralPath $checkLog | Where-Object { $_ -notmatch '^Package typecheck rejected' -and $_ -notmatch '^checked package' } | ForEach-Object { & $strip $_ })
+            [pscustomobject]@{ set = $set; case = $case.BaseName; stage = 'infer(--check)'; rc = $code; first_error = & $clip ($kept -join ' ¦ ') 400 }
+            $checkedLine = [bool](Select-String -LiteralPath $checkLog -Pattern '^checked package ' -Quiet)
+            $contract = if ($case.BaseName -like '*_bad') { if ($code -eq 5) { 'ok' } else { 'BROKEN: a rejected case must exit 5' } } elseif ($code -eq 0 -and $checkedLine) { 'ok' } else { 'BROKEN: an accepted case must exit 0 and print a checked package line' }
+            [pscustomobject]@{ set = $set; case = $case.BaseName; stage = 'contract(--check)'; rc = $code; first_error = $contract }
+            $buildLog = Join-Path $dir 'build.log'
+            $rust = Join-Path $dir 'out.rs'
+            $code = & $runCompiler $dir $buildLog @('--backend', 'Rust', $main, $rust)
+            $first = Get-Content -LiteralPath $buildLog | Where-Object { $_ -cmatch 'E[A-Z]+[0-9]+|error|Error|exception' } | Select-Object -First 1
+            [pscustomobject]@{ set = $set; case = $case.BaseName; stage = 'parteval(--backend Rust)'; rc = $code; first_error = & $clip $(if ($first) { & $strip $first } else { '' }) 220 }
+            if (Test-Path -LiteralPath $rust) {
+                $count = { param($text) @(Select-String -LiteralPath $rust -SimpleMatch $text).Count }
+                [pscustomobject]@{ set = $set; case = $case.BaseName; stage = 'residue'; rc = '-'; first_error = "out.rs $(@(Get-Content -LiteralPath $rust).Count) lines, clone=$(& $count '.clone()') Rc::new=$(& $count 'Rc::new') PhantomData=$(& $count 'PhantomData')" }
+                if ($env:RESIDUE_TEXT) { [pscustomobject]@{ set = $set; case = $case.BaseName; stage = 'residue_text'; rc = '-'; first_error = "$(& $count $env:RESIDUE_TEXT)" } }
+            }
+        }
+    }
+    $rows | Export-Csv -Delimiter "`t" -NoTypeInformation -UseQuotes Never (Join-Path $runDir 'results.tsv')
+    $rows | Format-Table -AutoSize -Wrap | Out-String -Width 400 | Write-Host
+    Write-Host "nht $(@($rows | Where-Object stage -eq 'infer(--check)').Count) cases; results: $(Join-Path $runDir 'results.tsv')"
+    Write-Host "contract(--check) broken: $(@($rows | Where-Object { $_.stage -eq 'contract(--check)' -and $_.first_error -ne 'ok' }).Count) (COMPILER-STABILITY-CONTRACT line 4)"
+    if ($lockHeld) { $lock.ReleaseMutex() }
+    exit 0
 }
 
 if ($Suite -contains 'linked') {
@@ -1092,7 +1156,10 @@ function Build-And-Run($job) {
                     Invoke-Native $tools.Wasmtime @('run', '-W', 'max-wasm-stack=1073741824', $splitModule) $binDir 60
                 })
                 $splitClean = @($splitRuns | Where-Object { "$($_.Exit)" -match '^\d+$' -and "$($_.Err)" -notmatch 'exit with invalid exit status' }).Count -eq 2
-                if ($splitClean) { $run.Exit = [int]$splitRuns[0].Exit * 16 + [int]$splitRuns[1].Exit }
+                if ($splitClean) {
+                    $joined = [int]$splitRuns[0].Exit * 16 + [int]$splitRuns[1].Exit
+                    $run.Exit = if ($IsWindows) { $joined } else { $joined -band 255 }
+                }
             }
         }
         if ("$($run.Exit)" -ne '0' -and $run.Err -match '\.wat:\d+:\d+|Invalid input WebAssembly|failed to compile: wasm') {
@@ -1341,7 +1408,8 @@ if ($Native) {
                 if ($source -match '\{ _ in spiral_main\(\); return 0 \}') { "case `"$slot`": SpiralBatch$slot.spiral_main(); exit(0)" }
                 else { "case `"$slot`": exit(SpiralBatch$slot.spiral_main())" }
             }
-            [IO.File]::WriteAllText((Join-Path $chunkDir 'main.swift'), "$swiftHeader`nswitch CommandLine.arguments[1] {`n" + ($cases -join "`n") + "`ndefault: exit(99)`n}`n")
+            $bigStackRun = "#if os(Windows)`nspiral_batch_run()`n#else`nvar spiral_attr = pthread_attr_t()`n_ = pthread_attr_init(&spiral_attr)`n_ = pthread_attr_setstacksize(&spiral_attr, 1 << 30)`nvar spiral_tid = pthread_t()`n_ = pthread_create(&spiral_tid, &spiral_attr, { _ in spiral_batch_run(); return nil }, nil)`n_ = pthread_join(spiral_tid, nil)`n#endif`n"
+            [IO.File]::WriteAllText((Join-Path $chunkDir 'main.swift'), "$swiftHeader`nfunc spiral_batch_run() {`nswitch CommandLine.arguments[1] {`n" + ($cases -join "`n") + "`ndefault: exit(99)`n}`n}`n" + $bigStackRun)
             [pscustomobject]@{ Dir = $chunkDir; Outputs = @($members | ForEach-Object Output); Exe = Join-Path $chunkDir $(if ($IsWindows) { 'batch.exe' } else { 'batch' }) }
         }
         $swiftTools = $tools
@@ -1458,7 +1526,12 @@ if ($Native -and $ReuseNative) {
     }
 }
 $expectedPath = Get-SpiralBaselinePath
-$expected = @{}
+$oraclePin = Join-Path $PSScriptRoot '../tests/oracle-pin.psd1'
+if ((Test-Path -LiteralPath $oraclePin) -and (Test-Path -LiteralPath $expectedPath)) {
+    $pinnedSha = (Import-PowerShellDataFile $oraclePin).Expected.Sha256
+    $baselineSha = (Get-FileHash -LiteralPath $expectedPath -Algorithm SHA256).Hash.ToLower()
+    Write-Host $(if ($baselineSha -eq $pinnedSha) { "baseline matches the pin ($($pinnedSha.Substring(0, 16)))" } else { "baseline $($baselineSha.Substring(0, 16)) differs from the pin $($pinnedSha.Substring(0, 16)) (tests/oracle-pin.psd1)" })
+} elseif (Test-Path -LiteralPath $oraclePin) { Write-Host "no baseline at ${expectedPath}: every row is 'new'; the pinned one is gold/sha256/$((Import-PowerShellDataFile $oraclePin).Expected.Sha256) (set SPIRAL_BASELINE_FILE)" }$expected = @{}
 if (Test-Path $expectedPath) { Import-Csv $expectedPath -Delimiter "`t" | ForEach-Object { $_.backend = ConvertTo-BackendName $_.backend; $expected["$($_.id)|$($_.backend)"] = $_ } }
 
 $rows = foreach ($job in $jobs) {

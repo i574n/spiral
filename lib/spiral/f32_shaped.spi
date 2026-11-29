@@ -29,6 +29,17 @@
     parallel::for_index ((rows + chunk - 1) / chunk) \ c =>
         rows_l kn kd o x w off (c * chunk) (min rows ((c + 1) * chunk))
 
+///> rust
+:# rows_par_equals_the_plain_matmul =
+    := ~two = 2.0f32
+    := x = floats_of [ 1.0f32; two ]
+    := w = floats_of [ 1.0f32; 0.0f32; 3.0f32; 4.0f32; 0.5f32; 0.25f32 ]
+    := o : floats = create 3
+    := p : floats = create 3
+    rows_par (len 0 : len 2) (len 0 : len 3) o x w 0
+    matmul p x w 0 2 3
+    (index o 0, index o 1, index o 2) |> _assert_eq (index p 0, index p 1, index p 2)
+
 :== rows_group = { o : floats; off : i32; d : i32 }
 
 := row_l_into \* n. (kn : len n) (x : floats) (w : floats) (g : rows_group) (i : i32) : () =
@@ -51,17 +62,6 @@
     := chunk = row_chunk rows
     parallel::for_index ((rows + chunk - 1) / chunk) \ k =>
         rows_l_fused kn x w a b c (k * chunk) (min rows ((k + 1) * chunk))
-
-///> rust
-:# rows_par_equals_the_plain_matmul =
-    := ~two = 2.0f32
-    := x = floats_of [ 1.0f32; two ]
-    := w = floats_of [ 1.0f32; 0.0f32; 3.0f32; 4.0f32; 0.5f32; 0.25f32 ]
-    := o : floats = create 3
-    := p : floats = create 3
-    rows_par (len 0 : len 2) (len 0 : len 3) o x w 0
-    matmul p x w 0 2 3
-    (index o 0, index o 1, index o 2) |> _assert_eq (index p 0, index p 1, index p 2)
 
 ///> rust
 :# rows_par_fused_splits_rows_across_the_groups =

@@ -1,6 +1,6 @@
 packages:
     |core-
-    ../../../../../../lib/spiral-
+    ../../../../../lib/spiral-
     model-
 link:
     model-

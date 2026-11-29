@@ -37,6 +37,26 @@
     := tag : i32 = ~> real_core::union_tag b
     conv tag
 
+///> rust
+///> gleam
+:# every_case_keeps_its_declaration_order_as_wire_tag =
+    := ~s = "s"
+    := ~n = 1i32
+    [
+        JobStarted { job = s; label = s }
+        JobStep { job = s; step = s; exit = n; detail = s }
+        JobDone { job = s; exit = n }
+        JobStop { job = s; reason = s }
+        LeaseAcquired { tree = s; owner = s }
+        LeaseReleased { tree = s; owner = s }
+        SlotAdmitted { slot = n; owner = s }
+        SlotReleased { slot = n; owner = s }
+        Health { cpu = n; free_mem_mb = n; free_disk_gb = n }
+        Toolchain { tool = s; version = s; path = s; mtime = s }
+    ]
+    |> listm::map body_tag
+    |> _assert_eq [ 0u8; 1u8; 2u8; 3u8; 4u8; 5u8; 6u8; 7u8; 8u8; 9u8 ]
+
 :~ body_bytes (b : event_body) : array u8 =
     ?= b ?|
     | JobStarted r => cat (put_str r::job) (put_str r::label)
@@ -273,26 +293,6 @@
     | _ => Truncated
 
 ///- --timeout 600000
-
-///> rust
-///> gleam
-:# every_case_keeps_its_declaration_order_as_wire_tag =
-    := ~s = "s"
-    := ~n = 1i32
-    [
-        JobStarted { job = s; label = s }
-        JobStep { job = s; step = s; exit = n; detail = s }
-        JobDone { job = s; exit = n }
-        JobStop { job = s; reason = s }
-        LeaseAcquired { tree = s; owner = s }
-        LeaseReleased { tree = s; owner = s }
-        SlotAdmitted { slot = n; owner = s }
-        SlotReleased { slot = n; owner = s }
-        Health { cpu = n; free_mem_mb = n; free_disk_gb = n }
-        Toolchain { tool = s; version = s; path = s; mtime = s }
-    ]
-    |> listm::map body_tag
-    |> _assert_eq [ 0u8; 1u8; 2u8; 3u8; 4u8; 5u8; 6u8; 7u8; 8u8; 9u8 ]
 
 ///> rust
 ///> gleam

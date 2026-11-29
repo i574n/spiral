@@ -9,11 +9,15 @@
                 let Ok(meta) = meta else { return };
                 if meta.is_dir() {
                     let skip = ["target", "node_modules", "deps", "bin", "obj", "_build", ".git", ".history"];
-                    if !top && p.file_name().map(|n| skip.contains(&n.to_string_lossy().as_ref())).unwrap_or(false) { return }
-                    let mut entries: Vec<std::path::PathBuf> = std::fs::read_dir(p).map(|es| es.flatten().map(|e| e.path()).collect()).unwrap_or_default();
+                    let skipped = p.file_name().map(|n| skip.contains(&n.to_string_lossy().as_ref())).unwrap_or(false);
+                    if !top && skipped { return }
+                    let listed = std::fs::read_dir(p).map(|es| es.flatten().map(|e| e.path()).collect());
+                    let mut entries: Vec<std::path::PathBuf> = listed.unwrap_or_default();
                     entries.sort();
                     for path in entries { walk(&path, false, out) }
-                } else if meta.is_file() && (top || p.extension().map(|x| x == "spi" || x == "spir" || x == "livemd").unwrap_or(false)) {
+                } else if meta.is_file()
+                    && (top || p.extension().map(|x| x == "spi" || x == "spir" || x == "livemd").unwrap_or(false))
+                {
                     out.push(p.to_string_lossy().replace('\\', "/"))
                 }
             }
@@ -28,14 +32,19 @@
 := rust_imports () : () =
     global """
         pub fn cells_budget_imports(file: &str, source: &str) -> std::rc::Rc<str> {
-            let lib = std::env::var("SPIRAL_LIB").map(std::path::PathBuf::from).unwrap_or_else(|_| std::env::current_exe().ok().and_then(|e| e.ancestors().nth(6).map(|p| p.join("lib").join("spiral"))).unwrap_or_default());
+            let beside_exe = || {
+                let exe = std::env::current_exe().ok();
+                exe.and_then(|e| e.ancestors().nth(6).map(|p| p.join("lib").join("spiral"))).unwrap_or_default()
+            };
+            let lib = std::env::var("SPIRAL_LIB").map(std::path::PathBuf::from).unwrap_or_else(|_| beside_exe());
             let dir = std::path::Path::new(file).parent().map(|p| p.to_path_buf()).unwrap_or_default();
             let mut out = Vec::new();
             for line in source.lines() {
                 let Some(rest) = line.strip_prefix(":<") else { continue };
                 let name_start = rest.trim_start();
                 if name_start.len() == rest.len() { continue }
-                let name: String = name_start.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '\'').collect();
+                let named = |c: &char| c.is_ascii_alphanumeric() || *c == '_' || *c == '\'';
+                let name: String = name_start.chars().take_while(named).collect();
                 if !name.chars().next().map(|c| c.is_ascii_lowercase() || c == '_').unwrap_or(false) { continue }
                 for candidate in [dir.join(format!("{name}.spi")), lib.join(format!("{name}.spi"))] {
                     if candidate.is_file() { out.push(candidate.to_string_lossy().replace('\\', "/")) }
@@ -44,6 +53,41 @@
             out.join("\n").into()
         }
         """
+
+:= rust_root () : () =
+    global """
+        pub fn cells_budget_root() -> std::rc::Rc<str> {
+            let marker = std::path::Path::new("apps").join("cells").join("budget").join("cell_budget_cli.spi");
+            let from = |start: std::path::PathBuf| {
+                start.ancestors().find(|a| a.join(&marker).is_file()).map(|a| a.to_string_lossy().replace('\\', "/"))
+            };
+            let exe = std::env::current_exe().ok().and_then(from);
+            exe.or_else(|| std::env::current_dir().ok().and_then(from)).unwrap_or_default().into()
+        }
+        """
+
+:~ spiral_root () : string =
+    rust_root ()
+    $'cells_budget_root()' : string
+
+:~ stale (root : string) (s : cell_budget_sources::source_stamp) : bool =
+    := path = root ++# "/" ++# s::path
+    file_system::file_exists path
+    && (crypto::get_file_hash path |> resultm::unwrap') <> cell_budget_sources::sha_text s::sha256
+
+:~ stale_line (path : string) : string =
+    "cell-budget: stale for "
+    ++# path
+    ++# (
+        "; regenerate (SpiralCompiler --backend Rust cell_budget_cli.spi cell_budget_cli.rs in apps/cells/budget, "
+        ^^ "then cargo build --release)"
+    )
+
+:~ warned_stale () : () =
+    := root = spiral_root ()
+    cell_budget_sources::stamps ()
+    |> listm'::filter (\ (s : cell_budget_sources::source_stamp) => root <> "" && stale root s)
+    |> listm::iter (\ (s : cell_budget_sources::source_stamp) => console::write_error_line (stale_line s::path))
 
 :~ files_of (path : string) : list string =
     rust_walk ()
@@ -59,7 +103,8 @@
     |> listm'::collect (\ (f : string) => declared (file_system::read_all_text f))
 
 :~ distinct (names : list string) : list string =
-    listm::fold (\ (acc : list string) (n : string) => ? listm'::contains n acc ?> acc |: n :: acc) [] names |> listm::rev
+    listm::fold (\ (acc : list string) (n : string) => ? listm'::contains n acc ?> acc |: n :: acc) [] names
+    |> listm::rev
 
 :~ nominals_of (path : string) (source : string) : string =
     distinct (listm::append (declared source) (imported path source)) |> sm'::concat_list "\n"
@@ -110,7 +155,8 @@
 := budget (args : list string) : i32 =
     := check = listm'::contains "--check" args
     := granular = listm'::contains "--granular" args
-    := files = args |> listm'::filter (\ (a : string) => a <> "--check" && a <> "--granular") |> listm'::collect files_of
+    := files =
+        args |> listm'::filter (\ (a : string) => a <> "--check" && a <> "--granular") |> listm'::collect files_of
     := rows = files |> listm'::collect (file_rows granular)
     rows |> listm::iter (\ ((_, line) : string * string) => console::write_line line)
     console::write_line (report_line rows (listm::length files))
@@ -120,4 +166,5 @@
 
 := main () : i32 =
     := args = env::command_line_arguments ()
+    warned_stale ()
     ? listm'::contains "--version" args ?> printed_stamps () |: budget args

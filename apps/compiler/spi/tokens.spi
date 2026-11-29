@@ -54,7 +54,7 @@
     | LitFloat64 : f64
     | LitBool : bool
     | LitString : string
-    | LitChar : char
+    | LitChar : i32
 
 :| semantic_token_legend =
     | LegendVariable
@@ -175,6 +175,7 @@
     | "!+" => Some (TokValue (LitBool !+))
     | "!-" => Some (TokValue (LitBool !-))
     | ":#" => Some (TokVar ("test", LegendVariable))
+    | "!!" => Some (TokVar ("private", LegendVariable))
     | _ => None
 
 :~ word_token (word : string) : spiral_token =
@@ -529,6 +530,24 @@
     |: LexError (start::from, "comment"), state
 :~ utf8_continuation (c : char) : bool = code c >= 128 && code c < 192
 
+:~ ^ utf8_tail (n : i32) (acc : i32) (fallback : i32) (at : cursor) : i32 =
+    ? n = 0
+    ?> acc
+    |:
+        ?= peek at ?|
+        | Glyph c ?& utf8_continuation c => utf8_tail (n - 1) ((acc <<< 6) ||| (code c &&& 63)) fallback (at |> advance 1)
+        | _ => fallback
+
+:~ utf8_scalar (lead : char) (rest : cursor) : i32 =
+    := b = code lead
+    ? b < 192
+    ?> b
+    |? b < 224
+    ?> utf8_tail 1 (b &&& 31) b rest
+    |? b < 240
+    ?> utf8_tail 2 (b &&& 15) b rest
+    |: utf8_tail 3 (b &&& 7) b rest
+
 :~ lex_char_quoted (start : cursor) : lexed =
     := escaped c =
         ? c = 'n'
@@ -539,8 +558,10 @@
         ?> '\t'
         |? c = 'b'
         ?> '\b'
+        |? c = '0'
+        ?> '\0'
         |: c
-    := closed (body : cursor) (value : char) : lexed =
+    := closed (body : cursor) (value : i32) : lexed =
         ? peek body |> glyph_is (\ c => c = '\'') ?>
             := stop = body |> advance 1
             Lexed (span_between start stop, TokValue (LitChar value), skip_spaces stop)
@@ -553,8 +574,10 @@
             := escape = body |> advance 1
             ?= peek escape ?|
             | LineEnd => LexError (escape::from, "character or '")
-            | Glyph c => closed (escape |> advance 1) (escaped c)
-        | Glyph c => closed (body |> advance 1 |> skip_while utf8_continuation) c
+            | Glyph c => closed (escape |> advance 1) (code (escaped c))
+        | Glyph c =>
+            := rest = body |> advance 1
+            closed (rest |> skip_while utf8_continuation) (utf8_scalar c rest)
     |: LexError (start::from, "'''")
 
 ///> rust
@@ -587,11 +610,12 @@
     := value text =
         ?= cursor_of text |> lex_char_quoted ?|
         | Lexed (_, TokValue (LitChar c), _) => c
-        | _ => '?'
+        | _ => -1
     ? cursor_of "'a' x" |> lex_char_quoted |> lexed_summary <> (2, 3, 4) ?> failwith "a quoted char is a string"
-    ? value "'a'" <> 'a' ?> failwith "a plain char"
-    ? value "'\\n'" <> '\n' ?> failwith "an escaped newline"
-    ? value "'\\q'" <> 'q' ?> failwith "an unknown escape is the char itself"
+    ? value "'a'" <> code 'a' ?> failwith "a plain char"
+    ? value "'é'" <> 233 ?> failwith "a two-byte char is one code point on every backend"
+    ? value "'\\n'" <> code '\n' ?> failwith "an escaped newline"
+    ? value "'\\q'" <> code 'q' ?> failwith "an unknown escape is the char itself"
     ? cursor_of "'ab'" |> lex_char_quoted |> lexed_summary <> (-1, 2, -1) ?> failwith "two chars do not close"
     ? cursor_of "'" |> lex_char_quoted |> lexed_summary <> (-1, 1, -1) ?> failwith "a lone quote ends the line"
 

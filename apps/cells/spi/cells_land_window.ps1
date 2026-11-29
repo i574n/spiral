@@ -44,8 +44,8 @@ if ($RatchetSelfTest) {
     "ratchet self-test: $($cases.Count - $failed)/$($cases.Count)"
     exit $(if ($failed) { 1 } else { 0 })
 }
-$kit = Join-Path ($env:LOCALAPPDATA ?? $env:XDG_CACHE_HOME ?? (Join-Path $HOME '.cache')) "kit/bin/kit$(if ($IsWindows) { '.exe' })"
-if (-not (Test-Path -LiteralPath $kit)) { $kit = (Get-Command kit -ErrorAction Stop).Source }
+$kit = @($env:RIG_EXE) + @('rig', 'kit' | ForEach-Object { Join-Path ($env:LOCALAPPDATA ?? $env:XDG_CACHE_HOME ?? (Join-Path $HOME '.cache')) "rig/bin/$_$(if ($IsWindows) { '.exe' })" }) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
+if (-not $kit) { $kit = (Get-Command rig, kit -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source }
 $Cells = (Resolve-Path $Cells).Path
 $Files = @($Files | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
 $Tests = @($Tests | ForEach-Object { $_ -split ',' } | Where-Object { $_ })

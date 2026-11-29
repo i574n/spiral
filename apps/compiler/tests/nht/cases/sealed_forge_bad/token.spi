@@ -1,0 +1,5 @@
+:! !! token = i32
+
+:= mint () : token = token 7
+
+:= value_of ((token x) : token) : i32 = x

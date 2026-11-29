@@ -179,7 +179,9 @@ exported as `<unit>_f__uncurried`, and a consumer call that applies all of its a
 cross-unit call (AUTO-EXPORT-2; the trace prints each synthesis). A partial application, or a curried group with a
 pattern other than an annotated variable, inlines. Polymorphic definitions are not exported this way. The candidates are
 the definitions of every module in the unit's package, not just its entry file; when two modules define the same name,
-the entry's own definition wins (AUTO-EXPORT-3). When you split a package into a unit, list the unit after the lib
+the entry's own definition wins (AUTO-EXPORT-3). `auto-export: double,square` (names separated by
+spaces, commas or tabs) applies the same rules to only the named definitions; an allowed `f` also allows its
+`f__uncurried` (LINKED-AUTO-EXPORT-NAMED, sample `linked_rust_auto_export_named`). When you split a package into a unit, list the unit after the lib
 packages under `packages:`: later packages shadow earlier ones, so a unit module named like a lib module (`wire`) would
 otherwise lose to lib's. A direct call to a definition that its linked unit exports only through a lambda wrapper
 inlines, and the consumer build prints a warning naming the export (LINKED-EXPORT-LAMBDA-WARN). A `Linked` case can
@@ -228,6 +230,26 @@ existential).
 `-WarmRecycle` serves a worker's jobs from one warm compiler process and recycles it after a failure: an error or
 timeout in a process that already served a build is not recorded, the host exits 4 and the job runs again first in
 a fresh process, whose verdict counts. `-FreshProcess` runs one process per job.
+
+`SPIRAL_BATCH_RECYCLE_RSS_MB=<n>` (off by default) makes `--batch` recycle the same way once its working set passes
+`n` MB after a job: it exits 4 and the remaining jobs run in a fresh process. A warm compiler's RSS creeps with every
+compile (GC-committed free space plus a slow live creep, COMPILER-WARM-RSS-RETENTION), so long batches, fuzz workers
+and suite workers set it. `scripts/memory-check.ps1` measures that growth automatically: it runs frontier samples
+through one warm `--batch` process for several cycles, gcdumps the heap at each cycle boundary, and fails when the heap
+or RSS slope per compile exceeds its limit (COMPILER-MEMORY-GROWTH-GATE). Measured 2026-11-22 on ganymede over 648
+compiles: without recycling RSS grows 0.895 MB per compile to a 1522 MB peak; with `=900` it grows 0.166 MB per compile
+(heap 0.003), peaks at 928 MB with 5 restarts, and costs 1.2% of compile time.
+
+`scripts/fuzz.ps1` is the differential fuzz harness (COMPILER-DIFF-FUZZ-M2). It compiles the seed driver once (the
+`fuzz_sweep` module of `spi/`, reading its seed range from `FUZZ_*` environment variables), then per round writes
+`-RoundSeeds` generated programs of one size (cycling `-Sizes`), compiles every seed on every `-Backends` entry through
+`-Workers` warm `--batch` processes with `SPIRAL_BATCH_RECYCLE_RSS_MB=-RecycleMb` (a recycled worker reruns its
+remaining jobs), builds and runs each output with the matrix's own tools (`Get-SpiralNativeTools`), and compares
+stdout and exit with the generator's own `expected.json`. Verdicts accumulate in `<OutDir>/verdicts.tsv`; every seed
+with a disagreement, compile error or build failure is copied to `-ReproDir`; each round's folder is deleted, so disk
+stays flat. It stops at `-Until` or after `-Rounds`. Call it in process with a hashtable (`& fuzz.ps1 @params`):
+`pwsh -File` passes a comma list as one string. Measured 2026-11-23 on moon: 80 of 80 agree in the smoke run, then
+800 of 800 in the first two overnight rounds (C and Rust, 4 workers, recycle at 1024 MB).
 
 ## Advancing the hopacsota build
 
@@ -301,6 +323,14 @@ compiled. Every other test still parses to nothing, so builds without `--test` a
 test is `Cannot find test <name> in file <file>`. A warm server switches selections per request: changing the selected
 test reopens the file, and selecting another file reopens the previous one unpromoted.
 
+`SpiralCompiler --check <main.spi>` parses and infers the entry's package without partial evaluation, so it is the
+cheap first gate before any node build, but it cannot see what only partial evaluation refuses (a match on a dynamic
+closed union that misses a case passes `--check` and fails the build with `Pattern miss`). It exits 5 when the package
+is rejected. `--check --cells` also infers every `///>` test cell body. A file whose tests use modules that load after
+it cannot be checked in place (CHECK-CELLS-PRELUDE-STATIC); since 2026-11-21 such a file is checked in a scratch package
+that loads the original package first, the way Cells builds a cell, and a rejection prints that scratch manifest
+(CHECK-CELLS-FULL-COVERAGE: lib's 96 such files, all checked).
+
 In a top-down (`.spi`) bundle, a suffixed number literal whose expected type is already that exact primitive before
 unification warns `WTY-RedundantLiteralSuffix` with the unsuffixed spelling
 (`x * 3i32` with `x : i32`, `takes_u64 10u64`); a literal whose suffix decides the type
@@ -362,7 +392,19 @@ the C and Rust examples suite: oracle agree 367, DISAGREE 0, 10 baseline C build
 array samples that rustc rejected with E0599 before this impl agree. The restore Rust residuals match
 single-flight-20261011-060851.
 
-Rust closures that come from a named inl binding emit `{stem}_c{tag}` (`closure_apply` binds `f` and emits `fn f_c0`).
+Two Rust switches landed on 2026-11-21 (RUST-ARRAY-5, RUST-STRING-SEND-ARC). The array switch is on by default since
+RUST-ARRAY-5-STEP3-DEFAULT-ON (`SPIRAL_RUST_ARRAY_CELL=0` opts out); the string switch is still off by default.
+The array switch lowers arrays of Copy elements (bool, i16 to i64, u16 to u64, f32, f64, char) to
+`Rc<Vec<std::cell::Cell<T>>>`, so reads and writes need no RefCell borrow flag; u8, i8 and string arrays keep
+`Rc<RefCell<Vec<T>>>`. Lib code that must compile with both kinds goes through the `SpiralArray<T>` and
+`SpiralGrowArray<T>` traits (`sa_len`, `sa_get`, `sa_set`, `sa_to_vec`, `sa_with_slice`, `sa_from_vec`, `sa_push`),
+which the last text pass inserts after `use std::rc::Rc;` only when the program calls them. A lib edit that calls the
+traits breaks every consumer whose INSTALLED compiler predates the pass, so it lands only after that core is installed
+on every lookup path. `SPIRAL_RUST_STRING_ARC=1` is a final text pass that turns `Rc<str>` and `Rc<[u8]>` (and the
+string helpers) into `std::sync::Arc`, so strings can cross threads; gate: 600 Rust rows, 230 codegen changes, 0
+behaviour changes.
+
+Rust closures that come from a named inl binding emit `{stem}_c{tag}` (`closure_apply`, now the `closure_apply_returns_zero` cell in tests/families/closure_family.spi, binds `f` and emits `fn f_c0`).
 The `_c` keeps that name off a method `{stem}_{tag}`. Anonymous closures stay `closure{n}`. Other backends still emit
 `closure{n}`. Both cores record the binding name on the function body during prepass. single-flight-20261011-070642
 (compiled 60.7 s, native 204.3 s), hopac-20261011-071623 (compiled 135.3 s, native 190.5 s), and restore
@@ -419,7 +461,7 @@ hopac-20261011-153643, and restore single-flight-20261011-154343 each ran
 `-Backend C,Rust,Pascal,Python -Suite examples -Native`: 1276 jobs, 1196 native ran, 12 build-fail, oracle agree 745,
 DISAGREE 0, gpt5parallel `missing` 0, `regressed` 0, broken 0, script exit 0. The only residual changes are the C
 closure body names on the 99 `samples/*/main.c` that define a closure
-(e.g. `closure_apply` `ClosureMethod0` -> `f_c0`, `closure_curry` -> `closure1`); every backend still agrees with C. The
+(e.g. `closure_apply` (tests/families/closure_family.spi) `ClosureMethod0` -> `f_c0`, `closure_curry` (same file) -> `closure1`); every backend still agrees with C. The
 restore run reproduces single-flight-20261011-152506 row for row (0 of 1276 rows differ). Not accepted.
 
 Since 2026-10-18 a C closure embeds its function header: `struct Closure{i} { Fun{t} base; captures }`, and its decref
@@ -467,7 +509,7 @@ missing cases out, as in a second `match` inside an enclosing `| _ =>` branch. B
 remaining arms, which Gleam rejects as inexhaustive, or, with one remaining case
 (a single-case union returned by an `inl`, or a union narrowed to one case), repeated that case's body as a `_ ->` arm
 whose pattern variables are unbound there (Gleam: Unknown variable). Both came from compiling
-`apps/cells/spi/document.spi`. Bend had the narrowed shape as a codegen error
+`apps/cells/spi/notebook_document.spi`. Bend had the narrowed shape as a codegen error
 (`A union unbox misses a case and has no fallback`) and now emits the ruled-out case as `IO.die(<result>, 3, "")`. Since
 pack-1r (2026-10-16) Bend also matches over several scrutinees (union structural equality): one nested `match` per
 scrutinee, and a case whose tag differs from the first scrutinee's goes to the fallback, like C's `-1`. Every other
@@ -485,7 +527,7 @@ Erlang's `math:pow` raised `badarith`, so it builds for the JavaScript target to
 `spiral_int_power`, string length gets `spiral_string_length` alone, and index and slice get `spiral_halt` with their
 helpers. Before, `spiralIntegers` bundled `@external(erlang, "math", "pow") pub fn spiral_math_pow` into every program
 that wrapped an integer, and `gleam build --target javascript` rejects a public function without a JavaScript
-implementation. That broke `lib/spiral/near/wallet` in CI ("Unsupported target"). Its regenerated `near_wallet.gleam`
+implementation. That broke `apps/near_wallet` in CI ("Unsupported target"). Its regenerated `near_wallet.gleam`
 now builds for JavaScript, and a float `**` trial returns the same values on both targets
 (`2 ** 3`, `4 ** 0.5`, `-2 ** 3`). Since pack 7 `spiral_halt` has a JavaScript implementation too
 (`node:process` exit 3) and log, exp and sqrt go through `gleam/float`
@@ -611,7 +653,7 @@ The Python backend (`CodegenPython`, an upstream-mapped section) gets a row when
 names it (C is its oracle; 405 rows since pack-1s). Since pack-1s its integers follow C: `+`, `-`, `*`, `<<`, negation,
 `~` and integer conversions wrap to the operand's width through `spiral_wrap(x, bits, signed)`, and integer `/` and `%`
 truncate toward zero (`spiral_div_trunc`, `spiral_mod_trunc`); each helper is emitted only when a program uses it.
-Primitive arrays are `cp.zeros`: `cp.empty` handed back reused memory, so `array_create_reads_zero` read stale values.
+Primitive arrays are `cp.zeros`: `cp.empty` handed back reused memory, so `array_create_reads_zero` (now a cell in tests/families/array_family.spi) read stale values.
 Since pack-1u, strings index, measure and slice by UTF-8 byte like C
 (`spiral_string_length`, `spiral_string_index`, `spiral_string_slice`, with an `isascii()` fast path and
 `surrogateescape` for the rest; a slice out of bounds or cutting a UTF-8 sequence exits 3 like C's abort), and lib
@@ -650,7 +692,10 @@ memory (a
 bump allocator, never freed): a union is `[tag][8-byte slots]`, an array `[len][stride 8 x fields]`, a closure
 `[table index][captures]` called through `call_indirect`. Strings are `[len][utf-8 bytes]`; the prelude has concat, eq,
 slice (exit 3 on bad bounds or a cut UTF-8 sequence), int/bool/char to string, strtol-like parsing, and software
-exp/log/sin/cos/tanh/pow/atan2 (~1 ulp; WASM has no such instructions). String order is `$str_cmp` (unsigned bytes, then
+exp/log/sin/cos/tanh/pow/atan2 (~1 ulp; WASM has no such instructions). Decimal text to f64 is `$parse_f64`, guarded
+by `$float_text_ok` (the TypeScript arm's grammar): Clinger's exact fast path, otherwise exact big-integer division
+rounded half to even, so it is correctly rounded (COMPILER-WASM-PARSE-F64). String order is `$str_cmp` (unsigned bytes,
+then
 length, C's `strcmp` on UTF-8), and `<`/`<=`/`>`/`>=` on strings compare its result with 0 (`samples/string_ord`, exit 0
 like C; a `$str_cmp` forced to return 0 exits 1). Only the prelude functions a program calls are
 emitted (`call $name`, transitively). Not supported yet: stack mutable layouts, C-syntax macros in samples.
@@ -713,7 +758,7 @@ classes. Join points are functions; self-tail calls are `while (true)` / `contin
 `!!!!While` is `while (true)` with `break`; macros are emitted as text, so a `Kotlin` arm of `!a = !b` is an assignment
 and `break`/`continue` macros work inside a loop. `failwith` prints to stderr and exits 1 (`System.err.println`,
 `System.exit(1)`), matching C's `EXIT_FAILURE`. Coverage is any nesting of those layouts, unions, arrays, tuples and
-closures that the matrix list exercises. Proof: single-flight-20261011-034849 (Kotlin 245 of 246 agree; `mut_f32_text`'s
+closures that the matrix list exercises. Proof: single-flight-20261011-034849 (Kotlin 245 of 246 agree; `mut_f32_text` (now a cell in tests/families/mut_family.spi)'s
 hung-output DISAGREE agreed on rerun single-flight-20261011-042021), hopac-20261011-042553 (agree 492 with Swift,
 DISAGREE 0; its NATIVE-DIFF was `managed_string_invalid_utf8_slice` C timing out while abort waited on WerFault, fixed
 by the runner setting SEM_NOGPFAULTERRORBOX before native children: rerun hopac-20261011-045709 exits 3 in 0.4 s),

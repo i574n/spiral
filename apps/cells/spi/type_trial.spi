@@ -81,32 +81,36 @@
 
 :== tests_done = { d : draft; typed : i32; skipped : list string; expected : list string }
 
+:~ trial_header (b : test_block) : string = ":= test_trial_" ^^ b::name ^^ " () ="
+
+:~ typed_test (rows : list (i32 * string)) (b : test_block) (acc : tests_done) : tests_done =
+    := d = add acc::d (trial_header b) (TestLine (b::header, b::name, !-))
+    := d = add_range rows (b::first - 1i32) (b::last - 1i32) (\ (l : string) => l) (\ (n : i32) => TestLine (n, b::name, !-)) d
+    { acc ?| d = add d "" Generated; typed = acc::typed + 1i32 }
+
+:~ test_step (rows : list (i32 * string)) (b : test_block) (acc : tests_done) : tests_done =
+    ? b::is_static ?> acc
+    |? b::no_target ?> { acc ?| skipped = b::name :: acc::skipped }
+    |? b::fails ?> { acc ?| expected = b::name :: acc::expected }
+    |: typed_test rows b acc
+
 :~ ^ add_tests (rows : list (i32 * string)) (blocks : list test_block) (acc : tests_done) : tests_done =
     ?= blocks ?|
-    | b :: rest =>
-        ? b::is_static
-        ?> add_tests rows rest acc
-        |? b::no_target
-        ?> add_tests rows rest { acc ?| skipped = b::name :: acc::skipped }
-        |? b::fails
-        ?> add_tests rows rest { acc ?| expected = b::name :: acc::expected }
-        |:
-            := d = add acc::d (":= test_trial_" ^^ b::name ^^ " () =") (TestLine (b::header, b::name, !-))
-            := d = add_range rows (b::first - 1i32) (b::last - 1i32) (\ (l : string) => l) (\ (n : i32) => TestLine (n, b::name, !-)) d
-            add_tests rows rest { acc ?| d = add d "" Generated; typed = acc::typed + 1i32 }
+    | b :: rest => add_tests rows rest (test_step rows b acc)
     | [] => { acc ?| skipped = listm::rev acc::skipped; expected = listm::rev acc::expected }
 
-:= assemble (lines : list string) (blocks : list test_block) (module_open : bool) : trial =
-    := rows = numbered lines
+:~ trial_head (rows : list (i32 * string)) (blocks : list test_block) (module_open : bool) : draft * list string =
     := d = add_opens rows { out = []; from = []; count = 0i32 }
     := d = add (add d ":< testing" Generated) "" Generated
     := d, lifted = add_statics rows blocks d []
-    := d = ? module_open ?> add_module rows (listm::map (test_span rows) blocks) d |: d
-    := t = add_tests rows blocks { d = d; typed = 0i32; skipped = []; expected = [] }
-    := control = t::d::count + 1i32
-    := d = add t::d ":= type_trial_control_must_fail () : i32 =" Generated
+    (? module_open ?> add_module rows (listm::map (test_span rows) blocks) d |: d), lifted
+
+:~ trial_tail (d : draft) : draft =
+    := d = add d ":= type_trial_control_must_fail () : i32 =" Generated
     := d = add d "    \"the trial typed nothing if this line passes\"" Generated
-    := d = add (add d "" Generated) ":= main () : i32 = 0i32" Generated
+    add (add d "" Generated) ":= main () : i32 = 0i32" Generated
+
+:~ trial_of (d : draft) (t : tests_done) (lifted : list string) (control : i32) : trial =
     {
         lines = listm::rev d::out
         origins = listm::rev d::from
@@ -116,6 +120,12 @@
         expected = t::expected
         control_line = control
     }
+
+:= assemble (lines : list string) (blocks : list test_block) (module_open : bool) : trial =
+    := rows = numbered lines
+    := head, lifted = trial_head rows blocks module_open
+    := t = add_tests rows blocks { d = head; typed = 0i32; skipped = []; expected = [] }
+    trial_of (trial_tail t::d) t lifted (t::d::count + 1i32)
 
 :~ ^ origin_at (origins : list origin) (n : i32) : origin =
     ?= origins ?|
@@ -158,3 +168,300 @@
 :# a_prelude_member_leaves_its_module_body_out_of_the_trial =
     := t = assemble (sample_lines ()) (sample_blocks ()) !-
     ((listm::length t::lines : i32), t::control_line) |> _assert_eq (12i32, 9i32)
+
+:== compiler_error = { path : string; line : i32; col : i32; code : string; message : string; definition : string }
+
+:~ ^ all_digits (s : string) (i : i32) (stop : i32) : bool =
+    ? i >= stop ?> !+ |? text::digit_val (text::index s i) >= 0i32 ?> all_digits s (i + 1i32) stop |: !-
+
+:~ number_ok (s : string) (from : i32) (stop : i32) : bool = stop > from && all_digits s from stop
+
+:~ ^ all_upper (s : string) (i : i32) (stop : i32) : bool =
+    ? i >= stop ?> !+ |? text::has_char "ABCDEFGHIJKLMNOPQRSTUVWXYZ" 0i32 (text::index s i) ?> all_upper s (i + 1i32) stop |: !-
+
+:~ code_ok (code : string) : bool =
+    := dash = text::find_from code "-" 0i32
+    text::starts_with code "E" && dash > 1i32 && all_upper code 1i32 dash && text::length code > dash + 1i32 && not (text::contains code " ")
+
+:~ error_at (l : string) (p : i32) (b : i32) (c : i32) (d : i32) : option compiler_error =
+    := a = p + 5i32
+    := code = text::slice l { from = c + 2i32; to = d - 1i32 }
+    ? number_ok l a b && number_ok l (b + 1i32) c && code_ok code
+    ?>
+        := path = text::replace (text::take l (p + 4i32)) "\\" "/"
+        := line = text::parse_i32 (text::slice l { from = a; to = b - 1i32 })
+        := col = text::parse_i32 (text::slice l { from = b + 1i32; to = c - 1i32 })
+        Some { path = path; line = line; col = col; code = code; message = text::drop l (d + 2i32); definition = "" }
+    |: None
+
+:~ header_of (l : string) : option compiler_error =
+    := p = text::find_from l ".spi:" 0i32
+    := b = ? p < 0i32 ?> -1i32 |: text::find_from l ":" (p + 5i32)
+    := c = ? b < 0i32 ?> -1i32 |: text::find_from l ": " (b + 1i32)
+    := d = ? c < 0i32 ?> -1i32 |: text::find_from l ": " (c + 2i32)
+    ? d < 0i32 ?> None |: error_at l p b c d
+
+:~ definition_marker () : string = "In the definition: "
+
+:~ continue_row (e : compiler_error) (l : string) : compiler_error =
+    := at = text::find_from l (definition_marker ()) 0i32
+    := after = at + text::length (definition_marker ())
+    := dot = ? at < 0i32 ?> -1i32 |: text::find_from l "." after
+    ? dot > after && text::blank (text::drop l (dot + 1i32))
+    ?> { e ?| definition = text::slice l { from = after; to = dot - 1i32 }; message = e::message ^^ " " ^^ text::trim (text::take l at) }
+    |? dot > after ?> { e ?| definition = text::slice l { from = after; to = dot - 1i32 }; message = e::message ^^ " " ^^ text::trim l }
+    |? text::blank l ?> e
+    |: { e ?| message = e::message ^^ " " ^^ text::trim l }
+
+:~ ^ parse_rows (lines : list string) (acc : list compiler_error) : list compiler_error =
+    ?= lines ?|
+    | l :: rest =>
+        ?= header_of l ?|
+        | Some e => parse_rows rest (e :: acc)
+        | None =>
+            ?= acc ?|
+            | cur :: older => parse_rows rest (continue_row cur l :: older)
+            | [] => parse_rows rest acc
+    | [] => listm::rev acc
+
+:= parse_output (lines : list string) : list compiler_error = parse_rows lines []
+
+:| error_kind =
+    | InModule
+    | InTrial
+    | InStatic : string
+    | InTest : string
+    | InShadowed : string
+
+:~ kind_text (k : error_kind) : string =
+    ?= k ?|
+    | InModule => "module"
+    | InTrial => "trial"
+    | InStatic n => "static " ^^ n
+    | InTest n => "test " ^^ n
+    | InShadowed n => "shadowed " ^^ n
+
+:== mapped_error = { at_text : string; sort : error_kind; code : string; message : string }
+
+:== trial_place = { t : trial; trial_path : string; copy_prefix : string; relative : string; shadowed : list string }
+
+:~ ^ has_name (names : list string) (n : string) : bool =
+    ?= names ?|
+    | x :: rest => (x = n) || has_name rest n
+    | [] => !-
+
+:~ where_of (file : string) (line : i32) (col : i32) : string = file ^^ ":" ^^ text::show_i32 line ^^ ":" ^^ text::show_i32 col
+
+:~ mapped (w : string) (k : error_kind) (e : compiler_error) : mapped_error = { at_text = w; sort = k; code = e::code; message = e::message }
+
+:~ test_kind (place : trial_place) (name : string) (is_static : bool) : error_kind =
+    ? is_static ?> InStatic name |? has_name place::shadowed name ?> InShadowed name |: InTest name
+
+:~ map_error (place : trial_place) (e : compiler_error) : mapped_error =
+    := in_trial = e::path = place::trial_path
+    := o = ? in_trial ?> origin_at place::t::origins e::line |: Generated
+    ?= o ?|
+    | ModuleLine n => mapped (where_of place::relative n e::col) InModule e
+    | TestLine (n, name, is_static) => mapped (where_of place::relative n e::col) (test_kind place name is_static) e
+    | Generated =>
+        := w = where_of (text::replace e::path place::copy_prefix "") e::line e::col
+        mapped w (? in_trial ?> InTrial |: InModule) e
+
+:== judged = { control : i32; found : list mapped_error }
+
+:~ is_control (place : trial_place) (e : compiler_error) : bool = e::path = place::trial_path && e::line >= place::t::control_line
+
+:~ ^ judge_rows (place : trial_place) (errors : list compiler_error) (acc : judged) : judged =
+    ?= errors ?|
+    | e :: rest =>
+        ? is_control place e
+        ?> judge_rows place rest { acc ?| control = acc::control + 1i32 }
+        |: judge_rows place rest { acc ?| found = map_error place e :: acc::found }
+    | [] => { acc ?| found = listm::rev acc::found }
+
+:~ is_shadowed (k : error_kind) : bool = ?= k ?| InShadowed _ => !+ | _ => !-
+
+:~ is_static_error (k : error_kind) : bool = ?= k ?| InStatic _ => !+ | _ => !-
+
+:~ ^ counted_rows (rows : list mapped_error) (acc : list mapped_error) : list mapped_error =
+    ?= rows ?|
+    | r :: rest => counted_rows rest (? is_shadowed r::sort ?> acc |: r :: acc)
+    | [] => listm::rev acc
+
+:~ ^ static_count (rows : list mapped_error) (n : i32) : i32 =
+    ?= rows ?|
+    | r :: rest => static_count rest (? is_static_error r::sort ?> n + 1i32 |: n)
+    | [] => n
+
+:| trial_verdict =
+    | TrialPass
+    | TrialFail
+    | TrialVoid
+
+:~ trial_verdict_text (v : trial_verdict) : string = ?= v ?| TrialPass => "PASS" | TrialFail => "FAIL" | TrialVoid => "VOID"
+
+:== trial_result = { verdict : trial_verdict; counted : list mapped_error; found : list mapped_error; static_errors : i32 }
+
+:~ verdict_of (control : i32) (counted : list mapped_error) : trial_verdict =
+    ? control = 0i32 ?> TrialVoid |: (?= counted ?| [] => TrialPass | _ => TrialFail)
+
+:= judge (place : trial_place) (errors : list compiler_error) : trial_result =
+    := j = judge_rows place errors { control = 0i32; found = [] }
+    := counted = counted_rows j::found []
+    { verdict = verdict_of j::control counted; counted = counted; found = j::found; static_errors = static_count j::found 0i32 }
+
+:~ ^ shown_rows (rows : list mapped_error) (acc : list (string * string * string)) : list (string * string * string) =
+    ?= rows ?|
+    | r :: rest => shown_rows rest ((r::at_text, kind_text r::sort, r::code) :: acc)
+    | [] => listm::rev acc
+
+:= sample_output () : list string =
+    [
+        "Compiling..."; "C:\\x\\t.spi:5:3: ETY-Unbound: no such name"; "  more text"; "  In the definition: f."
+        "lib/a.spi:2:1: EPARSE-X: bad"; ""; "warning: lib/b.spi:1:1: notacode: kept as text"
+    ]
+
+///> gleam
+:# compiler_rows_parse_with_continuations_and_definitions =
+    parse_output (sample_output ())
+    |> _assert_eq [
+        { path = "C:/x/t.spi"; line = 5i32; col = 3i32; code = "ETY-Unbound"; message = "no such name more text "; definition = "f" }
+        { path = "lib/a.spi"; line = 2i32; col = 1i32; code = "EPARSE-X"; message = "bad warning: lib/b.spi:1:1: notacode: kept as text"; definition = "" }
+    ]
+
+:= sample_place (shadowed : list string) : trial_place =
+    { t = assemble (sample_lines ()) (sample_blocks ()) !+; trial_path = "/c/type_trial_x.spi"; copy_prefix = "/c/"; relative = "x.spi"; shadowed = shadowed }
+
+:= sample_error (path : string) (line : i32) (col : i32) : compiler_error =
+    { path = path; line = line; col = col; code = "ETY-Test"; message = "m"; definition = "" }
+
+///> gleam
+:# errors_map_back_to_source_lines_and_kinds_and_fail_the_trial =
+    := errors = [ sample_error "/c/type_trial_x.spi" 11i32 5i32; sample_error "/c/type_trial_x.spi" 4i32 1i32; sample_error "/c/type_trial_x.spi" 7i32 2i32; sample_error "/c/lib/other.spi" 9i32 1i32; sample_error "/c/type_trial_x.spi" 13i32 1i32 ]
+    := r = judge (sample_place []) errors
+    (trial_verdict_text r::verdict, shown_rows r::counted [], r::static_errors)
+    |> _assert_eq ("FAIL", [ ("x.spi:8:5", "test f_is_one", "ETY-Test"); ("x.spi:3:1", "static m", "ETY-Test"); ("x.spi:5:2", "module", "ETY-Test"); ("lib/other.spi:9:1", "module", "ETY-Test") ], 1i32)
+
+///> gleam
+:# a_shadowed_test_error_is_not_counted_so_the_trial_passes =
+    := errors = [ sample_error "/c/type_trial_x.spi" 11i32 5i32; sample_error "/c/type_trial_x.spi" 13i32 1i32 ]
+    := r = judge (sample_place [ "f_is_one" ]) errors
+    (trial_verdict_text r::verdict, shown_rows r::counted [], shown_rows r::found [])
+    |> _assert_eq ("PASS", [], [ ("x.spi:8:5", "shadowed f_is_one", "ETY-Test") ])
+
+///> gleam
+:# a_missing_control_error_voids_the_trial =
+    := r = judge (sample_place []) [ sample_error "/c/type_trial_x.spi" 11i32 5i32 ]
+    trial_verdict_text r::verdict |> _assert_eq "VOID"
+
+:~ ^ skip_blanks (s : string) (i : i32) : i32 =
+    ? i < text::length s && (text::index s i = ' ' || text::index s i = '\t') ?> skip_blanks s (i + 1i32) |: i
+
+:~ marker_end (s : string) : i32 =
+    ? text::starts_with s ":==" ?> 3i32
+    |? text::starts_with s ":=" || text::starts_with s ":!" || text::starts_with s ":|" || text::starts_with s ":~" ?> 2i32
+    |: -1i32
+
+:~ starts_word (ch : char) : bool = text::is_letter ch || ch = '_'
+
+:~ ^ word_end (s : string) (i : i32) : i32 =
+    ? i < text::length s && text::ident_char (text::index s i) ?> word_end s (i + 1i32) |: i
+
+:~ name_after (s : string) (i : i32) : option string =
+    ? i < text::length s && starts_word (text::index s i) ?> Some (text::slice s { from = i; to = word_end s i - 1i32 }) |: None
+
+:~ definition_name (line : string) : option string =
+    := m = marker_end line
+    := a = ? m < 0i32 ?> -1i32 |: skip_blanks line m
+    ? m < 0i32 || a = m ?> None
+    |? text::starts_at line a "^" && a + 1i32 < text::length line && skip_blanks line (a + 1i32) > a + 1i32 ?> name_after line (skip_blanks line (a + 1i32))
+    |: name_after line a
+
+:~ ^ definitions_from (rows : list (i32 * string)) (acc : list (string * i32)) : list (string * i32) =
+    ?= rows ?|
+    | (i, l) :: rest =>
+        ?= definition_name l ?|
+        | Some n => definitions_from rest ((n, i + 1i32) :: acc)
+        | None => definitions_from rest acc
+    | [] => listm::rev acc
+
+:~ ^ words_from (s : string) (i : i32) (acc : list string) : list string =
+    ? i >= text::length s ?> acc
+    |? starts_word (text::index s i) ?> words_from s (word_end s i) (text::slice s { from = i; to = word_end s i - 1i32 } :: acc)
+    |: words_from s (i + 1i32) acc
+
+:~ same_word (a : string) (b : string) : bool = text::lowercase a = text::lowercase b
+
+:~ ^ has_word (seen : list string) (w : string) : bool =
+    ?= seen ?|
+    | x :: rest => same_word x w || has_word rest w
+    | [] => !-
+
+:~ ^ unique_words (words : list string) (acc : list string) : list string =
+    ?= words ?|
+    | w :: rest => unique_words rest (? has_word acc w ?> acc |: w :: acc)
+    | [] => listm::rev acc
+
+:~ ^ block_words (rows : list (i32 * string)) (i : i32) (last : i32) (acc : list string) : list string =
+    ? i > last ?> listm::rev acc |: block_words rows (i + 1i32) last (words_from (line_at rows i) 0i32 acc)
+
+:~ ^ defined_where (defs : list (string * i32)) (w : string) (header : i32) (before : bool) : bool =
+    ?= defs ?|
+    | (n, at) :: rest => (same_word n w && (? before ?> at < header |: at > header)) || defined_where rest w header before
+    | [] => !-
+
+:~ ^ shadowed_of (defs : list (string * i32)) (header : i32) (words : list string) (acc : list string) : list string =
+    ?= words ?|
+    | w :: rest =>
+        := both = defined_where defs w header !+ && defined_where defs w header !-
+        shadowed_of defs header rest (? both ?> w :: acc |: acc)
+    | [] => listm::rev acc
+
+:= shadowed_names (lines : list string) (b : test_block) : list string =
+    := rows = numbered lines
+    := defs = definitions_from rows []
+    := words = unique_words (block_words rows (b::first - 1i32) (b::last - 1i32) []) []
+    shadowed_of defs b::header words []
+
+:~ is_typed_block (b : test_block) : bool = not b::is_static && not b::no_target && not b::fails
+
+:~ ^ shadowed_rows (lines : list string) (blocks : list test_block) (acc : list (string * list string)) : list (string * list string) =
+    ?= blocks ?|
+    | b :: rest =>
+        := names = ? is_typed_block b ?> shadowed_names lines b |: []
+        shadowed_rows lines rest (?= names ?| [] => acc | _ => (b::name, names) :: acc)
+    | [] => listm::rev acc
+
+:= shadowed_tests (lines : list string) (blocks : list test_block) : list (string * list string) = shadowed_rows lines blocks []
+
+:~ ^ row_names (rows : list (string * list string)) (acc : list string) : list string =
+    ?= rows ?|
+    | (n, _) :: rest => row_names rest (n :: acc)
+    | [] => listm::rev acc
+
+:= shadowed_test_names (lines : list string) (blocks : list test_block) : list string = row_names (shadowed_tests lines blocks) []
+
+:= shadow_lines () : list string =
+    [
+        ":= helper () = 1"; ":= other () = 2"; "///> rust"; ":# uses_helper ="; "    helper () + other () |> _assert_eq 3"; ""
+        ":= helper () = 10"; ":~ ^ deep x = x"
+    ]
+
+:= shadow_blocks () : list test_block =
+    [ { name = "uses_helper"; header = 4i32; first = 5i32; last = 5i32; is_static = !-; no_target = !-; fails = !- } ]
+
+///> gleam
+:# definition_names_follow_the_trial_marker_rule =
+    (definition_name ":= helper () = 1", definition_name ":== rec = { a : i32 }", definition_name ":~ ^ deep x = x", definition_name ":| u = | A", definition_name ":! sealed = i32", definition_name "    := local = 1", definition_name ":=x = 1", definition_name ":# test =")
+    |> _assert_eq (Some "helper", Some "rec", Some "deep", Some "u", Some "sealed", None, None, None)
+
+///> gleam
+:# a_name_defined_above_and_below_the_test_header_is_shadowed =
+    (shadowed_names (shadow_lines ()) { name = "uses_helper"; header = 4i32; first = 5i32; last = 5i32; is_static = !-; no_target = !-; fails = !- }, shadowed_test_names (shadow_lines ()) (shadow_blocks ()))
+    |> _assert_eq ([ "helper" ], [ "uses_helper" ])
+
+///> gleam
+:# static_skipped_and_expected_failure_blocks_are_never_marked_shadowed =
+    := b = { name = "s"; header = 4i32; first = 5i32; last = 5i32; is_static = !+; no_target = !-; fails = !- }
+    shadowed_tests (shadow_lines ()) [ b; { b ?| name = "k"; is_static = !-; no_target = !+ }; { b ?| name = "f"; is_static = !-; fails = !+ } ]
+    |> _assert_eq []
