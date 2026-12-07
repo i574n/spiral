@@ -68,15 +68,15 @@ fn rename_5(mut ren_v0: Rc<dyn Fn(Rc<UH0>) -> Rc<UH0>>, mut v1: Rc<UH1>) -> Rc<U
             let v12: Rc<UH1> = rename_5(ren_v0, t_v10);
             Rc::new(UH1::UH1_App(v11, v12))
         }
-        UH1::UH1_Lam(body_v5) => {
-            let body_v5: Rc<UH1> = body_v5;
+        UH1::UH1_Lam(body) => {
+            let mut body: Rc<UH1> = body;
             let ren_v6: Rc<dyn Fn(Rc<UH0>) -> Rc<UH0>> = closure3(ren_v0);
-            let v7: Rc<UH1> = rename_4(ren_v6, body_v5);
+            let v7: Rc<UH1> = rename_4(ren_v6, body);
             Rc::new(UH1::UH1_Lam(v7))
         }
-        UH1::UH1_Var(v_v2) => {
-            let v_v2: Rc<UH0> = v_v2;
-            let v3: Rc<UH0> = ren_v0(v_v2);
+        UH1::UH1_Var(v) => {
+            let mut v: Rc<UH0> = v;
+            let v3: Rc<UH0> = ren_v0(v);
             Rc::new(UH1::UH1_Var(v3))
         }
     }
@@ -90,15 +90,15 @@ fn rename_4(mut ren_v0: Rc<dyn Fn(Rc<UH0>) -> Rc<UH0>>, mut v1: Rc<UH1>) -> Rc<U
             let v12: Rc<UH1> = rename_5(ren_v0, t_v10);
             Rc::new(UH1::UH1_App(v11, v12))
         }
-        UH1::UH1_Lam(body_v5) => {
-            let body_v5: Rc<UH1> = body_v5;
+        UH1::UH1_Lam(body) => {
+            let mut body: Rc<UH1> = body;
             let ren_v6: Rc<dyn Fn(Rc<UH0>) -> Rc<UH0>> = closure3(ren_v0);
-            let v7: Rc<UH1> = rename_4(ren_v6, body_v5);
+            let v7: Rc<UH1> = rename_4(ren_v6, body);
             Rc::new(UH1::UH1_Lam(v7))
         }
-        UH1::UH1_Var(v_v2) => {
-            let v_v2: Rc<UH0> = v_v2;
-            let v3: Rc<UH0> = ren_v0(v_v2);
+        UH1::UH1_Var(v) => {
+            let mut v: Rc<UH0> = v;
+            let v3: Rc<UH0> = ren_v0(v);
             Rc::new(UH1::UH1_Var(v3))
         }
     }
@@ -112,15 +112,15 @@ fn rename_3(mut ren_v0: Rc<dyn Fn(Rc<UH0>) -> Rc<UH0>>, mut v1: Rc<UH1>) -> Rc<U
             let v12: Rc<UH1> = rename_3(ren_v0, t_v10);
             Rc::new(UH1::UH1_App(v11, v12))
         }
-        UH1::UH1_Lam(body_v5) => {
-            let body_v5: Rc<UH1> = body_v5;
+        UH1::UH1_Lam(body) => {
+            let mut body: Rc<UH1> = body;
             let ren_v6: Rc<dyn Fn(Rc<UH0>) -> Rc<UH0>> = closure2(ren_v0);
-            let v7: Rc<UH1> = rename_4(ren_v6, body_v5);
+            let v7: Rc<UH1> = rename_4(ren_v6, body);
             Rc::new(UH1::UH1_Lam(v7))
         }
-        UH1::UH1_Var(v_v2) => {
-            let v_v2: Rc<UH0> = v_v2;
-            let v3: Rc<UH0> = ren_v0(v_v2);
+        UH1::UH1_Var(v) => {
+            let mut v: Rc<UH0> = v;
+            let v3: Rc<UH0> = ren_v0(v);
             Rc::new(UH1::UH1_Var(v3))
         }
     }
@@ -134,15 +134,15 @@ fn rename_2(mut ren_v0: Rc<dyn Fn(Rc<UH0>) -> Rc<UH0>>, mut v1: &Rc<UH1>) -> Rc<
             let v12: Rc<UH1> = rename_3(ren_v0, t_v10);
             Rc::new(UH1::UH1_App(v11, v12))
         }
-        UH1::UH1_Lam(body_v5) => {
-            let body_v5: Rc<UH1> = body_v5.clone();
+        UH1::UH1_Lam(body) => {
+            let mut body: Rc<UH1> = body.clone();
             let ren_v6: Rc<dyn Fn(Rc<UH0>) -> Rc<UH0>> = closure2(ren_v0);
-            let v7: Rc<UH1> = rename_4(ren_v6, body_v5);
+            let v7: Rc<UH1> = rename_4(ren_v6, body);
             Rc::new(UH1::UH1_Lam(v7))
         }
-        UH1::UH1_Var(v_v2) => {
-            let v_v2: Rc<UH0> = v_v2.clone();
-            let v3: Rc<UH0> = ren_v0(v_v2);
+        UH1::UH1_Var(v) => {
+            let mut v: Rc<UH0> = v.clone();
+            let v3: Rc<UH0> = ren_v0(v);
             Rc::new(UH1::UH1_Var(v3))
         }
     }
@@ -156,15 +156,15 @@ fn rename_1(mut ren_v0: Rc<dyn Fn(Rc<UH0>) -> Rc<UH0>>, mut v1: Rc<UH1>) -> Rc<U
             let v12: Rc<UH1> = rename_1(ren_v0, t_v10);
             Rc::new(UH1::UH1_App(v11, v12))
         }
-        UH1::UH1_Lam(body_v5) => {
-            let body_v5: Rc<UH1> = body_v5;
+        UH1::UH1_Lam(body) => {
+            let mut body: Rc<UH1> = body;
             let ren_v6: Rc<dyn Fn(Rc<UH0>) -> Rc<UH0>> = closure1(ren_v0);
-            let v7: Rc<UH1> = rename_2(ren_v6, &body_v5);
+            let v7: Rc<UH1> = rename_2(ren_v6, &body);
             Rc::new(UH1::UH1_Lam(v7))
         }
-        UH1::UH1_Var(v_v2) => {
-            let v_v2: Rc<UH0> = v_v2;
-            let v3: Rc<UH0> = ren_v0(v_v2);
+        UH1::UH1_Var(v) => {
+            let mut v: Rc<UH0> = v;
+            let v3: Rc<UH0> = ren_v0(v);
             Rc::new(UH1::UH1_Var(v3))
         }
     }
@@ -178,15 +178,15 @@ fn rename_0(mut ren_v0: Rc<dyn Fn(Rc<UH0>) -> Rc<UH0>>, mut v1: &Rc<UH1>) -> Rc<
             let v12: Rc<UH1> = rename_1(ren_v0, t_v10);
             Rc::new(UH1::UH1_App(v11, v12))
         }
-        UH1::UH1_Lam(body_v5) => {
-            let body_v5: Rc<UH1> = body_v5.clone();
+        UH1::UH1_Lam(body) => {
+            let mut body: Rc<UH1> = body.clone();
             let ren_v6: Rc<dyn Fn(Rc<UH0>) -> Rc<UH0>> = closure1(ren_v0);
-            let v7: Rc<UH1> = rename_2(ren_v6, &body_v5);
+            let v7: Rc<UH1> = rename_2(ren_v6, &body);
             Rc::new(UH1::UH1_Lam(v7))
         }
-        UH1::UH1_Var(v_v2) => {
-            let v_v2: Rc<UH0> = v_v2.clone();
-            let v3: Rc<UH0> = ren_v0(v_v2);
+        UH1::UH1_Var(v) => {
+            let mut v: Rc<UH0> = v.clone();
+            let v3: Rc<UH0> = ren_v0(v);
             Rc::new(UH1::UH1_Var(v3))
         }
     }
@@ -202,9 +202,9 @@ fn size_9(mut v0: Rc<UH1>) -> i32 {
             let v10: i32 = v8.wrapping_add(v9);
             v10
         }
-        UH1::UH1_Lam(body_v2) => {
-            let body_v2: Rc<UH1> = body_v2;
-            let v3: i32 = size_8(body_v2);
+        UH1::UH1_Lam(body) => {
+            let mut body: Rc<UH1> = body;
+            let v3: i32 = size_8(body);
             let v4: i32 = 1i32.wrapping_add(v3);
             v4
         }
@@ -224,9 +224,9 @@ fn size_8(mut v0: Rc<UH1>) -> i32 {
             let v10: i32 = v8.wrapping_add(v9);
             v10
         }
-        UH1::UH1_Lam(body_v2) => {
-            let body_v2: Rc<UH1> = body_v2;
-            let v3: i32 = size_8(body_v2);
+        UH1::UH1_Lam(body) => {
+            let mut body: Rc<UH1> = body;
+            let v3: i32 = size_8(body);
             let v4: i32 = 1i32.wrapping_add(v3);
             v4
         }
@@ -246,9 +246,9 @@ fn size_7(mut v0: Rc<UH1>) -> i32 {
             let v10: i32 = v8.wrapping_add(v9);
             v10
         }
-        UH1::UH1_Lam(body_v2) => {
-            let body_v2: Rc<UH1> = body_v2;
-            let v3: i32 = size_8(body_v2);
+        UH1::UH1_Lam(body) => {
+            let mut body: Rc<UH1> = body;
+            let v3: i32 = size_8(body);
             let v4: i32 = 1i32.wrapping_add(v3);
             v4
         }
@@ -268,9 +268,9 @@ fn size_6(mut v0: &Rc<UH1>) -> i32 {
             let v10: i32 = v8.wrapping_add(v9);
             v10
         }
-        UH1::UH1_Lam(body_v2) => {
-            let body_v2: Rc<UH1> = body_v2.clone();
-            let v3: i32 = size_8(body_v2);
+        UH1::UH1_Lam(body) => {
+            let mut body: Rc<UH1> = body.clone();
+            let v3: i32 = size_8(body);
             let v4: i32 = 1i32.wrapping_add(v3);
             v4
         }
@@ -287,10 +287,10 @@ fn spiral_main() -> i32 {
     let v4: Rc<UH1> = Rc::new(UH1::UH1_Var(v3));
     let v5: Rc<UH1> = Rc::new(UH1::UH1_Lam(v4));
     let v6: Rc<UH1> = Rc::new(UH1::UH1_App(v1, v5));
-    let t_v7: Rc<UH1> = Rc::new(UH1::UH1_Lam(v6));
-    let ren_v8: Rc<dyn Fn(Rc<UH0>) -> Rc<UH0>> = closure0();
-    let weakened_v9: Rc<UH1> = rename_0(ren_v8, &t_v7);
-    size_6(&weakened_v9)
+    let mut t: Rc<UH1> = Rc::new(UH1::UH1_Lam(v6));
+    let mut ren: Rc<dyn Fn(Rc<UH0>) -> Rc<UH0>> = closure0();
+    let mut weakened: Rc<UH1> = rename_0(ren, &t);
+    size_6(&weakened)
 }
 fn main() { #[cfg(target_arch = "wasm32")] { spiral_main(); return; }
     let main = std::thread::Builder::new().stack_size(1 << 30).spawn(spiral_main).unwrap();

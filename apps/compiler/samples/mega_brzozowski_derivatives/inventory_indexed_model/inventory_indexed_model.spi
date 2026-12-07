@@ -63,7 +63,8 @@
     ?= equality, values ?|
     | finite_symbol_equality_capability equal, FiniteSymbolVectorNil => FiniteSymbolMissing
     | finite_symbol_equality_capability equal, FiniteSymbolVectorCons (head, tail) =>
-        ? equal symbol head ?> FiniteSymbolFound FiniteSymbolIndexZero
+        ? equal symbol head
+        ?> FiniteSymbolFound FiniteSymbolIndexZero
         |:
             ?= finite_symbol_vector_find equality symbol tail ?|
             | FiniteSymbolMissing => FiniteSymbolMissing
@@ -532,7 +533,8 @@
     ?= states ?|
     | InventoryDfaStateVectorNil => InventoryDfaStateIndexMissing
     | InventoryDfaStateVectorCons (head, rest) =>
-        ? inventory_regex_equal value head ?> InventoryDfaStateIndexFound FiniteSymbolIndexZero
+        ? inventory_regex_equal value head
+        ?> InventoryDfaStateIndexFound FiniteSymbolIndexZero
         |:
             ?= inventory_dfa_state_vector_find value rest ?|
             | InventoryDfaStateIndexMissing => InventoryDfaStateIndexMissing
@@ -968,7 +970,8 @@
     ?= equality, symbols ?|
     | _, FiniteSymbolVectorNil => -1i32
     | finite_symbol_equality_capability equal, FiniteSymbolVectorCons (head, tail) =>
-        ? equal symbol head ?> index
+        ? equal symbol head
+        ?> index
         |: inventory_runtime_symbol_index equality symbol tail (inventory_i32_add index 1i32)
 
 := ^ inventory_runtime_acceptance_at \* state_count.
@@ -993,7 +996,8 @@
         ?= rest ?|
         | InventoryDfaTargetVectorNil => inventory_finite_index_to_i32 target
         | _ =>
-            ? inventory_i32_eq symbol index ?> inventory_finite_index_to_i32 target
+            ? inventory_i32_eq symbol index
+            ?> inventory_finite_index_to_i32 target
             |: inventory_runtime_target rest symbol (inventory_i32_add index 1i32)
 
 := ^ inventory_runtime_next \* total_state_count symbol_count source_count.
@@ -1007,7 +1011,8 @@
         ?= rest ?|
         | InventoryDfaClosedRowsNil => inventory_runtime_target row symbol 0i32
         | _ =>
-            ? inventory_i32_eq state index ?> inventory_runtime_target row symbol 0i32
+            ? inventory_i32_eq state index
+            ?> inventory_runtime_target row symbol 0i32
             |: inventory_runtime_next rest state symbol (inventory_i32_add index 1i32)
 
 :! inventory_runtime_run_capability alphabet = linear_input alphabet -> inventory_dfa_run_result
@@ -1029,7 +1034,8 @@
                 |: InventoryDfaRejected
             | InputCons (symbol, rest) =>
                 := symbol_index = inventory_runtime_symbol_index equality symbol symbols 0i32
-                ? inventory_i32_lt symbol_index 0i32 ?> InventoryDfaInputOutsideInventory
+                ? inventory_i32_lt symbol_index 0i32
+                ?> InventoryDfaInputOutsideInventory
                 |: loop (inventory_runtime_next rows state symbol_index 0i32) rest
         := ~start = inventory_finite_index_to_i32 start_index
         loop start input
@@ -1545,7 +1551,8 @@
         ?= inputs ?|
         | InputListNil => !+
         | InputListCons (input, rest) =>
-            ? packed_inventory_dfa_closed_runtime_run_agrees production dynamic_source input packed ?> loop rest
+            ? packed_inventory_dfa_closed_runtime_run_agrees production dynamic_source input packed
+            ?> loop rest
             |: !-
     loop inputs
 
@@ -1603,8 +1610,7 @@
             := ~bit_inputs = input_corpus_depth_two (finite_symbol_vector_to_list bit_symbols)
             := ~tri_inputs = input_corpus_depth_two (finite_symbol_vector_to_list tri_symbols)
             := ~rogue_input : linear_input model_alphabet = InputCons (model_alphabet ModelC, InputEmpty)
-            ? replay_ok
-            ?>
+            ? replay_ok ?>
                 ? packed_inventory_dfa_closed_run_agrees_runtime_corpus bit_production bit_source bit_runner bit_inputs
                 ?>
                     ?

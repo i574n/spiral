@@ -26,8 +26,7 @@
 
 := error_of_message (code : string) (message : string) : rustc_error =
     := other = OtherError (code, message)
-    ? code = "E0308"
-    ?>
+    ? code = "E0308" ?>
         ?= backticked message ?|
         | expected :: found :: [] => MismatchedTypes (expected, found)
         | _ => other
@@ -87,9 +86,17 @@
 
 ///> rust
 :# a_failed_run_keeps_every_error_in_order =
-    { ran = !+; code = 1i32; stdout = "a:1:1: error[E0308]: mismatched types: expected `i32`, found `bool`\r\na:2:1: error[E0425]: cannot find value `y` in this scope\nerror: aborting due to 2 previous errors\n" }
+    {
+        ran = !+
+        code = 1i32
+        stdout =
+            "a:1:1: error[E0308]: mismatched types: expected `i32`, found `bool`\r\n"
+            ^^ "a:2:1: error[E0425]: cannot find value `y` in this scope\nerror: aborting due to 2 previous errors\n"
+    }
     |> verdict_of
-    |> _assert_eq (Rejected [ MismatchedTypes ("i32", "bool"); OtherError ("E0425", "cannot find value `y` in this scope") ])
+    |> _assert_eq (
+        Rejected [ MismatchedTypes ("i32", "bool"); OtherError ("E0425", "cannot find value `y` in this scope") ]
+    )
 
 ///> rust
 :# a_missing_rustc_is_not_run =

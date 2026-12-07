@@ -8,4 +8,4 @@
 spiral_cells-*.tar
 /tmp/
 /gleam.lock
-/src/
+/build-identity.json

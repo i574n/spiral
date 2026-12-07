@@ -2,7 +2,7 @@
 :# source_map static =
     :< testing
 
-:= (++) (left : string) (right : string) : string = left ^^ right
+:< strings
 
 :| in_generated =
     | InGenerated
@@ -78,15 +78,28 @@
     := column = pos_column p - indent text_in + indent found
     source_at (index + 1i32) (? column < 1i32 ?> 1i32 |: column)
 
-:~ found_at (p : position in_generated) (text_in : string) (source : list string) (index : i32) : option (position in_source) =
+:~ found_at
+    (p : position in_generated) (text_in : string) (source : list string) (index : i32)
+    : option (position in_source)
+    =
     ?= nth index source ?| Some found => Some (located p text_in found index) | None => None
 
-:~ matched_at (p : position in_generated) (text_in : string) (source : list string) (indexes : list i32) : option (position in_source) =
+:~ matched_at
+    (p : position in_generated) (text_in : string) (source : list string) (indexes : list i32)
+    : option (position in_source)
+    =
     ?= indexes ?| index :: [] => found_at p text_in source index | _ => None
 
-:~ matches_for (p : position in_generated) (program : list string) (source : list string) (trimmed : string) : list i32 = best_matches (pos_line p) program source trimmed
+:~ matches_for
+    (p : position in_generated) (program : list string) (source : list string) (trimmed : string)
+    : list i32
+    =
+    best_matches (pos_line p) program source trimmed
 
-:~ located_line (p : position in_generated) (program : list string) (source : list string) (text_in : string) : option (position in_source) =
+:~ located_line
+    (p : position in_generated) (program : list string) (source : list string) (text_in : string)
+    : option (position in_source)
+    =
     := trimmed = text::trim text_in
     ? trimmed = "" ?> None |: matched_at p text_in source (matches_for p program source trimmed)
 
@@ -115,7 +128,9 @@
     := a = i + text::length (main_marker ())
     := b = digits_end s a
     := c = digits_end s (b + 1i32)
-    ? text::starts_at s i (main_marker ()) && word_char_before s i = !- && hit_shaped s a b c ?> Some (hit_of s i a b c) |: None
+    ? text::starts_at s i (main_marker ()) && word_char_before s i = !- && hit_shaped s a b c
+    ?> Some (hit_of s i a b c)
+    |: None
 
 :~ shown (path : string) (q : position in_source) (whole : string) : string =
     path ++ ":" ++ text::show_i32 (pos_line q) ++ ":" ++ text::show_i32 (pos_column q) ++ " (" ++ whole ++ ")"
@@ -141,7 +156,7 @@
     remap_from message 0i32 (lines_of program) (lines_of source) path ""
 
 ///> gleam
-:# remap_follows_the_elixir_cases =
+:# remap_moves_lines_to_their_source =
     := kept = remap "main.spi:2:1: oops" "x\ny\n" "y\nz\ny\n" "f.spi"
     := none = remap "main.spi:1:5: oops" "zzz\n" "a\n" "f.spi"
     := moved = remap "main.spi:2:5: oops" "a\n    b\nc\n" "q\na\nb\nc\nb\n" "f.spi"

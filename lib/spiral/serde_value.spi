@@ -1,0 +1,32 @@
+:< sm'_operators
+
+:# serde_value static =
+    :< testing
+
+:== value = sm'::json_value
+
+:= parsed (text : string) : value = $'serde_json::from_str::<serde_json::Value>(&*!text).unwrap_or_default()'
+
+:= at (key : string) (v : value) : value = $'!v[&*!key].clone()'
+
+:= text_or (fallback : string) (v : value) : string = $'Rc::<str>::from(!v.as_str().unwrap_or(&*!fallback))'
+
+///> rust -d serde_json
+:# a_nested_key_reads_its_text =
+    := ~text = "{\"access_token\":{\"token\":\"t1\"}}"
+    parsed text |> at "access_token" |> at "token" |> text_or "" |> _assert_eq "t1"
+
+///> rust -d serde_json
+:# a_missing_key_reads_the_fallback =
+    := ~text = "{\"n\":3}"
+    parsed text |> at "absent" |> at "deeper" |> text_or "none" |> _assert_eq "none"
+
+///> rust -d serde_json
+:# a_non_string_reads_the_fallback =
+    := ~text = "{\"n\":3}"
+    parsed text |> at "n" |> text_or "none" |> _assert_eq "none"
+
+///> rust -d serde_json
+:# unparsable_text_reads_as_null =
+    := ~text = "not json"
+    parsed text |> text_or "null" |> _assert_eq "null"

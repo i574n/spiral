@@ -7,7 +7,7 @@
 :< daemon
 :< erlang_tcp
 
-:= (++) (left : string) (right : string) : string = left ^^ right
+:< strings
 
 :| client_failure =
     | Unreachable : string
@@ -81,10 +81,10 @@
     | Ok _ => !-
 
 :~ compile_exchange
-    (port : i32) (stamp : string) (fields : string * string * string * string * string * string * string * string)
+    (port : i32) (stamp : string) (ask : daemon::compile_ask)
     : result daemon::compile_reply client_failure
     =
-    transact port stamp (Compile (daemon::ask_of fields))
+    transact port stamp (Compile ask)
 
 :~ ping_line (port : i32) (line : string) : option string =
     ?= erlang_tcp::connect_local port 300i32 ?|
@@ -95,7 +95,10 @@
         erlang_tcp::close s
         ?= got ?| Ok l => Some l | Error _ => Some ""
 
-:~ ^ live_from (base : i32) (offset : i32) (acc : list (i32 * daemon::status_reply)) : list (i32 * daemon::status_reply) =
+:~ ^ live_from
+    (base : i32) (offset : i32) (acc : list (i32 * daemon::status_reply))
+    : list (i32 * daemon::status_reply)
+    =
     ? offset >= 16i32
     ?> listm::rev acc
     |:
@@ -149,41 +152,56 @@
 :~ warm_port_name (key : string) (dll_tag : string) : string = "cells-port-" ++ key ++ "-" ++ dll_tag ++ ".txt"
 
 :~ foreign_toolchain_text (port : i32) : string =
-    := why = " was started with another toolchain (compiler or bun) than this client's; stop that daemon or set another SPIRAL_CELLS_COMPILER_PORT"
+    := why =
+        " was started with another toolchain (compiler or bun) than this client's; stop that daemon or set another "
+        ^^ "SPIRAL_CELLS_COMPILER_PORT"
     "the compiler daemon on port " ++ text::show_i32 port ++ why
 
 :~ ps_quoted (s : string) : string = "'" ++ text::replace s "'" "''" ++ "'"
 
 :~ start_process_line (project : string) (command : string) : string =
-    "Start-Process -FilePath $env:ComSpec -WorkingDirectory " ++ ps_quoted project ++ " -WindowStyle Hidden -ArgumentList "
+    "Start-Process -FilePath $env:ComSpec -WorkingDirectory "
+    ++ ps_quoted project
+    ++ " -WindowStyle Hidden -ArgumentList "
     ++ ps_quoted command
 
 :~ launcher_candidates (local : string) : list string = [ local ++ "/rig/bin/rig.exe"; local ++ "/kit/bin/kit.exe" ]
 
 :~ default_shell_launcher (local : string) : string =
-    ? local = "" ?> ""
-    |: listm::fold (\ (found : string) (c : string) => ? found = "" && erlang_file::regular_file c ?> c |: found) "" (launcher_candidates local)
+    ? local = ""
+    ?> ""
+    |:
+        listm::fold
+            \ (found : string) (c : string) => ? found = "" && erlang_file::regular_file c ?> c |: found
+            ""
+            (launcher_candidates local)
 
 :~ launcher_line (launcher : string) (start : string) : string =
     "& " ++ ps_quoted launcher ++ " process start-under-shell $env:ComSpec /d /c " ++ ps_quoted start
     ++ " | Out-Null; exit $LASTEXITCODE"
 
-:~ start_cmd_text (project : string) (command : string) : string = "@cd /d \"" ++ project ++ "\"\r\n@" ++ command ++ "\r\n"
+:~ start_cmd_text (project : string) (command : string) : string =
+    "@cd /d \"" ++ project ++ "\"\r\n@" ++ command ++ "\r\n"
 
-:~ spawn_script (path : string) (mix_env : string) (port : i32) (owner : string) (start : string) : string =
-    "$env:PATH = " ++ ps_quoted path ++ "\n$env:MIX_ENV = '" ++ mix_env ++ "'\n$env:SPIRAL_CELLS_COMPILER_PORT = '"
-    ++ text::show_i32 port ++ "'\n$env:SPIRAL_CELLS_DAEMON_OWNER = '" ++ owner ++ "'\n" ++ start ++ "\n"
+:~ spawn_script
+    (path : string) (libs : string) (port : i32) (owner : string) (start : string)
+    : string
+    =
+    "$env:PATH = " ++ ps_quoted path ++ "\n$env:ERL_LIBS = " ++ ps_quoted libs
+    ++ "\n$env:SPIRAL_CELLS_COMPILER_PORT = '" ++ text::show_i32 port ++ "'\n$env:SPIRAL_CELLS_DAEMON_OWNER = '"
+    ++ owner ++ "'\n" ++ start ++ "\n"
 
-:~ unix_spawn_script (detach : string) (ebins : string) : string =
-    := run =
-        ? ebins = "" ?> " -S mix spiral.compiler_daemon"
-        |: " -pa \"" ++ ebins ++ "\" -e 'Spiral.Cells.CompilerDaemon.serve_app()'"
-    "cd \"$1\" && " ++ detach ++ " \"$2\"" ++ run ++ " </dev/null >\"$3\" 2>\"$4\" &"
+:~ unix_spawn_script (detach : string) : string =
+    "cd \"$1\" && " ++ detach ++ " \"$2\" -noshell -pa spiral-cells-daemon -eval '" ++ daemon::serve_call ()
+    ++ "' </dev/null >\"$3\" 2>\"$4\" &"
+
 ///> gleam
-:# unix_spawn_scripts_match_the_elixir_client =
-    unix_spawn_script "setsid" "" |> _assert_eq "cd \"$1\" && setsid \"$2\" -S mix spiral.compiler_daemon </dev/null >\"$3\" 2>\"$4\" &"
-    unix_spawn_script "nohup" "/l/*/ebin"
-    |> _assert_eq "cd \"$1\" && nohup \"$2\" -pa \"/l/*/ebin\" -e 'Spiral.Cells.CompilerDaemon.serve_app()' </dev/null >\"$3\" 2>\"$4\" &"
+:# a_unix_daemon_starts_detached_with_erl =
+    unix_spawn_script "setsid"
+    |> _assert_eq (
+        "cd \"$1\" && setsid \"$2\" -noshell -pa spiral-cells-daemon -eval 'spiral_cells@domain:serve_app().' </dev/null "
+        ^^ ">\"$3\" 2>\"$4\" &"
+    )
 
 :| up_step =
     | Up
@@ -210,7 +228,6 @@
         ?= got ?|
         | Ok line => ProbeLine line
         | Error f => ProbeSilent (tcp_text f)
-
 
 :| ping =
     | PingDown
@@ -249,8 +266,16 @@
     := on_port = " on port " ++ text::show_i32 port
     ?= reply ?|
     | PingDown => ? late ?> NeverStarted ("compiler" ++ on_port ++ " did not start") |: Retry
-    | PingOk (got, _) => ? got = stamp ?> Up |? late ?> GaveUp ("compiler" ++ on_port ++ " started with a different build") |: Retry
-    | PingOccupied detail => ? (detail = ":timeout" || detail = ":closed") && not late ?> Retry |: GaveUp ("port " ++ text::show_i32 port ++ " is already used by another program (" ++ detail ++ ")")
+    | PingOk (got, _) =>
+        ? got = stamp
+        ?> Up
+        |? late
+        ?> GaveUp ("compiler" ++ on_port ++ " started with a different build")
+        |: Retry
+    | PingOccupied detail =>
+        ? (detail = ":timeout" || detail = ":closed") && not late
+        ?> Retry
+        |: GaveUp ("port " ++ text::show_i32 port ++ " is already used by another program (" ++ detail ++ ")")
 
 :~ ping_at (port : i32) : ping = ping_reading (hello_probe_of port 5000i32)
 
@@ -277,14 +302,27 @@
 
 ///> gleam
 :# a_startup_wait_is_up_only_on_this_build_and_retries_until_late =
-    (up_step_from 9i32 (PingOk ("17", "300")) "17" true, up_step_from 9i32 (PingOk ("170", "300")) "17" false, up_step_from 9i32 (PingOk ("170", "300")) "17" true)
+    (
+        up_step_from 9i32 (PingOk ("17", "300")) "17" true,
+        up_step_from 9i32 (PingOk ("170", "300")) "17" false,
+        up_step_from 9i32 (PingOk ("170", "300")) "17" true
+    )
     |> _assert_eq (Up, Retry, GaveUp "compiler on port 9 started with a different build")
-    (up_step_from 9i32 PingDown "17" false, up_step_from 9i32 PingDown "17" true) |> _assert_eq (Retry, NeverStarted "compiler on port 9 did not start")
+    (up_step_from 9i32 PingDown "17" false, up_step_from 9i32 PingDown "17" true)
+    |> _assert_eq (Retry, NeverStarted "compiler on port 9 did not start")
 
 ///> gleam
 :# an_occupied_port_waits_only_for_a_pending_handshake =
-    (up_step_from 9i32 (PingOccupied ":timeout") "17" false, up_step_from 9i32 (PingOccupied ":closed") "17" true, up_step_from 9i32 (PingOccupied "HTTP/1.1 400") "17" false)
-    |> _assert_eq (Retry, GaveUp "port 9 is already used by another program (:closed)", GaveUp "port 9 is already used by another program (HTTP/1.1 400)")
+    (
+        up_step_from 9i32 (PingOccupied ":timeout") "17" false,
+        up_step_from 9i32 (PingOccupied ":closed") "17" true,
+        up_step_from 9i32 (PingOccupied "HTTP/1.1 400") "17" false
+    )
+    |> _assert_eq (
+        Retry,
+        GaveUp "port 9 is already used by another program (:closed)",
+        GaveUp "port 9 is already used by another program (HTTP/1.1 400)"
+    )
 
 :~ compiler_session
     (port : i32) (wait_ms : i32) (backend : string) (input : string) (output : string) (test_name : string)
@@ -363,11 +401,20 @@
 
 ///> gleam
 :# a_compile_exchange_hands_back_the_typed_reply_or_the_failure =
-    := fields = ("rust", "a.spi", "a.rs", "-1", "17", "42", "", "t")
-    := ok = compile_exchange (erlang_tcp::listener_port (fake_daemon "spiral-cells\t1\t9\t42" "ok\tr7\t3")) "42" fields
-    := failed = compile_exchange (erlang_tcp::listener_port (fake_daemon "spiral-cells\t1\t9\t42" "error\t5\tno\tmain")) "42" fields
-    := stale = compile_exchange (erlang_tcp::listener_port (fake_daemon "spiral-cells\t1\t9\t41" "ok\tr7")) "42" fields
-    (ok, failed, stale) |> _assert_eq (Ok (daemon::Compiled ("r7", Some 3i32)), Ok (daemon::CompileFailed (Some 5i32, "no\tmain")), Error Stale)
+    := ask = daemon::sample_ask ()
+    := ok = compile_exchange (erlang_tcp::listener_port (fake_daemon "spiral-cells\t1\t9\t42" "ok\tr7\t3")) "42" ask
+    := failed =
+        compile_exchange
+            (erlang_tcp::listener_port (fake_daemon "spiral-cells\t1\t9\t42" "error\t5\tno\tmain"))
+            "42"
+            ask
+    := stale = compile_exchange (erlang_tcp::listener_port (fake_daemon "spiral-cells\t1\t9\t41" "ok\tr7")) "42" ask
+    (ok, failed, stale)
+    |> _assert_eq (
+        Ok (daemon::Compiled ("r7", Some 3i32)),
+        Ok (daemon::CompileFailed (Some 5i32, "no\tmain")),
+        Error Stale
+    )
 
 ///> gleam
 :# pool_totals_sum_served_and_refused_and_keep_the_peak_and_the_lowest_free =
@@ -399,38 +446,87 @@
     | Error _ => failwith "client: could not listen"
 
 ///> gleam
-:# runtime_files_and_the_root_spelling_match_the_elixir_client =
-    (root_spelling "C:\\Work\\Cells\\", root_spelling "c:/work/cells", root_spelling "/srv/x//", root_spelling "") |> _assert_eq ("c:/work/cells", "c:/work/cells", "/srv/x", "")
+:# runtime_files_and_the_root_spelling_are_stable =
+    (root_spelling "C:\\Work\\Cells\\", root_spelling "c:/work/cells", root_spelling "/srv/x//", root_spelling "")
+    |> _assert_eq ("c:/work/cells", "c:/work/cells", "/srv/x", "")
     := ~root = "/Srv/Cells/"
-    (root_key root !-, root_key root !+, root_key "C:/Work/Cells" !+) |> _assert_eq ("/Srv/Cells", "/srv/cells", "c:/work/cells")
-    (runtime_file 13905i32 ".lock", runtime_file 13913i32 ".err.log") |> _assert_eq ("cells-13905.lock", "cells-13913.err.log")
-    warm_port_name "0123456789ABCDEF" "1700000000-315392" |> _assert_eq "cells-port-0123456789ABCDEF-1700000000-315392.txt"
+    (root_key root !-, root_key root !+, root_key "C:/Work/Cells" !+)
+    |> _assert_eq ("/Srv/Cells", "/srv/cells", "c:/work/cells")
+    (runtime_file 13905i32 ".lock", runtime_file 13913i32 ".err.log")
+    |> _assert_eq ("cells-13905.lock", "cells-13913.err.log")
+    warm_port_name "0123456789ABCDEF" "1700000000-315392"
+    |> _assert_eq "cells-port-0123456789ABCDEF-1700000000-315392.txt"
     := ~project = "C:\\Work\\O'Neil\\cells"
     ps_quoted project |> _assert_eq "'C:\\Work\\O''Neil\\cells'"
-    := proc = "Start-Process -FilePath $env:ComSpec -WorkingDirectory 'C:\\Work\\O''Neil\\cells' -WindowStyle Hidden -ArgumentList '/d /c x'"
+    := proc =
+        "Start-Process -FilePath $env:ComSpec -WorkingDirectory 'C:\\Work\\O''Neil\\cells' -WindowStyle Hidden "
+        ^^ "-ArgumentList '/d /c x'"
     start_process_line project "/d /c x" |> _assert_eq proc
-    launcher_line "C:\\k\\kit.exe" "C:\\t\\s.cmd" |> _assert_eq "& 'C:\\k\\kit.exe' process start-under-shell $env:ComSpec /d /c 'C:\\t\\s.cmd' | Out-Null; exit $LASTEXITCODE"
+    launcher_line "C:\\k\\kit.exe" "C:\\t\\s.cmd"
+    |> _assert_eq (
+        "& 'C:\\k\\kit.exe' process start-under-shell $env:ComSpec /d /c 'C:\\t\\s.cmd' | Out-Null; exit "
+        ^^ "$LASTEXITCODE"
+    )
     start_cmd_text project "elixir -S mix" |> _assert_eq "@cd /d \"C:\\Work\\O'Neil\\cells\"\r\n@elixir -S mix\r\n"
-    := script = "$env:PATH = 'C:\\b;D:\\it''s'\n$env:MIX_ENV = 'dev'\n$env:SPIRAL_CELLS_COMPILER_PORT = '13905'\n$env:SPIRAL_CELLS_DAEMON_OWNER = 'os_pid 7'\nGO\n"
-    spawn_script "C:\\b;D:\\it's" "dev" 13905i32 "os_pid 7" "GO" |> _assert_eq script
-    foreign_toolchain_text 13905i32 |> _assert_eq "the compiler daemon on port 13905 was started with another toolchain (compiler or bun) than this client's; stop that daemon or set another SPIRAL_CELLS_COMPILER_PORT"
+    := script =
+        "$env:PATH = 'C:\\b;D:\\it''s'\n$env:ERL_LIBS = 'D:\\c\\libs'\n"
+        ^^ "$env:SPIRAL_CELLS_COMPILER_PORT = '13905'\n$env:SPIRAL_CELLS_DAEMON_OWNER = 'os_pid 7'\nGO\n"
+    spawn_script "C:\\b;D:\\it's" "D:\\c\\libs" 13905i32 "os_pid 7" "GO" |> _assert_eq script
+    foreign_toolchain_text 13905i32
+    |> _assert_eq (
+        "the compiler daemon on port 13905 was started with another toolchain (compiler or bun) than this "
+        ^^ "client's; stop that daemon or set another SPIRAL_CELLS_COMPILER_PORT"
+    )
 
 ///> gleam
-:# hello_probes_read_ping_and_dll_replies_like_the_elixir_client =
+:# hello_probes_read_ping_and_dll_replies =
     := ping = ping_at (erlang_tcp::listener_port (fake_daemon "spiral-cells\t1\t77\t5\tbun" ""))
     := dll = banner_dll_at (erlang_tcp::listener_port (fake_daemon "spiral-cells\t1\t77\t5\tbun" ""))
     := other = ping_at (erlang_tcp::listener_port (fake_daemon "nginx ready" ""))
     (ping, dll, other) |> _assert_eq (PingOk ("5", "77"), DllTag "bun", PingOccupied "nginx ready")
-    (ping_reading (ProbeLine "spiral-cells\t1\t77\tx"), ping_reading (ProbeLine "spiral-cells\t1\t77\t5"), ping_reading (ProbeSilent ":timeout"), ping_reading (ProbeRefused ":eacces"), ping_reading ProbeDown)
-    |> _assert_eq (PingOccupied "unreadable banner", PingOk ("5", "77"), PingOccupied ":timeout", PingOccupied ":eacces", PingDown)
-    (banner_dll_reading (ProbeLine "spiral-cells\t1\t77\t5"), banner_dll_reading (ProbeLine "spiral-cells\t1\t77\tx"), banner_dll_reading (ProbeLine "nginx"), banner_dll_reading (ProbeSilent ":timeout"), banner_dll_reading (ProbeRefused ":eacces"))
+    (
+        ping_reading (ProbeLine "spiral-cells\t1\t77\tx"),
+        ping_reading (ProbeLine "spiral-cells\t1\t77\t5"),
+        ping_reading (ProbeSilent ":timeout"),
+        ping_reading (ProbeRefused ":eacces"),
+        ping_reading ProbeDown
+    )
+    |> _assert_eq (
+        PingOccupied "unreadable banner",
+        PingOk ("5", "77"),
+        PingOccupied ":timeout",
+        PingOccupied ":eacces",
+        PingDown
+    )
+    (
+        banner_dll_reading (ProbeLine "spiral-cells\t1\t77\t5"),
+        banner_dll_reading (ProbeLine "spiral-cells\t1\t77\tx"),
+        banner_dll_reading (ProbeLine "nginx"),
+        banner_dll_reading (ProbeSilent ":timeout"),
+        banner_dll_reading (ProbeRefused ":eacces")
+    )
     |> _assert_eq (DllLegacy, DllLegacy, DllOther, DllOther, DllDown)
-    (down_failure Refused, down_failure TimedOut, down_failure Closed, down_failure (Failed ":eacces")) |> _assert_eq (!+, !+, !+, !-)
+    (down_failure Refused, down_failure TimedOut, down_failure Closed, down_failure (Failed ":eacces"))
+    |> _assert_eq (!+, !+, !+, !-)
 
 ///> gleam
 :# a_compiler_session_reads_the_revision_or_names_the_failure =
-    := ok = compiler_session (erlang_tcp::listener_port (fake_status "spiral-session\tok\t9\t120\tb\tr7")) 2000i32 "rust" "a.spi" "a.rs" ""
-    := failed = compiler_session (erlang_tcp::listener_port (fake_status "spiral-session\terror\t9\tno\tmain")) (0i32 - 1i32) "gleam" "a.spi" "a.gleam" "adds"
+    := ok =
+        compiler_session
+            (erlang_tcp::listener_port (fake_status "spiral-session\tok\t9\t120\tb\tr7"))
+            2000i32
+            "rust"
+            "a.spi"
+            "a.rs"
+            ""
+    := failed =
+        compiler_session
+            (erlang_tcp::listener_port (fake_status "spiral-session\terror\t9\tno\tmain"))
+            (0i32 - 1i32)
+            "gleam"
+            "a.spi"
+            "a.gleam"
+            "adds"
     := waited = compiler_session (erlang_tcp::listener_port (fake_silent ())) 50i32 "rust" "a.spi" "a.rs" ""
     (ok, failed, waited) |> _assert_eq ("ok\tr7", "error\tno main", "timeout")
 

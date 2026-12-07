@@ -94,7 +94,14 @@
 
 :~ opener_index (ls : list lexed::lexeme) : option i32 = opener_from ls 0i32 0i32
 
-:== code_line = { number : i32; indent : i32; lexemes : list lexed::lexeme; remark : option string; leading : list string }
+:== code_line =
+    {
+        number : i32
+        indent : i32
+        lexemes : list lexed::lexeme
+        remark : option string
+        leading : list string
+    }
 
 :~ leading_prefix (line : code_line) : string =
     ?= line::leading ?|
@@ -102,7 +109,12 @@
     | xs => sm'::concat_list " " xs ++# " "
 
 :~ code_text (ls : list lexed::lexeme) : string =
-    listm::fold (\ ((first, acc) : bool * string) (x : lexed::lexeme) => !-, acc ++# (? first ?> "" |: lexed::gap_text x::before) ++# x::text) (!+, "") ls |> snd
+    listm::fold
+        \ ((first, acc) : bool * string) (x : lexed::lexeme) =>
+            !-, acc ++# (? first ?> "" |: lexed::gap_text x::before) ++# x::text
+        (!+, "")
+        ls
+    |> snd
 
 :~ first_token (ls : list lexed::lexeme) : option tokens::spiral_token =
     ?= ls ?|
@@ -159,7 +171,9 @@
         ?= l::shape ?|
         | lexed::Code (indent, items, tail) =>
             := remark = ? tail = "" ?> None |: Some tail
-            code_lines_from rest ({ number = l::number; indent = indent; lexemes = items; remark = remark; leading = [] } :: acc)
+            code_lines_from rest (
+                { number = l::number; indent = indent; lexemes = items; remark = remark; leading = [] } :: acc
+            )
         | _ => code_lines_from rest acc
 
 :~ code_lines_of (text : string) : list code_line = code_lines_from (lexed::lex_text text) []
@@ -193,7 +207,11 @@
     | x :: rest => ? p x ?> Some i |: index_from p rest (i + 1i32)
 
 :~ index_back_where (p : lexed::lexeme -> bool) (xs : list lexed::lexeme) : option i32 =
-    listm::fold (\ ((i, found) : i32 * option i32) (x : lexed::lexeme) => i + 1i32, (? p x ?> Some i |: found)) (0i32, None) xs |> snd
+    listm::fold
+        \ ((i, found) : i32 * option i32) (x : lexed::lexeme) => i + 1i32, (? p x ?> Some i |: found)
+        (0i32, None)
+        xs
+    |> snd
 
 :~ is_kw (k : tokens::token_keyword) (t : tokens::spiral_token) : bool =
     ?= t ?|
@@ -206,7 +224,11 @@
     | _ => !-
 
 :~ lambda_index (ls : list lexed::lexeme) : option i32 =
-    ?= index_back_where (\ (x : lexed::lexeme) => is_kw tokens::SpecFun x::token || is_kw tokens::SpecFunction x::token) ls ?|
+    ?=
+        index_back_where
+            \ (x : lexed::lexeme) => is_kw tokens::SpecFun x::token || is_kw tokens::SpecFunction x::token
+            ls
+    ?|
     | Some i => Some i
     | None => index_from (\ (x : lexed::lexeme) => is_kw tokens::SpecForall x::token) ls 0i32
 
@@ -215,22 +237,32 @@
     | Some (tokens::TokOperator (name, _)) => ? name = "=>" && not (first_is_arm ls) ?> lambda_index ls |: None
     | _ => None
 
-:~ prepend_first (p : flat::piece) ((b, a) : list flat::piece * list flat::piece) : list flat::piece * list flat::piece = p :: b, a
+:~ prepend_first
+    (p : flat::piece) ((b, a) : list flat::piece * list flat::piece)
+    : list flat::piece * list flat::piece
+    =
+    p :: b, a
 
 :~ cut_text (t : string) (n : i32) (len : i32) (rest : list flat::piece) : list flat::piece * list flat::piece =
-    [flat::Atom (sm::slice t { from = 0i32; to = n - 1i32 })], flat::Atom (sm::slice t { from = n; to = len - 1i32 }) :: rest
+    [ flat::Atom (sm::slice t { from = 0i32; to = n - 1i32 }) ],
+    flat::Atom (sm::slice t { from = n; to = len - 1i32 }) :: rest
 
 :~ ^ split_pieces (n : i32) (ps : list flat::piece) : list flat::piece * list flat::piece =
     ?= ps ?|
     | [] => [], []
     | p :: rest =>
-        := t = flat::render [p]
+        := t = flat::render [ p ]
         := len : i32 = sm'::length t
-        ? n <= 0i32 ?> ([], ps) |: (? n >= len ?> prepend_first p (split_pieces (n - len) rest) |: cut_text t n len rest)
+        ? n <= 0i32
+        ?> [], ps
+        |:
+            ? n >= len
+            ?> prepend_first p (split_pieces (n - len) rest)
+            |: cut_text t n len rest
 
 :~ wrap_from (pos : i32) (ps : list flat::piece) : list flat::piece =
     := before, after = split_pieces pos ps
-    listm::append before [flat::Paren after]
+    listm::append before [ flat::Paren after ]
 
 :~ pieces_length (ps : list flat::piece) : i32 = sm'::length (flat::render ps)
 
@@ -261,7 +293,8 @@
 
 :~ element_lines ((head, inside) : code_line * list code_line) : list code_line = head :: inside
 
-:~ depth_of_element (e : code_line * list code_line) : i32 = listm::fold (\ (n : i32) (l : code_line) => n + item_depth l::lexemes) 0i32 (element_lines e)
+:~ depth_of_element (e : code_line * list code_line) : i32 =
+    listm::fold (\ (n : i32) (l : code_line) => n + item_depth l::lexemes) 0i32 (element_lines e)
 
 :~ ends_open (line : code_line) : bool =
     ?= last_token line::lexemes ?|
@@ -280,7 +313,11 @@
     | None => !-
 
 :~ continues (last : code_line) (next : code_line) : bool =
-    starts_as_continuation next::lexemes || ends_open last || ends_with_keyword_in [tokens::SpecThen; tokens::SpecElse; tokens::SpecIn; tokens::SpecWith; tokens::SpecFun] last
+    starts_as_continuation next::lexemes
+    || ends_open last
+    || ends_with_keyword_in
+        [ tokens::SpecThen; tokens::SpecElse; tokens::SpecIn; tokens::SpecWith; tokens::SpecFun ]
+        last
 
 :~ is_operator_continuation (head : code_line) : bool =
     ?= first_token head::lexemes ?|
@@ -289,11 +326,28 @@
 
 :~ starts_then_else_elif (head : code_line) : bool =
     ?= first_token head::lexemes ?|
-    | Some t => kw_in [tokens::SpecThen; tokens::SpecElse; tokens::SpecElif] t
+    | Some t => kw_in [ tokens::SpecThen; tokens::SpecElse; tokens::SpecElif ] t
     | None => !-
 
 :~ opens_scope (head : code_line) : bool =
-    listm::fold (\ (b : bool) (x : lexed::lexeme) => b || (not x::inside_macro && kw_in [tokens::SpecFun; tokens::SpecFunction; tokens::SpecMatch; tokens::SpecIf; tokens::SpecInl; tokens::SpecLet] x::token)) !- head::lexemes
+    listm::fold
+        \ (b : bool) (x : lexed::lexeme) =>
+            b
+            || (
+                not x::inside_macro
+                && kw_in
+                    [
+                        tokens::SpecFun
+                        tokens::SpecFunction
+                        tokens::SpecMatch
+                        tokens::SpecIf
+                        tokens::SpecInl
+                        tokens::SpecLet
+                    ]
+                    x::token
+            )
+        !-
+        head::lexemes
 
 :~ token_is_backtick (t : option tokens::spiral_token) : bool =
     ?= t ?|
@@ -314,11 +368,16 @@
     | x :: rest => ? p x ?> x :: take_while_lines p rest |: []
     | [] => []
 
-:~ trailing_closers (inside : list code_line) : list code_line = listm::rev (take_while_lines starts_with_round_close (listm::rev inside))
+:~ trailing_closers (inside : list code_line) : list code_line =
+    listm::rev (take_while_lines starts_with_round_close (listm::rev inside))
 
-:~ closer_text (closers : list code_line) : string = sm'::concat_list " " (listm::map (\ (l : code_line) => code_text l::lexemes ++# remark_suffix l) closers)
+:~ closer_text (closers : list code_line) : string =
+    sm'::concat_list " " (listm::map (\ (l : code_line) => code_text l::lexemes ++# remark_suffix l) closers)
 
-:~ with_closers (ps : list flat::piece) (closer : string) : list flat::piece = ? closer = "" ?> ps |: listm::append ps [flat::Sep flat::Space; flat::Atom closer]
+:~ with_closers (ps : list flat::piece) (closer : string) : list flat::piece =
+    ? closer = ""
+    ?> ps
+    |: listm::append ps [ flat::Sep flat::Space; flat::Atom closer ]
 
 :~ first_line_is_arm (ls : list code_line) : bool =
     ?= ls ?|
@@ -338,99 +397,183 @@
 :~ after_arms_find (head : code_line) (body_lines : list code_line) : option (i32 * i32) =
     := arm_column = first_indent body_lines
     := at = line_index_from (\ (l : code_line) => l::indent = arm_column && is_operator_continuation l) body_lines 0i32
-    := opener = index_back_where (\ (x : lexed::lexeme) => not x::inside_macro && (is_kw tokens::SpecFunction x::token || is_kw tokens::SpecMatch x::token)) head::lexemes
+    := opener =
+        index_back_where
+            \ (x : lexed::lexeme) =>
+                not x::inside_macro && (is_kw tokens::SpecFunction x::token || is_kw tokens::SpecMatch x::token)
+            head::lexemes
     ?= (at, opener) ?|
     | (Some a), (Some o) => Some (a, o)
     | _ => None
 
-:~ operator_after_arms (inner : bool) (opening : flat::opening) (arms_or_cases : bool) (head : code_line) (body_lines : list code_line) : option (i32 * i32) =
+:~ operator_after_arms
+    (inner : bool) (opening : flat::opening) (arms_or_cases : bool) (head : code_line) (body_lines : list code_line)
+    : option (i32 * i32)
+    =
     ? not arms_or_cases || inner || opening <> flat::BodyOpening ?> None |: after_arms_find head body_lines
 
 :~ remark_pieces (head : code_line) : list flat::piece =
     := r = remark_suffix head
-    ? r = "" ?> [] |: [flat::Atom r]
+    ? r = "" ?> [] |: [ flat::Atom r ]
 
-:~ arms_after (region : bool -> flat::opening -> list code_line -> list flat::piece) (type_level : bool) (inner : bool) (opening : flat::opening) (head : code_line) (at : i32) (opener : i32) (body_lines : list code_line) : list flat::piece =
+:~ arms_after
+    (region : bool -> flat::opening -> list code_line -> list flat::piece) (type_level : bool) (inner : bool)
+    (opening : flat::opening) (head : code_line) (at : i32) (opener : i32) (body_lines : list code_line)
+    : list flat::piece
+    =
     := arms = region inner opening (take_n at body_lines)
     := after = region type_level flat::NoOpening (skip_n at body_lines)
-    := before = ? opener = 0i32 ?> [] |: [flat::Atom (code_text (take_n opener head::lexemes) ++# " ")]
-    := group = flat::Paren (listm::append [flat::Atom (code_text (skip_n opener head::lexemes)); flat::Sep flat::Space] arms)
-    listm::append before (listm::append [group] (listm::append (remark_pieces head) (flat::Sep flat::Space :: after)))
+    := before = ? opener = 0i32 ?> [] |: [ flat::Atom (code_text (take_n opener head::lexemes) ++# " ") ]
+    := group =
+        flat::Paren (listm::append [ flat::Atom (code_text (skip_n opener head::lexemes)); flat::Sep flat::Space ] arms)
+    listm::append before (listm::append [ group ] (listm::append (remark_pieces head) (flat::Sep flat::Space :: after)))
 
-:~ paren_body (head_text : string) (body : list flat::piece) (closer : string) : list flat::piece = with_closers [flat::Atom head_text; flat::Sep flat::Space; flat::Paren body] closer
+:~ paren_body (head_text : string) (body : list flat::piece) (closer : string) : list flat::piece =
+    with_closers [ flat::Atom head_text; flat::Sep flat::Space; flat::Paren body ] closer
 
 :~ lambda_pieces (head : code_line) (index : i32) (body : list flat::piece) : list flat::piece =
-    := before = ? index = 0i32 ?> [] |: [flat::Atom (code_text (take_n index head::lexemes) ++# " ")]
-    := group = flat::Paren [flat::Atom (code_text (skip_n index head::lexemes)); flat::Sep flat::Space; flat::Paren body]
+    := before = ? index = 0i32 ?> [] |: [ flat::Atom (code_text (take_n index head::lexemes) ++# " ") ]
+    := group =
+        flat::Paren [ flat::Atom (code_text (skip_n index head::lexemes)); flat::Sep flat::Space; flat::Paren body ]
     listm::append before (group :: remark_pieces head)
 
-:~ body_opening_lambda (unclosed_round : bool) (head : code_line) (head_text : string) (body : list flat::piece) (closer : string) : list flat::piece =
+:~ body_opening_lambda
+    (unclosed_round : bool) (head : code_line) (head_text : string) (body : list flat::piece) (closer : string)
+    : list flat::piece
+    =
     ?= lambda_start head::lexemes ?|
     | Some index => ? unclosed_round ?> paren_body head_text body closer |: lambda_pieces head index body
     | None => paren_body head_text body closer
 
-:~ plain_body (inner : bool) (arms_or_cases : bool) (opening : flat::opening) (unclosed_round : bool) (head : code_line) (head_text : string) (body : list flat::piece) (closer : string) : list flat::piece =
-    := spaced = with_closers (listm::append [flat::Atom head_text; flat::Sep flat::Space] body) closer
+:~ plain_body
+    (inner : bool) (arms_or_cases : bool) (opening : flat::opening) (unclosed_round : bool) (head : code_line)
+    (head_text : string) (body : list flat::piece) (closer : string)
+    : list flat::piece
+    =
+    := spaced = with_closers (listm::append [ flat::Atom head_text; flat::Sep flat::Space ] body) closer
     ?= opening ?|
-    | flat::BodyOpening => ? inner || arms_or_cases ?> spaced |: body_opening_lambda unclosed_round head head_text body closer
+    | flat::BodyOpening =>
+        ? inner || arms_or_cases
+        ?> spaced
+        |: body_opening_lambda unclosed_round head head_text body closer
     | _ => spaced
 
-:~ element_with_body (region : bool -> flat::opening -> list code_line -> list flat::piece) (type_level : bool) (head : code_line) (head_text : string) (opening : flat::opening) (inner : bool) (unclosed_round : bool) (closer : string) (body_lines : list code_line) : list flat::piece =
+:~ element_with_body
+    (region : bool -> flat::opening -> list code_line -> list flat::piece) (type_level : bool) (head : code_line)
+    (head_text : string) (opening : flat::opening) (inner : bool) (unclosed_round : bool) (closer : string)
+    (body_lines : list code_line)
+    : list flat::piece
+    =
     := body = region inner opening body_lines
     := arms_or_cases = first_line_is_arm body_lines
     ?= operator_after_arms inner opening arms_or_cases head body_lines ?|
-    | Some (at, opener) => ? closer = "" ?> arms_after region type_level inner opening head at opener body_lines |: plain_body inner arms_or_cases opening unclosed_round head head_text body closer
+    | Some (at, opener) =>
+        ? closer = ""
+        ?> arms_after region type_level inner opening head at opener body_lines
+        |: plain_body inner arms_or_cases opening unclosed_round head head_text body closer
     | None => plain_body inner arms_or_cases opening unclosed_round head head_text body closer
 
-:~ element_open (region : bool -> flat::opening -> list code_line -> list flat::piece) (type_level : bool) (context : flat::opening) (head : code_line) (inside : list code_line) (head_text : string) : list flat::piece =
+:~ element_open
+    (region : bool -> flat::opening -> list code_line -> list flat::piece) (type_level : bool) (context : flat::opening)
+    (head : code_line) (inside : list code_line) (head_text : string)
+    : list flat::piece
+    =
     := raw_opening = opening_of head::lexemes
-    := opening = ? raw_opening = flat::BodyOpening && context = flat::ItemsOpening && last_is_kw tokens::SpecWith head::lexemes ?> flat::ItemsOpening |: raw_opening
+    := opening =
+        ? raw_opening = flat::BodyOpening && context = flat::ItemsOpening && last_is_kw tokens::SpecWith head::lexemes
+        ?> flat::ItemsOpening
+        |: raw_opening
     := inner = type_level && not (second_to_last_is_backtick head::lexemes)
     := trailing = trailing_closers inside
     := before_closers = take_n (length_of inside - length_of trailing) inside
     := head_round = round_depth head::lexemes
-    := unclosed_round = head_round > 0i32 && head_round + listm::fold (\ (n : i32) (l : code_line) => n + round_depth l::lexemes) 0i32 before_closers > 0i32
+    := unclosed_round =
+        head_round > 0i32
+        && head_round + listm::fold (\ (n : i32) (l : code_line) => n + round_depth l::lexemes) 0i32 before_closers
+           > 0i32
     := closer = ? unclosed_round ?> closer_text trailing |: ""
     := body_lines = ? unclosed_round ?> before_closers |: inside
-    ? length_of body_lines = 0i32 ?> with_closers [flat::Atom head_text] closer |: element_with_body region type_level head head_text opening inner unclosed_round closer body_lines
+    ? length_of body_lines = 0i32
+    ?> with_closers [ flat::Atom head_text ] closer
+    |: element_with_body region type_level head head_text opening inner unclosed_round closer body_lines
 
-:~ element (region : bool -> flat::opening -> list code_line -> list flat::piece) (type_level : bool) (context : flat::opening) (head0 : code_line) (inside : list code_line) : list flat::piece =
+:~ element
+    (region : bool -> flat::opening -> list code_line -> list flat::piece) (type_level : bool) (context : flat::opening)
+    (head0 : code_line) (inside : list code_line)
+    : list flat::piece
+    =
     := prefix = leading_prefix head0
     := head = { head0 ?| leading = [] }
     := head_text = code_text head::lexemes ++# remark_suffix head
-    := core = ? length_of inside = 0i32 ?> [flat::Atom head_text] |: element_open region type_level context head inside head_text
+    := core =
+        ? length_of inside = 0i32
+        ?> [ flat::Atom head_text ]
+        |: element_open region type_level context head inside head_text
     ? prefix = "" ?> core |: flat::Atom prefix :: core
 
 :~ opener_is_if (ls : list lexed::lexeme) (at : i32) : bool = option_is_kw tokens::SpecIf (first_token (skip_n at ls))
 
 :~ note (head : code_line) (start : i32) (stack : list (i32 * bool)) : list (i32 * bool) =
     ?= (? first_is_arm head::lexemes ?> None |: opener_index head::lexemes) ?|
-    | Some at => (start + sm'::length (leading_prefix head) + (? at = 0i32 ?> 0i32 |: sm'::length (code_text (take_n at head::lexemes)) + 1i32), opener_is_if head::lexemes at) :: stack
+    | Some at =>
+        (
+            start
+            + sm'::length (leading_prefix head)
+            + (? at = 0i32 ?> 0i32 |: sm'::length (code_text (take_n at head::lexemes)) + 1i32),
+            opener_is_if head::lexemes at
+        )
+        :: stack
     | None => stack
 
-:~ ^ close (stop_at_if : bool) (pieces : list flat::piece) (stack : list (i32 * bool)) : list flat::piece * list (i32 * bool) =
+:~ ^ close
+    (stop_at_if : bool) (pieces : list flat::piece) (stack : list (i32 * bool))
+    : list flat::piece * list (i32 * bool)
+    =
     ?= stack ?|
     | [] => pieces, stack
     | (pos, is_if) :: rest => ? stop_at_if && is_if ?> (pieces, stack) |: close stop_at_if (wrap_from pos pieces) rest
 
-:~ item_build_step (region : bool -> flat::opening -> list code_line -> list flat::piece) (type_level : bool) (context : flat::opening) ((pieces, stack, depth, prev) : list flat::piece * list (i32 * bool) * i32 * (code_line * list code_line)) ((head, inside) : code_line * list code_line) : list flat::piece * list (i32 * bool) * i32 * (code_line * list code_line) =
+:~ item_build_step
+    (region : bool -> flat::opening -> list code_line -> list flat::piece) (type_level : bool) (context : flat::opening)
+    ((pieces, stack, depth, prev) : list flat::piece * list (i32 * bool) * i32 * (code_line * list code_line))
+    ((head, inside) : code_line * list code_line)
+    : list flat::piece * list (i32 * bool) * i32 * (code_line * list code_line)
+    =
     := field = depth > 0i32 && not (ends_open (last_line_of prev)) && not (starts_as_continuation head::lexemes)
     := depth' = depth + depth_of_element (head, inside)
-    := closed_pieces, closed_stack = ? is_operator_continuation head ?> close !- pieces stack |: (? starts_then_else_elif head ?> close !+ pieces stack |: (pieces, stack))
-    := with_sep = listm::append closed_pieces [flat::Sep (? field ?> flat::Field |: flat::Space)]
+    := closed_pieces, closed_stack =
+        ? is_operator_continuation head
+        ?> close !- pieces stack
+        |:
+            ? starts_then_else_elif head
+            ?> close !+ pieces stack
+            |: pieces, stack
+    := with_sep = listm::append closed_pieces [ flat::Sep (? field ?> flat::Field |: flat::Space) ]
     := stack' = note head (pieces_length with_sep) closed_stack
     listm::append with_sep (element region type_level context head inside), stack', depth', (head, inside)
 
-:~ item_text (region : bool -> flat::opening -> list code_line -> list flat::piece) (type_level : bool) (context : flat::opening) (statement_region : bool) (item : list (code_line * list code_line)) : list flat::piece =
+:~ item_text
+    (region : bool -> flat::opening -> list code_line -> list flat::piece) (type_level : bool) (context : flat::opening)
+    (statement_region : bool) (item : list (code_line * list code_line))
+    : list flat::piece
+    =
     ?= item ?|
     | [] => []
     | (first, first_inside) :: rest =>
         := stack0 = note first 0i32 []
         := pieces0 = element region type_level context first first_inside
-        := pieces, _, _, _ = listm::fold (item_build_step region type_level context) (pieces0, stack0, depth_of_element (first, first_inside), (first, first_inside)) rest
-        := wrap_scope = context = flat::NoOpening && first::indent > 0i32 && opens_scope first && not (starts_as_continuation first::lexemes)
+        := pieces, _, _, _ =
+            listm::fold
+                (item_build_step region type_level context)
+                (pieces0, stack0, depth_of_element (first, first_inside), (first, first_inside))
+                rest
+        := wrap_scope =
+            context = flat::NoOpening
+            && first::indent > 0i32
+            && opens_scope first
+            && not (starts_as_continuation first::lexemes)
         := wrap_statement = statement_region && not (is_statement_start first::lexemes)
-        ? wrap_scope || wrap_statement ?> [flat::Paren pieces] |: pieces
+        ? wrap_scope || wrap_statement ?> [ flat::Paren pieces ] |: pieces
 
 :~ first_head (item : list (code_line * list code_line)) : code_line =
     ?= item ?|
@@ -438,9 +581,21 @@
     | [] => empty_line ()
 
 :~ separator_for (type_level : bool) (context : flat::opening) (head : code_line) : flat::separator =
-    ? context = flat::ItemsOpening ?> flat::Field |: (? type_level || context = flat::NoOpening ?> flat::Space |: (? is_statement_start head::lexemes ?> flat::In |: flat::Dot))
+    ? context = flat::ItemsOpening
+    ?> flat::Field
+    |:
+        ? type_level || context = flat::NoOpening
+        ?> flat::Space
+        |:
+            ? is_statement_start head::lexemes
+            ?> flat::In
+            |: flat::Dot
 
-:~ ^ join_items (region : bool -> flat::opening -> list code_line -> list flat::piece) (type_level : bool) (context : flat::opening) (statement_region : bool) (items : list (list (code_line * list code_line))) : list flat::piece =
+:~ ^ join_items
+    (region : bool -> flat::opening -> list code_line -> list flat::piece) (type_level : bool) (context : flat::opening)
+    (statement_region : bool) (items : list (list (code_line * list code_line)))
+    : list flat::piece
+    =
     ?= items ?|
     | [] => []
     | item :: rest =>
@@ -450,12 +605,17 @@
         | next :: _ =>
             := sep = separator_for type_level context (first_head item)
             := tail = join_items region type_level context statement_region rest
-            := tail' = ? sep = flat::Dot && is_statement_start (first_head next)::lexemes ?> [flat::Paren tail] |: tail
+            := tail' =
+                ? sep = flat::Dot && is_statement_start (first_head next)::lexemes
+                ?> [ flat::Paren tail ]
+                |: tail
             listm::append text (flat::Sep sep :: tail')
 
-:~ collect_lines (es : list (code_line * list code_line)) : list code_line = listm::fold (\ (acc : list code_line) (e : code_line * list code_line) => listm::append acc (element_lines e)) [] es
+:~ collect_lines (es : list (code_line * list code_line)) : list code_line =
+    listm::fold (\ (acc : list code_line) (e : code_line * list code_line) => listm::append acc (element_lines e)) [] es
 
-:~ min_indent (ls : list code_line) : i32 = listm::fold (\ (m : i32) (l : code_line) => ? l::indent < m ?> l::indent |: m) 1000000i32 ls
+:~ min_indent (ls : list code_line) : i32 =
+    listm::fold (\ (m : i32) (l : code_line) => ? l::indent < m ?> l::indent |: m) 1000000i32 ls
 
 :~ absorbed_under (last : code_line) (absorbed : list code_line) : list code_line =
     := shift = last::indent + 4i32 - min_indent absorbed
@@ -464,9 +624,14 @@
 
 :~ ends_eq_or_join (l : code_line) : bool = ends_with_operator "=" l || last_is_kw tokens::SpecJoin l::lexemes
 
-:~ ends_then_else_arrow (l : code_line) : bool = last_is_kw tokens::SpecThen l::lexemes || last_is_kw tokens::SpecElse l::lexemes || ends_with_operator "=>" l
+:~ ends_then_else_arrow (l : code_line) : bool =
+    last_is_kw tokens::SpecThen l::lexemes || last_is_kw tokens::SpecElse l::lexemes || ends_with_operator "=>" l
 
-:~ balance_of (e : code_line * list code_line) : i32 = listm::fold (\ (n : i32) (l : code_line) => n + item_depth l::lexemes + round_depth l::lexemes) 0i32 (element_lines e)
+:~ balance_of (e : code_line * list code_line) : i32 =
+    listm::fold
+        \ (n : i32) (l : code_line) => n + item_depth l::lexemes + round_depth l::lexemes
+        0i32
+        (element_lines e)
 
 :~ opens_arms (e : code_line * list code_line) : bool =
     := l = last_line_of e
@@ -474,9 +639,23 @@
 
 :~ take_kind_of (e : code_line * list code_line) (open_ifs : i32) (balance : i32) (arms_open : bool) : take_kind =
     := h = fst e
-    ? balance > 0i32 && balance + balance_of e >= 0i32 ?> KeepBalanced |: (? arms_open && first_is_arm h::lexemes ?> KeepArm |: (? not (starts_as_continuation h::lexemes) ?> KeepPlain |: (? open_ifs > 0i32 && starts_then_else_elif h ?> KeepIfBranch |: StopTaking)))
+    ? balance > 0i32 && balance + balance_of e >= 0i32
+    ?> KeepBalanced
+    |:
+        ? arms_open && first_is_arm h::lexemes
+        ?> KeepArm
+        |:
+            ? not (starts_as_continuation h::lexemes)
+            ?> KeepPlain
+            |:
+                ? open_ifs > 0i32 && starts_then_else_elif h
+                ?> KeepIfBranch
+                |: StopTaking
 
-:~ ^ take_absorbed (items : list (code_line * list code_line)) (open_ifs : i32) (balance : i32) (arms_open : bool) : list (code_line * list code_line) =
+:~ ^ take_absorbed
+    (items : list (code_line * list code_line)) (open_ifs : i32) (balance : i32) (arms_open : bool)
+    : list (code_line * list code_line)
+    =
     ?= items ?|
     | [] => []
     | e :: tail =>
@@ -484,8 +663,14 @@
         ?= take_kind_of e open_ifs balance arms_open ?|
         | KeepBalanced => e :: take_absorbed tail open_ifs b (arms_open || opens_arms e)
         | KeepArm => e :: take_absorbed tail open_ifs b !+
-        | KeepPlain => e :: take_absorbed tail (? first_is_kw tokens::SpecIf (fst e) ?> open_ifs + 1i32 |: open_ifs) b (arms_open || opens_arms e)
-        | KeepIfBranch => e :: take_absorbed tail (? first_is_kw tokens::SpecElse (fst e) ?> open_ifs - 1i32 |: open_ifs) b arms_open
+        | KeepPlain =>
+            e
+            :: take_absorbed tail
+                (? first_is_kw tokens::SpecIf (fst e) ?> open_ifs + 1i32 |: open_ifs)
+                b
+                (arms_open || opens_arms e)
+        | KeepIfBranch =>
+            e :: take_absorbed tail (? first_is_kw tokens::SpecElse (fst e) ?> open_ifs - 1i32 |: open_ifs) b arms_open
         | StopTaking => []
 
 :~ first_of_rest (rest : list (code_line * list code_line)) : code_line * list code_line =
@@ -494,7 +679,20 @@
     | [] => empty_line (), []
 
 :~ absorb_kind_of ((h, i) : code_line * list code_line) (rest : list (code_line * list code_line)) : absorb_kind =
-    ? length_of rest = 0i32 ?> NoAbsorb |: (? length_of i = 0i32 && ends_eq_or_join h ?> AbsorbIntoEmpty |: (? length_of i > 0i32 && ends_eq_or_join (last_line_of (h, i)) ?> AbsorbIntoInside |: (? ends_then_else_arrow (last_line_of (h, i)) && not (starts_as_continuation (first_head [first_of_rest rest])::lexemes) ?> AbsorbTaken |: NoAbsorb)))
+    ? length_of rest = 0i32
+    ?> NoAbsorb
+    |:
+        ? length_of i = 0i32 && ends_eq_or_join h
+        ?> AbsorbIntoEmpty
+        |:
+            ? length_of i > 0i32 && ends_eq_or_join (last_line_of (h, i))
+            ?> AbsorbIntoInside
+            |:
+                ?
+                    ends_then_else_arrow (last_line_of (h, i))
+                    && not (starts_as_continuation (first_head [ first_of_rest rest ])::lexemes)
+                ?> AbsorbTaken
+                |: NoAbsorb
 
 :~ ^ absorb_body (es : list (code_line * list code_line)) : list (code_line * list code_line) =
     ?= es ?|
@@ -502,20 +700,26 @@
     | e :: rest =>
         := h, i = e
         ?= absorb_kind_of e rest ?|
-        | AbsorbIntoEmpty => [(h, collect_lines rest)]
-        | AbsorbIntoInside => [(h, listm::append i (absorbed_under (last_line_of e) (collect_lines rest)))]
+        | AbsorbIntoEmpty => [ (h, collect_lines rest) ]
+        | AbsorbIntoInside => [ (h, listm::append i (absorbed_under (last_line_of e) (collect_lines rest))) ]
         | AbsorbTaken =>
             := taken = take_absorbed rest 0i32 0i32 !-
             := remaining = skip_n (length_of taken) rest
             (h, listm::append i (absorbed_under (last_line_of e) (collect_lines taken))) :: absorb_body remaining
         | NoAbsorb => e :: absorb_body rest
 
-:~ group_step ((groups, open_brackets) : list (list (code_line * list code_line)) * i32) (e : code_line * list code_line) : list (list (code_line * list code_line)) * i32 =
+:~ group_step
+    ((groups, open_brackets) : list (list (code_line * list code_line)) * i32) (e : code_line * list code_line)
+    : list (list (code_line * list code_line)) * i32
+    =
     := balance = depth_of_element e
     := fresh = ? balance > 0i32 ?> balance |: 0i32
     ?= groups ?|
-    | (latest :: current_rest) :: older => ? open_brackets > 0i32 || continues (last_line_of latest) (fst e) ?> ((e :: latest :: current_rest) :: older, open_brackets + balance) |: ([e] :: groups, fresh)
-    | _ => [e] :: groups, fresh
+    | (latest :: current_rest) :: older =>
+        ? open_brackets > 0i32 || continues (last_line_of latest) (fst e)
+        ?> (e :: latest :: current_rest) :: older, open_brackets + balance
+        |: [ e ] :: groups, fresh
+    | _ => [ e ] :: groups, fresh
 
 :~ group_items (es : list (code_line * list code_line)) : list (list (code_line * list code_line)) =
     := groups, _ = listm::fold group_step ([], 0i32) es
@@ -526,7 +730,8 @@
     | [] => []
     | _ =>
         := items = group_items (absorb_body (split lines))
-        := statement_region = not type_level && context <> flat::ItemsOpening && context <> flat::NoOpening && length_of items > 1i32
+        := statement_region =
+            not type_level && context <> flat::ItemsOpening && context <> flat::NoOpening && length_of items > 1i32
         join_items flat_region type_level context statement_region items
 
 :~ blank_marker () : string = "(* *)"
@@ -557,22 +762,32 @@
     | [] => []
 
 :~ last_index_where (p : lexed::line -> bool) (xs : list lexed::line) : i32 =
-    listm::fold (\ ((i, found) : i32 * i32) (x : lexed::line) => i + 1i32, (? p x ?> i |: found)) (0i32, -1i32) xs |> snd
+    listm::fold (\ ((i, found) : i32 * i32) (x : lexed::line) => i + 1i32, (? p x ?> i |: found)) (0i32, -1i32) xs
+    |> snd
 
-:~ kept_rows (ls : list lexed::line) : list flat::flat_line = listm::map (\ (l : lexed::line) => flat::Kept (lexed::render l)) ls
+:~ kept_rows (ls : list lexed::line) : list flat::flat_line =
+    listm::map (\ (l : lexed::line) => flat::Kept (lexed::render l)) ls
 
 :~ first_number (ls : list lexed::line) : i32 =
     ?= ls ?|
     | l :: _ => l::number
     | [] => 0i32
 
-:~ code_step ((code, pending, refused) : list code_line * list string * option flat::unflattenable) (l : lexed::line) : list code_line * list string * option flat::unflattenable =
+:~ code_step
+    ((code, pending, refused) : list code_line * list string * option flat::unflattenable) (l : lexed::line)
+    : list code_line * list string * option flat::unflattenable
+    =
     ?= l::shape ?|
     | lexed::Code (indent, items, tail) =>
         := has_tail = sm'::trim tail <> ""
         := remark = ? has_tail ?> inline_comment tail |: None
-        := refused' = ?= remark ?| | None => ? has_tail ?> Some flat::CommentWithDelimiters |: refused | Some _ => refused
-        { number = l::number; indent = indent; lexemes = items; remark = remark; leading = listm::rev pending } :: code, [], refused'
+        := refused' =
+            ?= remark ?|
+            | None => ? has_tail ?> Some flat::CommentWithDelimiters |: refused
+            | Some _ => refused
+        { number = l::number; indent = indent; lexemes = items; remark = remark; leading = listm::rev pending } :: code,
+        [],
+        refused'
     | lexed::Remark text =>
         ?= inline_comment text ?|
         | Some c => code, c :: pending, refused
@@ -587,12 +802,19 @@
     ?= code ?|
     | first :: _ =>
         ?= first::lexemes ?|
-        | x :: rest => kw_in [tokens::SpecType; tokens::SpecNominal; tokens::SpecUnion; tokens::SpecPrototype] x::token || (is_kw tokens::SpecAnd x::token && option_is_kw tokens::SpecUnion (first_token rest))
+        | x :: rest =>
+            kw_in [ tokens::SpecType; tokens::SpecNominal; tokens::SpecUnion; tokens::SpecPrototype ] x::token
+            || (is_kw tokens::SpecAnd x::token && option_is_kw tokens::SpecUnion (first_token rest))
         | [] => !-
     | [] => !-
 
 :~ guard_on_own_line (previous : code_line) (line : code_line) : bool =
-    first_is_kw tokens::SpecWhen line && length_of line::leading = 0i32 && previous::remark = None && first_is_arm previous::lexemes && not (ends_with_operator "=>" previous) && line::indent > previous::indent
+    first_is_kw tokens::SpecWhen line
+    && length_of line::leading = 0i32
+    && previous::remark = None
+    && first_is_arm previous::lexemes
+    && not (ends_with_operator "=>" previous)
+    && line::indent > previous::indent
 
 :~ glue_guard (previous : code_line) (line : code_line) : code_line =
     := glued =
@@ -604,12 +826,15 @@
 :~ merge_guard_step (merged : list code_line) (line : code_line) : list code_line =
     ?= merged ?|
     | previous :: earlier => ? guard_on_own_line previous line ?> glue_guard previous line :: earlier |: line :: merged
-    | [] => [line]
+    | [] => [ line ]
 
 :~ written_of (line : code_line) : option string =
     ?= line::remark ?|
     | None => Some (code_text line::lexemes)
-    | Some r => ? sm'::starts_with "(* //" r && sm'::ends_with " *)" r ?> Some (code_text line::lexemes ++# " " ++# sm::slice r { from = 3i32; to = sm'::length r - 4i32 }) |: None
+    | Some r =>
+        ? sm'::starts_with "(* //" r && sm'::ends_with " *)" r
+        ?> Some (code_text line::lexemes ++# " " ++# sm::slice r { from = 3i32; to = sm'::length r - 4i32 })
+        |: None
 
 :~ ^ lexeme_count_of (code : list code_line) (number : i32) : i32 =
     ?= code ?|
@@ -621,9 +846,18 @@
     { indent = line::indent; written = (? unmerged ?> written_of line |: None); leading = line::leading }
 
 :~ line_starts_of (line : code_line) : list flat::line_start =
-    listm::fold (\ ((i, acc) : i32 * list flat::line_start) (x : lexed::lexeme) => i + 1i32, { text = x::text; starts_line = i = 0i32 } :: acc) (0i32, []) line::lexemes |> snd |> listm::rev
+    listm::fold
+        \ ((i, acc) : i32 * list flat::line_start) (x : lexed::lexeme) =>
+            i + 1i32, { text = x::text; starts_line = i = 0i32 } :: acc
+        (0i32, [])
+        line::lexemes
+    |> snd
+    |> listm::rev
 
-:~ flatten_code (lines : list lexed::line) (leading : list lexed::line) (rest : list lexed::line) (trailing : list lexed::line) : flat::flat_block =
+:~ flatten_code
+    (lines : list lexed::line) (leading : list lexed::line) (rest : list lexed::line) (trailing : list lexed::line)
+    : flat::flat_block
+    =
     := code_rev, _, refused = listm::fold code_step ([], [], None) rest
     := code = listm::rev code_rev
     ?= refused ?|
@@ -631,9 +865,16 @@
     | None =>
         := arms = listm::rev (listm::fold merge_guard_step [] code)
         := pieces = flat_region (type_level_of code) flat::NoOpening arms
-        := starts = listm::fold (\ (acc : list flat::line_start) (l : code_line) => listm::append acc (line_starts_of l)) [] arms
+        := starts =
+            listm::fold
+                \ (acc : list flat::line_start) (l : code_line) => listm::append acc (line_starts_of l)
+                []
+                arms
         := sources = listm::map (source_line_of code) arms
-        flat::Flattened (listm::append (kept_rows leading) (flat::Joined (pieces, starts, sources) :: kept_rows trailing), listm::map lexed::render rest)
+        flat::Flattened (
+            listm::append (kept_rows leading) (flat::Joined (pieces, starts, sources) :: kept_rows trailing),
+            listm::map lexed::render rest
+        )
 
 :~ flatten_block (lines : list lexed::line) : flat::flat_block =
     := leading = take_while_raw (\ (l : lexed::line) => not (is_top_code l)) lines
@@ -641,7 +882,12 @@
     := last_code = last_index_where is_code_or_opaque after_leading
     := rest = ? last_code >= 0i32 ?> take_n (last_code + 1i32) after_leading |: after_leading
     := trailing = ? last_code >= 0i32 ?> skip_n (last_code + 1i32) after_leading |: []
-    ? listm::fold (\ (b : bool) (l : lexed::line) => b || is_opaque l) !- rest ?> flat::Refused (flat::MultilineLiteralOrComment, first_number lines, listm::map lexed::render lines) |: (? length_of rest = 0i32 ?> flat::Flattened (listm::append (kept_rows leading) (kept_rows trailing), []) |: flatten_code lines leading rest trailing)
+    ? listm::fold (\ (b : bool) (l : lexed::line) => b || is_opaque l) !- rest
+    ?> flat::Refused (flat::MultilineLiteralOrComment, first_number lines, listm::map lexed::render lines)
+    |:
+        ? length_of rest = 0i32
+        ?> flat::Flattened (listm::append (kept_rows leading) (kept_rows trailing), [])
+        |: flatten_code lines leading rest trailing
 
 :~ is_lead (l : lexed::line) : bool =
     ?= l::shape ?|
@@ -667,8 +913,14 @@
 
 :~ ^ blocks_from (rest : list lexed::line) (current : list lexed::line) (seen_code : bool) : list (list lexed::line) =
     ?= rest ?|
-    | [] => ? length_of current = 0i32 ?> [] |: [listm::rev current]
-    | line :: tail => ? is_top_code line && seen_code ?> listm::rev current :: blocks_from tail [line] !+ |: (? is_lead line && seen_code && lead_starts_block line tail ?> listm::rev current :: blocks_from tail [line] !- |: blocks_from tail (line :: current) (seen_code || is_top_code line))
+    | [] => ? length_of current = 0i32 ?> [] |: [ listm::rev current ]
+    | line :: tail =>
+        ? is_top_code line && seen_code
+        ?> listm::rev current :: blocks_from tail [ line ] !+
+        |:
+            ? is_lead line && seen_code && lead_starts_block line tail
+            ?> listm::rev current :: blocks_from tail [ line ] !-
+            |: blocks_from tail (line :: current) (seen_code || is_top_code line)
 
 :~ blocks_of (lines : list lexed::line) : list (list lexed::line) = blocks_from lines [] !-
 
@@ -708,11 +960,22 @@
 :~ opens_statement (l : lexed::line) (previous_opaque : bool) : bool =
     ?= l::shape ?|
     | lexed::Code (indent, _, _) => indent = 4i32
-    | lexed::Opaque (verbatim, _) => not previous_opaque && sm'::length verbatim > 4i32 && sm'::starts_with "    " verbatim && sm::slice verbatim { from = 4i32; to = 4i32 } <> " "
+    | lexed::Opaque (verbatim, _) =>
+        not previous_opaque
+        && sm'::length verbatim > 4i32
+        && sm'::starts_with "    " verbatim
+        && sm::slice verbatim { from = 4i32; to = 4i32 } <> " "
     | _ => !-
 
-:~ statement_step ((statements, current, previous_opaque) : list (list lexed::line) * list lexed::line * bool) (l : lexed::line) : list (list lexed::line) * list lexed::line * bool =
-    ? opens_statement l previous_opaque && listm::fold (\ (b : bool) (x : lexed::line) => b || is_code_or_opaque x) !- current ?> (listm::rev current :: statements, [l], is_opaque l) |: (statements, l :: current, is_opaque l)
+:~ statement_step
+    ((statements, current, previous_opaque) : list (list lexed::line) * list lexed::line * bool) (l : lexed::line)
+    : list (list lexed::line) * list lexed::line * bool
+    =
+    ?
+        opens_statement l previous_opaque
+        && listm::fold (\ (b : bool) (x : lexed::line) => b || is_code_or_opaque x) !- current
+    ?> listm::rev current :: statements, [ l ], is_opaque l
+    |: statements, l :: current, is_opaque l
 
 :~ statements_of (body : list lexed::line) : list (list lexed::line) =
     := statements, current, _ = listm::fold statement_step ([], [], !-) body
@@ -724,20 +987,47 @@
     | flat::Refused _ => fallback
 
 :~ laid (run : list lexed::line) : flat::flat_block =
-    flattened_or (kept_block run) (flatten_block (listm::append (synthetic (0i32 - 1i32) (segment_head_text ()) :: run) [synthetic (0i32 - 2i32) ("    " ++# segment_tail_text ())]))
+    flattened_or
+        (kept_block run)
+        (
+            flatten_block (
+                listm::append (synthetic (0i32 - 1i32) (segment_head_text ()) :: run) [
+                    synthetic (0i32 - 2i32) ("    " ++# segment_tail_text ())
+                ]
+            )
+        )
 
 :~ flush_run ((blocks, run) : list flat::flat_block * list lexed::line) : list flat::flat_block * list lexed::line =
     ? length_of run > 0i32 ?> (laid (listm::rev run) :: blocks, []) |: (blocks, run)
 
-:~ push_kept (statement : list lexed::line) ((blocks, _) : list flat::flat_block * list lexed::line) : list flat::flat_block * list lexed::line = kept_block statement :: blocks, []
+:~ push_kept
+    (statement : list lexed::line) ((blocks, _) : list flat::flat_block * list lexed::line)
+    : list flat::flat_block * list lexed::line
+    =
+    kept_block statement :: blocks, []
 
-:~ segment_step (state : list flat::flat_block * list lexed::line) (statement : list lexed::line) : list flat::flat_block * list lexed::line =
-    ? any_opaque statement ?> push_kept statement (flush_run state) |: (fst state, listm::fold (\ (r : list lexed::line) (l : lexed::line) => l :: r) (snd state) statement)
+:~ segment_step
+    (state : list flat::flat_block * list lexed::line) (statement : list lexed::line)
+    : list flat::flat_block * list lexed::line
+    =
+    ? any_opaque statement
+    ?> push_kept statement (flush_run state)
+    |: fst state, listm::fold (\ (r : list lexed::line) (l : lexed::line) => l :: r) (snd state) statement
 
-:~ segment_body (leading : list lexed::line) (head : list lexed::line) (body : list lexed::line) : list flat::flat_block =
-    := head_fits = listm::fold (\ (b : bool) (l : lexed::line) => b && width::display_width (lexed::render l) <= 120i32) !+ head
-    := head_block = ? head_fits ?> kept_block head |: flattened_or (kept_block head) (flatten_block (listm::append head [synthetic (0i32 - 2i32) ("    " ++# segment_tail_text ())]))
-    := start = ? length_of leading = 0i32 ?> [head_block] |: [head_block; kept_block leading]
+:~ segment_body
+    (leading : list lexed::line) (head : list lexed::line) (body : list lexed::line)
+    : list flat::flat_block
+    =
+    := head_fits =
+        listm::fold (\ (b : bool) (l : lexed::line) => b && width::display_width (lexed::render l) <= 120i32) !+ head
+    := head_block =
+        ? head_fits
+        ?> kept_block head
+        |:
+            flattened_or
+                (kept_block head)
+                (flatten_block (listm::append head [ synthetic (0i32 - 2i32) ("    " ++# segment_tail_text ()) ]))
+    := start = ? length_of leading = 0i32 ?> [ head_block ] |: [ head_block; kept_block leading ]
     := blocks, _ = flush_run (listm::fold segment_step (start, []) (statements_of body))
     listm::rev blocks
 
@@ -751,7 +1041,10 @@
     | i :: _ => i = 4i32
     | [] => !-
 
-:~ segment_head (leading : list lexed::line) (head : list lexed::line) (body : list lexed::line) : option (list flat::flat_block) =
+:~ segment_head
+    (leading : list lexed::line) (head : list lexed::line) (body : list lexed::line)
+    : option (list flat::flat_block)
+    =
     := indents = listm::fold push_indent [] body |> listm::rev
     := starts_at_4 = first_is_4 indents
     := all_ge_4 = listm::fold (\ (b : bool) (i : i32) => b && i >= 4i32) !+ indents
@@ -759,7 +1052,10 @@
 
 :~ segment_rest (leading : list lexed::line) (rest : list lexed::line) : option (list flat::flat_block) =
     ?= raw_index_from ends_with_equals_raw rest 0i32 ?|
-    | Some head_end => ? any_opaque (take_n (head_end + 1i32) rest) ?> None |: segment_head leading (take_n (head_end + 1i32) rest) (skip_n (head_end + 1i32) rest)
+    | Some head_end =>
+        ? any_opaque (take_n (head_end + 1i32) rest)
+        ?> None
+        |: segment_head leading (take_n (head_end + 1i32) rest) (skip_n (head_end + 1i32) rest)
     | None => None
 
 :~ segment_blocks (lines : list lexed::line) : option (list flat::flat_block) =
@@ -770,24 +1066,39 @@
 :~ flatten_blocks (lines : list lexed::line) : list flat::flat_block =
     ?= segment_blocks lines ?|
     | Some blocks => blocks
-    | None => [flatten_block lines]
+    | None => [ flatten_block lines ]
 
-:~ flatten_text (text : string) : list flat::flat_block = listm::fold (\ (acc : list flat::flat_block) (b : list lexed::line) => listm::append acc (flatten_blocks b)) [] (blocks_of (lexed::lex_text text))
+:~ flatten_text (text : string) : list flat::flat_block =
+    listm::fold
+        \ (acc : list flat::flat_block) (b : list lexed::line) => listm::append acc (flatten_blocks b)
+        []
+        (blocks_of (lexed::lex_text text))
 
 :~ flat_rows_into (acc : list string) (rel : string) (text : string) : list string =
-    := add_block = \ ((i, a) : i32 * list string) (b : flat::flat_block) => i + 1i32, listm::fold (\ (a' : list string) (r : string) => (rel ++# "\t" ++# sm'::format i ++# "\t" ++# r) :: a') a (flat::block_rows b)
+    := add_block =
+        \ ((i, a) : i32 * list string) (b : flat::flat_block) =>
+            i + 1i32,
+            listm::fold
+                \ (a' : list string) (r : string) => (rel ++# "\t" ++# sm'::format i ++# "\t" ++# r) :: a'
+                a
+                (flat::block_rows b)
     listm::fold add_block (0i32, acc) (flatten_text text) |> snd
 
 :~ ^ flat_dump_from (root : string) (files : list string) (acc : list string) : list string =
     ?= files ?|
     | [] => acc
-    | rel :: rest => flat_dump_from root rest (flat_rows_into acc rel (file_system::read_all_text (root ++# "/" ++# rel)))
+    | rel :: rest =>
+        flat_dump_from root rest (flat_rows_into acc rel (file_system::read_all_text (root ++# "/" ++# rel)))
 
 :~ dump_flat (root : string) (list_path : string) (out_path : string) : i32 =
-    := files = file_system::read_all_text list_path |> sm'::replace "\r\n" "\n" |> sm'::split_list "\n" |> listm'::filter (\ (x : string) => x <> "")
+    := files =
+        file_system::read_all_text list_path
+        |> sm'::replace "\r\n" "\n"
+        |> sm'::split_list "\n"
+        |> listm'::filter \ (x : string) => x <> ""
     := rows = flat_dump_from root files []
     file_system::write_all_text out_path (sm'::concat_list "\n" (listm::rev rows) ++# "\n")
-    (listm::length rows : i32)
+    listm::length rows : i32
 
 :~ code_lexemes (l : lexed::line) : list lexed::lexeme =
     ?= l::shape ?|
@@ -803,7 +1114,12 @@
 ///> fsharp
 ///> gleam
 :# a_trailing_equals_opens_a_body_and_a_bracket_opens_items =
-    (opening_of (lexemes_of "inl f x ="), opening_of (lexemes_of "xs = ["), opening_of (lexemes_of "g ("), opening_of (lexemes_of "f x"))
+    (
+        opening_of (lexemes_of "inl f x ="),
+        opening_of (lexemes_of "xs = ["),
+        opening_of (lexemes_of "g ("),
+        opening_of (lexemes_of "f x")
+    )
     |> _assert_eq (flat::BodyOpening, flat::ItemsOpening, flat::GroupOpening, flat::NoOpening)
 
 ///> rust
@@ -830,14 +1146,24 @@
 ///> fsharp
 ///> gleam
 :# statements_and_continuations_are_told_apart_by_the_first_token =
-    (is_statement_start (lexemes_of "let x = 1"), is_statement_start (lexemes_of "f x"), starts_as_continuation (lexemes_of "then x"), starts_as_continuation (lexemes_of "+ y"), starts_as_continuation (lexemes_of ") z"), starts_as_continuation (lexemes_of "f z"))
+    (
+        is_statement_start (lexemes_of "let x = 1"),
+        is_statement_start (lexemes_of "f x"),
+        starts_as_continuation (lexemes_of "then x"),
+        starts_as_continuation (lexemes_of "+ y"),
+        starts_as_continuation (lexemes_of ") z"),
+        starts_as_continuation (lexemes_of "f z")
+    )
     |> _assert_eq (!+, !-, !+, !+, !+, !-)
 
 ///> rust
 ///> fsharp
 ///> gleam
 :# the_leading_prefix_joins_leading_remarks_with_a_trailing_space =
-    (leading_prefix { number = 1i32; indent = 0i32; lexemes = []; remark = None; leading = [] }, leading_prefix { number = 1i32; indent = 0i32; lexemes = []; remark = None; leading = ["(* a *)"; "(* b *)"] })
+    (
+        leading_prefix { number = 1i32; indent = 0i32; lexemes = []; remark = None; leading = [] },
+        leading_prefix { number = 1i32; indent = 0i32; lexemes = []; remark = None; leading = [ "(* a *)"; "(* b *)" ] }
+    )
     |> _assert_eq ("", "(* a *) (* b *) ")
 
 ///> rust
@@ -845,48 +1171,58 @@
 ///> gleam
 :# split_groups_each_head_with_the_lines_indented_under_it =
     split (code_lines_of "a\n    b\n    c\nd\n    e\nf")
-    |> listm::map (\ ((h, i) : code_line * list code_line) => code_text h::lexemes, listm::fold (\ (n : i32) (_ : code_line) => n + 1i32) 0i32 i)
-    |> _assert_eq [("a", 2i32); ("d", 1i32); ("f", 0i32)]
+    |> listm::map \ ((h, i) : code_line * list code_line) =>
+        code_text h::lexemes, listm::fold (\ (n : i32) (_ : code_line) => n + 1i32) 0i32 i
+    |> _assert_eq [ ("a", 2i32); ("d", 1i32); ("f", 0i32) ]
 
 ///> rust
 ///> fsharp
 ///> gleam
 :# wrapping_from_an_offset_splits_an_atom_and_parenthesizes_the_rest =
-    (flat::render (wrap_from 2i32 [flat::Atom "f if c"; flat::Sep flat::Space; flat::Atom "x"]), flat::render (wrap_from 0i32 [flat::Atom "a"; flat::Sep flat::Field; flat::Atom "b"]))
+    (
+        flat::render (wrap_from 2i32 [ flat::Atom "f if c"; flat::Sep flat::Space; flat::Atom "x" ]),
+        flat::render (wrap_from 0i32 [ flat::Atom "a"; flat::Sep flat::Field; flat::Atom "b" ])
+    )
     |> _assert_eq ("f (if c x)", "(a; b)")
 
 ///> rust
 ///> fsharp
 ///> gleam
 :# a_lambda_starts_at_its_last_fun_keyword_when_the_line_ends_in_an_arrow =
-    (lambda_start (lexemes_of "inl f = fun x =>"), lambda_start (lexemes_of "| Some x =>"), lambda_start (lexemes_of "inl f x ="))
+    (
+        lambda_start (lexemes_of "inl f = fun x =>"),
+        lambda_start (lexemes_of "| Some x =>"),
+        lambda_start (lexemes_of "inl f x =")
+    )
     |> _assert_eq (Some 3i32, None, None)
 
 ///> rust
 ///> fsharp
 ///> gleam
 :# a_body_after_equals_is_joined_in_parentheses =
-    flat::render (flat_region !- flat::NoOpening (code_lines_of "inl f x =\n    x + 1")) |> _assert_eq "inl f x = (x + 1)"
+    flat::render (flat_region !- flat::NoOpening (code_lines_of "inl f x =\n    x + 1"))
+    |> _assert_eq "inl f x = (x + 1)"
 
 ///> rust
 ///> fsharp
 ///> gleam
 :# a_lambda_head_wraps_from_its_fun_keyword =
-    flat::render (flat_region !- flat::NoOpening (code_lines_of "inl f = fun x =>\n    x")) |> _assert_eq "inl f = (fun x => (x))"
+    flat::render (flat_region !- flat::NoOpening (code_lines_of "inl f = fun x =>\n    x"))
+    |> _assert_eq "inl f = (fun x => (x))"
 
 ///> rust
 ///> fsharp
 ///> gleam
 :# a_block_keeps_its_leading_remark_and_joins_its_code =
     flat::block_rows (flatten_block (lexed::lex_text "// lead\ninl f x =\n    x + 1"))
-    |> _assert_eq ["kept\t// lead"; "joined\tinl f x = (x + 1)"]
+    |> _assert_eq [ "kept\t// lead"; "joined\tinl f x = (x + 1)" ]
 
 ///> rust
 ///> gleam
 :# a_file_splits_into_blocks_at_each_top_level_definition =
     flatten_text "inl a =\n    1\n\n// next\ninl b =\n    2"
     |> listm::map flat::block_rows
-    |> _assert_eq [["joined\tinl a = (1)"]; ["kept\t"; "kept\t// next"; "joined\tinl b = (2)"]]
+    |> _assert_eq [ [ "joined\tinl a = (1)" ]; [ "kept\t"; "kept\t// next"; "joined\tinl b = (2)" ] ]
 
 ///> rust
 ///> fsharp

@@ -1,161 +1,146 @@
 ///- --package .
-:< erlang_term
 :# memo_context static =
     :< testing
 
-:~ a (name : string) : term = erlang_term::atom name
+:< strings
 
-:~ s (text : string) : term = erlang_term::of text
+:== options = run_options::options
 
-:~ ap (m : string) (f : string) (args : list term) : term = erlang_term::apply m f args
+:~ tool_text (name : string) (opts : options) : string =
+    ?= tool_lookup::tool name (run_options::tools_of opts) ?| Some path => path | None => ""
 
-:~ kv (key : string) (value : term) : term = tuple [ a key; value ]
+:~ default_text (name : string) : string = tool_text name (run_options::none ())
 
-:~ atoms (names : list string) : term = list_term (listm::map a names)
-
-:~ falsy (t : term) : bool = is_atom "nil" t || is_atom "false" t
-
-:~ text_or_blank (t : term) : string = ? falsy t ?> "" |: erlang_term::cast t
-
-:~ opt (opts : term) (key : string) : term = ap "proplists" "get_value" [ a key; opts; a "nil" ]
-
-:~ toolchain (f : string) (opts : term) : term = ? f = "lean" ?> tool_lookup::tool_lean opts |: tool_lookup::tool f opts
-
-:~ tool_text (f : string) (opts : term) : string = text_or_blank (toolchain f opts)
-
-:~ default_text (f : string) : string = tool_text f (list_term [])
-
-:~ field_or (key : string) (m : term) (fallback : term) : term = ap "maps" "get" [ a key; m; fallback ]
-
-:~ tool_opts () : list string =
-    [ "print_code"; "plot"; "render_plot"; "spiral"; "python"; "lua"; "pwsh"; "cc"; "dcc"; "rustc_bin"; "patches" ]
-
-:~ stub_opts () : list string = [ "compile"; "rustc"; "execute"; "target"; "host"; "build_receipt" ]
+:~ tool_opts () : list string = [ "plot"; "spiral"; "python"; "lua"; "pwsh"; "cc"; "dcc"; "rustc_bin" ]
 
 :~ resolved_tools () : list string =
-    [ "rustc"; "cc"; "dcc"; "fpc"; "zig"; "gleam"; "erl"; "bun"; "python"; "lua"; "wgsl_run"; "naga"; "pwsh"; "dotnet"; "spiral"; "plot" ]
+    [
+        "rustc"
+        "cc"
+        "dcc"
+        "fpc"
+        "zig"
+        "gleam"
+        "erl"
+        "bun"
+        "python"
+        "lua"
+        "wgsl_run"
+        "naga"
+        "pwsh"
+        "dotnet"
+        "spiral"
+        "plot"
+    ]
 
-:~ cells_parts () : list string =
-    [ "Domain"; "Mounts"; "Notebook"; "Result"; "Runner"; "Targets" ]
+:~ any_stub (opts : options) : bool =
+    := p = run_options::places_of opts
+    run_options::stubbed opts || p::receipt <> None
 
-:~ result_path_names () : list string =
-    := named = listm::map (\ (p : string) => "Elixir.Spiral.Cells." ^^ p) (cells_parts ())
-    "Elixir.Spiral.Cells" :: listm::append named [ "spiral_cells@domain" ]
+:~ enabled (opts : options) : bool =
+    := f = run_options::fields_of opts
+    := m = f::memo
+    := env_on = toolchain::beam_env "SPIRAL_CELLS_MEMO" <> "0"
+    memo::memo_enabled (m = run_options::MemoOn) (m = run_options::MemoOff) env_on (any_stub opts)
 
-:~ result_path_modules () : term = atoms (result_path_names ())
+:~ memo_dir (opts : options) : string =
+    := p = run_options::places_of opts
+    memo_store::memo_dir (?= p::memo_dir ?| Some dir => dir | None => "")
 
-:~ stamp (path : string) : term = memo::tool_stamp path
+:~ core_dir (opts : options) : string = erlang_file::joined_path (tool_text "package_dir" opts) "core"
 
-:~ any_stub (opts : term) : bool = listm::fold (\ (seen : bool) (k : string) => seen || not (is_atom "nil" (opt opts k))) !- (stub_opts ())
+:~ lean_print (opts : options) : string =
+    := exe, flags = tool_lookup::tool_lean (run_options::tools_of opts)
+    := path = ?= exe ?| Some found => found | None => ""
+    memo::print_of (memo::tool_stamp path :: flags)
 
-:~ env_on () : bool =
-    := got = ap "os" "getenv" [ erlang_term::charlist "SPIRAL_CELLS_MEMO"; erlang_term::charlist "" ]
-    not (erlang_term::equal got (erlang_term::charlist "0"))
+:~ patch_print (p : mount_text::file_patch) : string = memo::print_of [ p::file; p::before; p::after ]
 
-:~ enabled (opts : term) : bool =
-    := m = opt opts "memo"
-    memo::memo_enabled (is_atom "true" m) (is_atom "false" m) (env_on ()) (any_stub opts)
+:~ choice_print (row : string * tool_lookup::tool_choice) : string =
+    := name, choice = row
+    ?= choice ?|
+    | tool_lookup::ToolAt path => name ++ " " ++ path
+    | tool_lookup::NoTool => name ++ " none"
 
-:~ memo_dir (opts : term) : string = memo_store::memo_dir (text_or_blank (opt opts "memo_dir"))
+:~ flag_text (on : bool) : string = ? on ?> "yes" |: "no"
 
-:~ core_dir (opts : term) : string = erlang_term::cast (ap "filename" "join" [ toolchain "package_dir" opts; s "core" ])
+:~ named_choice (row : string * tool_lookup::tool_choice) : bool =
+    listm'::exists' (\ (k : string) => k = fst row) (tool_opts ())
 
-:~ lean_print (opts : term) : term =
-    := lean = toolchain "lean" opts
-    tuple [ a "lean"; stamp (text_or_blank (erlang_term::element_at 1i32 lean)); erlang_term::element_at 2i32 lean ]
+:~ taken (opts : options) : string =
+    := f = run_options::fields_of opts
+    := a = f::asked
+    := drawn = f::stubs
+    := flags = [ flag_text a::print_code; flag_text (run_options::given drawn::render_plot) ]
+    := tools = listm::map choice_print (listm'::filter named_choice f::tools)
+    memo::print_of (listm::concat [ flags; listm::map patch_print f::patches; tools ])
 
-:~ named_tool (key : term) : bool = listm::fold (\ (seen : bool) (k : string) => seen || is_atom k key) !- (tool_opts ())
+:~ tool_identity (opts : options) : string =
+    := tools = listm::map (\ (t : string) => t ++ " " ++ memo::tool_stamp (tool_text t opts)) (resolved_tools ())
+    memo::print_of (taken opts :: lean_print opts :: tools)
 
-:~ tool_key (item : term) : bool = erlang_term::is_tuple item && named_tool (erlang_term::element_at 1i32 item)
+:~ own_code () : string = memo::code_print [ "spiral_cells@domain" ]
 
-:~ tool_identity (opts : term) : term =
-    := taken = list_term (listm'::filter tool_key (items_of opts))
-    := tools = list_term (listm::map (\ (t : string) => tuple [ a t; stamp (tool_text t opts) ]) (resolved_tools ()))
-    tuple [ taken; lean_print opts; tools ]
+:~ program_of (s : memo_key::memo_step) : string = s::program
 
-:~ programs (steps : list term) : term = list_term (listm::map (\ (st : term) => field_or "program" st (s "")) steps)
+:~ source_bounds (opts : options) (steps : list memo_key::memo_step) (binaries : string) : mount_text::source_rows =
+    := tools : memo_bounds::tools =
+        {
+            dotnet = tool_text "dotnet" opts
+            dll = tool_text "compiler_dll" opts
+            tdotnet = default_text "dotnet"
+            tdll = default_text "compiler_dll"
+        }
+    := bounded = listm::map program_of (listm'::filter (\ (s : memo_key::memo_step) => not s::whole) steps)
+    memo_bounds::source_bounds tools bounded (listm::map program_of steps) (core_dir opts) binaries (memo_dir opts)
 
-:~ bounded (steps : list term) : term =
-    listm'::filter (\ (st : term) => not (is_atom "true" (field_or "whole_source_key" st (a "false")))) steps |> programs
-
-:~ bound_tools (opts : term) : term =
-    := chosen = [ s (tool_text "dotnet" opts); s (tool_text "compiler_dll" opts) ]
-    tuple (listm::append chosen [ s (default_text "dotnet"); s (default_text "compiler_dll") ])
-
-:~ source_bounds (opts : term) (steps : list term) (binaries : term) : term =
-    := core = core_dir opts
-    memo_bounds::source_bounds (bounded steps) (programs steps) core binaries (memo_dir opts) (bound_tools opts)
-
-:~ kino () : term = memo::kino_identity (result_path_modules ())
-
-:~ tree_of (opts : term) (bounds : term) : term =
-    mount_text::tree_print (core_dir opts) bounds (default_text "dotnet") (default_text "compiler_dll")
-
-:~ base_of (opts : term) (binaries : term) (bounds : term) : term =
-    := compiler = tuple [ binaries; tree_of opts bounds ]
-    map_of [ kv "format" (erlang_term::of 1i32); kv "compiler" compiler; kv "kino" (kino ()); kv "tools" (tool_identity opts) ]
-
-:~ packages_of (steps : list term) (bounds : term) : term =
-    package_reach::package_indexes (programs steps) bounds (default_text "dotnet") (default_text "compiler_dll")
-
-:~ dir_kv (opts : term) : term = kv "dir" (s (memo_dir opts))
-
-:~ context_parts (opts : term) (steps : list term) (binaries : term) : list term =
+:~ context_on (opts : options) (steps : list memo_key::memo_step) : memo_key::context =
+    := binaries = memo::compiler_binaries_print (tool_lookup::compiler_identity (run_options::tools_of opts))
     := bounds = source_bounds opts steps binaries
-    [ dir_kv opts; kv "base" (base_of opts binaries bounds); kv "packages" (packages_of steps bounds); kv "bounds" bounds ]
+    := dotnet = default_text "dotnet"
+    := dll = default_text "compiler_dll"
+    := tree = mount_text::tree_print (core_dir opts) bounds dotnet dll
+    {
+        dir = memo_dir opts
+        base = memo::print_of [ "2"; binaries; tree; own_code (); tool_identity opts ]
+        packages = package_reach::package_indexes (listm::map program_of steps) bounds dotnet dll
+        bounds = bounds
+    }
 
-:~ context_on (opts : term) (steps : list term) : term =
-    map_of (context_parts opts steps (memo::compiler_binaries_print (tool_text "compiler_dll" opts)))
+:~ context (opts : options) (steps : list memo_key::memo_step) : option memo_key::context =
+    ? enabled opts ?> Some (context_on opts steps) |: None
 
-:~ context (opts : term) (steps : term) : term = ? enabled opts ?> context_on opts (erlang_term::items_of steps) |: a "nil"
+:~ whole_keys (c : memo_key::context) : bool = mount_text::no_rows c::bounds
 
-:~ whole_keys (ctx : term) : bool = erlang_term::is_map ctx && is_atom "unavailable" (field_or "bounds" ctx (a "nil"))
+:~ code_key (opts : options) (code_parts : list string) : string =
+    memo::print_of ("2" :: own_code () :: tool_identity opts :: code_parts)
 
-:~ second (t : term) : term = erlang_term::element_at 2i32 t
+:| looked =
+    | FromStore
+    | Ran
+    | NotKept
 
-:~ kept (result : term) : bool = has_tag "ok" result && erlang_term::is_map (second result)
-
-:~ ran (run : term) : term = ap "erlang" "apply" [ run; list_term [] ]
-
-:~ stored_then (dir : string) (key : string) (result : term) : term =
-    := _s = ? kept result ?> memo_store::store dir key (tuple [ a "code_result"; result ]) |: a "ok"
-    tuple [ result; a "miss" ]
-
-:~ hit_of (found : term) : term = ? has_tag "ok" found ?> second found |: a "nil"
-
-:~ recalled (dir : string) (key : string) (run : term) : term =
-    := inner = hit_of (memo_store::fetch dir key)
-    ? has_tag "code_result" inner ?> tuple [ second inner; a "hit" ] |: stored_then dir key (ran run)
-
-:~ code_key (opts : term) (code_parts : term) : string =
-    := kino = memo::kino_identity (result_path_modules ())
-    memo_key::hex_hash (tuple [ erlang_term::of 1i32; kino; tool_identity opts; code_parts ])
-
-:~ code_result (opts : term) (code_parts : term) (run : term) : term =
-    ? enabled opts ?> recalled (memo_dir opts) (code_key opts code_parts) run |: tuple [ ran run; a "off" ]
-
-///> gleam
-:# whole_source_keys_only_when_bounds_are_unavailable =
-    := bounds_map = \ (v : term) => map_of [ kv "bounds" v ]
-    (whole_keys (bounds_map (list_term [])), whole_keys (bounds_map (a "unavailable")), whole_keys (a "nil")) |> _assert_eq (!-, !+, !-)
-
-///> gleam
-:# only_an_ok_result_with_a_map_is_kept =
-    (kept (tuple [ a "ok"; map_of [] ]), kept (tuple [ a "error"; a "boom" ]), kept (tuple [ a "ok"; s "x" ])) |> _assert_eq (!+, !-, !-)
+:= code_result \* t. (opts : options) (code_parts : list string) (worth : t -> bool) (run : () -> t) : t * looked =
+    ? not (enabled opts)
+    ?> run (), NotKept
+    |:
+        := dir = memo_dir opts
+        := key = code_key opts code_parts
+        ?= (memo_store::fetch "code_result" dir key : option t) ?|
+        | Some found => found, FromStore
+        | None =>
+            := value = run ()
+            ? worth value ?> memo_store::store "code_result" dir key value |: ()
+            value, Ran
 
 ///> gleam
-:# falsy_options_read_as_blank =
-    (text_or_blank (a "nil"), text_or_blank (a "false"), text_or_blank (s "dll")) |> _assert_eq ("", "", "dll")
-
-///> gleam
-:# options_switch_memo_on_and_stubbed_runs_turn_it_off =
-    := m = kv "memo" (a "true")
-    (any_stub (list_term [ m ]), any_stub (list_term [ m; kv "execute" (s "x") ]), is_atom "true" (opt (list_term [ m ]) "memo")) |> _assert_eq (!-, !+, !+)
-
-///> gleam
-:# the_result_path_modules_are_eight =
-    (listm::length (result_path_names ()) : i32) |> _assert_eq 8i32
-
-///> gleam
-:# the_smart_cell_editor_is_not_a_result_path_module =
-    listm'::filter (\ (n : string) => n = "Elixir.Spiral.Cells.SmartCell") (result_path_names ()) |> _assert_eq []
+:# a_stubbed_run_turns_the_memo_off =
+    := none = run_options::no_stubs ()
+    := compile : run_options::stub_call -> result string string = \ _ => Ok ""
+    := with_receipt = run_options::read (erlang_term::list_term [ erlang_term::pair "build_receipt" (erlang_term::of "r") ])
+    (
+        any_stub (run_options::none ()),
+        any_stub (run_options::with_stubs { none with compile = Some compile } (run_options::none ())),
+        any_stub with_receipt
+    )
+    |> _assert_eq (!-, !+, !+)

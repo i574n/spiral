@@ -1,0 +1,134 @@
+///- --package .
+:# runner_checks static =
+    :< testing
+
+:< strings
+
+:~ escript () : string =
+    := root = erlang_term::charlist_text (erlang_term::apply "code" "root_dir" [])
+    erlang_file::joined_path root (? runner_edges::is_windows () ?> "bin/escript.exe" |: "bin/escript")
+
+:~ script (dir : string) (name : string) (body : string) : string =
+    mount_checks::put_file dir (name ++ ".escript") ("#!/usr/bin/env escript\n%%! -noinput\n" ++ body ++ "\n")
+    erlang_file::joined_path dir (name ++ ".escript")
+
+:~ ran_in (args : list string) (env : list (string * option string)) (cwd : option string) : runner::ran_result =
+    runner::ran_of (
+        runner::run {
+            exe = escript ()
+            args = args
+            env = env
+            cwd = cwd
+            timeout_ms = 120000i32
+            max_output = 16777216i32
+            on_start = \ (_ : i32) => ()
+        }
+    )
+
+:~ outcome (r : runner::ran_result) : i32 * string =
+    ?= r ?|
+    | runner::RanExit (status, output) => status, text::replace output "\r\n" "\n"
+    | runner::RanTimeout output => -1i32, output
+    | runner::RanFailed why => -2i32, why
+
+:~ last_line (s : string) : string =
+    listm::fold (\ (last : string) (line : string) => ? line = "" ?> last |: line) "" (sm'::split_list "\n" s)
+
+:~ burst_body () : string =
+    "main(_) ->\n    lists:foreach(fun(I) -> io:format(\"line ~p~n\", [I]) end, lists:seq(1, 2000)),\n"
+    ++ "    io:format(\"SPIRAL_CELLS_VALUE:49~n\"),\n    halt(0)."
+
+:~ burst_lines () : list string =
+    := path = script (mount_checks::fresh_dir "runner") "burst" (burst_body ())
+    listm::init 10i32 (\ (_ : i32) => last_line (snd (outcome (ran_in [ path ] [] None))))
+
+:~ exit_three () : i32 * bool * bool =
+    := body =
+        "main(_) ->\n    io:format(\"to stdout~n\"),\n    io:format(standard_error, \"to stderr~n\", []),\n    halt(3)."
+    := path = script (mount_checks::fresh_dir "runner") "exit3" body
+    := status, output = outcome (ran_in [ path ] [] None)
+    status, text::contains output "to stdout", text::contains output "to stderr"
+
+:~ env_and_folder () : string =
+    := dir = mount_checks::fresh_dir "runner"
+    := body =
+        "main(_) ->\n    {ok, Cwd} = file:get_cwd(),\n    io:format(\"~s|~s~n\", [os:getenv(\"SPIRAL_CELLS_TEST_VAR\"), filename:basename(Cwd)])."
+    := path = script dir "env" body
+    := folder = erlang_file::joined_path dir "the_cwd"
+    erlang_file::make_dir_all folder |> ignore
+    last_line (snd (outcome (ran_in [ path ] [ "SPIRAL_CELLS_TEST_VAR", Some "hello" ] (Some folder))))
+
+:~ timed_run (ms : i32) (args : list string) : runner::ran_result =
+    runner::ran_of (
+        runner::run {
+            exe = escript ()
+            args = args
+            env = []
+            cwd = None
+            timeout_ms = ms
+            max_output = 16777216i32
+            on_start = \ (_ : i32) => ()
+        }
+    )
+
+:~ tree_args (dir : string) : list string =
+    := pid_file = erlang_file::joined_path dir "grandchild.pid"
+    := grandchild =
+        script dir
+            "grandchild"
+            "main([PidFile]) ->\n    ok = file:write_file(PidFile, os:getpid()),\n    timer:sleep(infinity)."
+    := parent =
+        script dir
+            "parent"
+            "main([Escript, Grandchild, PidFile]) ->\n    io:format(\"parent started~n\"),\n    _Port = open_port({spawn_executable, Escript}, [{args, [Grandchild, PidFile]}, exit_status, hide]),\n    timer:sleep(infinity)."
+    [ parent; escript (); grandchild; pid_file ]
+
+:~ pid_in (dir : string) : string =
+    := path = erlang_file::joined_path dir "grandchild.pid"
+    ? erlang_file::regular_file path ?> erlang_file::file_text path |: ""
+
+:~ paused (ms : i32) : () = erlang_process::pause ms
+
+:~ ^ gone (pid : string) (tries : i32) : bool =
+    ? not (file_lock::pid_alive pid)
+    ?> !+
+    |? tries <= 0i32
+    ?> !-
+    |:
+        paused 500i32
+        gone pid (tries - 1i32)
+
+:~ ^ tree_killed_on_timeout (limits : list i32) : bool =
+    ?= limits ?|
+    | [] => !-
+    | ms :: rest =>
+        := dir = mount_checks::fresh_dir "runner-tree"
+        := result = timed_run ms (tree_args dir)
+        := pid = pid_in dir
+        ? pid = ""
+        ?> tree_killed_on_timeout rest
+        |: (?= result ?| runner::RanTimeout _ => !+ | _ => !-) && gone pid 60i32
+
+:~ ^ pid_after (dir : string) (tries : i32) : string =
+    := pid = pid_in dir
+    ? pid <> "" || tries <= 0i32
+    ?> pid
+    |:
+        paused 500i32
+        pid_after dir (tries - 1i32)
+
+:~ tree_killed_with_its_caller () : bool =
+    := dir = mount_checks::fresh_dir "runner-tree"
+    := args = tree_args dir
+    := caller = erlang_process::spawn_unlinked (\ () => ignore (timed_run 600000i32 args))
+    := pid = pid_after dir 120i32
+    erlang_term::apply "erlang" "exit" [ erlang_term::of caller; erlang_term::atom "kill" ] |> ignore
+    pid <> "" && gone pid 60i32
+
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
+///- --timeout 900000
+:# every_runner_checks_case_holds =
+    burst_lines () |> _assert_eq (listm::init 10i32 (\ (_ : i32) => "SPIRAL_CELLS_VALUE:49"))
+    exit_three () |> _assert_eq (3i32, !+, !+)
+    env_and_folder () |> _assert_eq "hello|the_cwd"
+    (tree_killed_on_timeout [ 8000i32; 20000i32; 40000i32 ], tree_killed_with_its_caller ()) |> _assert_eq (!+, !+)

@@ -14,7 +14,9 @@
     := en = !!!!StringLength(`i32, empty)
     := whole = !!!!StringSlice(s, 0i32, 1i32)
     := wn = !!!!StringLength(`i32, whole)
-    ? !!!!EQ(z0, z1) ?> 1i32
+    ? !!!!EQ(z0, z1)
+    ?> 1i32
     |:
-        ? n =. 2i32 && !!!!EQ(a0, 'a') && cn =. 3i32 && sn =. 1i32 && en =. 0i32 && wn =. 2i32 ?> 0i32
+        ? n =. 2i32 && !!!!EQ(a0, 'a') && cn =. 3i32 && sn =. 1i32 && en =. 0i32 && wn =. 2i32
+        ?> 0i32
         |: 1i32

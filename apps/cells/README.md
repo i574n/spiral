@@ -4,13 +4,12 @@ A [Livebook](https://livebook.dev) smart cell for [Spiral](https://github.com/mr
 Write Spiral in the cell. The single-flight Spiral compiler emits Rust, `rustc` builds it,
 and the cell shows program output, the `i32` result, and compile errors.
 
-The OTP application is `:spiral_cells`. The Elixir modules are `Spiral.Cells` and
-`Spiral.Cells.*`. The hex package this cell is built on is already named `kino`, so the
-application name stays distinct from that dependency.
-
+The compiled code is the Erlang application `spiral_cells`, built from `spi/*.spi`. The Livebook cell lives in
+`addons/livebook`, with its own Spiral package. The only Elixir is the thin layer that Livebook's own library requires.
 ## Requirements
 
-- Livebook **v0.19+** and Elixir **1.18+** (`kino ~> 0.19.1` uses the built-in `JSON` module).
+- Livebook **v0.19+**, for the Livebook cell only.
+- Erlang/OTP and Gleam.
 - The single-flight `SpiralCompiler.dll` (a .NET program). The default path is
   `%LOCALAPPDATA%/spiral-bin/bin/single-flight/SpiralCompiler/Release/net11.0/SpiralCompiler.dll`.
 - `dotnet` that can load that DLL. The cache copy under
@@ -23,8 +22,8 @@ application name stays distinct from that dependency.
 
 ## Usage
 
-Add the package to a notebook's setup cell:
-
+Run `pwsh apps/cells/addons/livebook/setup.ps1` once. It builds Cells and the Livebook cell, and it installs Elixir
+inside that folder only. Then add the package to a notebook's setup cell:
 ```elixir
 Mix.install([
   {:spiral_cells_livebook, path: "<your spiral checkout>/apps/cells/addons/livebook"}
@@ -49,13 +48,6 @@ Spiral.Cells.eval!(
 The cell prints `Hello from Spiral!` and shows `49`. A cell names its target with a `///> <lang>` line, like a test; a
 cell without one is refused (`NoTestTarget`) instead of falling back to a default. See
 [`notebooks/spiral.livemd`](notebooks/spiral.livemd) for a sample notebook.
-
-From plain Elixir:
-
-```elixir
-{:ok, result} = Spiral.Cells.run("1i32 + 2i32", timeout: 120_000)
-result.value #=> "3"
-```
 
 ## The cell
 
@@ -128,7 +120,7 @@ Resolved in this order for each setting: the `run/2` option, then the environmen
 | Compiler DLL | `:compiler_dll` | `SPIRAL_COMPILER_DLL` | `%LOCALAPPDATA%/spiral-bin/bin/single-flight/SpiralCompiler/Release/net11.0/SpiralCompiler.dll` |
 | `dotnet` | `:dotnet` | `SPIRAL_DOTNET` | cache `toolchains/dotnet/dotnet.exe`, then `dotnet` on `PATH` |
 | `rustc` | `:rustc_bin` | `SPIRAL_RUSTC` | `rustc` on `PATH` |
-| Workspace root | `:workspace` | `SPIRAL_WORKSPACE_ROOT` | `spiral/apps/compiler/tmp` next to this app |
+| Workspace root | `:workspace` | `SPIRAL_WORKSPACE_ROOT` | `spiral/apps/compiler` next to this app |
 | Core package directory | `:package_dir` | `SPIRAL_COMPILER_PACKAGE_DIR` | `spiral/deps/The-Spiral-Language/VS Code Plugin` |
 | Package fallback root (a cell's `--package` path not found beside the notebook) | `:workspace_root` | `SPIRAL_CELLS_WORKSPACE_ROOT`, or `config :spiral_cells, workspace_root: ...` | this `spiral` checkout |
 | Compiler daemon port | - | `SPIRAL_CELLS_COMPILER_PORT` | `13905` |
@@ -140,8 +132,7 @@ Resolved in this order for each setting: the `run/2` option, then the environmen
 | Fair turns per client (`0`: first come first served) | - | `SPIRAL_CELLS_DAEMON_FAIR` | `1` |
 
 By default a cell compiles through one shared, warm daemon: the first cell starts it detached, straight from the
-compiled code (`elixir -pa _build/<env>/lib/*/ebin -e Spiral.Cells.CompilerDaemon.serve_app()`, so it never waits for
-mix's build lock; `mix spiral.compiler_daemon` when nothing is compiled), on `127.0.0.1:13905` (or
+compiled code with `erl`, on `127.0.0.1:13905` (or
 `SPIRAL_CELLS_COMPILER_PORT`), and it keeps running after the
 Livebook session ends so later sessions reuse it. `SPIRAL_CELLS_COMPILER=process` opts out: each cell then starts its
 own compiler process, and no daemon is started. Passing any of `:compiler_dll`, `:dotnet`, `:package_dir`,
@@ -191,48 +182,48 @@ writes a Livebook view of the file and `--path x.livemd --export-only --with-tes
 writes it back byte for byte.
 
 On Windows, if another Erlang comes first on `PATH` (Chocolatey's `erl` does), the VM can
-fail at boot with "corrupt atom table". Put the OTP that matches this Elixir first.
-Scoop Erlang and Elixir are the pair this package is tested with.
+fail at boot with "corrupt atom table". Put the OTP that Cells was compiled with first.
 
 ## Development
 
 ```
-mix deps.get
-mix compile --warnings-as-errors
-mix test
+pwsh apps/cells/spi/cells.ps1 build
+pwsh apps/cells/spi/ci_check.ps1 -Out <dir> -Roots apps/cells/spi
 ```
 
-`mix test` includes two live compiles when the compiler DLL, the core package, `dotnet`,
-and `rustc` are all present. The other tests fake those three stages.
-The runner tests use real process trees.
+Run the last line from the repository root. The tests are the `:# name =` blocks in `spi/*.spi`. Most of them
+replace the compiler, `rustc` and the program run with stand-ins. `live_runs.spi` runs real cells.
 
 ## Running a notebook from the command line
 
 `pwsh spi/run_notebook.ps1 --path <nb.livemd> [--output-path <ipynb>] [--spi-path <spi>] [--export-only] [--no-html] [--no-spi] [--test <name>[,<name>]] [--output-dir <dir>]`
-(`mix spiral.notebook` behind it) runs every cell. It writes `<nb>.livemd.ipynb` (or `--output-path`); on success it
+(it starts Cells with `erl`) runs every cell. It writes `<nb>.livemd.ipynb` (or `--output-path`); on success it
 also writes
 the `.spi` export (`--no-spi`: none, for a notebook whose export is F#) and `<ipynb stem>.html` (`<nb>.livemd.html`),
 which `Spiral.Cells.Html` renders from the ipynb itself: markdown cells, code cells colored by the compiler's semantic
 token classes
 (`SpiralCompiler tokens <file>`, the classes the editor gets; plain text when the installed compiler lacks the
 verb), outputs and a test badge per test cell, with a mobile viewport. No Python or jupyter is involved.
-`mix spiral.html <ipynb>...` renders any ipynb the same way (`scripts/core.ps1`'s PowerShell notebooks use it); only a
+`cells.ps1 html <ipynb>...` renders any ipynb the same way (`scripts/core.ps1`'s PowerShell notebooks use it); only a
 notebook
 whose kernelspec language is `spiral` is colored. `--livemd`
 also writes a Livebook copy next to the ipynb (`<ipynb stem>.livemd`), so a gh-pages clone can open the notebooks.
 
 `run_notebook.ps1` first tries the warm daemon (`SPIRAL_CELLS_COMPILER_PORT`, else 13905): it sends its arguments as a
-`notebook` request and prints the daemon's `spiral-tests` lines and exit code, so no `mix` or BEAM starts. The daemon
+`notebook` request and prints the daemon's `spiral-tests` lines and exit code, so no new Erlang starts. The daemon
 refuses (`stale`) when it serves another Cells checkout, or when Cells's sources or beams changed since it started (then
-it retires itself after the reply); the script then runs `mix spiral.notebook` as before, which afterwards launches a
+it retires itself after the reply); the script then runs the notebook itself with `erl`,
+which afterwards launches a
 daemon in the background when none listens, for the next run. `SPIRAL_CELLS_WARM=0` skips the warm daemon and retires the run's own daemon when it ends (as does a run inside a rig job);
 `SPIRAL_CELLS_MEMO=0` is passed on as `--no-memo`.
 
 On a fresh machine the script first provides what the route needs, each step only when its output is missing: the
 .NET 11 SDK (`apps/compiler/scripts/install-dotnet.ps1`, into the spiral-bin cache) and the single-flight
-`SpiralCompiler.dll` (`scripts/build.ps1 -Mode single-flight`), then `mix local.hex`/`local.rebar --if-missing` and
-`mix deps.get` when `deps/kino` is absent. It passes the resolved `SPIRAL_DOTNET`, `SPIRAL_COMPILER_DLL` and
-`SPIRAL_COMPILER_PACKAGE_DIR` on to mix.
+`SpiralCompiler.dll` (`scripts/build.ps1 -Mode single-flight`). It then compiles Cells when its sources changed, and
+passes `SPIRAL_DOTNET`, `SPIRAL_COMPILER_DLL` and `SPIRAL_COMPILER_PACKAGE_DIR` on to it.
+
+`cells.ps1 <task>` runs the other tasks: `build`, `html`, `new`, `targets`, `edit`, `render_cells`, `scaling`,
+`compiler_daemon` and `cells_server`.
 
 ### Test report
 
@@ -264,7 +255,7 @@ the way the matrix builds its Pascal rows: `fpc -Px86_64 -O2 -Mdelphi`
 A cell's `///>` lines are its whole target list (no Rust run beside them).
 Every test names its own targets: a test without `///>` lines fails with
 `NoTestTarget: test <name> names no target: add a ///> <lang> line to it`, whatever the file's `static` prelude,
-`SPIRAL_CELLS_DEFAULT_TARGET` or `default_target:` say; `mix spiral.targets <paths> [--check]` lists such tests without
+`SPIRAL_CELLS_DEFAULT_TARGET` or `default_target:` say; `cells.ps1 targets <paths> [--check]` lists such tests without
 running anything. A test's crates go on its own line (`///> rust -d serde_json`), naming only what that test uses;
 nothing adds crates from a manifest or another line. No static block carries a target, and a file has no target header.
 Cells runs only test cells (`test`, `fails`, `build_only`): code cells and a file's `main` are never compiled or run by
@@ -407,11 +398,11 @@ The run-time checker is Spiral: `spi/cell_budget.spi` (weights, rewrites, the 28
 The `cell-budget <file or dir>...` binary (built from `budget/` with `cargo build --release`; its Rust source
 `cell_budget_cli.rs` is generated from `budget/cell_budget_cli.spi`) is the CI report over `.spi`, `.spir` and `.livemd`
 files: every finding, every definition over budget (`over_budget`) and a summary line. With `--check` it exits 1 when a
-definition is over budget. It skips `target`, `deps`, `_build` and similar folders. It runs without Mix or the BEAM.
+definition is over budget. It skips `target`, `deps`, `_build` and similar folders. It runs without the BEAM.
 
 ### Target audit
 
-`mix test --only target_audit` (left out of the default run; it compiles and runs for real, so run it inside the heavy
+`pwsh spi/run_notebook.ps1 --path spi/target_audit.spi` (it compiles and runs for real, so run it inside the heavy
 gate) gives every runner a deliberately failing test and a passing twin: the Rust host, `c`, `cpp`, `pascal`, `fsharp`,
 `python`, `cuda`, `typescript`, `lua`, `gleam`, `gleam -t javascript`, `zig` and `wgsl`. The failing one must fail with
 its assertion text and the twin pass, or both be unsupported (a missing tool); a failing test that passes fails the
@@ -489,13 +480,12 @@ dice's and alphabet's gh-pages workflows run every notebook through this route: 
 `spi/run_notebook.ps1 --path <nb>.spi` (dice with `--output-path` for the rendered notebook, alphabet's hangul with
 `--gate`, which fails the build on a failed test). What a runner needs:
 
-- Elixir >= 1.18 with a matching OTP (`erlef/setup-beam` with `elixir-version` set; `otp-version` + `gleam-version`
-  alone install no Elixir), and Gleam >= 1.14: `mix compile` regenerates `src/spiral_cells/domain.gleam` from
-  `spi/*.spi` with the Spiral compiler (`--backend Gleam`) and builds it with `gleam build`, against the
-  `gleam_stdlib` that `manifest.toml` pins (1.0.5 needs Gleam 1.14). `src/` and `build/` are not committed.
+- Erlang/OTP and Gleam >= 1.14 (`erlef/setup-beam` with `otp-version` and `gleam-version`): the first run generates
+  `src/spiral_cells/domain.gleam` from `spi/*.spi` with the Spiral compiler (`--backend Gleam`) and builds it with
+  `gleam build`, against the `gleam_stdlib` that `manifest.toml` pins (1.0.5 needs Gleam 1.14). `src/` and `build/` are
+  not committed.
 - Nothing else for Cells itself: run_notebook.ps1 installs the .NET 11 SDK and builds the compiler into the spiral-bin
-  cache (`~/.cache/spiral-bin` on Linux) when they are missing, and runs `mix deps.get` (see "Running a notebook from
-  the command line"). CI's setup-dotnet .NET 9 is not enough for the compiler (net11.0). Set `SPIRAL_COMPILER_DLL` /
+  cache (`~/.cache/spiral-bin` on Linux) when they are missing. CI's setup-dotnet .NET 9 is not enough for the compiler (net11.0). Set `SPIRAL_COMPILER_DLL` /
   `SPIRAL_DOTNET` / `SPIRAL_GLEAM` when the tools live elsewhere.
 - `rustc` for Spiral cells; the `spiral` CLI (`workspace/target/release/spiral`, which the repos' init builds) for
   `///> rust -c/-d` cells, plus what those cells' programs need (NEAR sandbox for contract cells, pandoc/xelatex/

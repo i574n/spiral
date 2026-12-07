@@ -4,19 +4,19 @@ use std::rc::Rc;
 #[derive(Clone)]
 enum US0 {
     US0_Empty,
-    US0_Nested(Rc<RefCell<Vec<Rc<RefCell<Vec<i32>>>>>>),
+    US0_Nested(Rc<RefCell<Vec<Rc<Vec<std::cell::Cell<i32>>>>>>),
 }
 fn bump_0(mut v0: US0) -> i32 {
     match v0 {
         US0::US0_Empty => {
             0i32
         }
-        US0::US0_Nested(v1) => {
-            let mut v1: Rc<RefCell<Vec<Rc<RefCell<Vec<i32>>>>>> = v1;
-            let mut v2: Rc<RefCell<Vec<i32>>> = v1.borrow()[0i32 as usize].clone();
-            let mut v3: i32 = v2.borrow()[0i32 as usize];
-            let v4: i32 = v3.wrapping_add(1i32);
-            v2.borrow_mut()[0i32 as usize] = v4;
+        US0::US0_Nested(outer) => {
+            let mut outer: Rc<RefCell<Vec<Rc<Vec<std::cell::Cell<i32>>>>>> = outer;
+            let mut inner: Rc<Vec<std::cell::Cell<i32>>> = outer.borrow()[0i32 as usize].clone();
+            let mut value: i32 = inner[0i32 as usize].get();
+            let v4: i32 = value.wrapping_add(1i32);
+            inner[0i32 as usize].set(v4);
             0i32
         }
     }
@@ -26,37 +26,37 @@ fn score_1(mut v0: US0) -> i32 {
         US0::US0_Empty => {
             0i32
         }
-        US0::US0_Nested(v1) => {
-            let mut v1: Rc<RefCell<Vec<Rc<RefCell<Vec<i32>>>>>> = v1;
-            let mut v2: Rc<RefCell<Vec<i32>>> = v1.borrow()[0i32 as usize].clone();
-            let mut v3: Rc<RefCell<Vec<i32>>> = v1.borrow()[1i32 as usize].clone();
-            let v4: i32 = v2.borrow()[0i32 as usize];
-            let v5: i32 = v2.borrow()[1i32 as usize];
+        US0::US0_Nested(outer) => {
+            let mut outer: Rc<RefCell<Vec<Rc<Vec<std::cell::Cell<i32>>>>>> = outer;
+            let mut a: Rc<Vec<std::cell::Cell<i32>>> = outer.borrow()[0i32 as usize].clone();
+            let mut b: Rc<Vec<std::cell::Cell<i32>>> = outer.borrow()[1i32 as usize].clone();
+            let v4: i32 = a[0i32 as usize].get();
+            let v5: i32 = a[1i32 as usize].get();
             let v6: i32 = v4.wrapping_add(v5);
-            let v7: i32 = v3.borrow()[0i32 as usize];
+            let v7: i32 = b[0i32 as usize].get();
             let v8: i32 = v6.wrapping_add(v7);
-            let v9: i32 = v3.borrow()[1i32 as usize];
+            let v9: i32 = b[1i32 as usize].get();
             let v10: i32 = v8.wrapping_add(v9);
             v10
         }
     }
 }
 fn spiral_main() -> i32 {
-    let v0: i32 = 2i32;
-    let mut v1: Rc<RefCell<Vec<Rc<RefCell<Vec<i32>>>>>> = Rc::new(RefCell::new(vec![<Rc<RefCell<Vec<i32>>>>::default(); v0 as usize]));
-    let mut v2: Rc<RefCell<Vec<i32>>> = Rc::new(RefCell::new(vec![<i32>::default(); v0 as usize]));
-    let mut v3: Rc<RefCell<Vec<i32>>> = Rc::new(RefCell::new(vec![<i32>::default(); v0 as usize]));
-    v2.borrow_mut()[0i32 as usize] = 3i32;
-    v2.borrow_mut()[1i32 as usize] = 4i32;
-    v3.borrow_mut()[0i32 as usize] = 5i32;
-    v3.borrow_mut()[1i32 as usize] = 6i32;
-    v1.borrow_mut()[0i32 as usize] = v2;
-    v1.borrow_mut()[1i32 as usize] = v3;
-    let v4: US0 = US0::US0_Nested(v1.clone());
-    let v5: i32 = bump_0(v4);
-    let v6: US0 = US0::US0_Nested(v1);
-    let v7: i32 = score_1(v6);
-    let v8: i32 = v7.wrapping_add(v5);
+    let mut n: i32 = 2i32;
+    let mut outer: Rc<RefCell<Vec<Rc<Vec<std::cell::Cell<i32>>>>>> = Rc::new(RefCell::new(vec![<Rc<Vec<std::cell::Cell<i32>>>>::default(); n as usize]));
+    let mut left: Rc<Vec<std::cell::Cell<i32>>> = Rc::new(vec![std::cell::Cell::new(<i32>::default()); n as usize]);
+    let mut right: Rc<Vec<std::cell::Cell<i32>>> = Rc::new(vec![std::cell::Cell::new(<i32>::default()); n as usize]);
+    left[0i32 as usize].set(3i32);
+    left[1i32 as usize].set(4i32);
+    right[0i32 as usize].set(5i32);
+    right[1i32 as usize].set(6i32);
+    outer.borrow_mut()[0i32 as usize] = left;
+    outer.borrow_mut()[1i32 as usize] = right;
+    let x_v4: US0 = US0::US0_Nested(outer.clone());
+    let mut bump_result: i32 = bump_0(x_v4);
+    let x_v6: US0 = US0::US0_Nested(outer);
+    let v7: i32 = score_1(x_v6);
+    let v8: i32 = v7.wrapping_add(bump_result);
     let v9: i32 = v8.wrapping_sub(19i32);
     v9
 }

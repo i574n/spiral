@@ -497,7 +497,11 @@
         := right_pair = k, tail
         := right_heap = !!!!LayoutToHeap({ value = right_pair })
         := slot
-            : mut { value : heap { value : i32 * string } * heap { value : i32 * string } * heap { value : i32 * string } }
+            : mut
+                {
+                    value :
+                        heap { value : i32 * string } * heap { value : i32 * string } * heap { value : i32 * string }
+                }
             =
             !!!!LayoutToHeapMutable({ value = left_heap, mid_heap, right_heap })
         := ~a0 = 7i32

@@ -43,8 +43,9 @@ $rows = for ($run = 1; $run -le $Repeat; $run++) {
     $out = Join-Path $logDir "run$run.out.txt"
     $err = Join-Path $logDir "run$run.err.txt"
     $sw = [Diagnostics.Stopwatch]::StartNew()
+    $hidden = if ($IsWindows) { @{ WindowStyle = 'Hidden' } } else { @{} }
     $proc = Start-Process $dotnet -ArgumentList $dll, '--backend', "`"$backendId`"", "`"$entry`"", "`"$output`"" `
-        -WindowStyle Hidden -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
+        @hidden -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
     $note = ''
     if ($Profile -gt 0) {
         $trace = Join-Path $logDir "run$run.nettrace"

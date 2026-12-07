@@ -270,11 +270,6 @@
 := digest_bytes \* n. ((sized_array::sized bytes) : sized_array::sized n u8) : array u8 =
     bytes
 
-:! spiral_keccak = ()
-
-:+ digest_with spiral_keccak =
-    \ _ message => keccak512 message |> digest_bytes
-
 ///> c
 ///> rust
 ///> lua
@@ -351,6 +346,11 @@
         "7ce759f1ab7f9ce437719970c26b0a66ff11fe3e38e17df89cf5d29c7d7f807e",
         "fded8fd9d6551c601eeb3b7c6bc5e5cfd8aad1d015b7e9aaa9c9b9475231d5e2"
     )
+
+:! spiral_keccak = ()
+
+:+ digest_with spiral_keccak =
+    \ _ message => keccak512 message |> digest_bytes
 
 ///> c
 ///> rust

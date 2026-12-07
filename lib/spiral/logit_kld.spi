@@ -1,0 +1,205 @@
+:# logit_kld static =
+    :< testing
+
+:< f32_kernels
+:< f32_shaped
+:< sm'_operators
+
+:== row_verdict = { kl : f64; max_abs : f64; same_top1 : bool; exact : bool }
+
+:= wide (x : floats) (i : i32) : f64 = conv (index x i)
+
+:~ ^ max_wide_from (x : floats) (off : i32) (n : i32) (i : i32) (m : f64) : f64 =
+    ? i >= n ?> m |: max_wide_from x off n (i + 1) (max m (wide x (off + i)))
+
+:~ ^ exp_sum_from (x : floats) (off : i32) (n : i32) (m : f64) (i : i32) (acc : f64) : f64 =
+    ? i >= n ?> acc |: exp_sum_from x off n m (i + 1) (acc + exp (wide x (off + i) - m))
+
+:= log_sum_exp (x : floats) (off : i32) (n : i32) : f64 =
+    := m = max_wide_from x off n 1 (wide x off)
+    m + log (exp_sum_from x off n m 0 0.0f64)
+
+:~ ^ kl_from
+    (p : floats) (po : i32) (zp : f64) (q : floats) (qo : i32) (zq : f64) (n : i32) (i : i32) (acc : f64)
+    : f64
+    =
+    ? i >= n
+    ?> acc
+    |:
+        := lp = wide p (po + i) - zp
+        := lq = wide q (qo + i) - zq
+        kl_from p po zp q qo zq n (i + 1) (acc + exp lp * (lp - lq))
+
+:~ ^ max_abs_from (p : floats) (po : i32) (q : floats) (qo : i32) (n : i32) (i : i32) (m : f64) : f64 =
+    ? i >= n ?> m |: max_abs_from p po q qo n (i + 1) (max m (abs (wide p (po + i) - wide q (qo + i))))
+
+:~ ^ argmax_from (x : floats) (off : i32) (n : i32) (i : i32) (best : i32) : i32 =
+    ? i >= n
+    ?> best
+    |: argmax_from x off n (i + 1) (? index x (off + i) > index x (off + best) ?> i |: best)
+
+:= compare_rows (p : floats) (po : i32) (q : floats) (qo : i32) (n : i32) : row_verdict =
+    := kl = kl_from p po (log_sum_exp p po n) q qo (log_sum_exp q qo n) n 0 0.0f64
+    := max_abs = max_abs_from p po q qo n 0 0.0f64
+    := same_top1 = argmax_from p po n 1 0 = argmax_from q qo n 1 0
+    := exact = max_abs = 0.0f64
+    { kl = max 0.0f64 kl; max_abs = max_abs; same_top1 = same_top1; exact = exact }
+
+///> c
+///> rust
+:# identical_rows_read_zero_and_exact =
+    := ~top = 3.0f32
+    := p = floats_of [ 1.0f32; 2.0f32; top; -1.0f32 ]
+    := v = compare_rows p 0 p 0 4
+    (v::kl = 0.0f64, v::max_abs = 0.0f64, v::same_top1, v::exact) |> _assert_eq (!+, !+, !+, !+)
+
+///> c
+///> rust
+:# a_uniform_shift_keeps_the_distribution_but_not_the_bits =
+    := ~top = 3.0f32
+    := p = floats_of [ 1.0f32; 2.0f32; top; -1.0f32 ]
+    := q = floats_of [ 1.5f32; 2.5f32; 3.5f32; -0.5f32 ]
+    := v = compare_rows p 0 q 0 4
+    (v::kl < 0.000000001f64, v::max_abs = 0.5f64, v::same_top1, v::exact) |> _assert_eq (!+, !+, !+, !-)
+
+///> c
+///> rust
+:# a_flipped_top_token_reads_positive_kl_and_a_new_argmax =
+    := ~top = 3.0f32
+    := p = floats_of [ 1.0f32; 2.0f32; top; -1.0f32 ]
+    := q = floats_of [ 1.0f32; top; 2.0f32; -1.0f32 ]
+    := v = compare_rows p 0 q 0 4
+    (v::kl > 0.1f64, v::same_top1, v::exact) |> _assert_eq (!+, !-, !-)
+
+///> c
+///> rust
+:# rows_are_read_at_their_offsets =
+    := ~top = 3.0f32
+    := p = floats_of [ 9.0f32; 9.0f32; 1.0f32; 2.0f32; top ]
+    := q = floats_of [ 1.0f32; 2.0f32; top ]
+    := v = compare_rows p 2 q 0 3
+    (v::exact, v::same_top1) |> _assert_eq (!+, !+)
+
+:= verdict_for \* k. (ka : accs k) (bound : f64) (v : row_verdict) : bool =
+    ? count ka = 1 ?> v::exact |: v::same_top1 && v::kl <= bound
+
+///> c
+///> rust
+:# one_accumulator_is_judged_by_the_exact_arm =
+    := ~top = 3.0f32
+    := p = floats_of [ 1.0f32; 2.0f32; top; -1.0f32 ]
+    := q = floats_of [ 1.5f32; 2.5f32; 3.5f32; -0.5f32 ]
+    := v = compare_rows p 0 q 0 4
+    (verdict_for (accs 0 : accs 1) 0.001f64 v, verdict_for (accs 0 : accs 1) 0.001f64 (compare_rows p 0 p 0 4))
+    |> _assert_eq (!-, !+)
+
+///> c
+///> rust
+:# several_accumulators_are_judged_by_the_kld_bound =
+    := ~top = 3.0f32
+    := p = floats_of [ 1.0f32; 2.0f32; top; -1.0f32 ]
+    := q = floats_of [ 1.5f32; 2.5f32; 3.5f32; -0.5f32 ]
+    := f = floats_of [ 1.0f32; top; 2.0f32; -1.0f32 ]
+    (
+        verdict_for (accs 0 : accs 4) 0.001f64 (compare_rows p 0 q 0 4),
+        verdict_for (accs 0 : accs 4) 0.001f64 (compare_rows p 0 f 0 4)
+    )
+    |> _assert_eq (!+, !-)
+
+:= exact_verdict (_ : accs 1) (v : row_verdict) : bool = v::exact
+
+:= flag_text (b : bool) : string = ? b ?> "1" |: "0"
+
+:= flag_of (t : string) : option bool = ? t = "1" ?> Some !+ |? t = "0" ?> Some !- |: None
+
+:= row_line (v : row_verdict) : string =
+    "" ++#? v::kl ++# "\t" ++#? v::max_abs ++# "\t" ++# flag_text v::same_top1 ++# "\t" ++# flag_text v::exact
+
+:= row_of_fields (fields : list string) : option row_verdict =
+    ?= fields ?|
+    | kl :: ma :: top :: ex :: [] =>
+        ?= convert::parse_f64 kl, convert::parse_f64 ma, flag_of top, flag_of ex ?|
+        | Some k, Some m, Some t, Some e => Some { kl = k; max_abs = m; same_top1 = t; exact = e }
+        | _ => None
+    | _ => None
+
+:= rows_text (vs : list row_verdict) : string =
+    vs |> listm::fold (\ (acc : string) (v : row_verdict) => acc ++# row_line v ++# "\n") "kld_row v1\n"
+
+:~ ^ rows_from
+    (kind : string) (n : i32) (lines : list string) (acc : list row_verdict)
+    : result (list row_verdict) string
+    =
+    ?= lines ?|
+    | [] => Ok (listm::rev acc)
+    | "" :: rest => rows_from kind (n + 1) rest acc
+    | line :: rest =>
+        ?= row_of_fields (sm'::split_list "\t" line) ?|
+        | Some v => rows_from kind (n + 1) rest (v :: acc)
+        | None => Error (kind ++# " line " ++#? n ++# " refused: " ++# line)
+
+:= rows_of_text (text : string) : result (list row_verdict) string =
+    ?= sm'::split_list "\n" text ?|
+    | "kld_row v1" :: rest => rows_from "kld_row v1" 2 rest []
+    | first :: _ => Error ("not a kld_row v1 file: " ++# first)
+    | [] => Error "empty kld_row file"
+
+:== measured_rows = { base : string; measured_at : string; rows : list row_verdict }
+
+:= measured_text (m : measured_rows) : string =
+    := head = "kld_row v2\nbase\t" ++# m::base ++# "\nmeasured_at\t" ++# m::measured_at ++# "\n"
+    m::rows |> listm::fold (\ (acc : string) (v : row_verdict) => acc ++# row_line v ++# "\n") head
+
+:= measured_of_text (text : string) : result measured_rows string =
+    ?= sm'::split_list "\n" text ?|
+    | "kld_row v2" :: b :: t :: rest =>
+        ?= sm'::split_list "\t" b, sm'::split_list "\t" t ?|
+        | ("base" :: base :: []), ("measured_at" :: at :: []) =>
+            ?= rows_from "kld_row v2" 4 rest [] ?|
+            | Ok vs => Ok { base = base; measured_at = at; rows = vs }
+            | Error e => Error e
+        | _ => Error "kld_row v2 header refused: a base line and a measured_at line expected"
+    | first :: _ => Error ("not a kld_row v2 file: " ++# first)
+    | [] => Error "empty kld_row file"
+
+///> rust
+:# the_exact_gate_takes_a_single_accumulator_kernel =
+    := p = floats_of [ 1.0f32; 2.0f32; 3.0f32 ]
+    exact_verdict (accs 0 : accs 1) (compare_rows p 0 p 0 3) |> _assert_eq !+
+
+///> rust
+:# kld_rows_read_back_exactly_including_a_non_terminating_sum =
+    := vs =
+        [
+            { kl = 0.1f64 + 0.2f64; max_abs = 0.5f64; same_top1 = !+; exact = !- }
+            { kl = 0.0f64; max_abs = 0.0f64; same_top1 = !+; exact = !+ }
+        ]
+    rows_of_text (rows_text vs) |> _assert_eq (Ok vs)
+
+///> rust
+:# a_malformed_kld_row_is_refused_with_its_line_number =
+    rows_of_text "kld_row v1\n0.5\t0.25\t1\t0\n0.5\tbad\t1\t0\n"
+    |> _assert_eq (Error "kld_row v1 line 3 refused: 0.5\tbad\t1\t0")
+
+///> rust
+:# measured_kld_rows_read_back_exactly_with_their_base =
+    := m =
+        {
+            base = "dim=288 hidden=768 layers=6 heads=6 kv=6 vocab=32000 seq=256 weights=15191712"
+            measured_at = "2026-12-02"
+            rows = [ { kl = 0.1f64 + 0.2f64; max_abs = 0.5f64; same_top1 = !+; exact = !- } ]
+        }
+    measured_of_text (measured_text m) |> _assert_eq (Ok m)
+
+///> rust
+:# a_measured_reader_refuses_a_v1_file_a_missing_header_and_a_malformed_row =
+    (
+        measured_of_text (rows_text [ { kl = 0.0f64; max_abs = 0.0f64; same_top1 = !+; exact = !+ } ]),
+        measured_of_text "kld_row v2\nbase\tx\n0.5\t0.25\t1\t0\n",
+        measured_of_text "kld_row v2\nbase\tx\nmeasured_at\ty\n0.5\tbad\t1\t0\n"
+    )
+    |> _assert_eq (
+        Error "not a kld_row v2 file: kld_row v1",
+        Error "kld_row v2 header refused: a base line and a measured_at line expected",
+        Error "kld_row v2 line 4 refused: 0.5\tbad\t1\t0"
+    )

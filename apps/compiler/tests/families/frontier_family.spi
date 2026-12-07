@@ -1,0 +1,273 @@
+///- --package .
+:# frontier_family static =
+    :< testing
+
+:< sm'_operators
+
+:~ ^ frontier_fib_fib (n : i32) : i32 =
+    ? n <= 1
+    ?> n
+    |: frontier_fib_fib (n - 1) + frontier_fib_fib (n - 2)
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# frontier_fib_returns_zero =
+    := program () : i32 =
+        := ~n = 10i32
+        frontier_fib_fib n - 55
+    program () |> _assert_eq 0i32
+
+:< sm'_operators
+
+/// `++#?` formats any value; on a union, hopac failed with PatternMissBreakthroughEscapeTransport (FRONTIER.md fix 44).
+
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# frontier_format_any_union_returns_zero =
+    := program () : i32 =
+        := x = Some 1i32
+        := s = "x: " ++#? x
+        ? s = "" ?> 1i32 |: 0i32
+    program () |> _assert_eq 0i32
+
+:! frontier_gadt_growing_index_zero = ()
+:! frontier_gadt_growing_index_succ n = ()
+
+:| ^ frontier_gadt_growing_index_transcript pending =
+    | FrontierGadtGrowingIndexDone :: frontier_gadt_growing_index_transcript frontier_gadt_growing_index_zero
+    | FrontierGadtGrowingIndexResult :: \* n.
+        i32 * frontier_gadt_growing_index_transcript (frontier_gadt_growing_index_succ n) ->
+        frontier_gadt_growing_index_transcript n
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# frontier_gadt_growing_index_returns_7 =
+    := program () : i32 =
+        := t : frontier_gadt_growing_index_transcript frontier_gadt_growing_index_zero = FrontierGadtGrowingIndexDone
+        7i32
+    program () |> _assert_eq 7i32
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# frontier_hello_returns_zero =
+    := program () : i32 =
+        := ~x = 42i32
+        x - 42
+    program () |> _assert_eq 0i32
+
+:= ^ frontier_hopacsota_globals_order_spin (k : i32) : i32 =
+    ? k = 0i32
+    ?> 0i32
+    |: frontier_hopacsota_globals_order_spin (k - 1i32)
+
+:~ frontier_hopacsota_globals_order_leaf_c () : i32 =
+    global "// c1"
+    0i32
+
+:~ frontier_hopacsota_globals_order_slow_a () : i32 =
+    global "// a1"
+    := _ = frontier_hopacsota_globals_order_spin 2000i32
+    := x = frontier_hopacsota_globals_order_leaf_c ()
+    global "// a2"
+    x
+
+:~ frontier_hopacsota_globals_order_fast_b () : i32 =
+    global "// b1"
+    0i32
+
+///> pascal
+///> lua
+///> fsharp
+///> gleam
+///> typescript
+///> rust
+///> c
+///> zig
+:# frontier_hopacsota_globals_order_returns_zero =
+    := program () : i32 =
+        global "// m1"
+        := a = frontier_hopacsota_globals_order_slow_a ()
+        := b = frontier_hopacsota_globals_order_fast_b ()
+        global "// m2"
+        a + b
+    program () |> _assert_eq 0i32
+
+:~ ^ frontier_hopacsota_mutual_pending_is_even (n : i32) : bool =
+    ? n = 0i32
+    ?> !+
+    |: is_odd (n - 1i32)
+:& :~ is_odd (n : i32) : bool =
+    ? n = 0i32
+    ?> !-
+    |: frontier_hopacsota_mutual_pending_is_even (n - 1i32)
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# frontier_hopacsota_mutual_pending_returns_zero =
+    := program () : i32 =
+        := ~n = 10i32
+        ? frontier_hopacsota_mutual_pending_is_even n ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:< sm'_operators
+
+/// A join whose body formats a union with `++#?`: apps/spiral's stall in miniature (pending join points at this
+/// join and at sm'_real.spir:276; FRONTIER.md fix 44). env.spi's catch-all target branch does exactly this.
+
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# frontier_join_format_any_returns_zero =
+    := program () : i32 =
+        := x = Some 1i32
+        := s = ~~ "x: " ++#? x
+        ? s = "" ?> 1i32 |: 0i32
+    program () |> _assert_eq 0i32
+
+/// A static list compared with `=` must fold at compile time (single-flight: the program is `0`). Hopac turns
+/// the comparison into a runtime join point, so `chars` becomes a runtime list and `sm'.char_contains` ->
+/// `listm'.exists'` -> `try_item` unrolls forever (EJP0011). apps/spiral hits it through `sm'.trim_end`.
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# frontier_static_list_eq_returns_zero =
+    := program () : i32 =
+        := chars = [ ' '; '/' ]
+        := chars = ? chars = [] ?> [ 'x' ] |: chars
+        ? sm'::char_contains chars (dyn 'x') ?> 1i32 |: 0i32
+    program () |> _assert_eq 0i32
+
+:= ^ frontier_try_item_listm_try_item_verbatim i = \|
+    | Cons (x, _) ?& i = 0 => Some x
+    | Cons (_, xs) => frontier_try_item_listm_try_item_verbatim (i - 1) xs
+    | Nil => None
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# frontier_try_item_returns_zero =
+    := program () : i32 =
+        := ~a = 40i32
+        := ~b = 42i32
+        := ~c = 44i32
+        := xs = Cons (a, Cons (b, Cons (c, Nil)))
+        ?= frontier_try_item_listm_try_item_verbatim 1i32 xs ?|
+        | Some x => x - 42
+        | None => 1
+    program () |> _assert_eq 0i32
+
+:~ ^ frontier_hopacsota_recursion_inferred_count (n : i32) =
+    ? n <= 0i32
+    ?> 0i32
+    |: frontier_hopacsota_recursion_inferred_count (n - 1i32)
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# frontier_hopacsota_recursion_inferred_returns_zero =
+    := program () : i32 = frontier_hopacsota_recursion_inferred_count (dyn 5i32)
+
+    program () |> _assert_eq 0i32
+
+:= frontier_macro_then_multiline_annotation_f (left : i64) (right : i64) : i64 =
+    $"!left * !right"
+
+:| frontier_macro_then_multiline_annotation_eq a b =
+    | FrontierMacroThenMultilineAnnotationRefl :: \* a. string -> frontier_macro_then_multiline_annotation_eq a a
+
+:= frontier_macro_then_multiline_annotation_g \* a b.
+    (e : frontier_macro_then_multiline_annotation_eq
+            a b) : i32 =
+    0i32
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# frontier_macro_then_multiline_annotation_returns_zero =
+    := program () : i32 = 0i32
+
+    program () |> _assert_eq 0i32

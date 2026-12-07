@@ -18,5 +18,6 @@
     := ~k = -2147483648i32
     := status = map_update k 3i32 0i32
     := got = map_lookup k 3i32
-    ? status =. 0i32 && got =. 3i32 ?> 0i32
+    ? status =. 0i32 && got =. 3i32
+    ?> 0i32
     |: 1i32

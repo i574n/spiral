@@ -2,7 +2,7 @@
 :# livemd static =
     :< testing
 
-:= (++) (left : string) (right : string) : string = left ^^ right
+:< strings
 
 :~ len (s : string) : i32 = text::length s
 
@@ -27,7 +27,9 @@
 
 :~ fence_after (s : string) (q : i32) : i32 =
     := fence = q + 8i32
-    ? text::starts_at s (q + 1i32) "} -->\n\n" && text::starts_at s fence "```" && line_end s fence < len s ?> line_end s fence + 1i32 |: -1i32
+    ? text::starts_at s (q + 1i32) "} -->\n\n" && text::starts_at s fence "```" && line_end s fence < len s
+    ?> line_end s fence + 1i32
+    |: -1i32
 
 :~ code_head_end (s : string) (i : i32) : i32 =
     := p = spiral_code_head ()
@@ -35,7 +37,9 @@
     ? q > i + len p ?> fence_after s q |: -1i32
 
 :~ plain_head_end (s : string) (i : i32) : i32 =
-    ? text::starts_at s i "```elixir\n" || text::starts_at s i "```fsharp\n" || text::starts_at s i "```spiral\n" ?> i + 10i32 |: -1i32
+    ? text::starts_at s i "```elixir\n" || text::starts_at s i "```fsharp\n" || text::starts_at s i "```spiral\n"
+    ?> i + 10i32
+    |: -1i32
 
 :~ match_at (s : string) (i : i32) : i32 =
     := h1 = code_head_end s i
@@ -46,22 +50,34 @@
 
 :~ split_done (s : string) (start : i32) (acc : list string) : list string = listm::rev (text::drop s start :: acc)
 
-:~ hit_parts (s : string) (start : i32) (i : i32) (e : i32) (acc : list string) : list string = text::slice_len s i (e - i) :: text::slice_len s start (i - start) :: acc
+:~ hit_parts (s : string) (start : i32) (i : i32) (e : i32) (acc : list string) : list string =
+    text::slice_len s i (e - i) :: text::slice_len s start (i - start) :: acc
+
+:~ match_or_none (s : string) (i : i32) : i32 = ? i <= len s ?> match_at s i |: -1i32
+
+:== split_state = i32 * i32 * list string
+
+:~ step_to (s : string) (start : i32) (i : i32) (e : i32) (nl : i32) (acc : list string) : split_state =
+    ? e > i ?> (e, e, hit_parts s start i e acc) |: (start, nl + 1i32, acc)
+
+:~ split_next (s : string) (start : i32) (i : i32) (acc : list string) : option split_state =
+    := e = match_or_none s i
+    := nl = text::find_from s "\n" i
+    ? i > len s || (e < 0i32 && nl < 0i32) ?> None |: Some (step_to s start i e nl acc)
 
 :~ ^ split_from (s : string) (start : i32) (i : i32) (acc : list string) : list string =
-    := e = ? i <= len s ?> match_at s i |: -1i32
-    := nl = text::find_from s "\n" i
-    ? i > len s || (e < 0i32 && nl < 0i32)
-    ?> split_done s start acc
-    |? e > i
-    ?> split_from s e e (hit_parts s start i e acc)
-    |: split_from s start (nl + 1i32) acc
+    ?= split_next s start i acc ?|
+    | Some (from, at, kept) => split_from s from at kept
+    | None => split_done s start acc
 
 :~ parts (text_in : string) : list string = split_from (text::replace text_in "\r\n" "\n") 0i32 0i32 []
 
 :~ ^ lower_to (s : string) (i : i32) : i32 = ? byte s i >= 97i32 && byte s i <= 122i32 ?> lower_to s (i + 1i32) |: i
 
-:~ ^ trailing_newlines (s : string) : string = ? len s > 0i32 && byte s (len s - 1i32) = 10i32 ?> trailing_newlines (text::take s (len s - 1i32)) |: s
+:~ ^ trailing_newlines (s : string) : string =
+    ? len s > 0i32 && byte s (len s - 1i32) = 10i32
+    ?> trailing_newlines (text::take s (len s - 1i32))
+    |: s
 
 :~ without_open_fence (part : string) : string =
     := l = lower_to part 3i32
@@ -69,17 +85,26 @@
 
 :~ without_close_fence (a : string) : string =
     := n = len a
-    ? n >= 4i32 && text::starts_at a (n - 4i32) "```\n" ?> text::take a (n - 4i32) |? n >= 3i32 && text::starts_at a (n - 3i32) "```" ?> text::take a (n - 3i32) |: a
+    ? n >= 4i32 && text::starts_at a (n - 4i32) "```\n"
+    ?> text::take a (n - 4i32)
+    |? n >= 3i32 && text::starts_at a (n - 3i32) "```"
+    ?> text::take a (n - 3i32)
+    |: a
 
 :~ fence_body (part : string) : string = trailing_newlines (without_close_fence (without_open_fence part))
 
 :~ comment_stop (s : string) (e : i32) : i32 = ? byte s (e + 3i32) = 10i32 ?> e + 4i32 |: e + 3i32
 
+:~ comment_after (s : string) (k : i32) : i32 =
+    := e = ? k >= 0i32 ?> text::find_from s "-->" (k + 14i32) |: -1i32
+    ? e < 0i32 ?> -1i32 |: comment_stop s e
+
+:~ kept_before (s : string) (i : i32) (k : i32) (acc : string) : string = acc ++ text::slice_len s i (k - i)
+
 :~ ^ without_comments (s : string) (i : i32) (acc : string) : string =
     := k = text::find_from s "<!-- livebook:" i
-    := e = ? k >= 0i32 ?> text::find_from s "-->" (k + 14i32) |: -1i32
-    := stop = comment_stop s e
-    ? k < 0i32 || e < 0i32 ?> acc ++ text::drop s i |: without_comments s stop (acc ++ text::slice_len s i (k - i))
+    := stop = comment_after s k
+    ? stop < 0i32 ?> acc ++ text::drop s i |: without_comments s stop (kept_before s i k acc)
 
 :~ field (s : string) : string = text::show_i32 (len s) ++ ":" ++ s
 
@@ -89,7 +114,9 @@
 
 :~ import_body (source : string) : string =
     := n = len source
-    ? n > 11i32 && text::starts_with source "`#!import " && byte source (n - 1i32) = 96i32 ?> text::slice_len source 10i32 (n - 11i32) |: ""
+    ? n > 11i32 && text::starts_with source "`#!import " && byte source (n - 1i32) = 96i32
+    ?> text::slice_len source 10i32 (n - 11i32)
+    |: ""
 
 :~ import_path (source : string) : string =
     := path = import_body source
@@ -104,7 +131,8 @@
     ?> ""
     |: cell "markdown" "" source
 
-:~ markdown (part : string) : string = sm'::concat_list "" (listm::map markdown_chunk (sm'::split_list (break_text ()) part))
+:~ markdown (part : string) : string =
+    text::concat_map markdown_chunk (sm'::split_list (break_text ()) part)
 
 :~ code_lang (part : string) : string =
     := p = spiral_code_head ()
@@ -117,29 +145,60 @@
 
 :~ plain_fence (kind : string) (part : string) : string = cell kind "" (fence_body part)
 
+:~ fence_kind (part : string) : string =
+    ? text::starts_with part "```fsharp" ?> "fsharp" |? text::starts_with part "```spiral" ?> "spiral" |: ""
+
 :~ fenced_cell (part : string) : string =
+    := kind = fence_kind part
     ? text::starts_with part "```elixir"
     ?> cell "elixir" part (fence_body part)
-    |? text::starts_with part "```fsharp"
-    ?> plain_fence "fsharp" part
-    |? text::starts_with part "```spiral"
-    ?> plain_fence "spiral" part
+    |? kind <> ""
+    ?> plain_fence kind part
     |: markdown part
 
 :~ part_cells (part : string) : string =
     := lang = code_lang part
     ? lang <> "" ?> cell "code" lang (fence_body (head_dropped part)) |: fenced_cell part
 
-:~ cells (text_in : string) : string = sm'::concat_list "" (listm::map part_cells (parts text_in))
+:~ cells (text_in : string) : string = text::concat_map part_cells (parts text_in)
+
+:~ fenced_doc () : string =
+    "# T\n\n<!-- livebook:{\"spiral_code\":\"python\"} -->\n\n```python\nprint(1)\n```\n\nmid\n```fsharp\n"
+    ^^ "let x = 1\n```  \n```elixir\nx\n```"
+
+:~ fenced_parts () : list string =
+    [
+        "# T\n\n"
+        "<!-- livebook:{\"spiral_code\":\"python\"} -->\n\n```python\nprint(1)\n```\n"
+        "\nmid\n"
+        "```fsharp\nlet x = 1\n```  \n"
+        ""
+        "```elixir\nx\n```"
+        ""
+    ]
 
 ///> gleam
 :# livemd_parts_split_on_code_fences_like_the_old_regex =
-    := ~doc = "# T\n\n<!-- livebook:{\"spiral_code\":\"python\"} -->\n\n```python\nprint(1)\n```\n\nmid\n```fsharp\nlet x = 1\n```  \n```elixir\nx\n```"
-    parts doc |> _assert_eq [ "# T\n\n"; "<!-- livebook:{\"spiral_code\":\"python\"} -->\n\n```python\nprint(1)\n```\n"; "\nmid\n"; "```fsharp\nlet x = 1\n```  \n"; ""; "```elixir\nx\n```"; "" ]
-    (parts "no fences", parts "```elixir\nnever closed", parts "x```spiral\n1\n```\n") |> _assert_eq ([ "no fences" ], [ "```elixir\nnever closed" ], [ "x```spiral\n1\n```\n" ])
+    parts (fenced_doc ()) |> _assert_eq (fenced_parts ())
 
 ///> gleam
-:# livemd_cells_carry_kind_language_and_body =
-    := ~doc = "<!-- livebook:{\"spiral_code\":\"python\"} -->\n\n```python\nprint(1)\n```\n\n`#!import a/b.spi`\n\n<!-- livebook:{\"break_markdown\":true} -->\n\ntext <!-- livebook:{\"x\":1} -->\nmore\n```fsharp\nlet x = 1\n\n```\n"
-    cells doc |> _assert_eq (cell "code" "python" "print(1)" ++ cell "import" "" "a/b.spi" ++ cell "markdown" "" "text more" ++ cell "fsharp" "" "let x = 1")
-    (fence_body "```spiral\n1\n```", fence_body "```py3\n1\n```\n", fence_body "x\n\n") |> _assert_eq ("1", "```py3\n1", "x")
+:# text_without_a_closed_fence_stays_one_part =
+    (parts "no fences", parts "```elixir\nnever closed", parts "x```spiral\n1\n```\n")
+    |> _assert_eq ([ "no fences" ], [ "```elixir\nnever closed" ], [ "x```spiral\n1\n```\n" ])
+
+///> gleam
+:# a_code_cell_and_an_import_carry_their_language_and_path =
+    cells "<!-- livebook:{\"spiral_code\":\"python\"} -->\n\n```python\nprint(1)\n```\n\n`#!import a/b.spi`\n\n"
+    |> _assert_eq (cell "code" "python" "print(1)" ++ cell "import" "" "a/b.spi")
+
+:~ commented_doc () : string =
+    "<!-- livebook:{\"break_markdown\":true} -->\n\ntext <!-- livebook:{\"x\":1} -->\nmore\n```fsharp\nlet x = 1\n\n```\n"
+
+///> gleam
+:# markdown_drops_livebook_comments_and_a_fence_keeps_its_kind =
+    cells (commented_doc ()) |> _assert_eq (cell "markdown" "" "text more" ++ cell "fsharp" "" "let x = 1")
+
+///> gleam
+:# a_fence_body_drops_its_fences_and_trailing_newlines =
+    (fence_body "```spiral\n1\n```", fence_body "```py3\n1\n```\n", fence_body "x\n\n")
+    |> _assert_eq ("1", "```py3\n1", "x")

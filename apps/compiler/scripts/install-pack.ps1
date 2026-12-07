@@ -226,8 +226,7 @@ $installed = Join-Path $cacheRoot 'spiral-bin/bin'
 $processes =if ($IsWindows) { @(Get-CimInstance Win32_Process) } else { @(Get-Process | ForEach-Object { [pscustomobject]@{ ProcessId = $_.Id; ParentProcessId = $(if ($_.Parent) { $_.Parent.Id } else { 0 }); Name = $_.ProcessName; CommandLine = $_.CommandLine; CreationDate = $_.StartTime } }) }
 $installedPattern = [regex]::Escape(($installed -replace '\\', '/'))
 $users = @($processes | Where-Object { $_.CommandLine -and ($_.CommandLine -replace '\\', '/') -match $installedPattern -and $_.ProcessId -ne $PID })
-$pinCode = (Get-Item -LiteralPath (Join-Path $compiler '../cells/lib/spiral/cells/compiler_daemon.ex')).LastWriteTime
-$candidateDaemons = @($processes | Where-Object { $_.Name -in 'erl.exe', 'beam.smp', 'erl' } | Where-Object { ($_.CommandLine -match 'spiral\.notebook' -and $_.CommandLine -notmatch '--gate\b') -or ($_.CommandLine -match 'CompilerDaemon' -and $_.CreationDate -lt $pinCode) })
+$candidateDaemons = @($processes | Where-Object { $_.Name -in 'erl.exe', 'beam.smp', 'erl' } | Where-Object { ($_.CommandLine -match 'spiral\.notebook' -and $_.CommandLine -notmatch '--gate\b') -or $_.CommandLine -match 'CompilerDaemon' })
 $classified = @(Select-BlockingDaemons $processes $candidateDaemons $installedPattern)
 $classified | Where-Object { -not $_.Blocks } | ForEach-Object { "pinned elsewhere pid=$($_.Daemon.ProcessId) $($_.Daemon.Name): its compiler is $($_.Compilers -join ', '), not the installed bin" }
 $daemons = @($classified | Where-Object Blocks | ForEach-Object Daemon)
@@ -295,6 +294,5 @@ if ($pathDotnet -and [IO.Path]::GetFullPath($pathDotnet) -ne [IO.Path]::GetFullP
     "WARNING: the PATH dotnet ($pathDotnet) does not launch it; only a bare 'dotnet SpiralCompiler.dll' call uses that one (set SPIRAL_DOTNET or put $consumerDotnet first on PATH)"
 }
 Remove-Item -Recurse -Force $stage
-$cellsDomainStamp = Join-Path $PSScriptRoot '../../cells/build/spiral_domain.inputs'
-if (Test-Path -LiteralPath $cellsDomainStamp) { Remove-Item -LiteralPath $cellsDomainStamp; 'Cells domain stamp removed: the next mix compile regenerates domain.gleam with the new compiler' }
+foreach ($cellsStale in @('../../../../rig/apps/cells/build/cells_current.txt', '../../../../rig/apps/cells/src/spiral_cells', '../../cells/src/spiral_cells/domain.gleam' | ForEach-Object { Join-Path $PSScriptRoot $_ })) { if (Test-Path -LiteralPath $cellsStale) { Remove-Item -LiteralPath $cellsStale -Recurse -Force; "Cells build state $cellsStale removed: the next cells.ps1 build recompiles cells.spi with the new compiler" } }
 "INSTALLED $Name; undo: copy $backupDir\<mode>-bin.before over $installed\<mode>\SpiralCompiler\Release\net11.0 and the *.fs.before sources back"

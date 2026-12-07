@@ -85,16 +85,42 @@
     | RunawayJoin : i32
     | Stuck : string
 
-:== peval_state = { next : i32; binds : list bind; next_tag : i32; memo : ordered_map::tree string i32; joins : list join_def; cse : ordered_map::tree string i32; fault : option fault; if_depth : i32; if_limit : i32; join_depth : i32; join_limit : i32 }
+:== peval_state =
+    {
+        next : i32
+        binds : list bind
+        next_tag : i32
+        memo : ordered_map::tree string i32
+        joins : list join_def
+        cse : ordered_map::tree string i32
+        fault : option fault
+        if_depth : i32
+        if_limit : i32
+        join_depth : i32
+        join_limit : i32
+    }
 
 :== defs = { table : ordered_map::tree string (list string * expr) }
 
-:~ fresh_state (first_var : i32) : peval_state = { next = first_var; binds = []; next_tag = 0i32; memo = ordered_map::empty (); joins = []; cse = ordered_map::empty (); fault = None; if_depth = 0i32; if_limit = 1000i32; join_depth = 0i32; join_limit = 256i32 }
+:~ fresh_state (first_var : i32) : peval_state =
+    {
+        next = first_var
+        binds = []
+        next_tag = 0i32
+        memo = ordered_map::empty ()
+        joins = []
+        cse = ordered_map::empty ()
+        fault = None
+        if_depth = 0i32
+        if_limit = 1000i32
+        join_depth = 0i32
+        join_limit = 256i32
+    }
 
 :~ fail_s (f : fault) (s : peval_state) : peval_state =
     ?= s::fault ?|
     | Some _ => s
-    | None => { s with fault = Some f }
+    | None => { s ?| fault = Some f }
 
 :~ fail (f : fault) (s : peval_state) : value * peval_state = Static LUnit, fail_s f s
 
@@ -121,7 +147,20 @@
 
 :~ op_key (o : op) : option string =
     ?= o ?|
-    | OPrim (p, a, b) => Some ((?= p ?| PAdd => "+" | PSub => "-" | PMul => "*" | PLt => "<" | PLte => "<=" | PEq => "=" | PConcat => "++") ++# cse_key a ++# "|" ++# cse_key b)
+    | OPrim (p, a, b) =>
+        Some (
+            ?= p ?|
+            | PAdd => "+"
+            | PSub => "-"
+            | PMul => "*"
+            | PLt => "<"
+            | PLte => "<="
+            | PEq => "="
+            | PConcat => "++"
+            ++# cse_key a
+            ++# "|"
+            ++# cse_key b
+        )
     | ONot a => Some ("!" ++# cse_key a)
     | OLength a => Some ("#" ++# cse_key a)
     | _ => None
@@ -133,7 +172,7 @@
     | Some i => Dyn i, s
     | None =>
         := cse = ?= key ?| Some k => ordered_map::insert ordered_map::compare_string k s::next s::cse | None => s::cse
-        Dyn s::next, { s with next = s::next + 1i32; binds = BLet (s::next, o) :: s::binds; cse = cse }
+        Dyn s::next, { s ?| next = s::next + 1i32; binds = BLet (s::next, o) :: s::binds; cse = cse }
 
 :~ fold_prim (p : prim) (a : value) (b : value) (s : peval_state) : value * peval_state =
     ?= p, a, b ?|
@@ -175,7 +214,10 @@
     | VPair (a, b) => "(" ++# shape_key a ++# "," ++# shape_key b ++# ")"
     | VClosure _ => "closure"
     | VUnion (c, x) => c ++# "<" ++# shape_key x ++# ">"
-    | VRecord fields => "{" ++# sm'::concat_list ";" (listm::map (\ (kv : string * value) => fst kv ++# "=" ++# shape_key (snd kv)) fields) ++# "}"
+    | VRecord fields =>
+        "{"
+        ++# sm'::concat_list ";" (listm::map (\ (kv : string * value) => fst kv ++# "=" ++# shape_key (snd kv)) fields)
+        ++# "}"
     | VArray xs => "[" ++# sm'::concat_list ";" (listm::map shape_key xs) ++# "]"
 
 :~ ^ has_closure (v : value) : bool =
@@ -198,7 +240,7 @@
 
 :~ ^ as_params (v : value) (s : peval_state) : value * list i32 * peval_state =
     ?= v ?|
-    | Dyn _ => Dyn s::next, [ s::next ], { s with next = s::next + 1i32 }
+    | Dyn _ => Dyn s::next, [ s::next ], { s ?| next = s::next + 1i32 }
     | VPair (a, b) =>
         := pa, ia, s = as_params a s
         := pb, ib, s = as_params b s
@@ -220,7 +262,10 @@
         VArray (listm::rev done), ids, s
     | _ => v, [], s
 
-:~ ^ bind_all (names : list string) (vals : list value) (env : ordered_map::tree string value) : ordered_map::tree string value =
+:~ ^ bind_all
+    (names : list string) (vals : list value) (env : ordered_map::tree string value)
+    : ordered_map::tree string value
+    =
     ?= names, vals ?|
     | (n :: ns), (v :: vs) => bind_all ns vs (ordered_map::insert ordered_map::compare_string n v env)
     | [], [] => env
@@ -302,12 +347,18 @@
             := outer = s::binds
             := outer_cse = s::cse
             := outer_depth = s::if_depth
-            := tv, s = eval d env t { s with binds = []; cse = outer_cse; if_depth = outer_depth + 1i32 }
+            := tv, s = eval d env t { s ?| binds = []; cse = outer_cse; if_depth = outer_depth + 1i32 }
             := tbinds = s::binds
-            := fv, s = eval d env f { s with binds = []; cse = outer_cse; if_depth = outer_depth + 1i32 }
+            := fv, s = eval d env f { s ?| binds = []; cse = outer_cse; if_depth = outer_depth + 1i32 }
             := fbinds = s::binds
             := out = s::next
-            Dyn out, { s with next = out + 1i32; binds = BIf (out, cv, listm::rev tbinds, tv, listm::rev fbinds, fv) :: outer; cse = outer_cse; if_depth = outer_depth }
+            Dyn out,
+            { s ?|
+                next = out + 1i32
+                binds = BIf (out, cv, listm::rev tbinds, tv, listm::rev fbinds, fv) :: outer
+                cse = outer_cse
+                if_depth = outer_depth
+            }
     | EBox (case, x) =>
         := v, s = eval d env x s
         VUnion (case, v), s
@@ -330,7 +381,8 @@
         ?= v ?|
         | VUnion (c, payload) =>
             ?= arm_of c arms ?|
-            | Some (bindname, body) => eval d (ordered_map::insert ordered_map::compare_string bindname payload env) body s
+            | Some (bindname, body) =>
+                eval d (ordered_map::insert ordered_map::compare_string bindname payload env) body s
             | None => fail (Stuck ("peval_core: no arm for case " ++# c)) s
         | Dyn _ =>
             := outer = s::binds
@@ -338,10 +390,11 @@
                 := done, s = acc
                 := c, bindname, body = arm
                 := p = s::next
-                := r, s = eval d (ordered_map::insert ordered_map::compare_string bindname (Dyn p) env) body { s with next = p + 1i32; binds = []; cse = ordered_map::empty () }
+                := r, s = eval d (ordered_map::insert ordered_map::compare_string bindname (Dyn p) env) body { s ?| next = p + 1i32; binds = []; cse = ordered_map::empty () }
                 (c, p, listm::rev s::binds, r) :: done, s) ([], s) arms
             := out = s::next
-            Dyn out, { s with next = out + 1i32; binds = BMatch (out, v, listm::rev done) :: outer; cse = ordered_map::empty () }
+            Dyn out,
+            { s ?| next = out + 1i32; binds = BMatch (out, v, listm::rev done) :: outer; cse = ordered_map::empty () }
         | _ => fail (Stuck "peval_core: match on a value that is not a union") s
     | EArray xs =>
         := done, s = listm::fold (\ (acc : list value * peval_state) (x : expr) =>
@@ -375,12 +428,17 @@
             := outer_cse = s::cse
             := done, s = listm::fold (\ (acc : list (list bind * value) * peval_state) (e : expr) =>
                 := done, s = acc
-                := r, s = eval d env e { s with binds = []; cse = outer_cse }
+                := r, s = eval d env e { s ?| binds = []; cse = outer_cse }
                 (listm::rev s::binds, r) :: done, s) ([], s) cases
-            := fr, s = eval d env fallback { s with binds = []; cse = outer_cse }
+            := fr, s = eval d env fallback { s ?| binds = []; cse = outer_cse }
             := fbinds = s::binds
             := out = s::next
-            Dyn out, { s with next = out + 1i32; binds = BSwitch (out, iv, listm::rev done, listm::rev fbinds, fr) :: outer; cse = outer_cse }
+            Dyn out,
+            { s ?|
+                next = out + 1i32
+                binds = BSwitch (out, iv, listm::rev done, listm::rev fbinds, fr) :: outer
+                cse = outer_cse
+            }
     | EMutNew fields =>
         := done, s = listm::fold (\ (acc : list (string * value) * peval_state) (kv : string * expr) =>
             := done, s = acc
@@ -416,11 +474,15 @@
             | Some t => t, s
             | None =>
                 := t = s::next_tag
-                := s = { s with next_tag = t + 1i32; memo = ordered_map::insert ordered_map::compare_string key t s::memo }
+                := s =
+                    { s ?| next_tag = t + 1i32; memo = ordered_map::insert ordered_map::compare_string key t s::memo }
                 ?= ordered_map::find ordered_map::compare_string name d::table ?|
                 | None => -1i32, fail_s (Stuck ("peval_core: no join point named " ++# name)) s
-                | Some _ ?& listm::fold (\ (b : bool) (v : value) => b || has_closure v) !- vals => -1i32, fail_s (Stuck "peval_core: a closure cannot cross a join point in slice 1") s
-                | Some (names, _) ?& (listm::length names : i32) <> (listm::length vals : i32) => -1i32, fail_s (Stuck ("peval_core: join point " ++# name ++# " got the wrong number of arguments")) s
+                | Some _ ?& listm::fold (\ (b : bool) (v : value) => b || has_closure v) !- vals =>
+                    -1i32, fail_s (Stuck "peval_core: a closure cannot cross a join point in slice 1") s
+                | Some (names, _) ?& (listm::length names : i32) <> (listm::length vals : i32) =>
+                    -1i32,
+                    fail_s (Stuck ("peval_core: join point " ++# name ++# " got the wrong number of arguments")) s
                 | Some _ ?& s::join_depth >= s::join_limit => -1i32, fail_s (RunawayJoin s::join_limit) s
                 | Some (names, body) =>
                     := outer = s::binds
@@ -430,9 +492,14 @@
                         p :: ps, listm::append ids i, s) ([], [], s) vals
                     := outer_cse = s::cse
                     := outer_depth = s::join_depth
-                    := r, s = eval d (bind_all names (listm::rev params_rev) (ordered_map::empty ())) body { s with binds = []; cse = ordered_map::empty (); join_depth = outer_depth + 1i32 }
+                    := r, s =
+                        eval d (bind_all names (listm::rev params_rev) (ordered_map::empty ())) body { s ?|
+                            binds = []
+                            cse = ordered_map::empty ()
+                            join_depth = outer_depth + 1i32
+                        }
                     := j = { tag = t; name = name; params = ids; body = listm::rev s::binds; result = r }
-                    t, { s with binds = outer; joins = j :: s::joins; cse = outer_cse; join_depth = outer_depth }
+                    t, { s ?| binds = outer; joins = j :: s::joins; cse = outer_cse; join_depth = outer_depth }
         emit (OCall (tag, dyn_args)) s
 
 :| outcome =
@@ -444,7 +511,7 @@
         := m, i = acc
         ordered_map::insert ordered_map::compare_string name (Dyn i) m, i + 1i32) (ordered_map::empty (), 0i32) inputs
     := s0 = fresh_state next
-    := v, s = eval d env e { s0 with if_limit = if_limit; join_limit = join_limit }
+    := v, s = eval d env e { s0 ?| if_limit = if_limit; join_limit = join_limit }
     ?= s::fault ?|
     | Some f => Faulted f
     | None => Residual (v, listm::rev s::binds, listm::rev s::joins)
@@ -483,12 +550,17 @@
 
 ///> rust
 :# a_static_condition_evaluates_only_its_branch =
-    := v, bs = peval [ "x" ] (EIf (ENot (ELt (ELit (LInt 2i32), ELit (LInt 1i32))), EVar "x", EAdd (EVar "x", ELit (LInt 9i32))))
+    := v, bs =
+        peval
+            [ "x" ]
+            (EIf (ENot (ELt (ELit (LInt 2i32), ELit (LInt 1i32))), EVar "x", EAdd (EVar "x", ELit (LInt 9i32))))
     (v, bind_count bs) |> _assert_eq (Dyn 0i32, 0i32)
 
 ///> rust
 :# a_dynamic_condition_residualizes_both_branches_into_one_join =
-    := v, bs = peval [ "x"; "y" ] (EIf (ELt (EVar "x", EVar "y"), EAdd (EVar "x", ELit (LInt 1i32)), ELet ("z", EAdd (EVar "y", EVar "y"), EVar "z")))
+    := v, bs =
+        peval [ "x"; "y" ] (EIf (ELt (EVar "x", EVar "y"), EAdd (EVar "x", ELit (LInt 1i32)),
+            ELet ("z", EAdd (EVar "y", EVar "y"), EVar "z")))
     (v, bind_count bs) |> _assert_eq (Dyn 5i32, 2i32)
 
 ///> rust
@@ -506,18 +578,38 @@
 
 ///> rust
 :# a_recursive_join_point_reuses_its_own_tag =
-    := d = defs_of [ "loop", [ "n" ], EIf (ELt (EVar "n", ELit (LInt 1i32)), ELit (LInt 0i32), EJoin ("loop", [ ESub (EVar "n", ELit (LInt 1i32)) ])) ]
+    := d =
+        defs_of [
+            "loop",
+            [ "n" ],
+            EIf (
+                ELt (EVar "n", ELit (LInt 1i32)),
+                ELit (LInt 0i32),
+                EJoin ("loop", [ ESub (EVar "n", ELit (LInt 1i32)) ])
+            )
+        ]
     := v, bs, js = peval_with d [ "x" ] (EJoin ("loop", [ EVar "x" ]))
     (join_count js, bind_count bs) |> _assert_eq (1i32, 1i32)
 
 ///> rust
 :# a_known_union_case_picks_its_arm_statically =
-    := v, bs = peval [ "x" ] (EMatch (EBox ("Some", EVar "x"), [ "None", "_", ELit (LInt 0i32); "Some", "y", EAdd (EVar "y", ELit (LInt 1i32)) ]))
+    := v, bs =
+        peval
+            [ "x" ]
+            (
+                EMatch (
+                    EBox ("Some", EVar "x"),
+                    [ "None", "_", ELit (LInt 0i32); "Some", "y", EAdd (EVar "y", ELit (LInt 1i32)) ]
+                )
+            )
     (v, bind_count bs) |> _assert_eq (Dyn 1i32, 1i32)
 
 ///> rust
 :# a_dynamic_union_residualizes_every_arm_into_one_match =
-    := v, bs = peval [ "u" ] (EMatch (EVar "u", [ "None", "_", ELit (LInt 0i32); "Some", "y", EMul (EVar "y", ELit (LInt 2i32)) ]))
+    := v, bs =
+        peval
+            [ "u" ]
+            (EMatch (EVar "u", [ "None", "_", ELit (LInt 0i32); "Some", "y", EMul (EVar "y", ELit (LInt 2i32)) ]))
     (v, bind_count bs) |> _assert_eq (Dyn 4i32, 1i32)
 
 ///> rust
@@ -565,7 +657,10 @@
     | ODyn v => "Dyn " ++# value_text v
     | OLayoutSet _ => "TyLayoutMutableSet"
 
-:~ ^ insert_arm (a : string * i32 * list bind * value) (xs : list (string * i32 * list bind * value)) : list (string * i32 * list bind * value) =
+:~ ^ insert_arm
+    (a : string * i32 * list bind * value) (xs : list (string * i32 * list bind * value))
+    : list (string * i32 * list bind * value)
+    =
     ?= xs ?|
     | [] => [ a ]
     | x :: rest =>
@@ -573,14 +668,19 @@
         := k, _, _, _ = x
         ? ordered_map::compare_string c k < 0i32 ?> a :: xs |: x :: insert_arm a rest
 
-:~ sorted_arms (xs : list (string * i32 * list bind * value)) : list (string * i32 * list bind * value) = listm::fold (\ (acc : list (string * i32 * list bind * value)) (a : string * i32 * list bind * value) => insert_arm a acc) [] xs
+:~ sorted_arms (xs : list (string * i32 * list bind * value)) : list (string * i32 * list bind * value) =
+    listm::fold
+        \ (acc : list (string * i32 * list bind * value)) (a : string * i32 * list bind * value) => insert_arm a acc
+        []
+        xs
 
 :~ ^ insert_join (j : join_def) (xs : list join_def) : list join_def =
     ?= xs ?|
     | [] => [ j ]
     | x :: rest => ? j::tag < x::tag ?> j :: xs |: x :: insert_join j rest
 
-:~ sorted_joins (xs : list join_def) : list join_def = listm::fold (\ (acc : list join_def) (j : join_def) => insert_join j acc) [] xs
+:~ sorted_joins (xs : list join_def) : list join_def =
+    listm::fold (\ (acc : list join_def) (j : join_def) => insert_join j acc) [] xs
 
 :~ ^ indent (depth : i32) : string = ? depth <= 0i32 ?> "" |: "    " ++# indent (depth - 1i32)
 
@@ -609,7 +709,10 @@
 
 :& :~ block_lines (depth : i32) (bs : list bind) (result : value) : list string =
     ?= listm::rev bs, result ?|
-    | (BLet (i, OCall (tag, args)) :: earlier), (Dyn r) ?& i = r => listm::append (bind_lines depth (listm::rev earlier)) [ indent depth ++# "return " ++# op_text (OCall (tag, args)) ]
+    | (BLet (i, OCall (tag, args)) :: earlier), (Dyn r) ?& i = r =>
+        listm::append (bind_lines depth (listm::rev earlier)) [
+            indent depth ++# "return " ++# op_text (OCall (tag, args))
+        ]
     | (BIf (out, c, tb, tv, fb, fv) :: earlier), (Dyn r) ?& out = r =>
         := head = bind_lines depth (listm::rev earlier)
         := tail = one_bind depth (BIf (out, c, tb, tv, fb, fv))
@@ -626,9 +729,14 @@
 
 ///> rust
 :# the_residual_renders_in_the_core_dump_line_format =
-    := v, bs, js = peval_with (no_defs ()) [ "x"; "y" ] (EIf (ELt (EVar "x", EVar "y"), EAdd (EVar "x", ELit (LInt 1i32)), EAdd (EVar "y", EVar "y")))
+    := v, bs, js =
+        peval_with (no_defs ()) [ "x"; "y" ] (EIf (ELt (EVar "x", EVar "y"), EAdd (EVar "x", ELit (LInt 1i32)),
+            EAdd (EVar "y", EVar "y")))
     render v bs js
-    |> _assert_eq "main\n    let v2 = LT v0 v1\n    return if v2\n        let v3 = Add v0 1\n        return v3\n    else\n        let v4 = Add v1 v1\n        return v4\n"
+    |> _assert_eq (
+        "main\n    let v2 = LT v0 v1\n    return if v2\n        let v3 = Add v0 1\n        return v3\n    else\n"
+        ^^ "        let v4 = Add v1 v1\n        return v4\n"
+    )
 
 ///> rust
 :# a_join_point_renders_after_main_with_its_dynamic_params =
@@ -661,11 +769,14 @@
     := v1, b1 = peval [ "x"; "i" ] (sw (ELit (LInt 0i32)))
     := v2, b2 = peval [ "x"; "i" ] (sw (ELit (LInt 7i32)))
     := v3, b3 = peval [ "x"; "i" ] (sw (EVar "i"))
-    (v1, v2, bind_count b1 + bind_count b2, v3, bind_count b3) |> _assert_eq (Static (LInt 10i32), Static (LInt 0i32), 0i32, Dyn 3i32, 1i32)
+    (v1, v2, bind_count b1 + bind_count b2, v3, bind_count b3)
+    |> _assert_eq (Static (LInt 10i32), Static (LInt 0i32), 0i32, Dyn 3i32, 1i32)
 
 ///> rust
 :# a_mutable_layout_always_stays_residual_and_its_reads_are_not_shared =
-    := cell = ELet ("c", EMutNew [ "n", ELit (LInt 1i32) ], ESeq (EMutSet (EVar "c", "n", ELit (LInt 2i32)), EAdd (EMutGet (EVar "c", "n"), EMutGet (EVar "c", "n"))))
+    := cell =
+        ELet ("c", EMutNew [ "n", ELit (LInt 1i32) ], ESeq (EMutSet (EVar "c", "n", ELit (LInt 2i32)),
+            EAdd (EMutGet (EVar "c", "n"), EMutGet (EVar "c", "n"))))
     := v, bs = peval [] cell
     (v, bind_count bs) |> _assert_eq (Dyn 4i32, 5i32)
 
@@ -676,7 +787,22 @@
 
 ///> rust
 :# a_runaway_dynamic_if_is_a_typed_fault_not_a_crash =
-    := self_apply = ELet ("f", ELam ("self", ELam ("n", EIf (ELt (EVar "n", EVar "x"), EApp (EApp (EVar "self", EVar "self"), EAdd (EVar "n", ELit (LInt 1i32))), ELit (LInt 0i32)))), EApp (EApp (EVar "f", EVar "f"), ELit (LInt 0i32)))
+    := self_apply =
+        ELet (
+            "f",
+            ELam (
+                "self",
+                ELam (
+                    "n",
+                    EIf (
+                        ELt (EVar "n", EVar "x"),
+                        EApp (EApp (EVar "self", EVar "self"), EAdd (EVar "n", ELit (LInt 1i32))),
+                        ELit (LInt 0i32)
+                    )
+                )
+            ),
+            EApp (EApp (EVar "f", EVar "f"), ELit (LInt 0i32))
+        )
     outcome_text (peval_limits 5i32 256i32 (no_defs ()) [ "x" ] self_apply)
     |> _assert_eq "fault: EJP0040 partial evaluation nested more than 5 dynamic if branches"
 
@@ -689,23 +815,48 @@
 ///> rust
 :# evaluation_faults_come_back_as_values_and_the_first_one_wins =
     := d = defs_of [ "two", [ "a"; "b" ], EAdd (EVar "a", EVar "b") ]
-    (outcome_text (peval_outcome (no_defs ()) [] (EAdd (EVar "y", EVar "z"))), outcome_text (peval_outcome d [ "x" ] (EJoin ("two", [ EVar "x" ]))), outcome_text (peval_outcome (no_defs ()) [ "x" ] (EJoin ("missing", [ EVar "x" ]))))
-    |> _assert_eq ("fault: peval_core: unbound y", "fault: peval_core: join point two got the wrong number of arguments", "fault: peval_core: no join point named missing")
+    (
+        outcome_text (peval_outcome (no_defs ()) [] (EAdd (EVar "y", EVar "z"))),
+        outcome_text (peval_outcome d [ "x" ] (EJoin ("two", [ EVar "x" ]))),
+        outcome_text (peval_outcome (no_defs ()) [ "x" ] (EJoin ("missing", [ EVar "x" ])))
+    )
+    |> _assert_eq (
+        "fault: peval_core: unbound y",
+        "fault: peval_core: join point two got the wrong number of arguments",
+        "fault: peval_core: no join point named missing"
+    )
 
 ///> rust
 :# a_closure_argument_to_a_join_is_a_fault_and_a_clean_program_is_unchanged =
     := d = defs_of [ "k", [ "g" ], EApp (EVar "g", ELit (LInt 1i32)) ]
-    (outcome_text (peval_outcome d [] (EJoin ("k", [ ELam ("a", EVar "a") ]))), outcome_text (peval_outcome (no_defs ()) [ "x" ] (EAdd (EVar "x", ELit (LInt 5i32)))))
-    |> _assert_eq ("fault: peval_core: a closure cannot cross a join point in slice 1", "main\n    let v1 = Add v0 5\n    return v1\n")
+    (outcome_text (peval_outcome d [] (EJoin ("k", [ ELam ("a", EVar "a") ]))), outcome_text (
+        peval_outcome (no_defs ()) [ "x" ] (EAdd (EVar "x", ELit (LInt 5i32)))))
+    |> _assert_eq (
+        "fault: peval_core: a closure cannot cross a join point in slice 1",
+        "main\n    let v1 = Add v0 5\n    return v1\n"
+    )
 
 ///> rust
 :# the_render_follows_the_core_dump_layout_arms_by_case_name_and_joins_by_tag =
-    := d = defs_of [ "outer", [ "n" ], EAdd (EJoin ("inner", [ EVar "n" ]), ELit (LInt 1i32)); "inner", [ "m" ], EMul (EVar "m", ELit (LInt 2i32)) ]
+    := d =
+        defs_of [
+            "outer", [ "n" ], EAdd (EJoin ("inner", [ EVar "n" ]), ELit (LInt 1i32))
+            "inner", [ "m" ], EMul (EVar "m", ELit (LInt 2i32))
+        ]
     := v, bs, js = peval_with d [ "x" ] (EJoin ("outer", [ EVar "x" ]))
-    (render v bs js, outcome_text (peval_outcome (no_defs ()) [ "u" ] (EMatch (EVar "u", [ "Some", "y", EVar "y"; "None", "_", ELit (LInt 0i32) ]))))
-    |> _assert_eq ("main\n    return jp0 v0\njp0 method outer\n    let v4 = jp1 v1\n    let v5 = Add v4 1\n    return v5\njp1 method inner\n    let v3 = Mult v2 2\n    return v3\n", "main\n    let v3 = unbox v0\n    | None\n        return 0\n    | Some\n        return v1\n    return v3\n")
+    (render v bs js, outcome_text (peval_outcome (no_defs ()) [ "u" ] (EMatch (EVar "u",
+        [ "Some", "y", EVar "y"; "None", "_", ELit (LInt 0i32) ]))))
+    |> _assert_eq (
+        "main\n    return jp0 v0\njp0 method outer\n    let v4 = jp1 v1\n    let v5 = Add v4 1\n    return v5\n"
+        ^^ "jp1 method inner\n    let v3 = Mult v2 2\n    return v3\n",
+        "main\n    let v3 = unbox v0\n    | None\n        return 0\n    | Some\n        return v1\n    return v3\n"
+    )
 
 ///> rust
 :# layouts_and_dynamic_lengths_render_as_the_core_dump_names_them =
-    (outcome_text (peval_outcome (no_defs ()) [ "x" ] (ELet ("r", EMutNew [ "a", EVar "x" ], EMutGet (EVar "r", "a")))), outcome_text (peval_outcome (no_defs ()) [ "a" ] (ELength (EVar "a"))))
-    |> _assert_eq ("main\n    let v1 = TyToLayout\n    let v2 = TyLayoutIndexByKey\n    return v2\n", "main\n    let v1 = TyArrayLength\n    return v1\n")
+    (outcome_text (peval_outcome (no_defs ()) [ "x" ] (ELet ("r", EMutNew [ "a", EVar "x" ], EMutGet (EVar "r", "a")))),
+        outcome_text (peval_outcome (no_defs ()) [ "a" ] (ELength (EVar "a"))))
+    |> _assert_eq (
+        "main\n    let v1 = TyToLayout\n    let v2 = TyLayoutIndexByKey\n    return v2\n",
+        "main\n    let v1 = TyArrayLength\n    return v1\n"
+    )

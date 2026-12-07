@@ -235,8 +235,7 @@
         IndexedDfaQuotientCoverageCons (representative_index, coverage_rest)
         =>
             := representative = indexed_dfa_state_lookup representative_index representatives
-            ? bisimilar state representative symbols
-            ?>
+            ? bisimilar state representative symbols ?>
                 indexed_dfa_quotient_coverage_valid
                     bisimulation_capability
                     state_rest
@@ -323,8 +322,7 @@
     (descriptor : indexed_finite_alphabet_descriptor alphabet)
     : indexed_dfa_minimized_surface_validation
     =
-    ? indexed_finite_alphabet_descriptor_certified capability descriptor
-    ?>
+    ? indexed_finite_alphabet_descriptor_certified capability descriptor ?>
         ?= descriptor ?|
         | indexed_finite_alphabet_descriptor packed_symbols =>
             := \? symbol_count. symbols = packed_symbols
@@ -516,8 +514,7 @@
     (descriptor : indexed_finite_alphabet_descriptor alphabet)
     : indexed_dfa_compiled_runner_validation alphabet
     =
-    ? indexed_finite_alphabet_descriptor_certified capability descriptor
-    ?>
+    ? indexed_finite_alphabet_descriptor_certified capability descriptor ?>
         ?= descriptor ?|
         | indexed_finite_alphabet_descriptor packed_symbols =>
             := \? symbol_count. symbols = packed_symbols
@@ -595,7 +592,8 @@
         ?= symbol_rest ?|
         | FiniteSymbolVectorNil => finite_symbol_index_to_i32 target
         | _ =>
-            ? equal symbol expected ?> finite_symbol_index_to_i32 target
+            ? equal symbol expected
+            ?> finite_symbol_index_to_i32 target
             |: indexed_dfa_row_target equal symbol_rest row_rest symbol
     | _ => failwith "brzozowski-compiled-core-without-symbols"
 
@@ -613,7 +611,8 @@
         ?= rest ?|
         | IndexedDfaTargetMatrixNil => indexed_dfa_row_target equal symbols row symbol
         | _ =>
-            ? i32_eq state index ?> indexed_dfa_row_target equal symbols row symbol
+            ? i32_eq state index
+            ?> indexed_dfa_row_target equal symbols row symbol
             |: indexed_dfa_matrix_next equal symbols rest state (i32_add index 1i32) symbol
 
 := indexed_dfa_compiled_runner_accepts \* alphabet symbol_count representative_count.
@@ -717,10 +716,12 @@
     := ~dynamic = value
     := count_one (input : linear_input bit_alphabet) (accepted : i32) : i32 =
         := compiled = indexed_dfa_compiled_runner_accepts runner input
-        ? bool_same compiled (accepts dynamic input) ?> (? compiled ?> i32_add accepted 1i32 |: accepted)
+        ? bool_same compiled (accepts dynamic input)
+        ?> (? compiled ?> i32_add accepted 1i32 |: accepted)
         |: failwith "brzozowski-compiled-core-disagrees-on-zero-run"
     :~ ^ loop (n : i32) (accepted : i32) : i32 =
-        ? i32_lt max n ?> accepted
+        ? i32_lt max n
+        ?> accepted
         |:
             := accepted = count_one (zeros_input n InputEmpty) accepted
             := accepted = count_one (zeros_input n (InputCons (one (), InputEmpty))) accepted
@@ -765,8 +766,10 @@
             := ~accepted_input = input_abac ()
             := ~rejected_input = input_abab ()
             ? indexed_dfa_compiled_runner_accepts runner accepted_input && accepts value accepted_input ?>
-                ? indexed_dfa_compiled_runner_accepts runner rejected_input ?> !-
-                |? accepts value rejected_input ?> !-
+                ? indexed_dfa_compiled_runner_accepts runner rejected_input
+                ?> !-
+                |? accepts value rejected_input
+                ?> !-
                 |: !+
             |: !-
 

@@ -1,0 +1,304 @@
+///- --package .
+:< sm'_operators
+
+:# residual_read static =
+    :< testing
+
+:| rarg =
+    | RV : model::tag model::residual * string
+    | RL : string
+
+:| rhead =
+    | Method : string * string
+    | Closure : string
+    | NoBody : string
+
+:| ^ rop =
+    | ROp : string * list rarg
+    | RCall : model::id model::join_point * list rarg
+    | RBare : string
+    | RValue : rarg
+    | RNested : string * list rline
+    | RIf : rarg * list rline * list rline
+    | RUnbox : string * list (string * list rline)
+    | RSwitch : string * list (list rline) * list rline
+:& :| rline =
+    | RLet : rarg * rop
+    | RReturn : rop
+
+:== rjoin = { tag : model::id model::join_point; head : rhead; body : list rline }
+
+:== rprogram = { main : list rline; joins : list rjoin; globals : i32 }
+
+:| read_result =
+    | Read : rprogram
+    | ReadRefused : string
+
+:~ join_name ((model::id n) : model::id model::join_point) : string = "jp" ++# sm'::format n
+
+:~ number_of (s : string) : option i32 = peval_lower::digits_value s 0i32 (sm'::length s) 0i32
+
+:~ from (at : i32) (s : string) : string = sm'::substring at (sm'::length s - at) s
+
+:~ until (at : i32) (s : string) : string = sm'::substring 0i32 at s
+
+:~ ^ depth_of (s : string) (d : i32) : i32 = ? sm'::starts_with "    " s ?> depth_of (from 4i32 s) (d + 1i32) |: d
+
+:~ matches_at (sep : string) (s : string) (i : i32) : bool =
+    i + sm'::length sep <= sm'::length s && sm'::substring i (sm'::length sep) s = sep
+
+:~ ^ next_top (sep : string) (s : string) (i : i32) (depth : i32) (quoted : bool) : i32 =
+    ? i >= sm'::length s
+    ?> -1i32
+    |:
+        := c = sm'::index i s
+        ? quoted
+        ?> (? c = '\\' ?> next_top sep s (i + 2i32) depth !+ |: next_top sep s (i + 1i32) depth (c <> '"'))
+        |? c = '"'
+        ?> next_top sep s (i + 1i32) depth !+
+        |? c = '(' || c = '{' || c = '['
+        ?> next_top sep s (i + 1i32) (depth + 1i32) quoted
+        |? c = ')' || c = '}' || c = ']'
+        ?> next_top sep s (i + 1i32) (depth - 1i32) quoted
+        |? depth = 0i32 && matches_at sep s i
+        ?> i
+        |: next_top sep s (i + 1i32) depth quoted
+
+:~ ^ split_top (sep : string) (s : string) (acc : list string) : list string =
+    := at = next_top sep s 0i32 0i32 !-
+    ? at < 0i32 ?> listm::rev (s :: acc) |: split_top sep (from (at + sm'::length sep) s) (until at s :: acc)
+
+:~ arg_of (text : string) : rarg =
+    := at = next_top " : " text 0i32 0i32 !-
+    := name, ty = ? at >= 0i32 ?> until at text, from (at + 3i32) text |: text, ""
+    ? sm'::length name > 1i32 && sm'::starts_with "v" name
+    ?> (?= number_of (from 1i32 name) ?| | Some n => RV (model::tag n, ty) | None => RL text)
+    |: RL text
+
+:~ arg_text (a : rarg) : string =
+    ?= a ?|
+    | RV (model::tag n, ty) => ? ty = "" ?> "v" ++# sm'::format n |: "v" ++# sm'::format n ++# " : " ++# ty
+    | RL x => x
+
+:~ call_of (rhs : string) : option rop =
+    := at = next_top " " rhs 0i32 0i32 !-
+    := head, rest = ? at >= 0i32 ?> until at rhs, from (at + 1i32) rhs |: rhs, ""
+    ? sm'::length head > 2i32 && sm'::starts_with "jp" head ?>
+        ?= number_of (from 2i32 head) ?|
+        | Some tag => Some (RCall (model::id tag, ? rest = "" ?> [] |: listm::map arg_of (split_top ", " rest [])))
+        | None => None
+    |: None
+
+:~ is_operation (token : string) : bool =
+    sm'::length token > 0i32
+    && sm'::to_upper (until 1i32 token) = until 1i32 token
+    && sm'::to_lower (until 1i32 token) <> until 1i32 token
+
+:~ simple_op (rhs : string) : rop =
+    ?= call_of rhs ?|
+    | Some c => c
+    | None =>
+        ?= split_top " " rhs [] ?|
+        | [ one ] => ? is_operation one ?> RBare one |: RValue (arg_of one)
+        | op :: args => ? is_operation op ?> ROp (op, listm::map arg_of args) |: RValue (RL rhs)
+        | [] => RBare rhs
+
+:~ ^ split_lines (lines : list string) : list (i32 * string) =
+    listm::map
+        \ (x : string) =>
+            := d = depth_of x 0i32
+            d, from (d * 4i32) x
+        (listm'::filter (\ (x : string) => x <> "") lines)
+
+:~ ^ block (d : i32) (lines : list (i32 * string)) (acc : list rline) : list rline * list (i32 * string) =
+    ?= lines ?|
+    | (ld, text) :: rest ?& ld = d && sm'::starts_with "return " text =>
+        := op, rest = rhs_op d (from 7i32 text) rest
+        block d rest (RReturn op :: acc)
+    | (ld, text) :: rest ?& ld = d && sm'::starts_with "let " text =>
+        := after = from 4i32 text
+        := eq = next_top " = " after 0i32 0i32 !-
+        ? eq < 0i32
+        ?> listm::rev acc, lines
+        |:
+            := op, rest = rhs_op d (from (eq + 3i32) after) rest
+            block d rest (RLet (arg_of (until eq after), op) :: acc)
+    | _ => listm::rev acc, lines
+
+:& :~ rhs_op (d : i32) (rhs : string) (rest : list (i32 * string)) : rop * list (i32 * string) =
+    ? sm'::starts_with "if " rhs ?>
+        := tr, rest = block (d + 1i32) rest []
+        ?= rest ?|
+        | (ld, "else") :: rest ?& ld = d =>
+            := fl, rest = block (d + 1i32) rest []
+            RIf (arg_of (from 3i32 rhs), tr, fl), rest
+        | _ => RIf (arg_of (from 3i32 rhs), tr, []), rest
+    |? sm'::starts_with "unbox " rhs ?>
+        := arms, rest = unbox_arms d rest []
+        RUnbox (from 6i32 rhs, arms), rest
+    |? sm'::starts_with "switch " rhs ?>
+        := cases, rest = switch_cases d rest []
+        ?= rest ?|
+        | (ld, "default") :: rest ?& ld = d =>
+            := fb, rest = block (d + 1i32) rest []
+            RSwitch (from 7i32 rhs, cases, fb), rest
+        | _ => RSwitch (from 7i32 rhs, cases, []), rest
+    |? rhs = "do" || sm'::starts_with "while " rhs ?>
+        := body, rest = block (d + 1i32) rest []
+        RNested (rhs, body), rest
+    |: simple_op rhs, rest
+
+:& :~ unbox_arms
+    (d : i32) (lines : list (i32 * string)) (acc : list (string * list rline))
+    : list (string * list rline) * list (i32 * string)
+    =
+    ?= lines ?|
+    | (ld, text) :: rest ?& ld = d && sm'::starts_with "| " text =>
+        := body, rest = block (d + 1i32) rest []
+        unbox_arms d rest ((from 2i32 text, body) :: acc)
+    | _ => listm::rev acc, lines
+
+:& :~ switch_cases
+    (d : i32) (lines : list (i32 * string)) (acc : list (list rline))
+    : list (list rline) * list (i32 * string)
+    =
+    ?= lines ?|
+    | (ld, text) :: rest ?& ld = d && sm'::starts_with "case " text =>
+        := body, rest = block (d + 1i32) rest []
+        switch_cases d rest (body :: acc)
+    | _ => listm::rev acc, lines
+
+:~ head_of (text : string) : rhead =
+    := arrow = next_top " -> " text 0i32 0i32 !-
+    ? sm'::starts_with "method " text && arrow >= 0i32
+    ?> Method (sm'::substring 7i32 (arrow - 7i32) text, from (arrow + 4i32) text)
+    |? sm'::starts_with "closure " text
+    ?> Closure (from 8i32 text)
+    |: NoBody text
+
+:~ head_text (h : rhead) : string =
+    ?= h ?|
+    | Method (name, ret) => "method " ++# name ++# " -> " ++# ret
+    | Closure args => "closure " ++# args
+    | NoBody text => text
+
+:~ ^ sections
+    (lines : list (i32 * string)) (main : option (list rline)) (joins : list rjoin) (globals : i32)
+    : read_result
+    =
+    ?= lines ?|
+    | [] =>
+        ?= main ?|
+        | Some m => Read { main = m; joins = listm::rev joins; globals = globals }
+        | None => ReadRefused "no main section"
+    | (ld, "main") :: rest ?& ld = 0i32 =>
+        := body, rest = block 1i32 rest []
+        sections rest (Some body) joins globals
+    | (ld, text) :: rest ?& ld = 0i32 && sm'::starts_with "globals " text =>
+        ?= number_of (from 8i32 text) ?|
+        | Some g => sections rest main joins g
+        | None => ReadRefused ("unreadable globals line: " ++# text)
+    | (ld, text) :: rest ?& ld = 0i32 && sm'::starts_with "jp" text =>
+        := at = next_top " " text 0i32 0i32 !-
+        ? at < 0i32
+        ?> ReadRefused ("unreadable join header: " ++# text)
+        |:
+            ?= number_of (sm'::substring 2i32 (at - 2i32) text) ?|
+            | Some tag =>
+                := body, rest = block 1i32 rest []
+                sections rest main
+                    ({ tag = model::id tag; head = head_of (from (at + 1i32) text); body = body } :: joins)
+                    globals
+            | None => ReadRefused ("unreadable join header: " ++# text)
+    | (_, text) :: _ => ReadRefused ("line outside any section: " ++# text)
+
+:~ read (text : string) : read_result =
+    sections (split_lines (sm'::split_list "\n" (sm'::replace "\r\n" "\n" text))) None [] 0i32
+
+:~ ^ indent (d : i32) : string = ? d <= 0i32 ?> "" |: "    " ++# indent (d - 1i32)
+
+:~ ^ emit_op (d : i32) (lead : string) (o : rop) (acc : list string) : list string =
+    := start = indent d ++# lead
+    ?= o ?|
+    | ROp (name, args) => (start ++# name ++# " " ++# sm'::concat_list " " (listm::map arg_text args)) :: acc
+    | RCall (tag, args) => (start ++# join_name tag ++# " " ++# sm'::concat_list ", " (listm::map arg_text args)) :: acc
+    | RBare name => (start ++# name) :: acc
+    | RValue a => (start ++# arg_text a) :: acc
+    | RNested (head, body) => emit_lines (d + 1i32) body ((start ++# head) :: acc)
+    | RIf (c, tr, fl) =>
+        := acc = emit_lines (d + 1i32) tr ((start ++# "if " ++# arg_text c) :: acc)
+        emit_lines (d + 1i32) fl ((indent d ++# "else") :: acc)
+    | RUnbox (scrutinee, arms) =>
+        listm::fold (\ (acc : list string) (arm : string * list rline) =>
+            emit_lines (d + 1i32) (snd arm) ((indent d ++# "| " ++# fst arm) :: acc)) ((start ++# "unbox " ++# scrutinee) :: acc) arms
+    | RSwitch (scrutinee, cases, fb) =>
+        := acc, _ = listm::fold (\ (s : list string * i32) (c : list rline) =>
+            := acc, i = s
+            emit_lines (d + 1i32) c ((indent d ++# "case " ++# sm'::format i) :: acc), i + 1i32) ((start ++# "switch " ++# scrutinee) :: acc, 0i32) cases
+        emit_lines (d + 1i32) fb ((indent d ++# "default") :: acc)
+
+:& :~ emit_lines (d : i32) (ls : list rline) (acc : list string) : list string =
+    listm::fold (\ (acc : list string) (l : rline) =>
+        ?= l ?|
+        | RLet (target, o) => emit_op d ("let " ++# arg_text target ++# " = ") o acc
+        | RReturn o => emit_op d "return " o acc) acc ls
+
+:~ print (p : rprogram) : string =
+    := acc = emit_lines 1i32 p::main [ "main" ]
+    := acc =
+        listm::fold
+            \ (acc : list string) (j : rjoin) =>
+                emit_lines 1i32 j::body ((join_name j::tag ++# " " ++# head_text j::head) :: acc)
+            acc
+            p::joins
+    sm'::concat_list "\n" (listm::rev (("globals " ++# sm'::format p::globals) :: acc)) ++# "\n"
+
+:~ round_trip (text : string) : string =
+    ?= read text ?|
+    | Read p => print p
+    | ReadRefused why => "refused: " ++# why
+
+:~ ^ count_calls (ls : list rline) : i32 =
+    listm::fold (\ (n : i32) (l : rline) =>
+        := o = ?= l ?| | RLet (_, o) => o | RReturn o => o
+        n + (?= o ?| | RCall _ => 1i32 | RIf (_, a, b) => count_calls a + count_calls b | _ => 0i32)) 0i32 ls
+
+///> rust
+:# a_dump_with_a_call_and_an_if_reads_into_typed_binds_and_prints_back_byte_for_byte =
+    := dump =
+        "main\n    let v0 = Dyn 10i32\n    let v1 = jp0 v0 : i32\n    let v2 = Sub v1 55i32\n    return v2\n"
+        ^^ "jp0 method fib -> i32\n    let v1 = LTE v0 1i32\n    return if v1\n        return 1i32\n    else\n"
+        ^^ "        return 0i32\nglobals 0\n"
+    ?= read dump ?|
+    | Read p =>
+        := j = ?= p::joins ?| | x :: _ => x | [] => { tag = model::id -1i32; head = NoBody ""; body = [] }
+        (
+            round_trip dump = dump,
+            (listm::length p::main : i32),
+            head_text j::head,
+            count_calls j::body,
+            count_calls p::main
+        )
+        |> _assert_eq (!+, 4i32, "method fib -> i32", 0i32, 1i32)
+    | ReadRefused why => failwith why
+
+///> rust
+:# a_text_with_spaces_and_line_ends_stays_one_argument =
+    := dump = "main\n    let v0 = StaticStringConcat \"x:  \\n\" v1 c\"'\"\n    return v0\nglobals 1\n"
+    round_trip dump |> _assert_eq dump
+
+///> rust
+:# a_record_target_a_while_and_a_closure_section_print_back =
+    := dump =
+        "main\n    let {a = v1; b = v2} = jp0 v0 : {x : i32; y : i32}, v3 : i32 -> i32\n    let () = while jp1\n"
+        ^^ "        let v4 = TyMacro\n        return v4\n    return ()\njp0 closure {position = v5}\n    return v5\n"
+        ^^ "jp1 method ? -> ()\n    return ()\njp2 method (no body)\nglobals 0\n"
+    round_trip dump |> _assert_eq dump
+
+///> rust
+:# a_line_that_is_neither_a_bind_nor_a_return_is_refused =
+    round_trip "main\n    nonsense\nglobals 0\n" |> _assert_eq "refused: line outside any section: nonsense"
+
+///> rust
+:# a_variable_tag_cannot_name_a_join_point fails "Unification" =
+    RCall ((model::tag 1i32 : model::tag model::residual), []) |> ignore

@@ -1,0 +1,23 @@
+///- --package .
+:# native_closure_multimodule_notebook static =
+    :< testing
+
+:< sm'_operators
+
+:= native_closure_multimodule_main () : i32 =
+    := ~name = "abc"
+    := f (z : i32) : i32 = sm::length name +. z
+    := ~g = f
+    transport::apply g 39i32
+
+///> wasm
+///> gleam
+///> lua
+///> typescript
+///> python
+///> lean
+///> rust
+///> c
+///> zig
+:# native_closure_multimodule_returns_42 =
+    native_closure_multimodule_main () |> _assert_eq 42i32

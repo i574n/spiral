@@ -2,7 +2,7 @@
 :# source_blocks static =
     :< testing
 
-:= (++) (left : string) (right : string) : string = left ^^ right
+:< strings
 
 :== source_row = { input : string; header : string; last : string; header_text : string }
 
@@ -53,12 +53,12 @@
 
 :~ block_wire (lines : list string) (s : memo::span) : string =
     := body = memo::lines_between lines 1i32 s []
-    field "b" s::header_text ++ sm'::concat_list "" (listm::map (field "l") body)
+    field "b" s::header_text ++ text::concat_map (field "l") body
 
 :~ split_blocks (program : string) (rows : string) : string =
     := lines = sm'::split_list "\n" (text::replace program "\r\n" "\n")
     := kept = memo::keep (\ (s : memo::span) => not (test_header s::header_text)) (memo::spans_of rows)
-    sm'::concat_list "" (listm::map (block_wire lines) kept)
+    text::concat_map (block_wire lines) kept
 
 ///> gleam
 :# rows_group_by_input_and_skip_headerless_blocks =
@@ -88,7 +88,8 @@
 :# texts_go_to_the_compiler_in_chunks_of_at_most_n =
     (chunked 2i32 [ "a"; "b"; "c" ], chunked 2i32 []) |> _assert_eq ([ [ "a"; "b" ]; [ "c" ] ], [])
 
-:~ pair_field (tsv : string) (i : i32) (t : string) : string = field "t" t ++ field "r" (input_rows tsv (text::show_i32 i))
+:~ pair_field (tsv : string) (i : i32) (t : string) : string =
+    field "t" t ++ field "r" (input_rows tsv (text::show_i32 i))
 
 :~ ^ chunk_pairs (tsv : string) (i : i32) (texts : list string) (acc : string) : string =
     ?= texts ?|
@@ -110,18 +111,16 @@
     | [] => listm::rev acc
     | t :: rest => written_inputs dir (i + 1i32) rest (input_at dir i t :: acc)
 
-:~ temp_root () : string = toolchain::first_set [ toolchain::beam_env "TMPDIR"; toolchain::beam_env "TEMP"; toolchain::beam_env "TMP"; "/tmp" ]
+:~ temp_root () : string =
+    toolchain::first_set [ toolchain::beam_env "TMPDIR"; toolchain::beam_env "TEMP"; toolchain::beam_env "TMP"; "/tmp" ]
 
-:~ unique_text () : string = erlang_term::integer_text (erlang_term::apply "erlang" "unique_integer" [ erlang_term::list_term [ erlang_term::atom "positive" ] ])
+:~ scratch_dir () : string = erlang_file::joined_path (temp_root ()) ("spiral-source-blocks-" ++ unique_name::fresh ())
 
-:~ scratch_dir () : string = erlang_file::joined_path (temp_root ()) ("spiral-source-blocks-" ++ unique_text ())
-
-:~ blocks_argv (dll : string) (out : string) (inputs : list string) : list string = dll :: "--source-blocks" :: out :: inputs
-
-:~ ran_ok (run : process::captured) (out : string) : bool = run::ran && run::code = 0i32 && erlang_file::regular_file out
+:~ ran_ok (run : process::captured) (out : string) : bool =
+    run::ran && run::code = 0i32 && erlang_file::regular_file out
 
 :~ blocks_run (dotnet : string) (dll : string) (out : string) (dir : string) (texts : list string) : process::captured =
-    process::captured_by dotnet (blocks_argv dll out (written_inputs dir 1i32 texts [])) !+
+    toolchain::compiler_captured dotnet dll ("--source-blocks" :: out :: written_inputs dir 1i32 texts []) !+
 
 :~ pairs_from (out : string) (texts : list string) : string = chunk_pairs (erlang_file::file_text out) 1i32 texts ""
 
@@ -130,9 +129,9 @@
     := run = blocks_run dotnet dll out dir texts
     ? ran_ok run out ?> Some (pairs_from out texts) |: None
 
-:~ made_dir (dir : string) : () = erlang_term::apply "filelib" "ensure_path" [ erlang_term::charlist dir ] |> ignore
+:~ made_dir (dir : string) : () = erlang_file::make_dir_all dir |> ignore
 
-:~ wiped_dir (dir : string) : () = erlang_term::apply "file" "del_dir_r" [ erlang_term::of dir ] |> ignore
+:~ wiped_dir (dir : string) : () = erlang_file::delete_tree dir |> ignore
 
 :~ chunk_wire (dotnet : string) (dll : string) (texts : list string) : option string =
     := dir = scratch_dir ()
@@ -150,7 +149,9 @@
         | None => "x0:"
 
 :~ of_texts_wire (dotnet : string) (dll : string) (texts : list string) : string =
-    ? toolchain::host_has dotnet dll "source-blocks" ?> chunks_wire dotnet dll (chunked (inputs_per_call ()) texts) "" |: "x0:"
+    ? toolchain::host_has dotnet dll "source-blocks"
+    ?> chunks_wire dotnet dll (chunked (inputs_per_call ()) texts) ""
+    |: "x0:"
 
 ///> gleam
 :# a_host_without_the_source_blocks_capability_is_unavailable =
@@ -158,7 +159,17 @@
 
 ///> gleam
 :# a_large_row_table_keeps_every_matching_row_by_slices =
-    := line = \ (i : i32) => (? i % 2i32 = 0i32 ?> "1" |: "2") ++ "\t1\t" ++ text::show_i32 (i + 1i32) ++ "\t0\t" ++ text::show_i32 i ++ "\tinl f" ++ text::show_i32 i ++ " () = " ++ text::show_i32 i
+    := line =
+        \ (i : i32) =>
+            (? i % 2i32 = 0i32 ?> "1" |: "2")
+            ++ "\t1\t"
+            ++ text::show_i32 (i + 1i32)
+            ++ "\t0\t"
+            ++ text::show_i32 i
+            ++ "\tinl f"
+            ++ text::show_i32 i
+            ++ " () = "
+            ++ text::show_i32 i
     := t = sm'::concat_list "\n" (listm::init 400i32 line)
     := rows = sm'::split_list "\n" (input_rows t "1")
     := first = ?= rows ?| x :: _ => x | [] => ""

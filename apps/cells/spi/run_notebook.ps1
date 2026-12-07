@@ -1,24 +1,11 @@
 $ErrorActionPreference = "Stop"
 $notebookStarted = Get-Date
-. (Join-Path $PSScriptRoot "../../compiler/scripts/heavy.ps1")
+. (Join-Path (& { . (Join-Path $PSScriptRoot 'spiral_root.ps1'); Get-SpiralRoot }) 'apps/compiler/scripts/heavy.ps1')
 function Write-NotebookLedger([string] $Route, [int] $Code) {
     $notebook = $fixed[[Math]::Max(0, $fixed.IndexOf('--path') + 1)]
     $label = "kino notebook $([IO.Path]::GetFileName($notebook)) ($Route)"
     $outcome = if ($Code) { "exit $Code" } else { 'ok' }
     try { Write-RunLedger 'notebook' $label ([scriptblock]::Create("'" + ("run_notebook.ps1 $($fixed -join ' ')" -replace "'", "''") + "'")) $notebookStarted $notebookStarted '-' $outcome 0 } catch { Write-Warning "run ledger: $($_.Exception.Message)" }
-}
-$homeDir = if ($env:USERPROFILE) { $env:USERPROFILE } else { $env:HOME }
-$erlang = Join-Path $homeDir "scoop/apps/erlang/current/bin"
-$elixir = Join-Path $homeDir "scoop/apps/elixir/current/bin"
-$sep = [IO.Path]::PathSeparator
-if (Test-Path $erlang) { $env:PATH = "$erlang$sep$env:PATH" }
-if (Test-Path $elixir) { $env:PATH = "$elixir$sep$env:PATH" }
-$crashDumps = Join-Path ($env:LOCALAPPDATA ?? $homeDir) "spiral-bin/crash-dumps"
-New-Item -ItemType Directory -Force $crashDumps | Out-Null
-$env:ERL_CRASH_DUMP = Join-Path $crashDumps "erl_crash-$(Get-Date -Format yyyyMMdd-HHmmss)-$PID.dump"
-if ($IsWindows) {
-    . (Join-Path $PSScriptRoot "erl_memory_limit.ps1")
-    $erlMemoryLimit = Start-ErlMemoryLimit
 }
 $cwd = (Get-Location).Path
 $fixed = New-Object System.Collections.Generic.List[string]
@@ -39,6 +26,13 @@ foreach ($item in $args) {
     }
     else {
         $fixed.Add($arg)
+    }
+}
+if ($fixed -contains '--gate' -and -not $env:SPIRAL_CELLS_TARGETS) {
+    $gatedPaths = @(for ($i = 0; $i -lt $fixed.Count - 1; $i++) { if ($fixed[$i] -eq '--path') { $fixed[$i + 1] -replace '\\', '/' } })
+    if ($gatedPaths.Count -and -not @($gatedPaths | Where-Object { $_ -notmatch '/apps/compiler/tests/' }).Count) {
+        $env:SPIRAL_CELLS_TARGETS = 'c,zig'
+        [Console]::Error.WriteLine('run_notebook.ps1 / compiler test files gate on c,zig (the nightly run covers every target); set SPIRAL_CELLS_TARGETS to choose others')
     }
 }
 $gateWindow = $null
@@ -70,7 +64,7 @@ function Invoke-WarmNotebook([int] $Port, [string[]] $Arguments, [string] $Dll) 
         $writer.NewLine = "`n"
         $reader = [System.IO.StreamReader]::new($stream, $utf8)
         $bun = if ($env:SPIRAL_BUN) { $env:SPIRAL_BUN } else { (Get-Command bun -CommandType Application -ErrorAction Ignore | Select-Object -First 1).Source }
-        $request = [ordered]@{ args = $Arguments; root = (Split-Path $PSScriptRoot -Parent); dll = $Dll; bun = "$bun" } | ConvertTo-Json -Compress -Depth 3
+        $request = [ordered]@{ args = $Arguments; root = (Split-Path $PSScriptRoot -Parent); dll = $Dll; bun = "$bun"; env = [Environment]::GetEnvironmentVariables() } | ConvertTo-Json -Compress -Depth 3
         $writer.WriteLine("notebook`t$request")
         $writer.Flush()
         while ($null -ne ($line = $reader.ReadLine())) {
@@ -95,7 +89,7 @@ if ($env:SPIRAL_CELLS_WARM -ne '0') {
     $gateDir = if ($gateRun -and $warmArgs -notcontains '--output-dir' -and $warmArgs -notcontains '--output-path') { Join-Path ([IO.Path]::GetTempPath()) "spiral-cells-gate-$PID-$(Get-Random)" }
     if ($gateDir) { $warmArgs += '--output-dir', $gateDir }
     $warmDll = if ($env:SPIRAL_COMPILER_DLL) { $env:SPIRAL_COMPILER_DLL } else {
-        & { . (Join-Path $PSScriptRoot '../../compiler/scripts/env.ps1'); Get-SpiralCompilerDll 'single-flight' }
+        & { . (Join-Path (& { . (Join-Path $PSScriptRoot 'spiral_root.ps1'); Get-SpiralRoot }) 'apps/compiler/scripts/env.ps1'); Get-SpiralCompilerDll 'single-flight' }
     }
     $warmPort = if ($env:SPIRAL_CELLS_COMPILER_PORT) { [int] $env:SPIRAL_CELLS_COMPILER_PORT } else {
         $rootText = ([IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))).Replace('\', '/').TrimEnd('/').ToLowerInvariant()
@@ -114,56 +108,7 @@ if ($env:SPIRAL_CELLS_WARM -ne '0') {
     if ($gateDir -and (Test-Path -LiteralPath $gateDir)) { [IO.Directory]::Delete($gateDir, $true) }
     if ($null -ne $warmExit) { Write-NotebookLedger 'warm' $warmExit; Exit-Notebook $warmExit }
 }
-function Resolve-RealPath([string] $Path) {
-    $full = [IO.Path]::GetFullPath($Path)
-    $current = [IO.Path]::GetPathRoot($full)
-    foreach ($part in $full.Substring($current.Length).Split([char[]] @('\', '/'), [StringSplitOptions]::RemoveEmptyEntries)) {
-        $current = Join-Path $current $part
-        $target = (Get-Item -LiteralPath $current -Force -ErrorAction Ignore).LinkTarget
-        if ($target) { $current = Resolve-RealPath ([IO.Path]::GetFullPath($target, (Split-Path $current))) }
-    }
-    $current
-}
-Set-Location (Resolve-RealPath (Join-Path $PSScriptRoot ".."))
-$mix = Join-Path $elixir "mix.bat"
-if (-not (Test-Path $mix)) { $mix = (Get-Command mix -CommandType Application -All -ErrorAction Ignore | Where-Object { -not $IsWindows -or $_.Extension -in '.bat', '.cmd', '.exe' } | Select-Object -First 1).Source ?? 'mix' }
-
-$bundleScripts = Join-Path (Get-Location) "../compiler/scripts"
-$dotnetRoot = $env:DOTNET_ROOT
-$toolchain = & {
-    . (Join-Path $bundleScripts "env.ps1")
-    $dotnet = try { Resolve-SpiralDotnet } catch { $null }
-    if (-not $dotnet) {
-        Write-Host "run_notebook.ps1 / no .NET 11 SDK: scripts/install-dotnet.ps1"
-        & (Join-Path $bundleScripts "install-dotnet.ps1") | Out-Host
-        $dotnet = Resolve-SpiralDotnet
-    }
-    if ($env:SPIRAL_COMPILER_DLL -and -not (Test-Path -LiteralPath $env:SPIRAL_COMPILER_DLL)) {
-        throw "run_notebook.ps1 / SPIRAL_COMPILER_DLL pins $env:SPIRAL_COMPILER_DLL, which does not exist; not building the shared compiler in its place (restore the pinned copy or unset the variable)"
-    }
-    $dll = if ($env:SPIRAL_COMPILER_DLL) { $env:SPIRAL_COMPILER_DLL } else { Get-SpiralCompilerDll "single-flight" }
-    if (-not (Test-Path -LiteralPath $dll)) {
-        Write-Host "run_notebook.ps1 / no compiler at $dll`: scripts/build.ps1 -Mode single-flight"
-        & (Join-Path $bundleScripts "build.ps1") -Mode single-flight | Out-Host
-        if (-not (Test-Path -LiteralPath $dll)) { throw "run_notebook.ps1 / the compiler build wrote no $dll" }
-    }
-    $packageDir = try { Get-SpiralPackageDir } catch { $null }
-    [pscustomobject]@{ Dotnet = $dotnet; Dll = $dll; PackageDir = $packageDir }
-}
-$env:DOTNET_ROOT = $dotnetRoot
-$env:SPIRAL_DOTNET = $toolchain.Dotnet
-$env:SPIRAL_COMPILER_DLL = $toolchain.Dll
-if (-not $env:SPIRAL_COMPILER_PACKAGE_DIR -and $toolchain.PackageDir) { $env:SPIRAL_COMPILER_PACKAGE_DIR = $toolchain.PackageDir }
-
-if (-not (Test-Path "deps/kino/mix.exs")) {
-    foreach ($task in "local.hex", "local.rebar", "deps.get") {
-        $taskArgs = $task -like "local.*" ? @("--force", "--if-missing") : @()
-        & $mix $task @taskArgs
-        if ($LASTEXITCODE -ne 0) { throw "run_notebook.ps1 / mix $task failed (exit code $LASTEXITCODE)" }
-    }
-}
-
-$notebook = Start-Process $mix (@('spiral.notebook') + $fixed | ForEach-Object { $_ -match '\s' ?"`"$_`"" : $_ }) -NoNewWindow -PassThru -RedirectStandardError "$env:ERL_CRASH_DUMP.stderr.log"; $null = $notebook.Handle; $notebook.WaitForExit()
-$notebookExit = $notebook.ExitCode ?? 1; try { [Console]::Error.Write([IO.File]::ReadAllText("$env:ERL_CRASH_DUMP.stderr.log")) } catch { }
-Write-NotebookLedger 'mix' $notebookExit
+& (Join-Path $PSScriptRoot 'cells.ps1') notebook @fixed
+$notebookExit = $LASTEXITCODE
+Write-NotebookLedger 'erl' $notebookExit
 Exit-Notebook $notebookExit

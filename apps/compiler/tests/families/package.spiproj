@@ -14,3 +14,30 @@ modules:
     closure_family
     heap_family
     method_family
+    ts_family
+    wgsl_family
+    rust_family
+    gadt_family
+    dynamic_family
+    native_family
+    contract_family
+    gadt_negative_family
+    gadt_runtime_family
+    frontier_family
+    managed_family
+    contract_runtime1_family
+    contract_runtime2_family
+    contract_runtime3_family
+    contract_runtime4_family
+    contract_runtime5_family
+    recursive_family
+    c_family
+    record_family
+    backend_family
+    union3_family
+    op_family
+    nominal_family
+    fixed_family
+    while_family
+    long_tail_family
+    long_tail2_family

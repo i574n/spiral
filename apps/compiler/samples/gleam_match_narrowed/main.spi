@@ -26,9 +26,12 @@
         | Tri b => b * shift
 
 :~ pick (k : i32) : shape =
-    ? k = 0 ?> Circle 5
-    |? k = 1 ?> Square 4
-    |? k = 2 ?> Tri 7
+    ? k = 0
+    ?> Circle 5
+    |? k = 1
+    ?> Square 4
+    |? k = 2
+    ?> Tri 7
     |: Dot
 
 := main () : i32 =

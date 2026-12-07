@@ -11,17 +11,12 @@
 
 :~ frames_mime () : string = "application/vnd.spiral.plot-frames+json"
 
-:~ shown (mime : string) (data : string) : term = map_of [ pair "mime" (of mime); pair "data" (of data) ]
+:== display = cells_model::display
 
-:~ text_shown (data : string) : term = shown "text/plain" data
+:~ svg_shown (svg : string) : display = cells_model::display_of (svg_mime ()) svg
 
-:~ failed (text : string) : term = tuple [ atom "error"; of text ]
-
-:~ ok_of (r : term) : bool = has_tag "ok" r
-
-:~ second (r : term) : term = element_at 2i32 r
-
-:~ fixed (x : term) (places : i32) : string = binary_text (apply "erlang" "float_to_binary" [ x; list_term [ tuple [ atom "decimals"; of places ] ] ])
+:~ fixed (x : term) (places : i32) : string =
+    binary_text (apply "erlang" "float_to_binary" [ x; list_term [ tuple [ atom "decimals"; of places ] ] ])
 
 :~ ratio (a : i32) (b : i32) : string = fixed (apply "erlang" "/" [ of a; of b ]) 4i32
 
@@ -30,7 +25,11 @@
 :~ seconds (n : i32) : string = fixed (apply "erlang" "*" [ of n; of 0.1f64 ]) 2i32
 
 :~ animate_tag (times : string) (secs : string) : string =
-    "<animate attributeName=\"visibility\" values=\"hidden;visible;hidden\" keyTimes=\"" ++# times ++# "\" dur=\"" ++# secs ++# "s\" repeatCount=\"indefinite\"/>"
+    "<animate attributeName=\"visibility\" values=\"hidden;visible;hidden\" keyTimes=\""
+    ++# times
+    ++# "\" dur=\""
+    ++# secs
+    ++# "s\" repeatCount=\"indefinite\"/>"
 
 :~ frame_markup (n : i32) (i : i32) (svg : string) : string =
     "<g visibility=\"hidden\">" ++# animate_tag (key_times n i) (seconds n) ++# svg ++# "</g>"
@@ -40,139 +39,126 @@
     | [] => ""
     | s :: rest => frame_markup n i s ++# frames_markup n (i + 1i32) rest
 
-:~ svg_head () : string = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 640 480\" width=\"640\" height=\"480\">"
+:~ svg_head () : string =
+    "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 640 480\" width=\"640\" height=\"480\">"
 
-:~ animated (svgs : list string) : string = svg_head () ++# frames_markup (listm::length svgs : i32) 0i32 svgs ++# "</svg>"
+:~ animated (svgs : list string) : string =
+    svg_head () ++# frames_markup (listm::length svgs : i32) 0i32 svgs ++# "</svg>"
 
-:~ field_text (key : string) (m : term) : string = binary_text (field_or key m (of ""))
+:~ unique_dir () : string =
+    erlang_file::joined_path (source_blocks::temp_root ()) ("spiral_cells_plot_" ++# unique_name::fresh ())
 
-:~ render_hook (opts : term) : term = apply "proplists" "get_value" [ atom "render_plot"; opts; atom "nil" ]
+:~ ignored_pid (_pid : i32) : () = ()
 
-:~ is_unary (f : term) : bool = cast (apply "erlang" "is_function" [ f; of 1i32 ])
+:~ ran_plot (exe : string) (input : string) (output : string) : runner::ran_result =
+    runner::ran_of (
+        runner::run {
+            exe = exe
+            args = [ input; output ]
+            env = []
+            cwd = None
+            timeout_ms = 60000i32
+            max_output = 1000000i32
+            on_start = ignored_pid
+        }
+    )
 
-:~ unique_name () : string = "spiral_cells_plot_" ++# integer_text (apply "erlang" "unique_integer" [ list_term [ atom "positive" ] ])
+:~ read_svg (output : string) : result string string =
+    ? erlang_file::regular_file output ?> Ok (erlang_file::file_text output) |: Error (output ++# " was not written")
 
-:~ unique_dir () : string = erlang_file::joined_path (source_blocks::temp_root ()) (unique_name ())
+:~ plot_outcome (r : runner::ran_result) (output : string) : result string string =
+    ?= r ?|
+    | runner::RanExit (0i32, _) => read_svg output
+    | runner::RanExit (_, said) => Error said
+    | runner::RanTimeout said => Error ("the plot tool did not finish: " ++# said)
+    | runner::RanFailed why => Error why
 
-:~ ran_plot (exe : string) (input : string) (output : string) : term =
-    apply "Elixir.Spiral.Cells.Runner" "run" [ of exe; list_term [ of input; of output ]; list_term [ pair "timeout" (of 60000i32) ] ]
-
-:~ read_svg (output : string) : term =
-    := r = apply "file" "read_file" [ of output ]
-    ? ok_of r ?> r |: failed (output ++# ": " ++# inspect (second r))
-
-:~ exited_zero (r : term) : bool = ok_of r && equal (field_or "exit_status" (second r) (atom "nil")) (of 0i32)
-
-:~ plot_outcome (r : term) (output : string) : term =
-    ? exited_zero r ?> read_svg output
-    |? ok_of r ?> tuple [ atom "error"; field_or "output" (second r) (of "") ]
-    |: failed (inspect (second r))
-
-:~ plotted (exe : string) (input : string) (output : string) (json : string) : term =
-    := _w = erlang_file::file_written input json
+:~ plot_in (exe : string) (dir : string) (json : string) : result string string =
+    := input = erlang_file::joined_path dir "plot.json"
+    := output = erlang_file::joined_path dir "plot.svg"
+    erlang_file::file_written input json |> ignore
     plot_outcome (ran_plot exe input output) output
 
-:~ plot_in (exe : string) (dir : string) (json : string) : term =
-    plotted exe (erlang_file::joined_path dir "plot.json") (erlang_file::joined_path dir "plot.svg") json
-
-:~ plot_with (exe : string) (json : string) : term =
+:~ plot_with (exe : string) (json : string) : result string string =
     := dir = unique_dir ()
-    := _m = erlang_file::make_dir_all dir
+    erlang_file::make_dir_all dir |> ignore
     := r = plot_in exe dir json
-    := _d = erlang_file::remove_tree dir
+    erlang_file::remove_tree dir |> ignore
     r
 
-:~ usable (exe : term) : bool = not (is_atom "nil" exe) && erlang_file::regular_file (binary_text exe)
+:~ run_plot (json : string) (opts : run_options::options) : result string string =
+    ?= tool_lookup::tool "plot" (run_options::tools_of opts) ?|
+    | Some exe ?& erlang_file::regular_file exe => plot_with exe json
+    | _ => Error "plot tool not found"
 
-:~ run_plot (json : string) (opts : term) : term =
-    := exe = tool_lookup::tool "plot" opts
-    ? usable exe ?> plot_with (binary_text exe) json |: failed "plot tool not found"
+:~ render_svg (opts : run_options::options) (json : string) : result string string =
+    := s = run_options::stubs_of opts
+    ?= s::render_plot ?| Some draw => draw json | None => run_plot json opts
 
-:~ render_svg (json : string) (opts : term) : term =
-    := hook = render_hook opts
-    ? is_unary hook ?> erlang_term::call_host hook [ of json ] |: run_plot json opts
+:~ plot_display (opts : run_options::options) (data : string) : display =
+    ?= render_svg opts data ?|
+    | Ok svg => svg_shown svg
+    | Error why => cells_model::TextDisplay ("plot not rendered: " ++# why)
 
-:~ text_of_second (r : term) : string = binary_text (second r)
-
-:~ plot_display (data : string) (opts : term) : term =
-    := r = render_svg data opts
-    ? ok_of r ?> shown (svg_mime ()) (text_of_second r) |: text_shown ("plot not rendered: " ++# text_of_second r)
-
-:~ frame_svg (opts : term) (f : term) : term = render_svg (json_encoded f) opts
-
-:~ ^ svgs_of (opts : term) (fs : list term) (a : list string) : option (list string) * term =
-    ?= fs ?|
-    | [] => (Some (listm::rev a), of 0i32)
-    | f :: t =>
-        := r = frame_svg opts f
-        ? ok_of r ?> svgs_of opts t (text_of_second r :: a) |: (None, r)
-
-:~ decoded (json : string) : term = erlang_term::try_term (\ () => erlang_term::json_decoded json)
-
-:~ frames_failed (why : string) : term = text_shown ("plot frames not rendered: " ++# why)
-
-:~ reason_text (r : term) : string =
-    := why = second r
-    ? is_binary why ?> binary_text why |: inspect why
-
-:~ frames_rendered (opts : term) (frames : list term) : term =
-    ?= svgs_of opts frames [] ?|
-    | Some svgs, _ => shown (svg_mime ()) (animated svgs)
-    | None, r => frames_failed (reason_text r)
-
-:~ frame_list (d : term) : list term = ? cast (apply "erlang" "is_list" [ second d ]) ?> items_of (second d) |: []
-
-:~ frames_from (opts : term) (frames : list term) : term =
-    ? (listm::length frames : i32) = 0i32 ?> frames_failed "no frames" |: frames_rendered opts frames
-
-:~ frames_display (data : string) (opts : term) : term =
-    := d = decoded data
-    ? ok_of d ?> frames_from opts (frame_list d) |: frames_failed (reason_text d)
-
-:~ rendered (opts : term) (d : term) : term =
-    := mime = field_text "mime" d
-    ? mime = plot_mime () ?> plot_display (field_text "data" d) opts
-    |? mime = frames_mime () ?> frames_display (field_text "data" d) opts
-    |: d
-
-:~ render_values (displays : term) (opts : term) : term = list_term (listm::map (rendered opts) (items_of displays))
-
-:~ ^ all_svgs (opts : term) (jsons : list string) (acc : list string) : option (list string) =
+:~ ^ svgs_of (opts : run_options::options) (jsons : list string) (done : list string) : result (list string) string =
     ?= jsons ?|
-    | [] => Some (listm::rev acc)
-    | j :: rest =>
-        := r = render_svg j opts
-        ? ok_of r ?> all_svgs opts rest (text_of_second r :: acc) |: None
+    | [] => Ok (listm::rev done)
+    | json :: rest =>
+        ?= render_svg opts json ?|
+        | Ok svg => svgs_of opts rest (svg :: done)
+        | Error why => Error why
 
-:~ plot_lines (value : string) : list string = listm'::filter (\ (l : string) => l <> "") (sm'::split_list "\n" (display_value::plot_jsons value))
+:~ frames_in (data : string) : result (list string) string =
+    ?= json_tree::parse data ?|
+    | Some (json_tree::JArr []) => Error "no frames"
+    | Some (json_tree::JArr frames) => Ok (listm::map json_tree::to_text frames)
+    | _ => Error "not a JSON list"
 
-:~ kept_value (value : term) : term = tuple [ value; list_term [] ]
+:~ frames_display (opts : run_options::options) (data : string) : display =
+    := svgs = ?= frames_in data ?| Ok frames => svgs_of opts frames [] | Error why => Error why
+    ?= svgs ?|
+    | Ok svgs => svg_shown (animated svgs)
+    | Error why => cells_model::TextDisplay ("plot frames not rendered: " ++# why)
 
-:~ svg_value (svgs : list string) : term = tuple [ atom "nil"; list_term (listm::map (shown (svg_mime ())) svgs) ]
+:~ rendered (opts : run_options::options) (d : display) : display =
+    := mime, data = cells_model::display_mime d
+    ? mime = plot_mime () ?> plot_display opts data |? mime = frames_mime () ?> frames_display opts data |: d
 
-:~ lines_value (value : term) (opts : term) (lines : list string) : term =
-    ?= (? (listm::length lines : i32) = 0i32 ?> None |: all_svgs opts lines []) ?| Some svgs => svg_value svgs | None => kept_value value
+:~ render_values (found : list display) (opts : run_options::options) : list display = listm::map (rendered opts) found
 
-:~ from_value (value : term) (opts : term) : term =
-    ? is_atom "nil" value ?> kept_value value |: lines_value value opts (plot_lines (binary_text value))
+:~ plot_lines (value : string) : list string =
+    listm'::filter (\ (l : string) => l <> "") (sm'::split_list "\n" (display_value::plot_jsons value))
 
-:~ fake () : term = of (\ (j : string) => tuple [ atom "ok"; of ("<svg>" ++# j ++# "</svg>") ])
+:~ from_value (value : option string) (opts : run_options::options) : option string * list display =
+    ?= plot_lines (?= value ?| Some text => text | None => "") ?|
+    | [] => value, []
+    | lines =>
+        ?= svgs_of opts lines [] ?|
+        | Ok svgs => None, listm::map svg_shown svgs
+        | Error _ => value, []
 
-:~ hooked () : term = list_term [ pair "render_plot" (fake ()) ]
+:~ hooked () : run_options::options =
+    := none = run_options::no_stubs ()
+    := draw : string -> result string string = \ j => Ok ("<svg>" ++# j ++# "</svg>")
+    run_options::with_stubs { none with render_plot = Some draw } (run_options::none ())
 
-:~ two_displays () : term = list_term [ shown (plot_mime ()) "J"; shown "text/html" "<b/>" ]
+:~ two_displays () : list display =
+    [ cells_model::display_of (plot_mime ()) "J"; cells_model::HtmlDisplay "<b/>" ]
 
 :~ key_times_seen (svg : string) : bool = sm'::contains "keyTimes=\"0;0.5000;1.0000\"" svg
 
 ///> gleam -d exception=">= 2.0.0 and < 3.0.0"
 :# frames_animate_with_fixed_key_times =
     := svg = animated [ "a"; "b" ]
-    (key_times_seen svg, sm'::contains "dur=\"0.20s\"" svg, (listm::length (sm'::split_list "<animate " svg) : i32)) |> _assert_eq (!+, !+, 3i32)
+    (key_times_seen svg, sm'::contains "dur=\"0.20s\"" svg, (listm::length (sm'::split_list "<animate " svg) : i32))
+    |> _assert_eq (!+, !+, 3i32)
 
 ///> gleam -d exception=">= 2.0.0 and < 3.0.0"
 :# a_plot_display_renders_through_the_hook_and_others_pass_through =
-    listm::map (field_text "data") (items_of (render_values (two_displays ()) (hooked ()))) |> _assert_eq [ "<svg>J</svg>"; "<b/>" ]
+    render_values (two_displays ()) (hooked ())
+    |> _assert_eq [ cells_model::ImageDisplay (svg_mime (), "<svg>J</svg>"); cells_model::HtmlDisplay "<b/>" ]
 
 ///> gleam -d exception=">= 2.0.0 and < 3.0.0"
-:# a_nil_value_stays_nil_with_no_displays =
-    equal (from_value (atom "nil") (list_term [])) (tuple [ atom "nil"; list_term [] ]) |> _assert_eq !+
+:# a_value_without_a_plot_stays_a_value =
+    (from_value None (run_options::none ()), from_value (Some "7") (run_options::none ()))
+    |> _assert_eq ((None, []), (Some "7", []))

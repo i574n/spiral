@@ -115,12 +115,9 @@
     native_rng_state ()
     $'SPIRAL_NATIVE_RNG.load(std::sync::atomic::Ordering::Relaxed)' : u64
 
-:= native_rng_store (x : u64) : () = $'SPIRAL_NATIVE_RNG.store(!x, std::sync::atomic::Ordering::Relaxed)' : ()
+:= xorshift (x : u64) : u64 = guid::xorshift x
 
-:= xorshift (x : u64) : u64 =
-    := x = x ^^^ (x <<< 13i32)
-    := x = x ^^^ (x >>> 7i32)
-    x ^^^ (x <<< 17i32)
+:= native_rng_store (x : u64) : () = $'SPIRAL_NATIVE_RNG.store(!x, std::sync::atomic::Ordering::Relaxed)' : ()
 
 := native_rng_seed () : u64 =
     := a, _ = guid::rust_random_pair ()

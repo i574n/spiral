@@ -33,12 +33,14 @@
 
 := fresh \* kind phase el. () : some_arena kind phase el = SomeArena (\? (empty () : arena fresh_brand kind phase el))
 
-:= push \* brand kind phase el. (value : el) ((arena (next, items)) : arena brand kind phase el) : idx brand kind phase * arena brand kind phase el =
+:= push \* brand kind phase el.
+    (value : el) ((arena (next, items)) : arena brand kind phase el)
+    : idx brand kind phase * arena brand kind phase el
+    =
     ?= items ?|
     | Tree tree => idx next, arena (next + 1i32, Tree (ordered_map::insert ordered_map::compare_i32 next value tree))
     | Flat (buffer, mark) =>
-        ? index mark 0i32 = next && next < length buffer
-        ?>
+        ? index mark 0i32 = next && next < length buffer ?>
             set buffer next (Some value)
             set mark 0i32 (next + 1i32)
             idx next, arena (next + 1i32, Flat (buffer, mark))
@@ -48,7 +50,10 @@
             set fresh_buffer next (Some value)
             idx next, arena (next + 1i32, Flat (fresh_buffer, flat_mark (next + 1i32)))
 
-:= find \* brand kind phase el. ((idx at) : idx brand kind phase) ((arena (next, items)) : arena brand kind phase el) : option el =
+:= find \* brand kind phase el.
+    ((idx at) : idx brand kind phase) ((arena (next, items)) : arena brand kind phase el)
+    : option el
+    =
     ?= items ?|
     | Tree tree => ordered_map::find ordered_map::compare_i32 at tree
     | Flat (buffer, _) => ? at >= 0i32 && at < next ?> index buffer at |: None
@@ -59,15 +64,39 @@
 
 := same \* brand kind phase. ((idx a) : idx brand kind phase) ((idx b) : idx brand kind phase) : bool = a = b
 
-:= map_phase \* brand kind source target a b. (f : a -> b) ((arena (next, items)) : arena brand kind source a) : arena brand kind target b * aligned brand kind source target =
+:= map_phase \* brand kind source target a b.
+    (f : a -> b) ((arena (next, items)) : arena brand kind source a)
+    : arena brand kind target b * aligned brand kind source target
+    =
     ?= items ?|
     | Tree tree =>
-        arena (next, Tree (ordered_map::fold (\ (acc : ordered_map::tree i32 b) (key : i32) (value : a) => ordered_map::insert ordered_map::compare_i32 key (f value) acc) (ordered_map::empty ()) tree)), aligned
+        arena (
+            next,
+            Tree (
+                ordered_map::fold
+                    \ (acc : ordered_map::tree i32 b) (key : i32) (value : a) =>
+                        ordered_map::insert ordered_map::compare_i32 key (f value) acc
+                    (ordered_map::empty ())
+                    tree
+            )
+        ),
+        aligned
     | Flat (buffer, _) =>
-        := mapped = (arraym::init (length buffer) (\ (i : i32) => ? i < next ?> (?= index buffer i ?| | Some v => Some (f v) | None => None) |: None) : array (option b))
+        := mapped =
+            arraym::init (length buffer) \ (i : i32) =>
+                ? i < next ?>
+                    ?= index buffer i ?|
+                    | Some v => Some (f v)
+                    | None => None
+                |: None
+            : array (option b)
         arena (next, Flat (mapped, flat_mark next)), aligned
 
-:= carry \* brand kind source target. (_ : aligned brand kind source target) ((idx at) : idx brand kind source) : idx brand kind target = idx at
+:= carry \* brand kind source target.
+    (_ : aligned brand kind source target) ((idx at) : idx brand kind source)
+    : idx brand kind target
+    =
+    idx at
 
 :! sample_expr_kind = ()
 :! sample_pattern_kind = ()
@@ -113,7 +142,10 @@
 :# two_pushes_from_one_version_keep_both_values =
     branched () |> _assert_eq "left,right,1"
 
-:~ ^ fill_pushes (n : i32) (i : i32) (acc : arena sample_test_brand sample_expr_kind sample_parsed_phase i32) : arena sample_test_brand sample_expr_kind sample_parsed_phase i32 =
+:~ ^ fill_pushes
+    (n : i32) (i : i32) (acc : arena sample_test_brand sample_expr_kind sample_parsed_phase i32)
+    : arena sample_test_brand sample_expr_kind sample_parsed_phase i32
+    =
     ? i >= n ?> acc |: fill_pushes n (i + 1i32) (snd (push (i * 3i32) acc))
 
 :~ many_pushes () : i32 =

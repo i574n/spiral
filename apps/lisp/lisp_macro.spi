@@ -19,8 +19,8 @@
 :~ ^ expand (macros : list macro) (next : i32) (x : stx) : stx * i32 =
     ?= x ?|
     | Seq ((Id (head, _, _) :: _), _) => expand_call macros next x (macro_named macros head)
-    | Seq (items, s) => expand_seq macros next items s false
-    | Vec (items, s) => expand_seq macros next items s true
+    | Seq (items, s) => expand_seq macros next items s !-
+    | Vec (items, s) => expand_seq macros next items s !+
     | other => other, next
 
 :& :~ expand_call (macros : list macro) (next : i32) (x : stx) (found : option macro) : stx * i32 =
@@ -30,7 +30,7 @@
 
 :& :~ expand_children (macros : list macro) (next : i32) (x : stx) : stx * i32 =
     ?= x ?|
-    | Seq (items, s) => expand_seq macros next items s false
+    | Seq (items, s) => expand_seq macros next items s !-
     | other => other, next
 
 :& :~ expand_step (macros : list macro) ((acc, n) : list stx * i32) (item : stx) : list stx * i32 =

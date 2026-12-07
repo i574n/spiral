@@ -397,7 +397,8 @@
 := span_between (start : cursor) (stop : cursor) : span = { from = start::from; near_to = stop::from }
 
 :~ module_path_follows (past : cursor) : bool =
-    (peek_at 1 past |> glyph_is (\ c => c = ':')) && (peek_at 2 past |> glyph_is (\ c => is_var_char_starting c || c = '('))
+    (peek_at 1 past |> glyph_is (\ c => c = ':'))
+    && (peek_at 2 past |> glyph_is (\ c => is_var_char_starting c || c = '('))
 
 :~ lex_var (start : cursor) : lexed =
     ? peek start |> glyph_is is_var_char_starting ?>
@@ -535,7 +536,8 @@
     ?> acc
     |:
         ?= peek at ?|
-        | Glyph c ?& utf8_continuation c => utf8_tail (n - 1) ((acc <<< 6) ||| (code c &&& 63)) fallback (at |> advance 1)
+        | Glyph c ?& utf8_continuation c =>
+            utf8_tail (n - 1) ((acc <<< 6) ||| (code c &&& 63)) fallback (at |> advance 1)
         | _ => fallback
 
 :~ utf8_scalar (lead : char) (rest : cursor) : i32 =
@@ -698,7 +700,8 @@
 
 := number_spans (result : lexed_number) : number_ends =
     ?= result ?|
-    | NumberSuffixed (value_span, _, suffix_span, rest) => EndsSuffixed { value_end = value_span::near_to; suffix_end = suffix_span::near_to; rest_from = rest::from }
+    | NumberSuffixed (value_span, _, suffix_span, rest) =>
+        EndsSuffixed { value_end = value_span::near_to; suffix_end = suffix_span::near_to; rest_from = rest::from }
     | NumberPlain (range, _, rest) => EndsPlain { value_end = range::near_to; rest_from = rest::from }
     | NumberError (at, _) => EndsError { at = at }
 
@@ -716,9 +719,11 @@
     ? lexed "42 x" |> number_spans <> EndsPlain { value_end = 2; rest_from = 3 } ?> failwith "an unsuffixed number"
     ? lexed "42 x" |> number_text <> "42" ?> failwith "the unsuffixed text"
     ? lexed "1_000i32" |> number_value <> Some (LitInt32 1000) ?> failwith "underscores are dropped"
-    ? lexed "1_000i32" |> number_spans <> EndsSuffixed { value_end = 5; suffix_end = 8; rest_from = 8 } ?> failwith "the value span ends where the suffix starts"
+    ? lexed "1_000i32" |> number_spans <> EndsSuffixed { value_end = 5; suffix_end = 8; rest_from = 8 }
+    ?> failwith "the value span ends where the suffix starts"
     ? { text = "a -5i8"; from = 2 } |> lex_number |> number_value <> Some (LitInt8 -5i8) ?> failwith "signed"
-    ? { text = "x-5"; from = 1 } |> lex_number |> number_spans <> EndsError { at = 1 } ?> failwith "a glued minus is no sign"
+    ? { text = "x-5"; from = 1 } |> lex_number |> number_spans <> EndsError { at = 1 }
+    ?> failwith "a glued minus is no sign"
     ? lexed "1.5f32 " |> number_value <> Some (LitFloat32 1.5f32) ?> failwith "a float with a suffix"
     ? lexed "2.25" |> number_text <> "2.25" ?> failwith "an unsuffixed fraction keeps its text"
     ? lexed "1.x" |> number_spans <> EndsError { at = 2 } ?> failwith "a dot needs digits after it"
@@ -879,7 +884,8 @@
 
 :~ number_tokens (state : lex_state) (result : lexed_number) : lexed_tokens =
     ?= result ?|
-    | NumberSuffixed (value, literal, suffix, rest) => LexedTokens ([ (value, TokValue literal); (suffix, TokValueSuffix) ], skip_spaces rest, state)
+    | NumberSuffixed (value, literal, suffix, rest) =>
+        LexedTokens ([ (value, TokValue literal); (suffix, TokValueSuffix) ], skip_spaces rest, state)
     | NumberPlain (range, text, rest) => LexedTokens ([ (range, TokDefaultValue text) ], skip_spaces rest, state)
     | NumberError (at, message) => LexFailure (at, message)
 
@@ -903,12 +909,18 @@
     ? char_at_is 0 '0' start && (char_at_is 1 'x' start || char_at_is 1 'X' start) ?>
         := digits = start |> advance 2
         := past = digits |> skip_while is_hex_digit
-        ? past::from = digits::from ?> LexFailure (digits::from, "hexadecimal digit") |: hex_token state start digits past
+        ? past::from = digits::from
+        ?> LexFailure (digits::from, "hexadecimal digit")
+        |: hex_token state start digits past
     |: LexFailure (start::from, "0x prefix")
 
 :~ raw_token (state : lex_state) (start : cursor) (body : cursor) (close : cursor) : lexed_tokens =
     := after = close |> advance 1
-    LexedTokens ([ (span_between start after, TokValue (LitString (text_between body close))) ], skip_spaces after, state)
+    LexedTokens (
+        [ (span_between start after, TokValue (LitString (text_between body close))) ],
+        skip_spaces after,
+        state
+    )
 
 :~ lex_raw_string (state : lex_state) (start : cursor) : lexed_tokens =
     ? char_at_is 0 '@' start && char_at_is 1 '"' start ?>
@@ -941,7 +953,8 @@
 
 :~ macro_escape_token (c : char) : spiral_token = ? c = 'v' ?> TokEscapedVar |: escaped_token c
 
-:~ shifted (by : i32) ((range, token) : token_row) : token_row = ({ from = range::from + by; near_to = range::near_to + by }, token)
+:~ shifted (by : i32) ((range, token) : token_row) : token_row =
+    { from = range::from + by; near_to = range::near_to + by }, token
 
 :~ ^ paren_end (at : cursor) (depth : i32) : option cursor =
     ?= peek at ?|
@@ -950,17 +963,22 @@
     | Glyph c ?& c = ')' => ? depth = 1 ?> Some at |: paren_end (at |> advance 1) (depth - 1)
     | Glyph _ => paren_end (at |> advance 1) depth
 
-:~ macro_expression (inner : string -> list token_row) (kind : macro_kind) (start : cursor) (close_at : cursor) : list token_row * cursor =
+:~ macro_expression
+    (inner : string -> list token_row) (kind : macro_kind) (start : cursor) (close_at : cursor)
+    : list token_row * cursor
+    =
     := body = start |> advance 2
     := after = close_at |> advance 1
     := middle = inner (text_between body close_at) |> listm::map (shifted body::from)
     := opening = span_between start body, TokMacroExpression (kind, Open)
-    (opening :: listm::append middle [ (span_between close_at after, TokMacroExpression (kind, Close)) ], after)
+    opening :: listm::append middle [ (span_between close_at after, TokMacroExpression (kind, Close)) ], after
 
 :~ var_backs_off (close : char) (name : string) (past : cursor) : bool =
     := rest = sm'::slice past::from (sm'::length past::text - 1) past::text
     := ends = (sm'::length name : i32) > 1 && sm'::ends_with (sm'::of_char close) name
-    is_var_char close && ends && not (sm'::contains (sm'::of_char close) rest || sm'::ends_with "\\" (sm'::trim_end [ ' ' ] rest))
+    is_var_char close
+    && ends
+    && not (sm'::contains (sm'::of_char close) rest || sm'::ends_with "\\" (sm'::trim_end [ ' ' ] rest))
 
 :~ macro_var_end (close : char) (start : cursor) : cursor =
     := past = start |> skip_while is_var_char
@@ -982,15 +1000,23 @@
     := past = start |> advance 2
     ([ (span_between start past, TokUnescapedChar c) ], past)
 
-:~ macro_named (close : char) (kind : macro_kind) (start : cursor) (name_at : cursor) : option (list token_row * cursor) =
+:~ macro_named
+    (close : char) (kind : macro_kind) (start : cursor) (name_at : cursor)
+    : option (list token_row * cursor)
+    =
     ? peek name_at |> glyph_is is_var_char_starting ?> Some (macro_var close kind start name_at) |: None
 
-:~ macro_expr (inner : string -> list token_row) (close : char) (c : char) (start : cursor) : option (list token_row * cursor) =
+:~ macro_expr
+    (inner : string -> list token_row) (close : char) (c : char) (start : cursor)
+    : option (list token_row * cursor)
+    =
     := next = start |> advance 1
     := kind = macro_kind_of c
     ? char_at_is 0 '(' next ?> paren_end (next |> advance 1) 1 |> optionm::map (macro_expression inner kind start)
-    |? char_at_is 0 c next ?> Some (macro_unescaped c start)
-    |? c = '!' && char_at_is 0 '&' next ?> macro_named close MTermBorrowed start (next |> advance 1)
+    |? char_at_is 0 c next
+    ?> Some (macro_unescaped c start)
+    |? c = '!' && char_at_is 0 '&' next
+    ?> macro_named close MTermBorrowed start (next |> advance 1)
     |: macro_named close kind start next
 
 :~ macro_close_token (state : lex_state) (at : cursor) (acc : list token_row) : lexed_tokens =
@@ -1001,13 +1027,21 @@
     := past = at |> skip_while (macro_text_char close)
     ((span_between at past, TokText (text_between at past)), past)
 
-:~ ^ macro_parts (inner : string -> list token_row) (state : lex_state) (close : char) (at : cursor) (acc : list token_row) : lexed_tokens =
-    := more (rows : list token_row) (rest : cursor) = macro_parts inner state close rest (listm::append (listm::rev rows) acc)
+:~ ^ macro_parts
+    (inner : string -> list token_row) (state : lex_state) (close : char) (at : cursor) (acc : list token_row)
+    : lexed_tokens
+    =
+    := more (rows : list token_row) (rest : cursor) =
+        macro_parts inner state close rest (listm::append (listm::rev rows) acc)
     ?= peek at ?|
     | LineEnd => LexFailure (at::from, sm'::of_char close)
     | Glyph c ?& c = close => macro_close_token state at acc
-    | Glyph c ?& c = '\\' && peek_at 1 at = LineEnd => LexedTokens (listm::rev acc, at |> advance 1, { state ?| macro_close = Some close })
-    | Glyph c ?& c = '\\' => more [ (span_between at (at |> advance 2), macro_escape_token (sm'::index (at::from + 1) at::text)) ] (at |> advance 2)
+    | Glyph c ?& c = '\\' && peek_at 1 at = LineEnd =>
+        LexedTokens (listm::rev acc, at |> advance 1, { state ?| macro_close = Some close })
+    | Glyph c ?& c = '\\' =>
+        more
+            [ (span_between at (at |> advance 2), macro_escape_token (sm'::index (at::from + 1) at::text)) ]
+            (at |> advance 2)
     | Glyph c ?& macro_start_char c =>
         ?= macro_expr inner close c at ?|
         | Some (rows, rest) => more rows rest
@@ -1045,14 +1079,18 @@
     | LexedTokens _ => None
     | LexFailure (pos, message) => Some (pos, message)
 
-:~ ^ tokens_from (inner : string -> list token_row) (state : lex_state) (at : cursor) (acc : list token_row) : line_lexed =
+:~ ^ tokens_from
+    (inner : string -> list token_row) (state : lex_state) (at : cursor) (acc : list token_row)
+    : line_lexed
+    =
     ?= peek at ?|
     | LineEnd => line_done acc state None
     | Glyph c ?& c = '\t' => line_done acc state (Some (at::from, "Tabs are not allowed."))
     | Glyph _ =>
         := result = lex_token inner state at
         ?= result ?|
-        | LexedTokens (tokens, rest, next) ?& step_failed at result = None => tokens_from inner next rest (listm::append (listm::rev tokens) acc)
+        | LexedTokens (tokens, rest, next) ?& step_failed at result = None =>
+            tokens_from inner next rest (listm::append (listm::rev tokens) acc)
         | _ => line_done acc state (step_failed at result)
 
 :~ continued_triple (state : lex_state) (at : cursor) : list token_row * cursor * lex_state =
@@ -1060,17 +1098,24 @@
     | LexedTokens (tokens, rest, next) => (tokens, rest, next)
     | LexFailure _ => ([], at, state)
 
-:~ continued_macro (inner : string -> list token_row) (state : lex_state) (close : char) (at : cursor) : list token_row * cursor * lex_state =
+:~ continued_macro
+    (inner : string -> list token_row) (state : lex_state) (close : char) (at : cursor)
+    : list token_row * cursor * lex_state
+    =
     ?= macro_parts inner { state ?| macro_close = None } close (skip_spaces at) [] ?|
     | LexedTokens (tokens, rest, next) => (tokens, rest, next)
     | LexFailure _ => ([], at, { state ?| macro_close = None })
 
-:~ line_start (inner : string -> list token_row) (state : lex_state) (text : string) : list token_row * cursor * lex_state =
+:~ line_start
+    (inner : string -> list token_row) (state : lex_state) (text : string)
+    : list token_row * cursor * lex_state
+    =
     := at = cursor_of text
     ? 0 < state::comment_depth ?>
         := stop, depth = comment_scan text 0 state::comment_depth
         ([], { at ?| from = stop }, { state ?| comment_depth = depth })
-    |? in_triple state ?> continued_triple state at
+    |? in_triple state
+    ?> continued_triple state at
     |:
         ?= state::macro_close ?|
         | Some close => continued_macro inner state close at
@@ -1084,13 +1129,18 @@
 
 :~ utf16_column (text : string) (native : i32) : i32 =
     backend_switch {
-        Fsharp = \ () => $'System.Text.Encoding.UTF8.GetBytes(!text: string) |> Seq.truncate !native |> Seq.sumBy (fun b -> if b &&& 0xC0uy = 0x80uy then 0 elif b >= 0xF0uy then 2 else 1)' : i32
-        Rust = \ () => $'(&(*!text)).as_bytes().iter().take(!native as usize).map(|b| if b & 0xC0 == 0x80 { 0i32 } else if *b >= 0xF0 { 2i32 } else { 1i32 }).sum::<i32>()' : i32
+        Fsharp = \ () => $'System.Text.Encoding.UTF8.GetBytes(!text: string) |> Seq.truncate !native |> Seq.sumBy \
+            (fun b -> if b &&& 0xC0uy = 0x80uy then 0 elif b >= 0xF0uy then 2 else 1)' : i32
+        Rust = \ () => $'(&(*!text)).as_bytes().iter().take(!native as usize).map(|b| if b & 0xC0 == 0x80 { 0i32 } \
+            else if *b >= 0xF0 { 2i32 } else { 1i32 }).sum::<i32>()' : i32
         Gleam = \ () =>
             global "import gleam/string"
             global "import gleam/list"
             global "import gleam/bit_array"
-            $'case bit_array.slice(<<!text:utf8>>, 0, !native) { Ok(prefix) -> case bit_array.to_string(prefix) { Ok(head) -> list.fold(string.to_utf_codepoints(head), 0, fn(units, cp) { case string.utf_codepoint_to_int(cp) > 65535 { True -> units + 2 False -> units + 1 } }) Error(_) -> !native } Error(_) -> !native }' : i32
+            $'case bit_array.slice(<<!text:utf8>>, 0, !native) { Ok(prefix) -> case bit_array.to_string(prefix) { \
+                Ok(head) -> list.fold(string.to_utf_codepoints(head), 0, fn(units, \
+                cp) { case string.utf_codepoint_to_int(cp) > 65535 { True -> units + 2 False -> units + 1 } }) \
+                Error(_) -> !native } Error(_) -> !native }' : i32
     }
 
 :~ utf16_row (text : string) ((range, token) : token_row) : token_row =
@@ -1146,7 +1196,9 @@
     sm'::concat_list "" (listm::map (\ row => row ++# "\n") rows)
 
 :~ line_legends (text : string) : string =
-    sm'::concat_list " " (listm::map (\ ((_, token) : token_row) => legend_name token) (editor_line (lex_state_init ()) text)::tokens)
+    sm'::concat_list
+        " "
+        (listm::map (\ ((_, token) : token_row) => legend_name token) (editor_line (lex_state_init ()) text)::tokens)
 
 :~ line_spans (text : string) : string =
     := span_text ((range, _) : token_row) = sm'::format range::from ++# "-" ++# sm'::format range::near_to
@@ -1158,8 +1210,11 @@
 ///> fsharp
 ///> gleam
 :# a_declaration_line_has_the_fsharp_token_classes =
-    := classes = "keyword variable parenthesis variable operator variable parenthesis operator variable operator variable operator number operator number number_suffix operator number"
-    ? line_legends (decl_line ()) <> classes ?> failwith ("classes differ from TokensCli: " ++# line_legends (decl_line ()))
+    := classes =
+        "keyword variable parenthesis variable operator variable parenthesis operator variable operator variable "
+        ^^ "operator number operator number number_suffix operator number"
+    ? line_legends (decl_line ()) <> classes
+    ?> failwith ("classes differ from TokensCli: " ++# line_legends (decl_line ()))
 
 ///> rust
 ///> fsharp
@@ -1183,21 +1238,27 @@
 :~ macro_line () : string = "$'!x + !(a b) + `t + @n + #y + !&z !! \\n \\v'"
 
 :~ macro_classes () : string =
-    := head = "string variable string parenthesis variable variable parenthesis string type_variable string type_variable string "
+    := head =
+        "string variable string parenthesis variable variable parenthesis string type_variable string "
+        ^^ "type_variable string "
     head ++# "variable string variable string unescaped_char string escaped_char string escaped_var string"
 
 ///> rust
 ///> fsharp
 ///> gleam
 :# a_macro_line_has_the_fsharp_token_classes =
-    ? line_legends (macro_line ()) <> macro_classes () ?> failwith ("macro classes differ from TokensCli: " ++# line_legends (macro_line ()))
+    ? line_legends (macro_line ()) <> macro_classes ()
+    ?> failwith ("macro classes differ from TokensCli: " ++# line_legends (macro_line ()))
 
 ///> rust
 ///> fsharp
 ///> gleam
 :# a_macro_line_has_the_fsharp_token_spans =
-    := spans = "0-2 2-4 4-7 7-9 9-10 11-12 12-13 13-16 16-18 18-21 21-23 23-26 26-28 28-31 31-34 34-35 35-37 37-38 38-40 40-41 41-43 43-44"
-    ? line_spans (macro_line ()) <> spans ?> failwith ("macro spans differ from TokensCli: " ++# line_spans (macro_line ()))
+    := spans =
+        "0-2 2-4 4-7 7-9 9-10 11-12 12-13 13-16 16-18 18-21 21-23 23-26 26-28 28-31 31-34 34-35 35-37 37-38 38-40 "
+        ^^ "40-41 41-43 43-44"
+    ? line_spans (macro_line ()) <> spans
+    ?> failwith ("macro spans differ from TokensCli: " ++# line_spans (macro_line ()))
 
 :~ term_mode_word (row : token_row) : string =
     ?= row ?|
@@ -1217,14 +1278,21 @@
 :~ macro_cont_text () : string = "$\"f(!q, \\\n  !(c))\" x\n$'!a'\n"
 
 :~ macro_cont_rows () : string =
-    := first = "0\t0\t2\tstring\n0\t2\t4\tstring\n0\t4\t6\tvariable\n0\t6\t8\tstring\n1\t2\t4\tparenthesis\n1\t4\t5\tvariable\n"
-    first ++# "1\t5\t6\tparenthesis\n1\t6\t7\tstring\n1\t7\t8\tstring\n1\t9\t10\tvariable\n2\t0\t2\tstring\n2\t2\t4\tvariable\n2\t4\t5\tstring\n"
+    := first =
+        "0\t0\t2\tstring\n0\t2\t4\tstring\n0\t4\t6\tvariable\n0\t6\t8\tstring\n1\t2\t4\tparenthesis\n"
+        ^^ "1\t4\t5\tvariable\n"
+    first
+    ++# (
+        "1\t5\t6\tparenthesis\n1\t6\t7\tstring\n1\t7\t8\tstring\n1\t9\t10\tvariable\n2\t0\t2\tstring\n"
+        ^^ "2\t2\t4\tvariable\n2\t4\t5\tstring\n"
+    )
 
 ///> rust
 ///> fsharp
 ///> gleam
 :# a_macro_continues_across_a_line_and_backs_off_its_closing_quote =
-    ? render (macro_cont_text ()) <> macro_cont_rows () ?> failwith ("macro rows differ from TokensCli:\n" ++# render (macro_cont_text ()))
+    ? render (macro_cont_text ()) <> macro_cont_rows ()
+    ?> failwith ("macro rows differ from TokensCli:\n" ++# render (macro_cont_text ()))
 
 :~ wide_line () : string = ":= 루프 = \"é😀x\" + y"
 
@@ -1232,10 +1300,12 @@
 ///> fsharp
 ///> gleam
 :# wide_chars_count_as_utf16_units_like_tokens_cli =
-    ? line_spans (wide_line ()) <> "0-2 3-5 6-7 8-9 9-13 13-14 15-16 17-18" ?> failwith ("wide spans differ from TokensCli: " ++# line_spans (wide_line ()))
+    ? line_spans (wide_line ()) <> "0-2 3-5 6-7 8-9 9-13 13-14 15-16 17-18"
+    ?> failwith ("wide spans differ from TokensCli: " ++# line_spans (wide_line ()))
 
 ///> rust
 ///> fsharp
 ///> gleam
 :# only_pure_ascii_lines_skip_the_utf16_conversion =
-    ? not (ascii_text (decl_line ())) || ascii_text (wide_line ()) || ascii_text "x = 'é'" ?> failwith "ascii_text misclassifies a line"
+    ? not (ascii_text (decl_line ())) || ascii_text (wide_line ()) || ascii_text "x = 'é'"
+    ?> failwith "ascii_text misclassifies a line"

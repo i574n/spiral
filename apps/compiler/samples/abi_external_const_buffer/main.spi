@@ -15,7 +15,8 @@
     := ~prefix_order = $"spiral_abi_libc_memcmp(!lhs,!rhs,!prefix_count)" : i32
     := ~full_order = $"spiral_abi_libc_memcmp(!lhs,!rhs,!full_count)" : i32
     ? (=.) prefix_order 0i32 ?>
-        ? (=.) full_order 0i32 ?> 2i32
+        ? (=.) full_order 0i32
+        ?> 2i32
         |? (=.) (index lhs 3i32) 68u8 ?>
             ? (=.) (index rhs 3i32) 69u8 ?> 0i32 |: 4i32
         |: 3i32

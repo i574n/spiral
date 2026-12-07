@@ -140,7 +140,8 @@
             : string
         |:
             := x = $'Rc::new(RefCell::new(!x.clone().into_iter().collect::<Vec<_>>()))' : array_base a
-            ? !!!!EQ(!!!!ArrayLength(`u64, x), 0u64) ?> "None"
+            ? !!!!EQ(!!!!ArrayLength(`u64, x), 0u64)
+            ?> "None"
             |: (++#*) "Some " (format_debug_element_rust `a !!!!ArrayIndex(x, 0u64))
     | () * ~b =>
         := _, b = x

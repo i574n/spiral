@@ -13,7 +13,21 @@
     | Items : list string
     | Block : list string
 
-:== manifest = { name : option string; version : option string; module_dir : option string; package_dir : option string; default_int : option string; default_float : option string; edition : option string; dialect : option string; auto_export : option string; modules : list module_entry; packages : list package_ref; link : list package_ref }
+:== manifest =
+    {
+        name : option string
+        version : option string
+        module_dir : option string
+        package_dir : option string
+        default_int : option string
+        default_float : option string
+        edition : option string
+        dialect : option string
+        auto_export : option string
+        modules : list module_entry
+        packages : list package_ref
+        link : list package_ref
+    }
 
 :| read_result =
     | Read : manifest
@@ -22,7 +36,11 @@
 :~ unquote (value : string) : string =
     := v = sm'::trim value
     := n : i32 = sm'::length v
-    ? n >= 2i32 && ((sm'::starts_with "\"" v && sm'::ends_with "\"" v) || (sm'::starts_with "'" v && sm'::ends_with "'" v)) ?> sm'::substring 1i32 (n - 2i32) v |: v
+    ?
+        n >= 2i32
+        && ((sm'::starts_with "\"" v && sm'::ends_with "\"" v) || (sm'::starts_with "'" v && sm'::ends_with "'" v))
+    ?> sm'::substring 1i32 (n - 2i32) v
+    |: v
 
 :~ strip_brackets (value : string) : string =
     := v = sm'::trim value
@@ -34,7 +52,10 @@
 
 :~ ^ collect_list (collected : string) (lines : list string) : string * list string =
     ?= lines ?|
-    | l :: rest => ? sm'::ends_with "]" (sm'::trim collected) ?> (collected, lines) |: collect_list (collected ++# " " ++# sm'::trim l) rest
+    | l :: rest =>
+        ? sm'::ends_with "]" (sm'::trim collected)
+        ?> collected, lines
+        |: collect_list (collected ++# " " ++# sm'::trim l) rest
     | [] => collected, []
 
 :~ block_last (l : string) (acc : list string) : list string =
@@ -49,7 +70,9 @@
 :~ key_of (line : string) : option (string * string) =
     := t = sm'::trim line
     := at : i32 = conv (sm'::index_of "=" t)
-    ? t = "" || sm'::starts_with "#" t || at <= 0i32 ?> None |: Some (sm'::trim (sm'::substring 0i32 at t), sm'::trim (sm'::substring (at + 1i32) (sm'::length t - at - 1i32) t))
+    ? t = "" || sm'::starts_with "#" t || at <= 0i32
+    ?> None
+    |: Some (sm'::trim (sm'::substring 0i32 at t), sm'::trim (sm'::substring (at + 1i32) (sm'::length t - at - 1i32) t))
 
 :~ block_entry (key : string) (value : string) (rest : list string) : (string * toml_raw) * list string =
     := head = sm'::substring 3i32 (sm'::length value - 3i32) value
@@ -62,7 +85,12 @@
     (key, Items (items_of collected)), after
 
 :~ entry_from (key : string) (value : string) (rest : list string) : (string * toml_raw) * list string =
-    ? sm'::starts_with "'''" value ?> block_entry key value rest |: (? sm'::starts_with "[" value ?> list_entry key value rest |: ((key, Scalar (unquote value)), rest))
+    ? sm'::starts_with "'''" value
+    ?> block_entry key value rest
+    |:
+        ? sm'::starts_with "[" value
+        ?> list_entry key value rest
+        |: (key, Scalar (unquote value)), rest
 
 :~ ^ entries_from (lines : list string) (acc : list (string * toml_raw)) : list (string * toml_raw) =
     ?= lines ?|
@@ -93,7 +121,7 @@
     ?= lookup key es ?|
     | Some (Items xs) => xs
     | Some (Block ls) => ls
-    | Some (Scalar s) => [s]
+    | Some (Scalar s) => [ s ]
     | None => []
 
 :~ package_of (item : string) : package_ref =
@@ -107,7 +135,15 @@
 :~ indent_of (line : string) : i32 = sm'::length line - sm'::length (sm'::trim_start [] line)
 
 :~ module_flags (name : string) : string * bool * bool =
-    ? sm'::ends_with "*-" name ?> (sm'::substring 0i32 (sm'::length name - 2i32) name, !-, !+) |: (? sm'::ends_with "-" name ?> (sm'::substring 0i32 (sm'::length name - 1i32) name, !+, !+) |: (? sm'::ends_with "*" name ?> (sm'::substring 0i32 (sm'::length name - 1i32) name, !-, !-) |: (name, !+, !-)))
+    ? sm'::ends_with "*-" name
+    ?> sm'::substring 0i32 (sm'::length name - 2i32) name, !-, !+
+    |:
+        ? sm'::ends_with "-" name
+        ?> sm'::substring 0i32 (sm'::length name - 1i32) name, !+, !+
+        |:
+            ? sm'::ends_with "*" name
+            ?> sm'::substring 0i32 (sm'::length name - 1i32) name, !-, !-
+            |: name, !+, !-
 
 :~ module_file (prefix : string) (t : string) : module_entry =
     := name, top_down, include = module_flags t
@@ -115,7 +151,10 @@
 
 :~ ^ take_deeper (indent : i32) (lines : list string) (acc : list string) : list string * list string =
     ?= lines ?|
-    | l :: rest => ? sm'::trim l = "" || indent_of l > indent ?> take_deeper indent rest (l :: acc) |: (listm::rev acc, lines)
+    | l :: rest =>
+        ? sm'::trim l = "" || indent_of l > indent
+        ?> take_deeper indent rest (l :: acc)
+        |: listm::rev acc, lines
     | [] => listm::rev acc, []
 
 :~ ^ modules_from (prefix : string) (lines : list string) : list module_entry =
@@ -124,23 +163,64 @@
     | l :: rest =>
         := t = sm'::trim l
         := children, after = take_deeper (indent_of l) rest []
-        ? t = "" ?> modules_from prefix rest |: (? sm'::ends_with "/" t ?> listm::append (modules_from (prefix ++# t) children) (modules_from prefix after) |: module_file prefix t :: modules_from prefix rest)
+        ? t = ""
+        ?> modules_from prefix rest
+        |:
+            ? sm'::ends_with "/" t
+            ?> listm::append (modules_from (prefix ++# t) children) (modules_from prefix after)
+            |: module_file prefix t :: modules_from prefix rest
 
 :~ read_toml (text : string) : read_result =
     := es = entries_from (sm'::split_list "\n" (sm'::replace "\r\n" "\n" text)) []
-    ? not (has_key "modules" es) ?> DerivedModules |: Read { name = scalar_at "name" es; version = scalar_at "version" es; module_dir = scalar_at "moduleDir" es; package_dir = scalar_at "packageDir" es; default_int = scalar_at "default-int" es; default_float = scalar_at "default-float" es; edition = scalar_at "edition" es; dialect = scalar_at "dialect" es; auto_export = scalar_at "auto-export" es; modules = modules_from "" (lines_at "modules" es); packages = listm::map package_of (lines_at "packages" es); link = listm::map package_of (lines_at "link" es) }
+    ? not (has_key "modules" es)
+    ?> DerivedModules
+    |:
+        Read {
+            name = scalar_at "name" es
+            version = scalar_at "version" es
+            module_dir = scalar_at "moduleDir" es
+            package_dir = scalar_at "packageDir" es
+            default_int = scalar_at "default-int" es
+            default_float = scalar_at "default-float" es
+            edition = scalar_at "edition" es
+            dialect = scalar_at "dialect" es
+            auto_export = scalar_at "auto-export" es
+            modules = modules_from "" (lines_at "modules" es)
+            packages = listm::map package_of (lines_at "packages" es)
+            link = listm::map package_of (lines_at "link" es)
+        }
 
 :~ toml_fields (text : string) : manifest =
     := es = entries_from (sm'::split_list "\n" (sm'::replace "\r\n" "\n" text)) []
-    { name = scalar_at "name" es; version = scalar_at "version" es; module_dir = scalar_at "moduleDir" es; package_dir = scalar_at "packageDir" es; default_int = scalar_at "default-int" es; default_float = scalar_at "default-float" es; edition = scalar_at "edition" es; dialect = scalar_at "dialect" es; auto_export = scalar_at "auto-export" es; modules = modules_from "" (lines_at "modules" es); packages = listm::map package_of (lines_at "packages" es); link = listm::map package_of (lines_at "link" es) }
-:~ is_lower_start (segment : string) : bool =
-    ?= sm'::to_char_list segment ?|
-    | c :: _ => (c >= 'a' && c <= 'z') || c = '_'
+    {
+        name = scalar_at "name" es
+        version = scalar_at "version" es
+        module_dir = scalar_at "moduleDir" es
+        package_dir = scalar_at "packageDir" es
+        default_int = scalar_at "default-int" es
+        default_float = scalar_at "default-float" es
+        edition = scalar_at "edition" es
+        dialect = scalar_at "dialect" es
+        auto_export = scalar_at "auto-export" es
+        modules = modules_from "" (lines_at "modules" es)
+        packages = listm::map package_of (lines_at "packages" es)
+        link = listm::map package_of (lines_at "link" es)
+    }
+:~ is_name_char (c : char) : bool =
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c = '_' || c = '\''
+
+:~ is_module_name (t : string) : bool =
+    ?= sm'::to_char_list t ?|
+    | c :: rest => c >= 'a' && c <= 'z' && listm::fold (\ (b : bool) (x : char) => b && is_name_char x) !+ rest
     | [] => !-
 
-:~ modules_valid (m : manifest) : bool =
-    listm::fold (\ (b : bool) (e : module_entry) => b && listm::fold (\ (b' : bool) (s : string) => b' && (s = "" || is_lower_start s)) !+ (sm'::split_list "/" e::path)) !+ m::modules
+:~ has_module_names (modules : list module_entry) : bool =
+    modules
+    |> listm::map (\ (e : module_entry) => sm'::split_list "/" e::path)
+    |> listm::fold listm::append []
+    |> listm::fold (\ (b : bool) (t : string) => b && is_module_name t) !+
 
+:~ modules_valid (m : manifest) : bool = has_module_names m::modules
 :~ text_or_dash (x : option string) : string =
     ?= x ?|
     | Some s => s
@@ -148,17 +228,47 @@
 
 :~ bool_text (b : bool) : string = ? b ?> "True" |: "False"
 
-:~ package_text (p : package_ref) : string = p::name ++# "|compiler_dir=" ++# bool_text p::compiler_dir ++# "|include=" ++# bool_text p::include
+:~ package_text (p : package_ref) : string =
+    p::name ++# "|compiler_dir=" ++# bool_text p::compiler_dir ++# "|include=" ++# bool_text p::include
 
-:~ module_text (m : module_entry) : string = m::path ++# "|top_down=" ++# bool_text m::top_down ++# "|include=" ++# bool_text m::include
+:~ module_text (m : module_entry) : string =
+    m::path ++# "|top_down=" ++# bool_text m::top_down ++# "|include=" ++# bool_text m::include
 
 :~ indexed (field : string) (texts : list string) : list (string * string) =
-    listm::fold (\ ((i, acc) : i32 * list (string * string)) (t : string) => i + 1i32, (field ++# "." ++# sm'::format i, t) :: acc) (0i32, []) texts |> snd |> listm::rev
+    listm::fold
+        \ ((i, acc) : i32 * list (string * string)) (t : string) =>
+            i + 1i32, (field ++# "." ++# sm'::format i, t) :: acc
+        (0i32, [])
+        texts
+    |> snd
+    |> listm::rev
 
 :~ field_rows (r : read_result) : list (string * string) =
     ?= r ?|
-    | DerivedModules => [("format", "toml"); ("status", "derived-modules-not-ported")]
-    | Read m => ? not (modules_valid m) ?> [("format", "toml"); ("status", "error")] |: listm::append [("format", "toml"); ("status", "ok"); ("name", text_or_dash m::name); ("version", text_or_dash m::version); ("moduleDir", text_or_dash m::module_dir); ("packageDir", text_or_dash m::package_dir); ("defaultInt", text_or_dash m::default_int); ("defaultFloat", text_or_dash m::default_float); ("edition", text_or_dash m::edition); ("dialect", text_or_dash m::dialect); ("autoExport", text_or_dash m::auto_export)] (listm::append (indexed "module" (listm::map module_text m::modules)) (listm::append (indexed "package" (listm::map package_text m::packages)) (indexed "link" (listm::map package_text m::link))))
+    | DerivedModules => [ ("format", "toml"); ("status", "derived-modules-not-ported") ]
+    | Read m =>
+        ? not (modules_valid m)
+        ?> [ ("format", "toml"); ("status", "error") ]
+        |:
+            listm::append
+                [
+                    ("format", "toml")
+                    ("status", "ok")
+                    ("name", text_or_dash m::name)
+                    ("version", text_or_dash m::version)
+                    ("moduleDir", text_or_dash m::module_dir)
+                    ("packageDir", text_or_dash m::package_dir)
+                    ("defaultInt", text_or_dash m::default_int)
+                    ("defaultFloat", text_or_dash m::default_float)
+                    ("edition", text_or_dash m::edition)
+                    ("dialect", text_or_dash m::dialect)
+                    ("autoExport", text_or_dash m::auto_export)
+                ]
+                (
+                    listm::append (indexed "module" (listm::map module_text m::modules)) (
+                        listm::append (indexed "package" (listm::map package_text m::packages)) (indexed "link" (
+                        listm::map package_text m::link)))
+                )
 
 :| spiproj_result =
     | SpiprojRead : manifest
@@ -168,7 +278,8 @@
     := at : i32 = conv (sm'::index_of "//" line)
     ? at >= 0i32 ?> sm'::substring 0i32 at line |: line
 
-:~ is_key_char (c : char) : bool = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c = '_' || c = '-'
+:~ is_key_char (c : char) : bool =
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c = '_' || c = '-'
 
 :~ is_key_text (t : string) : bool =
     := n : i32 = sm'::length t
@@ -176,7 +287,10 @@
 
 :~ ^ first_meaningful (lines : list string) : option string =
     ?= lines ?|
-    | l :: rest => ? sm'::trim l = "" || sm'::starts_with "#" (sm'::trim l) ?> first_meaningful rest |: Some (sm'::trim l)
+    | l :: rest =>
+        ? sm'::trim l = "" || sm'::starts_with "#" (sm'::trim l)
+        ?> first_meaningful rest
+        |: Some (sm'::trim l)
     | [] => None
 
 :~ is_toml (text : string) : bool =
@@ -189,14 +303,31 @@
 :~ spiproj_key_of (line : string) : option (string * string) =
     := t = sm'::trim line
     := at : i32 = conv (sm'::index_of ":" t)
-    ? at > 0i32 && is_key_text (sm'::substring 0i32 at t) ?> Some (sm'::substring 0i32 at t, sm'::trim (sm'::substring (at + 1i32) (sm'::length t - at - 1i32) t)) |: None
+    ? at > 0i32 && is_key_text (sm'::substring 0i32 at t)
+    ?> Some (sm'::substring 0i32 at t, sm'::trim (sm'::substring (at + 1i32) (sm'::length t - at - 1i32) t))
+    |: None
 
 :| field_step =
     | FieldSkip
     | FieldOk : (string * list string) * list string
     | FieldBad
 
-:~ known_field (key : string) : bool = listm::fold (\ (b : bool) (k : string) => b || k = key) !- ["name"; "version"; "moduleDir"; "modules"; "packageDir"; "packages"; "link"; "default-int"; "default-float"; "edition"; "dialect"; "auto-export"; "crates"]
+:~ known_field (key : string) : bool =
+    listm::fold (\ (b : bool) (k : string) => b || k = key) !- [
+        "name"
+        "version"
+        "moduleDir"
+        "modules"
+        "packageDir"
+        "packages"
+        "link"
+        "default-int"
+        "default-float"
+        "edition"
+        "dialect"
+        "auto-export"
+        "crates"
+    ]
 
 :~ field_body (key : string) (inline : string) (base : i32) (rest : list string) : field_step =
     := body, after = take_deeper base rest []
@@ -212,7 +343,10 @@
     := t = sm'::trim (strip_comment l)
     ? t = "" ?> FieldSkip |: (? indent_of l <> base ?> FieldBad |: field_kv base t rest)
 
-:~ ^ spiproj_fields (base : i32) (lines : list string) (acc : list (string * list string)) : option (list (string * list string)) =
+:~ ^ spiproj_fields
+    (base : i32) (lines : list string) (acc : list (string * list string))
+    : option (list (string * list string))
+    =
     ?= lines ?|
     | [] => Some (listm::rev acc)
     | l :: rest =>
@@ -238,40 +372,94 @@
 
 :~ spiproj_from_fields (r : option (list (string * list string))) : spiproj_result =
     ?= r ?|
-    | Some fs => SpiprojRead { name = field_scalar "name" fs; version = field_scalar "version" fs; module_dir = field_scalar "moduleDir" fs; package_dir = field_scalar "packageDir" fs; default_int = field_scalar "default-int" fs; default_float = field_scalar "default-float" fs; edition = field_scalar "edition" fs; dialect = field_scalar "dialect" fs; auto_export = field_scalar "auto-export" fs; modules = modules_from "" (field_values "modules" fs); packages = listm::map package_of (field_values "packages" fs); link = listm::map package_of (field_values "link" fs) }
+    | Some fs =>
+        := modules = modules_from "" (field_values "modules" fs)
+        ? not (has_module_names modules) ?> SpiprojUnread |:
+        SpiprojRead {
+            name = field_scalar "name" fs
+            version = field_scalar "version" fs
+            module_dir = field_scalar "moduleDir" fs
+            package_dir = field_scalar "packageDir" fs
+            default_int = field_scalar "default-int" fs
+            default_float = field_scalar "default-float" fs
+            edition = field_scalar "edition" fs
+            dialect = field_scalar "dialect" fs
+            auto_export = field_scalar "auto-export" fs
+            modules = modules
+            packages = listm::map package_of (field_values "packages" fs)
+            link = listm::map package_of (field_values "link" fs)
+        }
     | None => SpiprojUnread
 
 :~ read_spiproj (text : string) : spiproj_result =
     := lines = sm'::split_list "\n" (sm'::replace "\r\n" "\n" text)
-    ? sm'::contains "\t" text ?> SpiprojUnread |: spiproj_from_fields (spiproj_fields (first_code_indent lines) lines [])
+    ? sm'::contains "\t" text
+    ?> SpiprojUnread
+    |: spiproj_from_fields (spiproj_fields (first_code_indent lines) lines [])
 
 :~ manifest_field_rows (format : string) (m : manifest) : list (string * string) =
-    listm::append [("format", format); ("status", "ok"); ("name", text_or_dash m::name); ("version", text_or_dash m::version); ("moduleDir", text_or_dash m::module_dir); ("packageDir", text_or_dash m::package_dir); ("defaultInt", text_or_dash m::default_int); ("defaultFloat", text_or_dash m::default_float); ("edition", text_or_dash m::edition); ("dialect", text_or_dash m::dialect); ("autoExport", text_or_dash m::auto_export)] (listm::append (indexed "module" (listm::map module_text m::modules)) (listm::append (indexed "package" (listm::map package_text m::packages)) (indexed "link" (listm::map package_text m::link))))
+    listm::append
+        [
+            ("format", format)
+            ("status", "ok")
+            ("name", text_or_dash m::name)
+            ("version", text_or_dash m::version)
+            ("moduleDir", text_or_dash m::module_dir)
+            ("packageDir", text_or_dash m::package_dir)
+            ("defaultInt", text_or_dash m::default_int)
+            ("defaultFloat", text_or_dash m::default_float)
+            ("edition", text_or_dash m::edition)
+            ("dialect", text_or_dash m::dialect)
+            ("autoExport", text_or_dash m::auto_export)
+        ]
+        (
+            listm::append (indexed "module" (listm::map module_text m::modules)) (
+                listm::append (indexed "package" (listm::map package_text m::packages)) (indexed "link" (
+                listm::map package_text m::link)))
+        )
 
 :~ spiproj_rows (r : spiproj_result) : list (string * string) =
     ?= r ?|
-    | SpiprojRead m => ? modules_valid m ?> manifest_field_rows "spiproj" m |: [("format", "spiproj"); ("status", "error")]
-    | SpiprojUnread => [("format", "spiproj"); ("status", "error")]
+    | SpiprojRead m => manifest_field_rows "spiproj" m
+    | SpiprojUnread => [ ("format", "spiproj"); ("status", "error") ]
 
-:~ any_rows (text : string) : list (string * string) = ? is_toml text ?> field_rows (read_toml text) |: spiproj_rows (read_spiproj text)
+:~ any_rows (text : string) : list (string * string) =
+    ? is_toml text
+    ?> field_rows (read_toml text)
+    |: spiproj_rows (read_spiproj text)
 
 :~ ^ manifest_rows_from (root : string) (files : list string) (acc : list string) : list string =
     ?= files ?|
     | [] => acc
-    | rel :: rest => manifest_rows_from root rest (listm::fold (\ (a : list string) ((f, v) : string * string) => (rel ++# "\t" ++# f ++# "\t" ++# v) :: a) acc (any_rows (file_system::read_all_text (root ++# "/" ++# rel))))
+    | rel :: rest =>
+        manifest_rows_from root rest (
+            listm::fold
+                \ (a : list string) ((f, v) : string * string) => (rel ++# "\t" ++# f ++# "\t" ++# v) :: a
+                acc
+                (any_rows (file_system::read_all_text (root ++# "/" ++# rel)))
+        )
 
 :~ dump_manifests (root : string) (list_path : string) (out_path : string) : i32 =
-    := files = file_system::read_all_text list_path |> sm'::replace "\r\n" "\n" |> sm'::split_list "\n" |> listm'::filter (\ (x : string) => x <> "")
+    := files =
+        file_system::read_all_text list_path
+        |> sm'::replace "\r\n" "\n"
+        |> sm'::split_list "\n"
+        |> listm'::filter \ (x : string) => x <> ""
     := rows = manifest_rows_from root files []
     file_system::write_all_text out_path (sm'::concat_list "\n" (listm::rev rows) ++# "\n")
-    (listm::length rows : i32)
+    listm::length rows : i32
 
 ///> rust
 ///> gleam
 :# packages_carry_the_compiler_dir_bar_and_the_include_dash =
     field_rows (read_toml "packageDir = '../../lib'\npackages = ['|core-', 'spiral-', '../spi']\nmodules = ['main']")
     |> listm'::filter (\ ((f, _) : string * string) => f = "packageDir" || sm'::starts_with "package." f)
-    |> _assert_eq [("packageDir", "../../lib"); ("package.0", "core|compiler_dir=True|include=True"); ("package.1", "spiral|compiler_dir=False|include=True"); ("package.2", "../spi|compiler_dir=False|include=False")]
+    |> _assert_eq [
+        ("packageDir", "../../lib")
+        ("package.0", "core|compiler_dir=True|include=True")
+        ("package.1", "spiral|compiler_dir=False|include=True")
+        ("package.2", "../spi|compiler_dir=False|include=False")
+    ]
 
 ///> rust
 ///> gleam
@@ -279,16 +467,47 @@
     field_rows (read_toml "modules = '''\nhelpers-\nshapes/\n    shapes\n    square*\nmain\n'''")
     |> listm'::filter (\ ((f, _) : string * string) => sm'::starts_with "module." f)
     |> listm::map snd
-    |> _assert_eq ["helpers|top_down=True|include=True"; "shapes/shapes|top_down=True|include=False"; "shapes/square|top_down=False|include=False"; "main|top_down=True|include=False"]
+    |> _assert_eq [
+        "helpers|top_down=True|include=True"
+        "shapes/shapes|top_down=True|include=False"
+        "shapes/square|top_down=False|include=False"
+        "main|top_down=True|include=False"
+    ]
 
 ///> rust
 ///> gleam
 :# a_spiproj_reads_fields_by_indentation_and_skips_comments =
-    any_rows "packageDir: ../../lib // the lib\npackages:\n    |core-\n    spiral-\nmodules:\n    shapes/\n        square\n    main*"
-    |> listm'::filter (\ ((f, _) : string * string) => f = "format" || f = "packageDir" || sm'::starts_with "module." f || sm'::starts_with "package." f)
-    |> _assert_eq [("format", "spiproj"); ("packageDir", "../../lib"); ("module.0", "shapes/square|top_down=True|include=False"); ("module.1", "main|top_down=False|include=False"); ("package.0", "core|compiler_dir=True|include=True"); ("package.1", "spiral|compiler_dir=False|include=True")]
+    any_rows (
+        "packageDir: ../../lib // the lib\npackages:\n    |core-\n    spiral-\nmodules:\n    shapes/\n"
+        ^^ "        square\n    main*"
+    )
+    |> listm'::filter \ ((f, _) : string * string) =>
+        f = "format" || f = "packageDir" || sm'::starts_with "module." f || sm'::starts_with "package." f
+    |> _assert_eq [
+        ("format", "spiproj")
+        ("packageDir", "../../lib")
+        ("module.0", "shapes/square|top_down=True|include=False")
+        ("module.1", "main|top_down=False|include=False")
+        ("package.0", "core|compiler_dir=True|include=True")
+        ("package.1", "spiral|compiler_dir=False|include=True")
+    ]
+
+///> rust
+///> gleam
+:# a_spiproj_with_a_module_name_the_language_refuses_is_unread =
+    (
+        any_rows "modules:\n    PROJECT_NAME",
+        any_rows "modules:\n    shapes/\n        Square",
+        any_rows "modules:\n    a'b_2" |> listm'::filter \ ((f, _) : string * string) => sm'::starts_with "module." f
+    )
+    |> _assert_eq (
+        [ ("format", "spiproj"); ("status", "error") ],
+        [ ("format", "spiproj"); ("status", "error") ],
+        [ ("module.0", "a'b_2|top_down=True|include=False") ]
+    )
 
 ///> rust
 ///> gleam
 :# a_prelude_without_modules_is_reported_as_derived =
-    field_rows (read_toml "prelude = ['helpers']") |> _assert_eq [("format", "toml"); ("status", "derived-modules-not-ported")]
+    field_rows (read_toml "prelude = ['helpers']")
+    |> _assert_eq [ ("format", "toml"); ("status", "derived-modules-not-ported") ]

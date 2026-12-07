@@ -1,7 +1,10 @@
 :~ admitted (value : i32) (reserved : i32) : i32 =
-    ? !!!!NEQ(reserved, 0i32) ?> 0i32
-    |? !!!!LT(value, 0i32) ?> 0i32
-    |? !!!!LT(4095i32, value) ?> 0i32
+    ? !!!!NEQ(reserved, 0i32)
+    ?> 0i32
+    |? !!!!LT(value, 0i32)
+    ?> 0i32
+    |? !!!!LT(4095i32, value)
+    ?> 0i32
     |: 1i32
 
 := main () : i32 =

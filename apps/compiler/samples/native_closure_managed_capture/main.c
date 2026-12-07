@@ -55,10 +55,7 @@ static void ClosureDecref0(Fun0 * self){
 static int32_t f_c0(Fun0 * self, int32_t v1){
     Closure0 * x = (Closure0 *) self;
     String * v0 = x->v0;
-    (v0)->refc++;
-    ClosureDecref0(self);
     int32_t v2 = v0->len-1;
-    StringDecref(v0);
     int32_t v3 = v2 + v1;
     return v3;
 }
@@ -70,10 +67,17 @@ static Fun0 * ClosureCreate0(String * v0){
     x->v0 = v0;
     return &x->base;
 }
+static int32_t spiral_int_main(void){
+    String * name_v0 = StringLit(4, "abc");
+    if ((name_v0) != NULL) { (name_v0)->refc++; }
+    Fun0 * g_v1 = ClosureCreate0(name_v0);
+    StringDecref(name_v0);
+    int32_t tmp0 = g_v1->fptr(g_v1, 39l);
+    (g_v1)->decref_fptr(g_v1);
+    return tmp0;
+}
 int32_t main(){
-    String * v0 = StringLit(4, "abc");
-    (v0)->refc++;
-    Fun0 * v1 = ClosureCreate0(v0);
-    StringDecref(v0);
-    return v1->fptr(v1, 39l);
+    int32_t spiral_result = spiral_int_main();
+    if (fflush(stdout) != 0 || ferror(stdout)) { return 1; }
+    return spiral_result;
 }

@@ -1,0 +1,187 @@
+///- --package .
+:< sm'_operators
+
+:# prepass_read static =
+    :< testing
+
+:| ^ term =
+    | Atom : string
+    | Text : string
+    | Case : string * list term
+    | Fields : list (string * term)
+    | Group : string * string * string * list term
+    | Pair : term * term
+    | Shared : string * term
+    | Ref : string
+
+:~ cut (s : string) (from : i32) (until : i32) : string = sm'::substring from (until - from) s
+
+:~ char_at (s : string) (i : i32) : char = ? i < sm'::length s ?> sm'::index i s |: '\n'
+
+:~ is_digit (c : char) : bool = c >= '0' && c <= '9'
+
+:~ is_name (c : char) : bool =
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || is_digit c || c = '_' || c = '\''
+
+:~ ^ digits_end (s : string) (i : i32) : i32 = ? is_digit (char_at s i) ?> digits_end s (i + 1i32) |: i
+
+:~ ^ name_end (s : string) (i : i32) : i32 = ? is_name (char_at s i) ?> name_end s (i + 1i32) |: i
+
+:~ ^ text_end (s : string) (i : i32) : i32 =
+    := c = char_at s i
+    ? i >= sm'::length s
+    ?> i
+    |? c = '\\'
+    ?> text_end s (i + 2i32)
+    |? c = '"'
+    ?> i + 1i32
+    |: text_end s (i + 1i32)
+
+:~ arrow_at (s : string) (i : i32) : bool =
+    char_at s i = ' ' && char_at s (i + 1i32) = '-' && char_at s (i + 2i32) = '>' && char_at s (i + 3i32) = ' '
+
+:~ ^ atom_end (s : string) (i : i32) : i32 =
+    := c = char_at s i
+    ?
+        i >= sm'::length s
+        || c = ','
+        || c = ';'
+        || c = ')'
+        || c = ']'
+        || c = '}'
+        || c = '|'
+        || arrow_at s i
+        || (c = ' ' && char_at s (i + 1i32) = '}')
+    ?> i
+    |: atom_end s (i + 1i32)
+
+:~ sign_at (sign : string) (s : string) (i : i32) : bool =
+    i + sm'::length sign <= sm'::length s && cut s i (i + sm'::length sign) = sign
+
+:~ refused (what : string) (s : string) (i : i32) : string =
+    "prepass_read: expected "
+    ++# what
+    ++# " at "
+    ++# sm'::show i
+    ++# " before "
+    ++# cut s i (? i + 30i32 < sm'::length s ?> i + 30i32 |: sm'::length s)
+
+:~ ^ value (s : string) (i : i32) : term * i32 =
+    := a, i = plain s i
+    ? arrow_at s i ?>
+        := b, i = plain s (i + 4i32)
+        Pair (a, b), i
+    |: a, i
+
+:& :~ plain (s : string) (i : i32) : term * i32 =
+    := c = char_at s i
+    := next = char_at s (i + 1i32)
+    ? c = '#' ?>
+        := j = digits_end s (i + 1i32)
+        := k = cut s (i + 1i32) j
+        ? char_at s j = '=' ?>
+            := t, j = plain s (j + 1i32)
+            Shared (k, t), j
+        |: Ref k, j
+    |? c = '"' || (c = 'c' && next = '"') ?>
+        := j = text_end s (? c = '"' ?> i + 1i32 |: i + 2i32)
+        Text (cut s i j), j
+    |? c = '('
+    ?> group "(" ", " ")" s (i + 1i32)
+    |? c = '{' && next = ' '
+    ?> fields s (i + 2i32) []
+    |? c = '[' && next = '|'
+    ?> group "[|" "; " "|]" s (i + 2i32)
+    |? c = '['
+    ?> group "[" "; " "]" s (i + 1i32)
+    |: named s i (name_end s i)
+
+:& :~ named (s : string) (i : i32) (j : i32) : term * i32 =
+    ? j > i && char_at s j = ' ' && char_at s (j + 1i32) = '(' ?>
+        := items, k = items ", " ")" s (j + 2i32) []
+        Case (cut s i j, items), k
+    |? j > i && char_at s j = ' ' && char_at s (j + 1i32) = '['
+    ?> group (cut s i (j + 2i32)) "; " "]" s (j + 2i32)
+    |:
+        := j = atom_end s i
+        ? j = i ?> failwith (refused "a value" s i) |: Atom (cut s i j), j
+
+:& :~ group (start : string) (sep : string) (close : string) (s : string) (i : i32) : term * i32 =
+    := items, j = items sep close s i []
+    Group (start, sep, close, items), j
+
+:& :~ items (sep : string) (close : string) (s : string) (i : i32) (acc : list term) : list term * i32 =
+    ? sign_at close s i
+    ?> listm::rev acc, i + sm'::length close
+    |:
+        := t, i = value s i
+        ? sign_at sep s i
+        ?> items sep close s (i + sm'::length sep) (t :: acc)
+        |? sign_at close s i
+        ?> listm::rev (t :: acc), i + sm'::length close
+        |: failwith (refused (sep ++# "or " ++# close) s i)
+
+:& :~ fields (s : string) (i : i32) (acc : list (string * term)) : term * i32 =
+    := j = name_end s i
+    ? j = i || not (sign_at " = " s j)
+    ?> failwith (refused "a field name" s i)
+    |:
+        := t, k = value s (j + 3i32)
+        := acc = (cut s i j, t) :: acc
+        ? sign_at "; " s k
+        ?> fields s (k + 2i32) acc
+        |? sign_at " }" s k
+        ?> Fields (listm::rev acc), k + 2i32
+        |: failwith (refused "; or }" s k)
+
+:~ read (s : string) : term =
+    := t, i = value s 0i32
+    ? i = sm'::length s ?> t |: failwith (refused "the end" s i)
+
+:~ ^ emit (t : term) (acc : list string) : list string =
+    ?= t ?|
+    | Atom x => x :: acc
+    | Text x => x :: acc
+    | Ref k => k :: "#" :: acc
+    | Shared (k, x) => emit x ("=" :: k :: "#" :: acc)
+    | Pair (a, b) => emit b (" -> " :: emit a acc)
+    | Case (name, xs) => ")" :: emit_all ", " xs (" (" :: name :: acc)
+    | Group (start, sep, close, xs) => close :: emit_all sep xs (start :: acc)
+    | Fields xs =>
+        := acc, _ = listm::fold (\ (st : list string * bool) (f : string * term) =>
+            := acc, first = st
+            emit (snd f) (" = " :: fst f :: (? first ?> acc |: "; " :: acc)), !-) ("{ " :: acc, !+) xs
+        " }" :: acc
+
+:& :~ emit_all (sep : string) (xs : list term) (acc : list string) : list string =
+    := acc, _ = listm::fold (\ (st : list string * bool) (x : term) =>
+        := acc, first = st
+        emit x (? first ?> acc |: sep :: acc), !-) (acc, !+) xs
+    acc
+
+:~ print (t : term) : string = sm'::concat_list "" (listm::rev (emit t []))
+
+:~ ^ nodes (t : term) (n : i32) : i32 =
+    ?= t ?|
+    | Case (_, xs) => listm::fold (\ (n : i32) (x : term) => nodes x n) (n + 1i32) xs
+    | Group (_, _, _, xs) => listm::fold (\ (n : i32) (x : term) => nodes x n) (n + 1i32) xs
+    | Fields xs => listm::fold (\ (n : i32) (f : string * term) => nodes (snd f) n) (n + 1i32) xs
+    | Pair (a, b) => nodes b (nodes a (n + 1i32))
+    | Shared (_, x) => nodes x (n + 1i32)
+    | _ => n + 1i32
+
+///> rust
+:# a_shared_part_a_map_and_a_back_reference_print_back =
+    := text = "EFun' (#1={ path = \"a\\\\b\"; line = 3 }, map [1 -> #1; 2 -> [||]], [#1], ^2, (null, -4.5E+10))"
+    print (read text) |> _assert_eq text
+
+///> rust
+:# quotes_and_separators_inside_text_do_not_end_it =
+    := text = "[ELit (\"x; \\\" ) ] }\"); LitChar (c\",\"); set []]"
+    print (read text) |> _assert_eq text
+
+///> rust
+:# a_row_becomes_cases_and_fields =
+    := t = read "ELit ({ line = 3 }, LitInt32 (42))"
+    (?= t ?| | Case (name, xs) => name, (listm::length xs : i32), nodes t 0i32 | _ => "other", 0i32, 0i32)
+    |> _assert_eq ("ELit", 2i32, 5i32)

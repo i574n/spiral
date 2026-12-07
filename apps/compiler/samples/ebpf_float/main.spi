@@ -6,6 +6,7 @@
     := scaled = x *. y +. 0.5f32
     := ~scaled_expect = 0.0f32 -. 2.5f32
     ? q =. expect ?>
-        ? scaled =. scaled_expect ?> 0i32
+        ? scaled =. scaled_expect
+        ?> 0i32
         |: 2i32
     |: 1i32

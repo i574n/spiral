@@ -22,12 +22,17 @@ static bool is_even0(int32_t v0){
         return is_odd1(v2);
     }
 }
-int32_t main(){
-    int32_t v0 = 10l;
-    bool v1 = is_even0(v0);
+static int32_t spiral_int_main(void){
+    int32_t n_v0 = 10l;
+    bool v1 = is_even0(n_v0);
     if (v1){
         return 0l;
     } else {
         return 1l;
     }
+}
+int32_t main(){
+    int32_t spiral_result = spiral_int_main();
+    if (fflush(stdout) != 0 || ferror(stdout)) { return 1; }
+    return spiral_result;
 }

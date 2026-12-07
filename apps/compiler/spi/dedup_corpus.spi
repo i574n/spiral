@@ -16,21 +16,30 @@
         { file = "spi/canonical.spi"; sha256 = "1f07aefe621938a4af2339f84a84b511b9e104c23e503077fa7351c88a703c61" }
         { file = "spi/cell.spi"; sha256 = "4500eac5cbc56cb3ef44e906337ea1522571580b19f2058fea0c1a6dd537ee71" }
         { file = "spi/cell_budget.spi"; sha256 = "c612256e6ce03ceaa955f3f486b8cc3b297e07047b1cb05e77194186bc7f8e91" }
-        { file = "spi/cell_budget_ruled.spi"; sha256 = "c4c163be44bdd22baa1f6764e27920fba4a707959841a451df3b66bcce42b68b" }
+        {
+            file = "spi/cell_budget_ruled.spi"
+            sha256 = "c4c163be44bdd22baa1f6764e27920fba4a707959841a451df3b66bcce42b68b"
+        }
         { file = "spi/cell_collect.spi"; sha256 = "ce5ad3e95dbc74414389af5a65e32f033ca590bbb54599925b739fb20c396490" }
         { file = "spi/cell_display.spi"; sha256 = "8f664fa368bc68880343f297db7248774ca3a642997f956e12919ec001c94f97" }
         { file = "spi/cell_result.spi"; sha256 = "51a8f36ddda1384f5ad3348cdb3bdcf20e61f56cd2c42ff4437b56870679f957" }
         { file = "spi/cells_boot.spi"; sha256 = "925e0e1bbd2699a2ea8593d1c129688f074698adefb405c0f144fa80a58da918" }
         { file = "spi/cli_text.spi"; sha256 = "c5e31352b44a829e14ab9a8594ed7bd0835efcc95162d73c8f3acaf3fdd78d71" }
         { file = "spi/client.spi"; sha256 = "9cbaa27d12730e225d3f55dcd3a96f920c096dc3b94243773e7a33f8b7ee4f62" }
-        { file = "spi/compile_outcome.spi"; sha256 = "4cac71d343b54846ea619402f0fd5bfa2569e2816f195ef9505c01e4b495c2fd" }
+        {
+            file = "spi/compile_outcome.spi"
+            sha256 = "4cac71d343b54846ea619402f0fd5bfa2569e2816f195ef9505c01e4b495c2fd"
+        }
         { file = "spi/compile_plan.spi"; sha256 = "30dadaff727cf088192e94671c033f7cd3c75b78b53a9a7c2f93ebd57f4fa73e" }
         { file = "spi/daemon.spi"; sha256 = "a7fdae45f0174d330c4efedb2868a62f9fdc1c036fba2a329f23885403d42ce5" }
         { file = "spi/daemon_host.spi"; sha256 = "cdce93d7cff02a7babdd2ab5ddd376603be5bad3e7f3a76b4c0757d7d2fc55b6" }
         { file = "spi/daemon_pool.spi"; sha256 = "4a54516093bffe361a3bee97576ab2e498d6b436b319fc63aeb9a479266846e5" }
         { file = "spi/directives.spi"; sha256 = "0d9428fafdb8e66f633382f2c7eb2714dd028fa712db45d77db10a442edde0b8" }
         { file = "spi/display_value.spi"; sha256 = "e3d04bb4b9bed42e2d7a2ca5d5de9db1da8fdc9f03cbfe0cbd32e859678ff1e5" }
-        { file = "spi/notebook_document.spi"; sha256 = "bbb1fae4aaf49bc9c7a404fd8aaa5eaa48ea20043c460607316956380aaaf35c" }
+        {
+            file = "spi/notebook_document.spi"
+            sha256 = "bbb1fae4aaf49bc9c7a404fd8aaa5eaa48ea20043c460607316956380aaaf35c"
+        }
         { file = "spi/error_terms.spi"; sha256 = "4368e96062ccb39ce09fcb7c7deb1f3a55cff6b2b0db748d9615aedc93f45ee6" }
         { file = "spi/file_lock.spi"; sha256 = "be01eb6fe01726cacb014f1e2b83820b95981a28e0491705070f865fb1bece96" }
         { file = "spi/fs_probe.spi"; sha256 = "bd872997868fa8d18a798f29dbbc75637a06e0d5f57591567055ab73280e893c" }
@@ -94,5 +103,8 @@
 ///> gleam
 :# corpus_v1_lists_every_frozen_file_once_with_a_full_sha256 =
     := c = corpus_v1 ()
-    (listm.length c : i32, listm'.filter (\ (x : corpus_file) => (sm'.length x.sha256 : i32) <> 64) c |> listm.length : i32)
+    (
+        listm::length c : i32,
+        listm'::filter (\ (x : corpus_file) => (sm'::length x::sha256 : i32) <> 64) c |> listm::length : i32
+    )
     |> _assert_eq (79, 0)

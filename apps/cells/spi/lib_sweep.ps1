@@ -1,8 +1,8 @@
 param(
-    [string] $Lib = (Join-Path $PSScriptRoot '../../../lib/spiral'),
+    [string] $Lib = (Join-Path (& { . (Join-Path $PSScriptRoot 'spiral_root.ps1'); Get-SpiralRoot }) 'lib/spiral'),
     [string] $Out = (Join-Path $env:LOCALAPPDATA 'spiral-bin/lib-sweep.tsv'),
     [string[]] $Files,
-    [string] $Candidate = (Join-Path $PSScriptRoot '../../../deps/The-Spiral-Language/VS Code Plugin')
+    [string] $Candidate = (Join-Path (& { . (Join-Path $PSScriptRoot 'spiral_root.ps1'); Get-SpiralRoot }) 'deps/The-Spiral-Language/VS Code Plugin')
 )
 $Lib = (Resolve-Path $Lib).Path
 if (-not $Files) { $Files = Get-ChildItem $Lib -Recurse -Filter *.spi | Where-Object { $_.FullName -notmatch '[\\/]target[\\/]' -and (Select-String -Path $_.FullName -Pattern '^(test|:#) ' -Quiet) } | ForEach-Object { $_.FullName.Substring($Lib.Length + 1) } | Sort-Object }

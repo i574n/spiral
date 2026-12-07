@@ -4,13 +4,30 @@
 :# terms static =
     :< testing
 
-:== term_env = { top_down : bool; operator_floor : option i32; continuation_column : option i32; default_int : ast::prim_type; default_float : ast::prim_type; upstream : bool }
+:== term_env =
+    {
+        top_down : bool
+        operator_floor : option i32
+        continuation_column : option i32
+        default_int : ast::prim_type
+        default_float : ast::prim_type
+        upstream : bool
+    }
 
-:~ top_env () : term_env = { top_down = !+; operator_floor = None; continuation_column = None; default_int = ast::Int32T; default_float = ast::Float64T; upstream = !- }
+:~ top_env () : term_env =
+    {
+        top_down = !+
+        operator_floor = None
+        continuation_column = None
+        default_int = ast::Int32T
+        default_float = ast::Float64T
+        upstream = !-
+    }
 
 :~ lowest_binding () : i32 = -1000000
 
-:~ annot_flags (e : term_env) : parse_types::type_flags = { allow_wildcard = e::top_down; allow_typecase_metavars = !-; allow_term = e::top_down = !-; term_p = None }
+:~ annot_flags (e : term_env) : parse_types::type_flags =
+    { allow_wildcard = e::top_down; allow_typecase_metavars = !-; allow_term = e::top_down = !-; term_p = None }
 
 :~ floor_or_col (floor : option i32) (c : cursor::cursor) : i32 =
     := at = parse_types::col c
@@ -18,7 +35,8 @@
     | Some f => ? f < at ?> f |: at
     | None => at
 
-:~ joined_exprs (a : ast::raw_expr) (b : ast::raw_expr) : ast::range = ast::joined (ast::range_of_expr a) (ast::range_of_expr b)
+:~ joined_exprs (a : ast::raw_expr) (b : ast::raw_expr) : ast::range =
+    ast::joined (ast::range_of_expr a) (ast::range_of_expr b)
 
 :~ ^ fold_apply (a : ast::raw_expr) (xs : list ast::raw_expr) : ast::raw_expr =
     ?= xs ?|
@@ -65,7 +83,8 @@
     | ast::ParsedAnd s => ast::RawIfThenElse (r, left, right, ast::RawLit (s, tokens::LitBool !-))
     | ast::ParsedOr s => ast::RawIfThenElse (r, left, ast::RawLit (s, tokens::LitBool !+), right)
     | ast::ParsedPair => ast::RawPair (r, left, right)
-    | ast::ParsedStringConcat => ast::RawAnnot (r, ast::RawOp (r, ops::StaticStringConcat, [ left; right ]), ast::RawTPrim (r, ast::StringT))
+    | ast::ParsedStringConcat =>
+        ast::RawAnnot (r, ast::RawOp (r, ops::StaticStringConcat, [ left; right ]), ast::RawTPrim (r, ast::StringT))
     | ast::ParsedHeapMutableSet =>
         := (target, args) = collect_args [] left
         ast::RawHeapMutableSet (r, target, args, right)
@@ -74,7 +93,8 @@
 :~ read_operator (c : cursor::cursor) : cursor::step (i32 * ops::associativity * ast::parsed_operator) =
     ?= cursor::current c ?|
     | Some (r, tokens::TokOperator (x, _)) =>
-        ? ops::is_separator x ?> cursor::Failed ([], c)
+        ? ops::is_separator x
+        ?> cursor::Failed ([], c)
         |:
             ?= ops::precedence_associativity x ?|
             | Some (p, a) => cursor::Took ((p, a, ast::parsed_of r x), cursor::advance c)
@@ -82,12 +102,18 @@
     | Some (r, _) => cursor::Failed ([ (r, ast::ExpectedAnyOperator) ], c)
     | None => cursor::Failed ([], c)
 
-:~ parsed_default \* t. (r : ast::range) (x : string) (literal_of : t -> tokens::literal) (description : string) (after : cursor::cursor) : cursor::step tokens::literal =
+:~ parsed_default \* t.
+    (r : ast::range) (x : string) (literal_of : t -> tokens::literal) (description : string) (after : cursor::cursor)
+    : cursor::step tokens::literal
+    =
     ?= convert::try_convert x ?|
     | Some value => cursor::Took (literal_of value, after)
     | None => cursor::Failed ([ (r, ast::BottomUpNumberParseError (x, description)) ], after)
 
-:~ bottom_up_number (e : term_env) (r : ast::range) (x : string) (after : cursor::cursor) : cursor::step tokens::literal =
+:~ bottom_up_number
+    (e : term_env) (r : ast::range) (x : string) (after : cursor::cursor)
+    : cursor::step tokens::literal
+    =
     ? sm'::contains "." x ?>
         ?= e::default_float ?|
         | ast::Float32T => parsed_default r x (\ (v : f32) => tokens::LitFloat32 v) "f32" after
@@ -108,21 +134,37 @@
 :~ read_default (e : term_env) (c : cursor::cursor) : cursor::step ast::raw_expr =
     ?= cursor::take c (\ r t => ?= t ?| | tokens::TokDefaultValue x => Some (r, x) | _ => None) ast::ExpectedLit ?|
     | cursor::Took ((r, x), after) =>
-        ? e::top_down ?> cursor::Took (ast::RawDefaultLit (r, x), after)
+        ? e::top_down
+        ?> cursor::Took (ast::RawDefaultLit (r, x), after)
         |: cursor::map_p (\ (l : tokens::literal) => ast::RawLit (r, l)) (bottom_up_number e r x) after
     | cursor::Failed (er, at) => cursor::Failed (er, at)
 
-:~ type_expr (term_p : option (cursor::cursor -> cursor::step ast::raw_expr)) (c : cursor::cursor) : cursor::step ast::raw_texpr =
+:~ type_expr
+    (term_p : option (cursor::cursor -> cursor::step ast::raw_expr)) (c : cursor::cursor)
+    : cursor::step ast::raw_texpr
+    =
     := var = cursor::map_p (\ ((r, x) : ast::named) => ast::RawTVar (r, x)) parse_types::read_small_var
     := value = cursor::map_p (\ ((r, x) : ast::range * tokens::literal) => ast::RawTLit (r, x)) parse_types::read_value
-    := text = cursor::map_p (\ ((a, s, b) : ast::range * string * ast::range) => ast::RawTLit (ast::joined a b, tokens::LitString s)) parse_types::read_string
-    := inner = cursor::rounds_p (parse_types::root_type { allow_wildcard = !-; allow_typecase_metavars = !-; allow_term = !+; term_p = term_p })
+    := text =
+        cursor::map_p
+            \ ((a, s, b) : ast::range * string * ast::range) => ast::RawTLit (ast::joined a b, tokens::LitString s)
+            parse_types::read_string
+    := inner =
+        cursor::rounds_p (
+            parse_types::root_type {
+                allow_wildcard = !-
+                allow_typecase_metavars = !-
+                allow_term = !+
+                term_p = term_p
+            }
+        )
     cursor::alt_p var (cursor::alt_p value (cursor::alt_p text inner)) c
 
 :~ join_point (is_let : bool) (name : option string) (x : ast::raw_expr) : ast::raw_expr =
     ?= x ?|
     | ast::RawJoinPoint (a, b, body, _) => ast::RawJoinPoint (a, b, body, name)
-    | ast::RawAnnot (r, a, t) ?& is_let => ast::RawAnnot (r, ast::RawJoinPoint (r, None, ast::RawAnnot (r, a, t), name), t)
+    | ast::RawAnnot (r, a, t) ?& is_let =>
+        ast::RawAnnot (r, ast::RawJoinPoint (r, None, ast::RawAnnot (r, a, t), name), t)
     | _ ?& is_let => ast::RawJoinPoint (ast::range_of_expr x, None, x, name)
     | _ => x
 
@@ -213,19 +255,27 @@
     | [] => listm::rev seen
     | x :: rest => ? listm'::contains x seen ?> distinct_from rest seen |: distinct_from rest (x :: seen)
 
-:~ ^ fold_parameters (r : ast::range) (acc : ast::pattern * ast::raw_expr) (xs : list string) : ast::pattern * ast::raw_expr =
+:~ ^ fold_parameters
+    (r : ast::range) (acc : ast::pattern * ast::raw_expr) (xs : list string)
+    : ast::pattern * ast::raw_expr
+    =
     ?= xs ?|
     | [] => acc
     | y :: rest =>
         := (pattern, argument) = acc
-        fold_parameters r (ast::PatPair (r, pattern, ast::PatVar (r, y)), ast::RawPair (r, argument, ast::rawv (r, y))) rest
+        fold_parameters r
+            (ast::PatPair (r, pattern, ast::PatVar (r, y)), ast::RawPair (r, argument, ast::rawv (r, y)))
+            rest
 
 :~ parameters (r : ast::range) (vars : list string) : ast::pattern * ast::raw_expr =
     ?= vars ?|
     | [] => ast::PatB r, ast::RawB r
     | x :: rest => fold_parameters r (ast::PatVar (r, x), ast::rawv (r, x)) rest
 
-:~ ^ lift_clauses (r : ast::range) (k : i32) (cs : list clause) (joins : list (string * ast::raw_expr)) : list clause * list (string * ast::raw_expr) =
+:~ ^ lift_clauses
+    (r : ast::range) (k : i32) (cs : list clause) (joins : list (string * ast::raw_expr))
+    : list clause * list (string * ast::raw_expr)
+    =
     ?= cs ?|
     | [] => [], listm::rev joins
     | (p, body) :: rest =>
@@ -269,13 +319,21 @@
 
 :~ pure_p \* a. (x : a) (c : cursor::cursor) : cursor::step a = cursor::Took (x, c)
 
-:~ value_p (c : cursor::cursor) : cursor::step ast::raw_expr = cursor::map_p (\ ((r, x) : ast::range * tokens::literal) => ast::RawLit (r, x)) parse_types::read_value c
+:~ value_p (c : cursor::cursor) : cursor::step ast::raw_expr =
+    cursor::map_p (\ ((r, x) : ast::range * tokens::literal) => ast::RawLit (r, x)) parse_types::read_value c
 
-:~ text_p (c : cursor::cursor) : cursor::step ast::raw_expr = cursor::map_p (\ ((a, s, b) : ast::range * string * ast::range) => ast::RawLit (ast::joined a b, tokens::LitString s)) parse_types::read_string c
+:~ text_p (c : cursor::cursor) : cursor::step ast::raw_expr =
+    cursor::map_p
+        \ ((a, s, b) : ast::range * string * ast::range) => ast::RawLit (ast::joined a b, tokens::LitString s)
+        parse_types::read_string
+        c
 
 :~ small_var_p (c : cursor::cursor) : cursor::step ast::raw_expr = cursor::map_p ast::rawv parse_types::read_small_var c
 
-:~ dyn_if_let (is_let : bool) (p : ast::pattern) : ast::pattern = ? is_let ?> ast::PatDyn (ast::range_of_pattern p, p) |: p
+:~ dyn_if_let (is_let : bool) (p : ast::pattern) : ast::pattern =
+    ? is_let
+    ?> ast::PatDyn (ast::range_of_pattern p, p)
+    |: p
 
 :~ ^ adjust_join_point (is_let : bool) (name : option string) (x : ast::raw_expr) : ast::raw_expr =
     ?= x ?|
@@ -285,7 +343,13 @@
         := (from, _) = r
         := empty = from, from
         := arg = " arg"
-        ast::RawFun (r, [ (dyn_if_let is_let (ast::PatVar (empty, arg)), join_point is_let name (ast::RawMatch (empty, ast::rawv (empty, arg), l))) ])
+        ast::RawFun (
+            r,
+            [
+                (dyn_if_let is_let (ast::PatVar (empty, arg)), join_point is_let name (
+                    ast::RawMatch (empty, ast::rawv (empty, arg), l)))
+            ]
+        )
     | _ => join_point is_let name x
 
 :~ adjust_join_point_head (is_let : bool) (name : option string) (x : ast::raw_expr) : ast::raw_expr =
@@ -312,7 +376,15 @@
     | ast::PatVar (_, x) => Some x
     | _ => None
 
-:== binding = { is_let : bool; is_rec : bool; name : ast::pattern; foralls : list ast::type_var; pats : list ast::pattern; body : ast::raw_expr }
+:== binding =
+    {
+        is_let : bool
+        is_rec : bool
+        name : ast::pattern
+        foralls : list ast::type_var
+        pats : list ast::pattern
+        body : ast::raw_expr
+    }
 
 :== bound = (ast::range * ast::pattern * ast::raw_expr) * bool
 
@@ -329,13 +401,22 @@
             := checked = ? b::is_rec ?> b::name :: b::pats |: b::pats
             ?= patterns::patterns_validate checked ?|
             | [] =>
-                := body = fold_foralls b::foralls (fold_let_funs b::is_let b::pats (adjust_join_point b::is_let var_name b::body))
-                ? b::is_rec && is_function body = !- ?> cursor::Failed ([ (r, ast::ExpectedFunctionAsBodyOfRecStatement) ], after)
+                := body =
+                    fold_foralls b::foralls (
+                        fold_let_funs b::is_let b::pats (adjust_join_point b::is_let var_name b::body)
+                    )
+                ? b::is_rec && is_function body = !-
+                ?> cursor::Failed ([ (r, ast::ExpectedFunctionAsBodyOfRecStatement) ], after)
                 |: cursor::Took (((r, b::name, body), b::is_rec), after)
             | er => cursor::Failed (er, after)
         | None =>
-            ? b::is_rec ?> cursor::Failed ([ (ast::range_of_pattern b::name, ast::ExpectedVarOrOpAsNameOfRecStatement) ], after)
-            |: cursor::Failed ([ (ast::range_of_pattern b::name, ast::ExpectedSinglePatternWhenStatementNameIsNorVarOrOp) ], after)
+            ? b::is_rec
+            ?> cursor::Failed ([ (ast::range_of_pattern b::name, ast::ExpectedVarOrOpAsNameOfRecStatement) ], after)
+            |:
+                cursor::Failed (
+                    [ (ast::range_of_pattern b::name, ast::ExpectedSinglePatternWhenStatementNameIsNorVarOrOp) ],
+                    after
+                )
 
 :| statement =
     | StatementBind : ast::range * ast::pattern * ast::raw_expr
@@ -377,7 +458,11 @@
     ?= xs ?|
     | [] => []
     | ((r, ast::PatVar (o, name), body), _) :: rest => (r, ((o, name), body)) :: rec_entries rest
-    | _ :: _ => failwith "Compiler error: Recursive inl/let statements should always have PatVar for names and should always be recursive."
+    | _ :: _ =>
+        failwith (
+            "Compiler error: Recursive inl/let statements should always have PatVar for names and should always be "
+            ^^ "recursive."
+        )
 
 :~ ^ joined_ranges (r : ast::range) (xs : list rec_entry) : ast::range =
     ?= xs ?|
@@ -398,17 +483,25 @@
         | er => cursor::Failed (er, after)
 
 :~ let_keyword (c : cursor::cursor) : cursor::step bool =
-    cursor::alt_p (cursor::map_p (\ _ => !-) (cursor::skip_keyword tokens::SpecInl)) (cursor::map_p (\ _ => !+) (cursor::skip_keyword tokens::SpecLet)) c
+    cursor::alt_p
+        (cursor::map_p (\ _ => !-) (cursor::skip_keyword tokens::SpecInl))
+        (cursor::map_p (\ _ => !+) (cursor::skip_keyword tokens::SpecLet))
+        c
 
 :~ first_head (c : cursor::cursor) : cursor::step (bool * bool) =
-    cursor::pair_p let_keyword (cursor::alt_p (cursor::map_p (\ _ => !+) (cursor::skip_keyword tokens::SpecRec)) (pure_p !-)) c
+    cursor::pair_p let_keyword
+        (cursor::alt_p (cursor::map_p (\ _ => !+) (cursor::skip_keyword tokens::SpecRec)) (pure_p !-))
+        c
 
 :~ and_head (c : cursor::cursor) : cursor::step (bool * bool) =
     cursor::map_p (\ (l : bool) => l, !+) (cursor::right_p (cursor::skip_keyword tokens::SpecAnd) let_keyword) c
 
 :~ module_open (c : cursor::cursor) : cursor::step statement =
     := head = cursor::right_p (cursor::skip_keyword tokens::SpecOpen) parse_types::read_small_var
-    cursor::map_p (\ ((r, (name, symbols)) : ast::range * (ast::named * list ast::named)) => StatementOpen (r, name, symbols)) (cursor::ranged_p (cursor::pair_p head (cursor::many_p parse_types::read_symbol))) c
+    cursor::map_p
+        \ ((r, (name, symbols)) : ast::range * (ast::named * list ast::named)) => StatementOpen (r, name, symbols)
+        (cursor::ranged_p (cursor::pair_p head (cursor::many_p parse_types::read_symbol)))
+        c
 
 :~ ^ with_symbols (xs : list ast::raw_record_with) : list ast::named =
     ?= xs ?|
@@ -439,22 +532,35 @@
 :== record_parts = ast::range * list ast::raw_expr * list ast::raw_record_with * list ast::raw_record_without
 
 :~ record_validate ((r, xs, withs, withouts) : record_parts) (after : cursor::cursor) : cursor::step ast::raw_expr =
-    := symbols = listm::append (parse_types::duplicates ast::DuplicateTermRecordSymbol (with_symbols withs)) (parse_types::duplicates ast::DuplicateTermRecordInjection (with_injects withs))
-    := removed = listm::append (parse_types::duplicates ast::DuplicateTermRecordSymbol (without_symbols withouts)) (parse_types::duplicates ast::DuplicateTermRecordInjection (without_injects withouts))
+    := symbols =
+        listm::append
+            (parse_types::duplicates ast::DuplicateTermRecordSymbol (with_symbols withs))
+            (parse_types::duplicates ast::DuplicateTermRecordInjection (with_injects withs))
+    := removed =
+        listm::append
+            (parse_types::duplicates ast::DuplicateTermRecordSymbol (without_symbols withouts))
+            (parse_types::duplicates ast::DuplicateTermRecordInjection (without_injects withouts))
     ?= listm::append symbols removed ?|
     | [] => cursor::Took (ast::RawRecordWith (r, xs, withs, withouts), after)
     | er => cursor::Failed (er, after)
 
 :== typecase_state = { metavars : list string; vars : list string; errors : cursor::failure }
 
-:~ typecase_error (r : ast::range) (er : ast::parser_error) (s : typecase_state) : typecase_state = { s ?| errors = (r, er) :: s::errors }
+:~ typecase_error (r : ast::range) (er : ast::parser_error) (s : typecase_state) : typecase_state =
+    { s ?| errors = (r, er) :: s::errors }
 
 :~ ^ typecase_walk (t : ast::raw_texpr) (s : typecase_state) : typecase_state =
     ?= t ?|
     | ast::RawTForall (r, _, _) => typecase_error r ast::ForallNotAllowedInTypecase s
     | ast::RawTExists (r, _, _) => typecase_error r ast::ExistsNotAllowedInTypecase s
-    | ast::RawTMetaVar (r, a) => ? listm'::contains a s::vars ?> typecase_error r ast::MetavarShadowedByVar s |: { s ?| metavars = a :: s::metavars }
-    | ast::RawTVar (r, a) => ? listm'::contains a s::metavars ?> typecase_error r ast::VarShadowedByMetavar s |: { s ?| vars = a :: s::vars }
+    | ast::RawTMetaVar (r, a) =>
+        ? listm'::contains a s::vars
+        ?> typecase_error r ast::MetavarShadowedByVar s
+        |: { s ?| metavars = a :: s::metavars }
+    | ast::RawTVar (r, a) =>
+        ? listm'::contains a s::metavars
+        ?> typecase_error r ast::VarShadowedByMetavar s
+        |: { s ?| vars = a :: s::vars }
     | ast::RawTApply (_, a, b) => typecase_walk b (typecase_walk a s)
     | ast::RawTFun (_, a, b, _) => typecase_walk b (typecase_walk a s)
     | ast::RawTPair (_, a, b) => typecase_walk b (typecase_walk a s)
@@ -499,7 +605,8 @@
     := whole = ast::joined o r
     ast::RawType (whole, ast::RawTTerm (whole, ast::RawOp (whole, ops::LitToTypeLit, [ x ])))
 
-:~ macro_term_of (mode : tokens::macro_term_mode) (x : ast::raw_expr) : ast::raw_macro = ast::RawMacroTerm (ast::range_of_expr x, x, mode)
+:~ macro_term_of (mode : tokens::macro_term_mode) (x : ast::raw_expr) : ast::raw_macro =
+    ast::RawMacroTerm (ast::range_of_expr x, x, mode)
 
 :~ macro_type_of (x : ast::raw_texpr) : ast::raw_macro = ast::RawMacroType (ast::range_of_texpr x, x)
 
@@ -508,7 +615,8 @@
 :~ ^ root_term (e : term_env) (c : cursor::cursor) : cursor::step ast::raw_expr =
     := i = parse_types::col c
     := stmt = parse_types::indented i (\ a b => a = b) (cursor::ranged_p (statement_p e))
-    := tail_in = parse_types::indented i (\ a b => a <= b) (cursor::right_p (cursor::skip_keyword tokens::SpecIn) (root_term e))
+    := tail_in =
+        parse_types::indented i (\ a b => a <= b) (cursor::right_p (cursor::skip_keyword tokens::SpecIn) (root_term e))
     := tail_expr = parse_types::indented i (\ a b => a = b) (operators e)
     := stmts = \ (c : cursor::cursor) =>
         ?= cursor::pair_p (cursor::many1_p stmt) (cursor::opt_p (cursor::alt_p tail_in tail_expr)) c ?|
@@ -527,46 +635,125 @@
     | cursor::Took ((x, xs), after) => combine_bindings x xs after
     | cursor::Failed (er, at) => cursor::Failed (er, at)
 
-:& :~ binding_p (e : term_env) (head : cursor::cursor -> cursor::step (bool * bool)) (c : cursor::cursor) : cursor::step bound =
+:& :~ binding_p
+    (e : term_env) (head : cursor::cursor -> cursor::step (bool * bool)) (c : cursor::cursor)
+    : cursor::step bound
+    =
     := foralls = cursor::alt_p parse_types::forall_p (pure_p [])
-    := parts = cursor::pair_p head (cursor::pair_p patterns::root_pattern_pair (cursor::pair_p foralls (cursor::pair_p (cursor::many_p patterns::root_pattern_pair) (annotated e "="))))
+    := parts =
+        cursor::pair_p head (cursor::pair_p patterns::root_pattern_pair (cursor::pair_p foralls (
+            cursor::pair_p (cursor::many_p patterns::root_pattern_pair) (annotated e "="))))
     ?= cursor::ranged_p parts c ?|
-    | cursor::Took ((r, ((is_let, is_rec), (name, (fs, (pats, body))))), after) => process_binding r { is_let = is_let; is_rec = is_rec; name = name; foralls = fs; pats = pats; body = body } after
+    | cursor::Took ((r, ((is_let, is_rec), (name, (fs, (pats, body))))), after) =>
+        process_binding r
+            { is_let = is_let; is_rec = is_rec; name = name; foralls = fs; pats = pats; body = body }
+            after
     | cursor::Failed (er, at) => cursor::Failed (er, at)
 
 :& :~ exists_form (e : term_env) (c : cursor::cursor) : cursor::step ast::raw_expr =
-    := sequence_type = \ (c : cursor::cursor) =>
-        := i = parse_types::col c
-        cursor::map_p concat_types (cursor::many_p (parse_types::indented i (\ a b => a = b) (cursor::sep_by1_p (parse_types::root_type (parse_types::type_defaults ())) (cursor::skip_op ";")))) c
-    := head = cursor::pair_p (cursor::ranged_p (cursor::skip_keyword tokens::SpecExists)) (cursor::opt_p (cursor::squares_p sequence_type))
+    := sequence_type =
+        \ (c : cursor::cursor) =>
+            := i = parse_types::col c
+            cursor::map_p concat_types
+                (
+                    cursor::many_p (
+                        parse_types::indented i
+                            \ a b => a = b
+                            (
+                                cursor::sep_by1_p
+                                    (parse_types::root_type (parse_types::type_defaults ()))
+                                    (cursor::skip_op ";")
+                            )
+                    )
+                )
+                c
+    := head =
+        cursor::pair_p
+            (cursor::ranged_p (cursor::skip_keyword tokens::SpecExists))
+            (cursor::opt_p (cursor::squares_p sequence_type))
     ?= cursor::pair_p head (root_term e) c ?|
     | cursor::Took ((((r, _), vars), body), after) =>
         := explicit = ?= vars ?| | Some _ => !+ | None => e::top_down
-        ? explicit ?> cursor::Took (ast::RawExists (ast::joined r (ast::range_of_expr body), (r, vars), body), after)
+        ? explicit
+        ?> cursor::Took (ast::RawExists (ast::joined r (ast::range_of_expr body), (r, vars), body), after)
         |: cursor::Failed ([ (r, ast::TypeVarsNeedToBeExplicitForExists) ], after)
     | cursor::Failed (er, at) => cursor::Failed (er, at)
 
 :& :~ typecase_form (e : term_env) (c : cursor::cursor) : cursor::step ast::raw_expr =
-    ? e::top_down ?> cursor::Failed ([], c)
+    ? e::top_down
+    ?> cursor::Failed ([], c)
     |:
-        := clauses = \ (c : cursor::cursor) =>
-            := bar = parse_types::bar (parse_types::col c)
-            := pattern = cursor::bind_p (parse_types::root_type { allow_wildcard = !+; allow_typecase_metavars = !+; allow_term = !-; term_p = None }) typecase_validate
-            cursor::right_p (parse_types::optional_p bar) (cursor::sep_by1_p (cursor::pair_p pattern (cursor::right_p (cursor::skip_op "=>") (root_term e))) bar) c
-        := scrutinee = cursor::left_p (cursor::right_p (cursor::skip_keyword tokens::SpecTypecase) (parse_types::root_type (with_terms e { allow_wildcard = !-; allow_typecase_metavars = !-; allow_term = !+; term_p = None }))) (cursor::skip_keyword tokens::SpecWith)
-        cursor::map_p (\ ((r, (a, b)) : ast::range * (ast::raw_texpr * list (ast::raw_texpr * ast::raw_expr))) => ast::RawTypecase (r, a, b)) (cursor::ranged_p (cursor::pair_p scrutinee clauses)) c
+        := clauses =
+            \ (c : cursor::cursor) =>
+                := bar = parse_types::bar (parse_types::col c)
+                := pattern =
+                    cursor::bind_p
+                        (
+                            parse_types::root_type {
+                                allow_wildcard = !+
+                                allow_typecase_metavars = !+
+                                allow_term = !-
+                                term_p = None
+                            }
+                        )
+                        typecase_validate
+                cursor::right_p
+                    (parse_types::optional_p bar)
+                    (
+                        cursor::sep_by1_p
+                            (cursor::pair_p pattern (cursor::right_p (cursor::skip_op "=>") (root_term e)))
+                            bar
+                    )
+                    c
+        := scrutinee =
+            cursor::left_p
+                (
+                    cursor::right_p
+                        (cursor::skip_keyword tokens::SpecTypecase)
+                        (
+                            parse_types::root_type (
+                                with_terms e {
+                                    allow_wildcard = !-
+                                    allow_typecase_metavars = !-
+                                    allow_term = !+
+                                    term_p = None
+                                }
+                            )
+                        )
+                )
+                (cursor::skip_keyword tokens::SpecWith)
+        cursor::map_p
+            \ ((r, (a, b)) : ast::range * (ast::raw_texpr * list (ast::raw_texpr * ast::raw_expr))) =>
+                ast::RawTypecase (r, a, b)
+            (cursor::ranged_p (cursor::pair_p scrutinee clauses))
+            c
 
-:& :~ with_terms (e : term_env) (f : parse_types::type_flags) : parse_types::type_flags = { f ?| term_p = Some (root_term { e ?| top_down = !- }) }
+:& :~ with_terms (e : term_env) (f : parse_types::type_flags) : parse_types::type_flags =
+    { f ?| term_p = Some (root_term { e ?| top_down = !- }) }
 
 :& :~ macro_form (e : term_env) (c : cursor::cursor) : cursor::step ast::raw_expr =
-    := within = \ (kind : tokens::macro_kind) (p : cursor::cursor -> cursor::step ast::raw_macro) => cursor::left_p (cursor::right_p (cursor::skip_macro_expression kind tokens::Open) p) (cursor::skip_macro_expression kind tokens::Close)
+    := within =
+        \ (kind : tokens::macro_kind) (p : cursor::cursor -> cursor::step ast::raw_macro) =>
+            cursor::left_p
+                (cursor::right_p (cursor::skip_macro_expression kind tokens::Open) p)
+                (cursor::skip_macro_expression kind tokens::Close)
     := plain = within tokens::MTerm (cursor::map_p (macro_term_of tokens::TermPlain) (root_term e))
     := inlined = within tokens::MTermInline (cursor::map_p (macro_term_of tokens::TermInline) (root_term e))
-    := typed = within tokens::MType (cursor::map_p macro_type_of (parse_types::root_type (parse_types::type_defaults ())))
-    := type_lit = within tokens::MTypeLit (cursor::map_p macro_type_lit_of (parse_types::root_type (parse_types::type_defaults ())))
+    := typed =
+        within tokens::MType (cursor::map_p macro_type_of (parse_types::root_type (parse_types::type_defaults ())))
+    := type_lit =
+        within tokens::MTypeLit (
+            cursor::map_p macro_type_lit_of (parse_types::root_type (parse_types::type_defaults ()))
+        )
     := text = cursor::map_p (\ ((r, s) : ast::range * string) => ast::RawMacroText (r, s)) (cursor::read_text !+)
-    := body = cursor::many_p (cursor::alt_p text (cursor::alt_p cursor::read_macro_var (cursor::alt_p plain (cursor::alt_p inlined (cursor::alt_p typed type_lit)))))
-    cursor::bind_p cursor::skip_macro_open (\ (a : ast::range) => cursor::bind_p body (\ (l : list ast::raw_macro) => cursor::map_p (\ (b : ast::range) => ast::RawMacro (ast::joined a b, l)) cursor::skip_macro_close)) c
+    := body =
+        cursor::many_p (cursor::alt_p text (cursor::alt_p cursor::read_macro_var (cursor::alt_p plain (
+            cursor::alt_p inlined (cursor::alt_p typed type_lit)))))
+    cursor::bind_p cursor::skip_macro_open
+        \ (a : ast::range) =>
+            cursor::bind_p body \ (l : list ast::raw_macro) =>
+                cursor::map_p (\ (b : ast::range) => ast::RawMacro (ast::joined a b, l)) cursor::skip_macro_close
+        c
 
 :& :~ record_form (e : term_env) (c : cursor::cursor) : cursor::step ast::raw_expr =
     := field_value = \ (column : i32) => root_term { e ?| operator_floor = Some (column + 1) }
@@ -575,26 +762,70 @@
     := var = cursor::ranged_p parse_types::record_var
     := inject = cursor::right_p (cursor::skip_unary_op "$") parse_types::read_small_var
     := or_self = \ (a : ast::named) (b : option ast::raw_expr) => ?= b ?| | Some x => x | None => ast::rawv a
-    := create_body = \ (c : cursor::cursor) =>
-        := column = parse_types::col c
-        := symbol = cursor::map_p (\ ((a, b) : ast::named * option ast::raw_expr) => ast::RawRecordWithSymbol (a, or_self a b)) (cursor::pair_p var (cursor::opt_p (create column)))
-        := injected = cursor::map_p (\ ((a, b) : ast::named * ast::raw_expr) => ast::RawRecordWithInjectVar (a, b)) (cursor::pair_p inject (create column))
-        cursor::alt_p symbol injected c
-    := with_body = \ (c : cursor::cursor) =>
-        := column = parse_types::col c
-        := symbol = cursor::bind_p var (\ (a : ast::named) => cursor::alt_p (cursor::map_p (\ (b : ast::raw_expr) => ast::RawRecordWithSymbolModify (a, b)) (modify column)) (cursor::map_p (\ (b : option ast::raw_expr) => ast::RawRecordWithSymbol (a, or_self a b)) (cursor::opt_p (create column))))
-        := injected = cursor::bind_p inject (\ (a : ast::named) => cursor::alt_p (cursor::map_p (\ (b : ast::raw_expr) => ast::RawRecordWithInjectVarModify (a, b)) (modify column)) (cursor::map_p (\ (b : ast::raw_expr) => ast::RawRecordWithInjectVar (a, b)) (create column)))
-        cursor::alt_p symbol injected c
-    := without_body = cursor::alt_p (cursor::map_p (\ (a : ast::named) => ast::RawRecordWithoutSymbol a) var) (cursor::map_p (\ (a : ast::named) => ast::RawRecordWithoutInjectVar a) inject)
+    := create_body =
+        \ (c : cursor::cursor) =>
+            := column = parse_types::col c
+            := symbol =
+                cursor::map_p
+                    \ ((a, b) : ast::named * option ast::raw_expr) => ast::RawRecordWithSymbol (a, or_self a b)
+                    (cursor::pair_p var (cursor::opt_p (create column)))
+            := injected =
+                cursor::map_p
+                    \ ((a, b) : ast::named * ast::raw_expr) => ast::RawRecordWithInjectVar (a, b)
+                    (cursor::pair_p inject (create column))
+            cursor::alt_p symbol injected c
+    := with_body =
+        \ (c : cursor::cursor) =>
+            := column = parse_types::col c
+            := symbol = cursor::bind_p var \ (a : ast::named) =>
+                cursor::alt_p
+                    (cursor::map_p (\ (b : ast::raw_expr) => ast::RawRecordWithSymbolModify (a, b)) (modify column))
+                    (
+                        cursor::map_p
+                            \ (b : option ast::raw_expr) => ast::RawRecordWithSymbol (a, or_self a b)
+                            (cursor::opt_p (create column))
+                    )
+            := injected = cursor::bind_p inject \ (a : ast::named) =>
+                cursor::alt_p
+                    (cursor::map_p (\ (b : ast::raw_expr) => ast::RawRecordWithInjectVarModify (a, b)) (modify column))
+                    (cursor::map_p (\ (b : ast::raw_expr) => ast::RawRecordWithInjectVar (a, b)) (create column))
+            cursor::alt_p symbol injected c
+    := without_body =
+        cursor::alt_p
+            (cursor::map_p (\ (a : ast::named) => ast::RawRecordWithoutSymbol a) var)
+            (cursor::map_p (\ (a : ast::named) => ast::RawRecordWithoutInjectVar a) inject)
     := separator = parse_types::optional_p (cursor::skip_op ";")
-    := record_create = cursor::map_p (\ ((r, withs) : ast::range * list ast::raw_record_with) => r, [], withs, []) (cursor::ranged_p (cursor::curlies_p (cursor::sep_by_p create_body separator)))
-    := base_arg = cursor::alt_p small_var_p (cursor::alt_p value_p (cursor::alt_p (read_default e) (cursor::alt_p text_p (cursor::rounds_p (root_term e)))))
-    := record_base = cursor::alt_p (cursor::bind_p small_var_p (\ (a : ast::raw_expr) => cursor::map_p (fold_apply a) (cursor::many_p base_arg))) (cursor::rounds_p (root_term e))
-    := accessor = cursor::alt_p (cursor::map_p (\ (a : ast::named) => ast::RawSymbol a) parse_types::read_symbol) (cursor::right_p (cursor::skip_op "$") small_var_p)
-    := withs = cursor::alt_p (cursor::right_p (cursor::skip_keyword tokens::SpecWith) (cursor::sep_by_p with_body separator)) (pure_p [])
-    := withouts = cursor::alt_p (cursor::right_p (cursor::skip_keyword tokens::SpecWithout) (cursor::many_p without_body)) (pure_p [])
+    := record_create =
+        cursor::map_p (\ ((r, withs) : ast::range * list ast::raw_record_with) => r, [], withs, []) (cursor::ranged_p (
+            cursor::curlies_p (cursor::sep_by_p create_body separator)))
+    := base_arg =
+        cursor::alt_p small_var_p (cursor::alt_p value_p (cursor::alt_p (read_default e) (cursor::alt_p text_p (
+            cursor::rounds_p (root_term e)))))
+    := record_base =
+        cursor::alt_p
+            (
+                cursor::bind_p small_var_p \ (a : ast::raw_expr) =>
+                    cursor::map_p (fold_apply a) (cursor::many_p base_arg)
+            )
+            (cursor::rounds_p (root_term e))
+    := accessor =
+        cursor::alt_p
+            (cursor::map_p (\ (a : ast::named) => ast::RawSymbol a) parse_types::read_symbol)
+            (cursor::right_p (cursor::skip_op "$") small_var_p)
+    := withs =
+        cursor::alt_p
+            (cursor::right_p (cursor::skip_keyword tokens::SpecWith) (cursor::sep_by_p with_body separator))
+            (pure_p [])
+    := withouts =
+        cursor::alt_p
+            (cursor::right_p (cursor::skip_keyword tokens::SpecWithout) (cursor::many_p without_body))
+            (pure_p [])
     := parts = cursor::pair_p record_base (cursor::pair_p (cursor::many_p accessor) (cursor::pair_p withs withouts))
-    := record_with = cursor::map_p (\ ((r, (x, (xs, (ws, wos)))) : ast::range * (ast::raw_expr * (list ast::raw_expr * (list ast::raw_record_with * list ast::raw_record_without)))) => r, x :: xs, ws, wos) (cursor::ranged_p (cursor::curlies_p parts))
+    := record_with =
+        cursor::map_p
+            \ ((r, (x, (xs, (ws, wos)))) : ast::range * (ast::raw_expr * (list ast::raw_expr * (list ast::raw_record_with * list ast::raw_record_without)))) =>
+                r, x :: xs, ws, wos
+            (cursor::ranged_p (cursor::curlies_p parts))
     cursor::bind_p (cursor::alt_p (cursor::restore_p 3 record_create) record_with) record_validate c
 
 :& :~ expressions (e : term_env) (c : cursor::cursor) : cursor::step ast::raw_expr =
@@ -603,27 +834,52 @@
     := default_value = read_default e
     := var = cursor::map_p ast::rawv cursor::read_var
     := join_form = cursor::map_p (join_point !+ None) (cursor::right_p (cursor::skip_keyword tokens::SpecJoin) next)
-    := backend_join = cursor::map_p (\ ((a, b) : ast::named * ast::raw_expr) => ast::RawJoinPoint (ast::range_of_expr b, Some a, b, None)) (cursor::right_p (cursor::skip_keyword tokens::SpecJoinBackend) (cursor::pair_p cursor::read_big_var next))
-    := real_form = cursor::map_p (\ (x : ast::raw_expr) => ast::RawReal (ast::range_of_expr x, x)) (cursor::right_p (cursor::skip_keyword tokens::SpecReal) (root_term { e ?| top_down = !- }))
+    := backend_join =
+        cursor::map_p
+            \ ((a, b) : ast::named * ast::raw_expr) => ast::RawJoinPoint (ast::range_of_expr b, Some a, b, None)
+            (cursor::right_p (cursor::skip_keyword tokens::SpecJoinBackend) (cursor::pair_p cursor::read_big_var next))
+    := real_form =
+        cursor::map_p
+            \ (x : ast::raw_expr) => ast::RawReal (ast::range_of_expr x, x)
+            (cursor::right_p (cursor::skip_keyword tokens::SpecReal) (root_term { e ?| top_down = !- }))
     := symbol = cursor::map_p (\ (a : ast::named) => ast::RawSymbol a) parse_types::read_symbol
     := rounds_item = cursor::alt_p (cursor::map_p ast::rawv cursor::read_op) next
-    := rounds = cursor::map_p (\ ((r, xs) : ast::range * list ast::raw_expr) => tuple_of xs r) (cursor::ranged_p (cursor::rounds_p (cursor::sep_by_p rounds_item (cursor::skip_op ","))))
-    := list = \ c =>
-        ?= cursor::ranged_p (cursor::squares_p (sequence_body e)) c ?|
-        | cursor::Took ((r, xs), after) =>
-            := (from, _) = r
-            ? e::top_down ?> cursor::Took (fold_list (from, from) xs, after) |: cursor::Failed ([ (r, ast::ListLiteralsNotAllowedInBottomUp) ], after)
-        | cursor::Failed (er, at) => cursor::Failed (er, at)
+    := rounds =
+        cursor::map_p (\ ((r, xs) : ast::range * list ast::raw_expr) => tuple_of xs r) (cursor::ranged_p (
+            cursor::rounds_p (cursor::sep_by_p rounds_item (cursor::skip_op ","))))
+    := list =
+        \ c =>
+            ?= cursor::ranged_p (cursor::squares_p (sequence_body e)) c ?|
+            | cursor::Took ((r, xs), after) =>
+                := (from, _) = r
+                ? e::top_down
+                ?> cursor::Took (fold_list (from, from) xs, after)
+                |: cursor::Failed ([ (r, ast::ListLiteralsNotAllowedInBottomUp) ], after)
+            | cursor::Failed (er, at) => cursor::Failed (er, at)
     := text = text_p
-    cursor::alt_p value (cursor::alt_p default_value (cursor::alt_p var (cursor::alt_p join_form (cursor::alt_p backend_join (cursor::alt_p real_form (cursor::alt_p symbol (cursor::alt_p (typecase_form e) (cursor::alt_p (match_or_function e) (cursor::alt_p rounds (cursor::alt_p list (cursor::alt_p (record_form e) (cursor::alt_p (type_if_then_else e) (cursor::alt_p (if_then_else e) (cursor::alt_p (fun_form e) (cursor::alt_p (forall_form e) (cursor::alt_p text (cursor::alt_p (macro_form e) (exists_form e)))))))))))))))))) c
+    cursor::alt_p value
+        (
+            cursor::alt_p default_value (cursor::alt_p var (cursor::alt_p join_form (cursor::alt_p backend_join (
+                cursor::alt_p real_form (cursor::alt_p symbol (cursor::alt_p (typecase_form e) (
+                cursor::alt_p (match_or_function e) (cursor::alt_p rounds (cursor::alt_p list (
+                cursor::alt_p (record_form e) (cursor::alt_p (type_if_then_else e) (cursor::alt_p (if_then_else e) (
+                cursor::alt_p (fun_form e) (cursor::alt_p (forall_form e) (cursor::alt_p text (
+                cursor::alt_p (macro_form e) (exists_form e)))))))))))))))))
+        )
+        c
 
 :& :~ pattern_when (e : term_env) (c : cursor::cursor) : cursor::step ast::pattern =
     := guard = cursor::opt_p (cursor::right_p (cursor::skip_keyword tokens::SpecWhen) (root_term e))
-    := guarded = \ ((a, b) : ast::pattern * option ast::raw_expr) => ?= b ?| | Some x => ast::PatWhen (ast::joined (ast::range_of_pattern a) (ast::range_of_expr x), a, x) | None => a
+    := guarded =
+        \ ((a, b) : ast::pattern * option ast::raw_expr) =>
+            ?= b ?|
+            | Some x => ast::PatWhen (ast::joined (ast::range_of_pattern a) (ast::range_of_expr x), a, x)
+            | None => a
     cursor::map_p guarded (cursor::pair_p patterns::root_pattern guard) c
 
 :& :~ annotated (e : term_env) (sep : string) (c : cursor::cursor) : cursor::step ast::raw_expr =
-    := ty = cursor::opt_p (cursor::right_p (cursor::skip_op ":") (parse_types::root_type (with_terms e (annot_flags e))))
+    := ty =
+        cursor::opt_p (cursor::right_p (cursor::skip_op ":") (parse_types::root_type (with_terms e (annot_flags e))))
     := body = cursor::pair_p (cursor::skip_op sep) (cursor::opt_p (root_term e))
     := build = \ ((a, (r, b)) : option ast::raw_texpr * (ast::range * option ast::raw_expr)) =>
         := x = ?= b ?| | Some x => x | None => ast::RawMissingBody r
@@ -631,7 +887,12 @@
     cursor::map_p build (cursor::pair_p ty body) c
 
 :& :~ fun_form (e : term_env) (c : cursor::cursor) : cursor::step ast::raw_expr =
-    ?= cursor::right_p (cursor::skip_keyword tokens::SpecFun) (cursor::pair_p (cursor::many1_p patterns::root_pattern_pair) (annotated e "=>")) c ?|
+    ?=
+        cursor::right_p
+            (cursor::skip_keyword tokens::SpecFun)
+            (cursor::pair_p (cursor::many1_p patterns::root_pattern_pair) (annotated e "=>"))
+            c
+    ?|
     | cursor::Took ((pats, body), after) =>
         ?= patterns::patterns_validate pats ?|
         | [] => cursor::Took (fold_funs pats body, after)
@@ -639,9 +900,14 @@
     | cursor::Failed (er, at) => cursor::Failed (er, at)
 
 :& :~ forall_form (e : term_env) (c : cursor::cursor) : cursor::step ast::raw_expr =
-    ? e::top_down ?> cursor::Failed ([], c)
+    ? e::top_down
+    ?> cursor::Failed ([], c)
     |:
-        ?= cursor::pair_p parse_types::forall_p (cursor::pair_p (cursor::many_p patterns::root_pattern_pair) (annotated e "=>")) c ?|
+        ?=
+            cursor::pair_p parse_types::forall_p
+                (cursor::pair_p (cursor::many_p patterns::root_pattern_pair) (annotated e "=>"))
+                c
+        ?|
         | cursor::Took ((vars, (pats, body)), after) =>
             ?= patterns::patterns_validate pats ?|
             | [] => cursor::Took (fold_foralls vars (fold_funs pats body), after)
@@ -660,11 +926,20 @@
     | cursor::Failed (er, at) => cursor::Failed (er, at)
 
 :& :~ match_or_function (e : term_env) (c : cursor::cursor) : cursor::step ast::raw_expr =
-    := function_form = cursor::map_p (\ ((r, l) : ast::range * list clause) => ast::RawFun (r, l)) (cursor::ranged_p (cursor::right_p (cursor::skip_keyword tokens::SpecFunction) (clauses e !-)))
-    := match_form = \ (c : cursor::cursor) =>
-        := scrutinee = root_term { e ?| continuation_column = Some (parse_types::col c) }
-        := head = cursor::left_p (cursor::right_p (cursor::skip_keyword tokens::SpecMatch) scrutinee) (cursor::skip_keyword tokens::SpecWith)
-        cursor::map_p (\ ((r, (a, cs)) : ast::range * (ast::raw_expr * list clause)) => lift r a cs) (cursor::ranged_p (cursor::pair_p head (clauses e !+))) c
+    := function_form =
+        cursor::map_p (\ ((r, l) : ast::range * list clause) => ast::RawFun (r, l)) (cursor::ranged_p (
+            cursor::right_p (cursor::skip_keyword tokens::SpecFunction) (clauses e !-)))
+    := match_form =
+        \ (c : cursor::cursor) =>
+            := scrutinee = root_term { e ?| continuation_column = Some (parse_types::col c) }
+            := head =
+                cursor::left_p
+                    (cursor::right_p (cursor::skip_keyword tokens::SpecMatch) scrutinee)
+                    (cursor::skip_keyword tokens::SpecWith)
+            cursor::map_p
+                \ ((r, (a, cs)) : ast::range * (ast::raw_expr * list clause)) => lift r a cs
+                (cursor::ranged_p (cursor::pair_p head (clauses e !+)))
+                c
     cursor::alt_p function_form match_form c
 
 :& :~ if_then_else (e : term_env) (c : cursor::cursor) : cursor::step ast::raw_expr =
@@ -673,20 +948,33 @@
     := aligned = \ (k : tokens::token_keyword) => parse_types::indented i (\ a b => a <= b) (part k)
     := head = cursor::pair_p (part tokens::SpecIf) (aligned tokens::SpecThen)
     := elifs = cursor::many_p (cursor::pair_p (aligned tokens::SpecElif) (aligned tokens::SpecThen))
-    := build = \ ((((cond, tr), more), otherwise) : ((ranged_expr * ranged_expr) * list (ranged_expr * ranged_expr)) * option ranged_expr) => snd (if_part cond tr (fold_elifs more otherwise))
+    := build =
+        \ ((((cond, tr), more), otherwise) : ((ranged_expr * ranged_expr) * list (ranged_expr * ranged_expr)) * option ranged_expr) =>
+            snd (if_part cond tr (fold_elifs more otherwise))
     cursor::map_p build (cursor::pair_p (cursor::pair_p head elifs) (cursor::opt_p (aligned tokens::SpecElse))) c
 
 :& :~ type_if_then_else (e : term_env) (c : cursor::cursor) : cursor::step ast::raw_expr =
     := i = parse_types::col c
     := annot = parse_types::root_type (annot_flags e)
-    := opening = cursor::attempt_p (cursor::right_p (cursor::skip_keyword tokens::SpecIf) (cursor::skip_keyword tokens::SpecType))
-    := head = parse_types::indented i (\ a b => a <= b) (cursor::ranged_p (cursor::right_p opening (cursor::pair_p annot (cursor::right_p (cursor::skip_op "=") annot))))
-    := part = \ (k : tokens::token_keyword) => parse_types::indented i (\ a b => a <= b) (cursor::ranged_p (cursor::right_p (cursor::skip_keyword k) (root_term e)))
-    := build = \ ((((cr, (a, b)), (tr_range, tr)), otherwise) : ((ast::range * (ast::raw_texpr * ast::raw_texpr)) * ranged_expr) * option ranged_expr) =>
-        ?= otherwise ?|
-        | Some (fr, fl) => ast::RawTypeIfThenElse (ast::joined cr fr, a, b, tr, fl)
-        | None => ast::RawTypeIfThen (ast::joined cr tr_range, a, b, tr)
-    cursor::map_p build (cursor::pair_p (cursor::pair_p head (part tokens::SpecThen)) (cursor::opt_p (part tokens::SpecElse))) c
+    := opening =
+        cursor::attempt_p (
+            cursor::right_p (cursor::skip_keyword tokens::SpecIf) (cursor::skip_keyword tokens::SpecType)
+        )
+    := head =
+        parse_types::indented i (\ a b => a <= b) (cursor::ranged_p (cursor::right_p opening (cursor::pair_p annot (
+            cursor::right_p (cursor::skip_op "=") annot))))
+    := part =
+        \ (k : tokens::token_keyword) =>
+            parse_types::indented i (\ a b => a <= b) (cursor::ranged_p (cursor::right_p (cursor::skip_keyword k) (
+                root_term e)))
+    := build =
+        \ ((((cr, (a, b)), (tr_range, tr)), otherwise) : ((ast::range * (ast::raw_texpr * ast::raw_texpr)) * ranged_expr) * option ranged_expr) =>
+            ?= otherwise ?|
+            | Some (fr, fl) => ast::RawTypeIfThenElse (ast::joined cr fr, a, b, tr, fl)
+            | None => ast::RawTypeIfThen (ast::joined cr tr_range, a, b, tr)
+    cursor::map_p build
+        (cursor::pair_p (cursor::pair_p head (part tokens::SpecThen)) (cursor::opt_p (part tokens::SpecElse)))
+        c
 
 :& :~ application_tight (e : term_env) (c : cursor::cursor) : cursor::step ast::raw_expr =
     := next = expressions e
@@ -694,12 +982,21 @@
 
 :& :~ sequence_body (e : term_env) (c : cursor::cursor) : cursor::step (list ast::raw_expr) =
     := i = parse_types::col c
-    cursor::map_p concat_lists (cursor::many_p (parse_types::indented i (\ a b => a = b) (cursor::sep_by1_p (operators e) (cursor::skip_op ";")))) c
+    cursor::map_p concat_lists
+        (
+            cursor::many_p (parse_types::indented i (\ a b => a = b) (cursor::sep_by1_p (operators e) (
+                cursor::skip_op ";")))
+        )
+        c
 
 :& :~ inbuilt_op (e : term_env) (c : cursor::cursor) : cursor::step ast::raw_expr =
     := tuple_binding = ?= ops::inbuilt_operators "," ?| | Some (p, _) => p | None => 0
     := argument = operator_chain { e ?| top_down = !- } tuple_binding
-    ?= cursor::ranged_p (cursor::pair_p cursor::read_big_var (cursor::rounds_p (cursor::sep_by_p argument (cursor::skip_op ",")))) c ?|
+    ?=
+        cursor::ranged_p
+            (cursor::pair_p cursor::read_big_var (cursor::rounds_p (cursor::sep_by_p argument (cursor::skip_op ","))))
+            c
+    ?|
     | cursor::Took ((r, ((ra, a), b)), after) =>
         ?= ops::op_of_name a ?|
         | Some op => cursor::Took (ast::RawOp (r, op, b), after)
@@ -708,32 +1005,73 @@
 
 :& :~ unary_op (e : term_env) (c : cursor::cursor) : cursor::step ast::raw_expr =
     := next = application_tight e
-    := array = \ (o : ast::range) (c : cursor::cursor) =>
-        ? e::top_down ?> cursor::map_p (\ ((_, xs) : ast::range * list ast::raw_expr) => ast::RawApply (o, ast::RawV (o, "array", !+), ast::RawArray (o, xs))) (cursor::ranged_p (cursor::squares_p (sequence_body e))) c
-        |: cursor::Failed ([ (o, ast::ArrayLiteralsNotAllowedInBottomUp) ], c)
-    := bottom_up_only = \ (p : cursor::cursor -> cursor::step ast::raw_expr) (c : cursor::cursor) => ? e::top_down ?> cursor::Failed ([], c) |: p c
-    := typed = cursor::map_p (\ ((r, x) : ast::range * ast::raw_texpr) => ast::RawType (r, x)) (cursor::ranged_p (type_expr (Some (root_term { e ?| top_down = !- }))))
-    := type_to_var = \ (o : ast::range) => cursor::map_p (\ ((r, x) : ast::range * ast::raw_texpr) => ast::RawOp (ast::joined o r, ops::TypeToVar, [ ast::RawType (r, x) ])) (cursor::ranged_p (type_expr (Some (root_term { e ?| top_down = !- }))))
-    := after = \ ((o, a) : ast::named) =>
-        ? a = ";" ?> array o
-        |? a = "!!!!" ?> inbuilt_op e
-        |? a = "`" ?> bottom_up_only typed
-        |? a = "``" ?> bottom_up_only (type_to_var o)
-        |? a = "`@" ?> bottom_up_only (cursor::map_p (lit_type_of o) (cursor::ranged_p (cursor::alt_p (cursor::map_p ast::rawv cursor::read_var) (cursor::alt_p value_p (cursor::alt_p (read_default e) (cursor::alt_p text_p (cursor::rounds_p (root_term e))))))))
-        |? a = "`$" ?> cursor::map_p (\ ((r, x) : ast::named) => ast::RawV (r, x, !-)) cursor::read_var
-        |? a = "*" && e::upstream ?> cursor::map_p (\ ((r, x) : ast::range * ast::raw_expr) => ast::RawLayoutIndex (r, x)) (cursor::ranged_p (cursor::alt_p (cursor::map_p ast::rawv cursor::read_var) (cursor::rounds_p (root_term e))))
-        |: cursor::map_p (\ (b : ast::raw_expr) => ast::RawApply (ast::joined o (ast::range_of_expr b), ast::rawv (o, "~" ++# a), b)) next
+    := array =
+        \ (o : ast::range) (c : cursor::cursor) =>
+            ? e::top_down ?>
+                cursor::map_p
+                    \ ((_, xs) : ast::range * list ast::raw_expr) =>
+                        ast::RawApply (o, ast::RawV (o, "array", !+), ast::RawArray (o, xs))
+                    (cursor::ranged_p (cursor::squares_p (sequence_body e)))
+                    c
+            |: cursor::Failed ([ (o, ast::ArrayLiteralsNotAllowedInBottomUp) ], c)
+    := bottom_up_only =
+        \ (p : cursor::cursor -> cursor::step ast::raw_expr) (c : cursor::cursor) =>
+            ? e::top_down
+            ?> cursor::Failed ([], c)
+            |: p c
+    := typed =
+        cursor::map_p (\ ((r, x) : ast::range * ast::raw_texpr) => ast::RawType (r, x)) (cursor::ranged_p (type_expr (
+            Some (root_term { e ?| top_down = !- }))))
+    := type_to_var =
+        \ (o : ast::range) =>
+            cursor::map_p
+                \ ((r, x) : ast::range * ast::raw_texpr) =>
+                    ast::RawOp (ast::joined o r, ops::TypeToVar, [ ast::RawType (r, x) ])
+                (cursor::ranged_p (type_expr (Some (root_term { e ?| top_down = !- }))))
+    := after =
+        \ ((o, a) : ast::named) =>
+            ? a = ";"
+            ?> array o
+            |? a = "!!!!"
+            ?> inbuilt_op e
+            |? a = "`"
+            ?> bottom_up_only typed
+            |? a = "``"
+            ?> bottom_up_only (type_to_var o)
+            |? a = "`@" ?>
+                bottom_up_only (cursor::map_p (lit_type_of o) (cursor::ranged_p (
+                    cursor::alt_p (cursor::map_p ast::rawv cursor::read_var) (cursor::alt_p value_p (
+                    cursor::alt_p (read_default e) (cursor::alt_p text_p (cursor::rounds_p (root_term e))))))))
+            |? a = "`$"
+            ?> cursor::map_p (\ ((r, x) : ast::named) => ast::RawV (r, x, !-)) cursor::read_var
+            |? a = "*" && e::upstream ?>
+                cursor::map_p (\ ((r, x) : ast::range * ast::raw_expr) => ast::RawLayoutIndex (r, x)) (
+                    cursor::ranged_p (cursor::alt_p (cursor::map_p ast::rawv cursor::read_var) (cursor::rounds_p (
+                    root_term e))))
+            |:
+                cursor::map_p
+                    \ (b : ast::raw_expr) =>
+                        ast::RawApply (ast::joined o (ast::range_of_expr b), ast::rawv (o, "~" ++# a), b)
+                    next
     cursor::alt_p (cursor::bind_p cursor::read_unary_op after) next c
 
 :& :~ application (e : term_env) (c : cursor::cursor) : cursor::step ast::raw_expr =
     := column = floor_or_col e::continuation_column c
     := next = unary_op { e ?| continuation_column = None }
-    cursor::bind_p next (\ a => cursor::map_p (fold_apply a) (cursor::many_p (parse_types::indented column (\ x y => x < y) next))) c
+    cursor::bind_p next
+        \ a => cursor::map_p (fold_apply a) (cursor::many_p (parse_types::indented column (\ x y => x < y) next))
+        c
 
 :& :~ operators (e : term_env) (c : cursor::cursor) : cursor::step ast::raw_expr =
     := i = parse_types::col c
-    := annotation = cursor::opt_p (parse_types::indented i (\ a b => a <= b) (cursor::right_p (cursor::skip_op ":") (parse_types::root_type (with_terms e (annot_flags e)))))
-    := annotate = \ ((a, b) : ast::raw_expr * option ast::raw_texpr) => ?= b ?| | Some t => ast::RawAnnot (ast::joined (ast::range_of_expr a) (ast::range_of_texpr t), a, t) | None => a
+    := annotation =
+        cursor::opt_p (parse_types::indented i (\ a b => a <= b) (cursor::right_p (cursor::skip_op ":") (
+            parse_types::root_type (with_terms e (annot_flags e)))))
+    := annotate =
+        \ ((a, b) : ast::raw_expr * option ast::raw_texpr) =>
+            ?= b ?|
+            | Some t => ast::RawAnnot (ast::joined (ast::range_of_expr a) (ast::range_of_texpr t), a, t)
+            | None => a
     cursor::map_p annotate (cursor::pair_p (operator_chain e (lowest_binding ())) annotation) c
 
 :& :~ operator_chain (e : term_env) (rbp_floor : i32) (c : cursor::cursor) : cursor::step ast::raw_expr =
@@ -742,7 +1080,10 @@
 :& :~ tdop (e : term_env) (i : i32) (rbp : i32) (c : cursor::cursor) : cursor::step ast::raw_expr =
     cursor::bind_p (application e) (chain_loop e i rbp) c
 
-:& :~ chain_loop (e : term_env) (i : i32) (rbp : i32) (left : ast::raw_expr) (c : cursor::cursor) : cursor::step ast::raw_expr =
+:& :~ chain_loop
+    (e : term_env) (i : i32) (rbp : i32) (left : ast::raw_expr) (c : cursor::cursor)
+    : cursor::step ast::raw_expr
+    =
     ?= parse_types::indented i (\ a b => a <= b) read_operator c ?|
     | cursor::Took ((prec, assoc, parsed), next) =>
         ? rbp < prec ?>
@@ -797,7 +1138,10 @@
     | _ => "?"
 
 :& :~ clause_text ((p, body) : clause) : string =
-    := head = ?= p ?| | ast::PatWhen (_, a, w) => patterns::pattern_text a ++# " when " ++# expr_text w | _ => patterns::pattern_text p
+    := head =
+        ?= p ?|
+        | ast::PatWhen (_, a, w) => patterns::pattern_text a ++# " when " ++# expr_text w
+        | _ => patterns::pattern_text p
     head ++# " => " ++# expr_text body
 
 :& :~ with_text (w : ast::raw_record_with) : string =
@@ -841,20 +1185,46 @@
     := e = top_env ()
     shown_with { e ?| top_down = !- } (cursor::line_cursor text)
 
-:~ shown_lines (xs : list string) : string = shown_cursor (cursor::of_lines 0 (listm::map (\ (x : string) => (tokens::tokenize_line (tokens::lex_state_init ()) x)::tokens) xs))
+:~ shown_lines (xs : list string) : string =
+    shown_cursor (
+        cursor::of_lines 0 (
+            listm::map (\ (x : string) => (tokens::tokenize_line (tokens::lex_state_init ()) x)::tokens) xs
+        )
+    )
 
 ///> rust
 ///> fsharp
 ///> gleam
 :# operators_bind_by_precedence_and_associativity_like_the_reference =
-    (shown_term "a + b * c", shown_term "a |> f |> g", shown_term "a, b, c", shown_term "a = b && c", shown_term "a && b || c", shown_term "1 + 2")
-    |> _assert_eq ("((+ a) ((* b) c))", "((|> ((|> a) f)) g)", "(a, (b, c))", "if(((= a) b), c, false)", "if(if(a, b, false), true, c)", "((+ 1) 2)")
+    (
+        shown_term "a + b * c",
+        shown_term "a |> f |> g",
+        shown_term "a, b, c",
+        shown_term "a = b && c",
+        shown_term "a && b || c",
+        shown_term "1 + 2"
+    )
+    |> _assert_eq (
+        "((+ a) ((* b) c))",
+        "((|> ((|> a) f)) g)",
+        "(a, (b, c))",
+        "if(((= a) b), c, false)",
+        "if(if(a, b, false), true, c)",
+        "((+ 1) 2)"
+    )
 
 ///> rust
 ///> fsharp
 ///> gleam
 :# application_tuples_lists_and_annotations_build_the_reference_shapes =
-    (shown_term "f x y", shown_term "f(x)", shown_term "(a, b)", shown_term "()", shown_term "[a; b]", shown_term "x : i32")
+    (
+        shown_term "f x y",
+        shown_term "f(x)",
+        shown_term "(a, b)",
+        shown_term "()",
+        shown_term "[a; b]",
+        shown_term "x : i32"
+    )
     |> _assert_eq ("((f x) y)", "(f x)", "(a, b)", "()", "(Cons (a, (Cons (b, Nil))))", "(x : i32)")
 
 ///> rust
@@ -868,47 +1238,145 @@
 ///> fsharp
 ///> gleam
 :# conditionals_and_join_points_follow_the_reference =
-    (shown_term "? a ?> b |: c", shown_term "if a then b elif c then d else e", shown_term "? a ?> b", shown_term "join f x", shown_term "join_backend Rust x", shown_term "? :== a = b ?> x |: y")
+    (
+        shown_term "? a ?> b |: c",
+        shown_term "if a then b elif c then d else e",
+        shown_term "? a ?> b",
+        shown_term "join f x",
+        shown_term "join_backend Rust x",
+        shown_term "? :== a = b ?> x |: y"
+    )
     |> _assert_eq ("if(a, b, c)", "if(a, b, if(c, d, e))", "if(a, b)", "join (f x)", "join Rust x", "tif(a = b, x, y)")
 
 ///> rust
 ///> fsharp
 ///> gleam
 :# lambdas_and_their_validation_follow_the_reference =
-    (shown_term "fun x => x", shown_term "fun x y => x", shown_term "fun x : i32 => x", shown_term "fun x x => x", shown_term "real forall a. x => x")
-    |> _assert_eq ("fun(x => x)", "fun(x => fun(y => x))", "fun(x => (x : i32))", "fail 1", "real forall a. fun(x => x)")
+    (
+        shown_term "fun x => x",
+        shown_term "fun x y => x",
+        shown_term "fun x : i32 => x",
+        shown_term "fun x x => x",
+        shown_term "real forall a. x => x"
+    )
+    |> _assert_eq (
+        "fun(x => x)",
+        "fun(x => fun(y => x))",
+        "fun(x => (x : i32))",
+        "fail 1",
+        "real forall a. fun(x => x)"
+    )
 
 ///> rust
 ///> fsharp
 ///> gleam
 :# matches_functions_guards_and_or_pattern_joins_follow_the_reference =
-    (shown_term "?= a ?| | Some x => x | None => b", shown_term "function | A => 1 | B => 2", shown_term "?= a ?| | x ?& f x => x", shown_term "?= a ?| | A x | B x => f x", shown_term "?= a ?| | A x | B x => x")
-    |> _assert_eq ("match(a: Some(x) => x; None(_) => b)", "fun(A(_) => 1; B(_) => 2)", "match(a: x when (f x) => x)", "match(fun(x => join (f x)):  or 0 => match(a: (A(x) | B(x)) => ( or 0 x)))", "match(a: (A(x) | B(x)) => x)")
+    (
+        shown_term "?= a ?| | Some x => x | None => b",
+        shown_term "function | A => 1 | B => 2",
+        shown_term "?= a ?| | x ?& f x => x",
+        shown_term "?= a ?| | A x | B x => f x",
+        shown_term "?= a ?| | A x | B x => x"
+    )
+    |> _assert_eq (
+        "match(a: Some(x) => x; None(_) => b)",
+        "fun(A(_) => 1; B(_) => 2)",
+        "match(a: x when (f x) => x)",
+        "match(fun(x => join (f x)):  or 0 => match(a: (A(x) | B(x)) => ( or 0 x)))",
+        "match(a: (A(x) | B(x)) => x)"
+    )
 
 ///> rust
 ///> fsharp
 ///> gleam
 :# statements_bind_join_and_validate_like_the_reference =
-    (shown_term ":= x = 1 in x", shown_term ":~ y = 1 in y", shown_term ":= f x = x in f", shown_term ":~ g x = x in g", shown_term ":= ^ f x = f x :& := g y = y in f", shown_term ":= f x = x :& := g y = y in f", shown_term ":= ^ x = 1 in x", shown_term ":= (a, b) x = a in a")
-    |> _assert_eq ("match(1: x => x)", "match(1: y => y)", "match(fun(x => x): f => f)", "match(fun(~x => join x): g => g)", "recblock(f = fun(x => (f x)); g = fun(y => y) in f)", "fail 1", "fail 1", "fail 1")
+    (
+        shown_term ":= x = 1 in x",
+        shown_term ":~ y = 1 in y",
+        shown_term ":= f x = x in f",
+        shown_term ":~ g x = x in g",
+        shown_term ":= ^ f x = f x :& := g y = y in f",
+        shown_term ":= f x = x :& := g y = y in f",
+        shown_term ":= ^ x = 1 in x",
+        shown_term ":= (a, b) x = a in a"
+    )
+    |> _assert_eq (
+        "match(1: x => x)",
+        "match(1: y => y)",
+        "match(fun(x => x): f => f)",
+        "match(fun(~x => join x): g => g)",
+        "recblock(f = fun(x => (f x)); g = fun(y => y) in f)",
+        "fail 1",
+        "fail 1",
+        "fail 1"
+    )
 
 ///> rust
 ///> fsharp
 ///> gleam
 :# statement_lines_opens_and_records_follow_the_reference =
-    (shown_lines [ ":= x = 1"; "x" ], shown_lines [ "f a"; "g b" ], shown_lines [ ":= x = 1" ], shown_lines [ ":< sm .a"; "x" ], shown_term "{a = 1; b}", shown_term "{x with a = 1}", shown_term "{x .a with b #= f}", shown_term "{x without a}", shown_term "{a = 1; a = 2}", shown_term "{f x with a = 1}", shown_term "{$k = 1}")
-    |> _assert_eq ("match(1: x => x)", "((f a); (g b))", "match(1: x => ())", "open sm .a in x", "rec{|a = 1; b = b|}", "rec{x|a = 1|}", "rec{x .a|b #= f|}", "rec{x||a}", "fail 1", "rec{(f x)|a = 1|}", "rec{|$k = 1|}")
+    (
+        shown_lines [ ":= x = 1"; "x" ],
+        shown_lines [ "f a"; "g b" ],
+        shown_lines [ ":= x = 1" ],
+        shown_lines [ ":< sm .a"; "x" ],
+        shown_term "{a = 1; b}",
+        shown_term "{x with a = 1}",
+        shown_term "{x .a with b #= f}",
+        shown_term "{x without a}",
+        shown_term "{a = 1; a = 2}",
+        shown_term "{f x with a = 1}",
+        shown_term "{$k = 1}"
+    )
+    |> _assert_eq (
+        "match(1: x => x)",
+        "((f a); (g b))",
+        "match(1: x => ())",
+        "open sm .a in x",
+        "rec{|a = 1; b = b|}",
+        "rec{x|a = 1|}",
+        "rec{x .a|b #= f|}",
+        "rec{x||a}",
+        "fail 1",
+        "rec{(f x)|a = 1|}",
+        "rec{|$k = 1|}"
+    )
 
 ///> rust
 ///> fsharp
 ///> gleam
 :# exists_typecase_macros_and_literal_types_follow_the_reference =
-    (shown_term "exists x", shown_term "exists [i32; f64] x", shown_bottom "exists x", shown_bottom "typecase a with | i32 => x | ~t => y", shown_bottom "typecase a with | ~t * t => x", shown_term "$'a !x b'", shown_bottom "`@3i32")
-    |> _assert_eq ("exists x", "exists[i32; f64] x", "fail 1", "typecase(a: i32 => x; ~t => y)", "fail 1", "macro(text a |term x|text  b)", "type(term op(3))")
+    (
+        shown_term "exists x",
+        shown_term "exists [i32; f64] x",
+        shown_bottom "exists x",
+        shown_bottom "typecase a with | i32 => x | ~t => y",
+        shown_bottom "typecase a with | ~t * t => x",
+        shown_term "$'a !x b'",
+        shown_bottom "`@3i32"
+    )
+    |> _assert_eq (
+        "exists x",
+        "exists[i32; f64] x",
+        "fail 1",
+        "typecase(a: i32 => x; ~t => y)",
+        "fail 1",
+        "macro(text a |term x|text  b)",
+        "type(term op(3))"
+    )
 
 ///> rust
 ///> fsharp
 ///> gleam
 :# bottom_up_defaults_and_the_upstream_layout_index_follow_the_reference =
-    (shown_term "3", shown_bottom "3", shown_bottom "2.5", shown_bottom "99999999999", shown_bottom_with ast::UInt8T "255", shown_bottom_with ast::UInt8T "256", shown_upstream "*x", shown_term "*x")
+    (
+        shown_term "3",
+        shown_bottom "3",
+        shown_bottom "2.5",
+        shown_bottom "99999999999",
+        shown_bottom_with ast::UInt8T "255",
+        shown_bottom_with ast::UInt8T "256",
+        shown_upstream "*x",
+        shown_term "*x"
+    )
     |> _assert_eq ("3", "3", "lit", "fail 1", "lit", "fail 1", "layout_index x", "(~* x)")

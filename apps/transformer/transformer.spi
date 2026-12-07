@@ -5,6 +5,7 @@
 :< sm'_operators
 :< f32_kernels
 :< f32_shaped
+:< i8_group_quant
 
 :== bytes = array u8
 
@@ -75,35 +76,24 @@
     := embed = { at = 0; size = c::vocab * c::dim }
     layout_with c shared embed (attention_of c embed)
 
-:= rows_if \* n d. (kn : len n) (kd : len d) (o : floats) (x : floats) (w : floats) (off : i32) (p : i32 * i32) : bool =
-    := n2, d2 = p
-    ? n2 = width kn && d2 = width kd ?>
-        rows_par kn kd o x w off
-        !+
-    |: !-
+:| site =
+    | Square
+    | ToKv
+    | ToHidden
+    | FromHidden
+    | ToVocab
 
-:= shaped_wide \* a b c.
-    (ka : len a) (kb : len b) (kc : len c) (o : floats) (x : floats) (w : floats) (off : i32) (p : i32 * i32)
-    : bool
+:= rows_for \* a b c v.
+    ((ka, kb, kc, kv) : len a * len b * len c * len v)
+    (s : site) (o : floats) (x : floats) (w : floats) (off : i32)
+    : ()
     =
-    ? rows_if ka kb o x w off p
-    ?> !+
-    |? rows_if kb ka o x w off p
-    ?> !+
-    |: rows_if ka kc o x w off p
-
-:= shaped_square \* a v.
-    (ka : len a) (kv : len v) (o : floats) (x : floats) (w : floats) (off : i32) (p : i32 * i32)
-    : bool
-    =
-    ? rows_if ka ka o x w off p ?> !+ |: rows_if ka kv o x w off p
-
-:= shaped \* a b c v.
-    (ka : len a) (kb : len b) (kc : len c) (kv : len v)
-    (o : floats) (x : floats) (w : floats) (off : i32) (p : i32 * i32)
-    : bool
-    =
-    ? shaped_square ka kv o x w off p ?> !+ |: shaped_wide ka kb kc o x w off p
+    ?= s ?|
+    | Square => rows_par ka ka o x w off
+    | ToKv => rows_par ka kv o x w off
+    | ToHidden => rows_par ka kb o x w off
+    | FromHidden => rows_par kb ka o x w off
+    | ToVocab => rows_par ka kc o x w off
 
 :| known =
     | Stories15M
@@ -134,55 +124,29 @@
     ?> Stories260K
     |: Unknown
 
-:= shaped_by \* a b c v.
-    ((ka, kb, kc, kv) : len a * len b * len c * len v)
-    (o : floats) (x : floats) (w : floats) (off : i32) (p : i32 * i32)
-    : bool
-    =
-    shaped ka kb kc kv o x w off p
-
-:= hit_large (k : known) (o : floats) (x : floats) (w : floats) (off : i32) (p : i32 * i32) : bool =
-    ?= k ?|
-    | Stories110M => shaped_by (dims_110m ()) o x w off p
-    | Stories260K => shaped_by (dims_260k ()) o x w off p
-    | _ => !-
-
-:= hit_known (k : known) (o : floats) (x : floats) (w : floats) (off : i32) (p : i32 * i32) : bool =
-    ?= k ?|
-    | Stories15M => shaped_by (dims_15m ()) o x w off p
-    | Stories42M => shaped_by (dims_42m ()) o x w off p
-    | _ => hit_large k o x w off p
-
-:= fused_with \* n.
-    (kn : len n) (x : floats) (w : floats) (width_in : i32) (a : rows_group) (b : rows_group) (c : rows_group)
-    : bool
-    =
-    ? width_in = width kn ?>
-        rows_par_fused kn x w a b c
-        !+
-    |: !-
-
-:= fused_known
-    (k : known) (x : floats) (w : floats) (n : i32) (a : rows_group) (b : rows_group) (c : rows_group)
-    : bool
-    =
+:= fused_known (k : known) (x : floats) (w : floats) (a : rows_group) (b : rows_group) (c : rows_group) : bool =
     ?= k ?|
     | Stories15M =>
         := ka, _, _, _ = dims_15m ()
-        fused_with ka x w n a b c
+        rows_par_fused ka x w a b c
+        !+
     | Stories42M =>
         := ka, _, _, _ = dims_42m ()
-        fused_with ka x w n a b c
+        rows_par_fused ka x w a b c
+        !+
     | Stories110M =>
         := ka, _, _, _ = dims_110m ()
-        fused_with ka x w n a b c
+        rows_par_fused ka x w a b c
+        !+
     | _ => !-
 
-:= matmul_known (k : known) (o : floats) (x : floats) (w : floats) (off : i32) (n : i32) (d : i32) : () =
-    ? hit_known k o x w off (n, d) = !- ?> f32_kernels::matmul o x w off n d
-
-:== q8 = { q : array i8; s : floats; gs : i32 }
-
+:= matmul_known (k : known) (s : site) (o : floats) (x : floats) (w : floats) (off : i32) (n : i32) (d : i32) : () =
+    ?= k ?|
+    | Stories15M => rows_for (dims_15m ()) s o x w off
+    | Stories42M => rows_for (dims_42m ()) s o x w off
+    | Stories110M => rows_for (dims_110m ()) s o x w off
+    | Stories260K => rows_for (dims_260k ()) s o x w off
+    | Unknown => f32_kernels::matmul o x w off n d
 :== model = { c : config; l : layout; w : floats; k : known; q8 : option q8 }
 
 := weight_count (l : layout) : i32 =
@@ -269,37 +233,8 @@
     ? u32_at (file_system::read_prefix path 4) 0 = q8_magic () ?> model_q8_at path |: fp32_model_at path
 
 := group_width (c : config) : i32 =
-    :~ ^ halve (g : i32) : i32 = ? c::dim % g = 0 ?> g |: halve (g / 2)
+    :~ ^ halve (g : i32) : i32 = ? c::dim % g = 0 && c::hidden % g = 0 ?> g |: halve (g / 2)
     halve 64
-
-:= rounded (even : bool) (x : f32) : i32 =
-    := t : i32 = conv x
-    := f = x - conv t
-    := a = ? f < 0.0f32 ?> 0.0f32 - f |: f
-    := step = ? x < 0.0f32 ?> -1 |: 1
-    ? a > 0.5f32 || a = 0.5f32 && (even = !- || t % 2 <> 0) ?> t + step |: t
-
-:~ ^ group_max (x : floats) (at : i32) (n : i32) (i : i32) (m : f32) : f32 =
-    ? i < n ?>
-        := v = index x (at + i)
-        group_max x at n (i + 1) (? v < 0.0f32 && 0.0f32 - v > m ?> 0.0f32 - v |: ? v > m ?> v |: m)
-    |: m
-
-:~ ^ quantize_from (even : bool) (x : floats) (q : array i8) (at : i32) (sc : f32) (n : i32) (i : i32) : () =
-    ? i < n ?>
-        set q (at + i) (conv (? sc > 0.0f32 ?> rounded even (index x (at + i) / sc) |: 0))
-        quantize_from even x q at sc n (i + 1)
-
-:= quantize_group (even : bool) (x : floats) (q : array i8) (s : floats) (gs : i32) (base : i32) : () =
-    := scale = group_max x base gs 0 0.0f32 / 127.0f32
-    set s (base / gs) scale
-    quantize_from even x q base scale gs 0
-
-:~ ^ quantize_groups (even : bool) (x : floats) (q : array i8) (s : floats) (gs : i32) (base : i32) (end : i32) : () =
-    ? base < end ?>
-        quantize_group even x q s gs base
-        quantize_groups even x q s gs (base + gs) end
-
 := quantize_slab (w : floats) (q : array i8) (s : floats) (gs : i32) (sl : slab) : () =
     quantize_groups !+ w q s gs sl::at (sl::at + sl::size)
 
@@ -384,28 +319,6 @@
     ?= (with_q8 m)::q8 ?|
     | Some w => file_system::write_bytes path (q8_file_bytes m w)
     | None => ()
-
-:~ ^ dot_i8 (a : array i8) (ao : i32) (b : array i8) (bo : i32) (n : i32) (k : i32) (acc : i32) : i32 =
-    ? k < n ?> dot_i8 a ao b bo n (k + 1) (acc + (conv (index a (ao + k)) : i32) * conv (index b (bo + k))) |: acc
-
-:= group_term (xq : array i8) (xs : floats) (w : q8) (row : i32) (j : i32) : f32 =
-    conv (dot_i8 xq j w::q (row + j) w::gs 0 0) * index w::s ((row + j) / w::gs) * index xs (j / w::gs)
-
-:~ ^ row_q8 (xq : array i8) (xs : floats) (w : q8) (row : i32) (n : i32) (j : i32) (val : f32) : f32 =
-    ? j <= n - w::gs ?> row_q8 xq xs w row n (j + w::gs) (val + group_term xq xs w row j) |: val
-
-:~ ^ rows_q8 (o : floats) (xq : array i8) (xs : floats) (w : q8) (off : i32) (n : i32) (d : i32) (i : i32) : () =
-    ? i < d ?>
-        set o i (row_q8 xq xs w (off + i * n) n 0 0.0f32)
-        rows_q8 o xq xs w off n d (i + 1)
-
-:= matmul_q8 (w : q8) (o : floats) (x : floats) (off : i32) (n : i32) (d : i32) : () =
-    := xq : array i8 = create n
-    := xs : floats = create (n / w::gs)
-    quantize_groups !- x xq xs w::gs 0 (n / w::gs * w::gs)
-    := chunk = 16
-    parallel::for_index ((d + chunk - 1) / chunk) \ c => rows_q8 o xq xs w off n (min d ((c + 1) * chunk)) (c * chunk)
-
 := row_into (xq : array i8) (xs : floats) (w : q8) (n : i32) (g : rows_group) (i : i32) : () =
     set g::o i (row_q8 xq xs w (g::off + i * n) n 0 0.0f32)
 
@@ -431,10 +344,10 @@
     parallel::for_index ((rows + chunk - 1) / chunk) \ k =>
         rows_fused xq xs w n a b c (min rows ((k + 1) * chunk)) (k * chunk)
 
-:= matmul_model (m : model) (o : floats) (x : floats) (off : i32) (n : i32) (d : i32) : () =
+:= matmul_model (m : model) (at : site) (o : floats) (x : floats) (off : i32) (n : i32) (d : i32) : () =
     ?= m::q8 ?|
     | Some w => matmul_q8 w o x off n d
-    | None => matmul_known m::k o x m::w off n d
+    | None => matmul_known m::k at o x m::w off n d
 
 :~ ^ embed_q8 (o : floats) (w : q8) (at : i32) (n : i32) (i : i32) : () =
     ? i < n ?>
@@ -514,8 +427,8 @@
 
 := layer_at (s : slab) (layer : i32) (per : i32) : i32 = s::at + layer * per
 
-:= project (m : model) (o : floats) (x : floats) (s : slab) (layer : i32) (n : i32) (d : i32) : () =
-    matmul_model m o x (layer_at s layer (n * d)) n d
+:= project (m : model) (at : site) (o : floats) (x : floats) (s : slab) (layer : i32) (n : i32) (d : i32) : () =
+    matmul_model m at o x (layer_at s layer (n * d)) n d
 
 := normed (m : model) (b : buffers) (s : slab) (layer : i32) : () =
     rmsnorm b::xb b::x m::w (layer_at s layer m::c::dim) m::c::dim
@@ -531,10 +444,10 @@
     ?= m::q8 ?|
     | Some w => matmul_q8_fused w b::xb d gq gk gv
     | None =>
-        ? fused_known m::k b::xb m::w d gq gk gv = !- ?>
-            project m b::q b::xb a::wq layer d d
-            project m b::k b::xb a::wk layer d kv
-            project m b::v b::xb a::wv layer d kv
+        ? fused_known m::k b::xb m::w gq gk gv = !- ?>
+            project m Square b::q b::xb a::wq layer d d
+            project m ToKv b::k b::xb a::wk layer d kv
+            project m ToKv b::v b::xb a::wv layer d kv
 
 := cache_kv (c : config) (b : buffers) (s : caches) (layer : i32) (pos : i32) : () =
     rope_from c b pos 0
@@ -546,7 +459,7 @@
     qkv m b layer
     cache_kv m::c b s layer pos
     attend_heads m::c b s layer pos
-    project m b::xb2 b::xb m::l::att::wo layer d d
+    project m Square b::xb2 b::xb m::l::att::wo layer d d
     add_into b::x b::xb2 d 0
 
 :~ ^ swiglu_from (hb : floats) (hb2 : floats) (n : i32) (i : i32) : () =
@@ -566,14 +479,14 @@
     ?= m::q8 ?|
     | Some w => matmul_q8_fused w b::xb d g1 g3 none
     | None =>
-        ? fused_known m::k b::xb m::w d g1 g3 none = !- ?>
-            project m b::hb b::xb f::w1 layer d h
-            project m b::hb2 b::xb f::w3 layer d h
+        ? fused_known m::k b::xb m::w g1 g3 none = !- ?>
+            project m ToHidden b::hb b::xb f::w1 layer d h
+            project m ToHidden b::hb2 b::xb f::w3 layer d h
 
 := feed_forward (m : model) (b : buffers) (layer : i32) : () =
     ffn_hidden m b layer
     swiglu_from b::hb b::hb2 m::c::hidden 0
-    project m b::xb b::hb m::l::ffn::w2 layer m::c::hidden m::c::dim
+    project m FromHidden b::xb b::hb m::l::ffn::w2 layer m::c::hidden m::c::dim
     add_into b::x b::xb m::c::dim 0
 
 :~ ^ layers_from (m : model) (b : buffers) (s : caches) (pos : i32) (layer : i32) : () =
@@ -584,7 +497,7 @@
 
 := logits_of (m : model) (b : buffers) (s : caches) : () =
     rmsnorm b::x b::x m::w m::l::final::at m::c::dim
-    matmul_model m s::logits b::x m::l::cls::at m::c::dim m::c::vocab
+    matmul_model m ToVocab s::logits b::x m::l::cls::at m::c::dim m::c::vocab
 
 := forward (m : model) (b : buffers) (s : caches) (token : i32) (pos : i32) : () =
     embed m b::x token
@@ -840,6 +753,36 @@
     put codes 0
     p
 
+:~ ^ fill_from (x : floats) (n : i32) (i : i32) : () =
+    ? i < n ?>
+        set x i ((conv (i % 13) : f32) * 0.125f32 - 0.75f32)
+        fill_from x n (i + 1)
+
+:~ ^ same_from (a : floats) (b : floats) (n : i32) (i : i32) : bool =
+    ? i >= n ?> !+ |? index a i = index b i ?> same_from a b n (i + 1) |: !-
+
+:= site_agrees (s : site) (n : i32) (d : i32) : bool =
+    := x = zeros n
+    := w = zeros (n * d)
+    fill_from x n 0
+    fill_from w (n * d) 0
+    := mine = zeros d
+    := generic = zeros d
+    matmul_known Stories260K s mine x w 0 n d
+    f32_kernels::matmul generic x w 0 n d
+    same_from mine generic d 0
+
+///> rust
+:# every_site_of_the_260k_model_matches_the_generic_matmul =
+    (
+        site_agrees Square 64 64,
+        site_agrees ToKv 64 32,
+        site_agrees ToHidden 64 172,
+        site_agrees FromHidden 172 64,
+        site_agrees ToVocab 64 512
+    )
+    |> _assert_eq (!+, !+, !+, !+, !+)
+
 ///> rust
 :# prompt_encodes_and_generates_like_run_c_on_stories260k =
     := o = oracle::stories260k ()
@@ -926,6 +869,25 @@
 
 := dump_count () : option i32 = convert::try_convert (env::get_environment_variable "TRANSFORMER_DUMP_STEPS")
 
+:= forced_row_bytes (vocab : i32) : i32 = 4 + 4 * vocab
+
+:~ ^ forced_steps (r : run) (ref : bytes) (o : bytes) (row : i32) (pos : i32) (n : i32) : () =
+    ? pos < n ?>
+        := token = i32_at ref (pos * row)
+        forward r::m r::b r::s token pos
+        put_u32 o (pos * row) (conv token)
+        put_f32s o (pos * row + 4) r::s::logits 0 r::m::c::vocab 0
+        forced_steps r ref o row (pos + 1) n
+
+:= forced_dump (r : run) (ref_path : string) (out_path : string) : () =
+    := ref = file_system::read_bytes ref_path
+    := row = forced_row_bytes r::m::c::vocab
+    := rows = length ref / row
+    := n = ? rows < r::steps ?> rows |: r::steps
+    := o : bytes = create (n * row)
+    forced_steps r ref o row 0 n
+    file_system::write_bytes out_path o
+
 := seed_of () : option i32 = convert::try_convert (env::get_environment_variable "TRANSFORMER_SEED")
 
 := prompt_tokens (r : run) (t : bytes) : list i32 =
@@ -938,12 +900,287 @@
     | Some seed => generate_sampled r (sampler_of 1.0f32 0.9f32 (conv seed)) rest first 0 ""
     | None => generate_from r rest first 0 ""
 
+:= admitted_scheme (q : option kld_receipt::quantized) : string =
+    ?= q ?|
+    | Some m => kld_receipt::scheme_of m
+    | None => ""
+
+///> rust
+:# a_quantized_model_from_another_module_comes_only_through_admit =
+    := r = kld_receipt::receipt_of "f16" "2026-11-30" [ kld_receipt::verdict_row 0.125f64 !+ ]
+    ?= r ?|
+    | Some x =>
+        admitted_scheme (kld_receipt::admit { mean_kl_at_most = 0.5f64; top1_at_least = 0.5f64 } "q8" x)
+        |> _assert_eq "q8"
+    | None => _assert_eq !+ !-
+
+///> rust
+///- --test --fails ETY-ModuleIndexFailed "does not have the key: quantized"
+:# a_quantized_model_built_by_hand_in_another_module_does_not_compile =
+    := r = kld_receipt::receipt_of "f16" "2026-11-30" [ kld_receipt::verdict_row 0.125f64 !+ ]
+    ?= r ?|
+    | Some x => kld_receipt::scheme_of (kld_receipt::quantized { receipt = x; scheme = "q8" }) |> _assert_eq "q8"
+    | None => _assert_eq !+ !-
+
+///> rust
+:# a_q8_matrix_from_another_module_comes_only_through_its_constructor =
+    ?= i8_group_quant::q8_matrix_of (f32_kernels::floats_of [ 1.0f32; 2.0f32; 3.0f32; 4.0f32 ]) 1 4 4 ?|
+    | Some m => i8_group_quant::matrix_n m |> _assert_eq 4
+    | None => _assert_eq !+ !-
+
+///> rust
+///- --test --fails ETY-ModuleIndexFailed "does not have the key: q8_matrix"
+:# a_q8_matrix_built_by_hand_with_a_tail_does_not_compile =
+    := w = i8_group_quant::q8_of (f32_kernels::floats_of [ 1.0f32; 2.0f32; 3.0f32; 4.0f32 ]) 4
+    i8_group_quant::matrix_n (i8_group_quant::q8_matrix { w = w; rows = 1; n = 1376 }) |> _assert_eq 1376
+
+///> rust
+:# the_exact_kld_gate_takes_a_single_accumulator_kernel_from_another_module =
+    := p = f32_kernels::floats_of [ 1.0f32; 2.0f32; 3.0f32 ]
+    logit_kld::exact_verdict (f32_shaped::accs 0 : f32_shaped::accs 1) (logit_kld::compare_rows p 0 p 0 3)
+    |> _assert_eq !+
+
+///> rust
+///- --test --fails ETY-TermError "Unification failure"
+:# the_exact_kld_gate_refuses_a_kernel_with_two_accumulators =
+    := p = f32_kernels::floats_of [ 1.0f32; 2.0f32; 3.0f32 ]
+    logit_kld::exact_verdict (f32_shaped::accs 0 : f32_shaped::accs 2) (logit_kld::compare_rows p 0 p 0 3)
+    |> _assert_eq !+
+
+:! !! servable = { m : model }
+
+:= served ((servable s) : servable) : model = s::m
+
+:= servable_f32 (m : model) : option servable =
+    ?= m::q8 ?|
+    | Some _ => None
+    | None => Some (servable { m = m })
+
+:= servable_q8 (m : model) (q : kld_receipt::quantized) : option servable =
+    ? kld_receipt::scheme_of q = "q8" ?> Some (servable { m = with_q8 m }) |: None
+
+:= q8_bar () : kld_receipt::kld_bar = { mean_kl_at_most = 0.005f64; top1_at_least = 0.98f64 }
+
+:= model_identity (m : model) : string =
+    := c = m::c
+    "dim="
+    ++#? c::dim
+    ++# " hidden="
+    ++#? c::hidden
+    ++# " layers="
+    ++#? c::layers
+    ++# " heads="
+    ++#? c::heads
+    ++# " kv="
+    ++#? c::kv_heads
+    ++# " vocab="
+    ++#? c::vocab
+    ++# " seq="
+    ++#? c::seq
+    ++# " weights="
+    ++#? weight_count m::l
+
+:= receipt_from_rows (expected_base : string) (text : string) : option kld_receipt::quantized =
+    ?= logit_kld::measured_of_text text ?|
+    | Ok m =>
+        ? m::base <> expected_base
+        ?> None
+        |:
+            ?= kld_receipt::receipt_of m::base m::measured_at m::rows ?|
+            | Some r => kld_receipt::admit (q8_bar ()) "q8" r
+            | None => None
+    | Error _ => None
+
+:= q8_evidence (base : string) : string =
+    logit_kld::measured_text
+        {
+            base = base
+            measured_at = "cell"
+            rows = [ kld_receipt::verdict_row 0.001f64 !+; kld_receipt::verdict_row 0.002f64 !+ ]
+        }
+
+///> rust
+:# an_f32_model_serves_without_a_receipt_and_a_q8_model_does_not =
+    := o = oracle::stories260k ()
+    := m = model_at (oracle::model_path o::checkpoint)
+    (kld_receipt::minted (servable_f32 m), kld_receipt::minted (servable_f32 (with_q8 m))) |> _assert_eq (!+, !-)
+
+///> rust
+:# a_q8_receipt_is_minted_only_from_rows_under_the_q8_bar =
+    := bad =
+        logit_kld::measured_text
+            {
+                base = "id-15M"
+                measured_at = "cell"
+                rows = [ kld_receipt::verdict_row 0.0775f64 !+; kld_receipt::verdict_row 0.0775f64 !- ]
+            }
+    (
+        kld_receipt::minted (receipt_from_rows "id-15M" (q8_evidence "id-15M")),
+        kld_receipt::minted (receipt_from_rows "id-15M" bad),
+        kld_receipt::minted (receipt_from_rows "id-15M" "not a kld_row file"),
+        kld_receipt::minted (receipt_from_rows "id-42M" (q8_evidence "id-15M")),
+        kld_receipt::minted (receipt_from_rows "id-15M" (logit_kld::rows_text [ kld_receipt::verdict_row 0.001f64 !+ ]))
+    )
+    |> _assert_eq (!+, !-, !-, !-, !-)
+
+///> rust
+:# an_admitted_q8_model_serves_its_quantized_weights_and_another_scheme_does_not =
+    := o = oracle::stories260k ()
+    := m = model_at (oracle::model_path o::checkpoint)
+    ?= kld_receipt::receipt_of "stories260K" "cell" [ kld_receipt::verdict_row 0.001f64 !+ ] ?|
+    | Some r =>
+        := q8_served =
+            ?= kld_receipt::admit (q8_bar ()) "q8" r ?|
+            | Some q =>
+                ?= servable_q8 m q ?|
+                | Some s => (served s)::q8 |> kld_receipt::minted
+                | None => !-
+            | None => !-
+        := f16_served =
+            ?= kld_receipt::admit (q8_bar ()) "f16" r ?|
+            | Some q => kld_receipt::minted (servable_q8 m q)
+            | None => !-
+        (q8_served, f16_served) |> _assert_eq (!+, !-)
+    | None => _assert_eq !+ !-
+
+:~ ^ calibrate_steps
+    (base : run) (cand : run) (token : i32) (pos : i32) (n : i32) (acc : list logit_kld::row_verdict)
+    : list logit_kld::row_verdict
+    =
+    ? pos < n ?>
+        forward base::m base::b base::s token pos
+        forward cand::m cand::b cand::s token pos
+        := v = logit_kld::compare_rows base::s::logits 0 cand::s::logits 0 base::m::c::vocab
+        calibrate_steps base cand (argmax base::s::logits) (pos + 1) n (v :: acc)
+    |: acc
+
+:= calibrate_pair (base : model) (cand : model) (pieces : array bytes) (steps : i32) : list logit_kld::row_verdict =
+    := n = ? steps < base::c::seq ?> steps |: base::c::seq
+    calibrate_steps (run_of base pieces n) (run_of cand pieces n) 1 0 n []
+
+:= calibrate (f : model) (pieces : array bytes) (steps : i32) : list logit_kld::row_verdict =
+    calibrate_pair f (with_q8 f) pieces steps
+
+///> rust
+:# a_model_calibrated_against_itself_reads_zero_kl_and_full_top1 =
+    := o = oracle::stories260k ()
+    := m = model_at (oracle::model_path o::checkpoint)
+    := pieces = vocab_of (file_system::read_bytes (oracle::model_path o::tokenizer)) m::c::vocab
+    ?= kld_receipt::receipt_of "stories260K" "cell" (calibrate_pair m m pieces 16) ?|
+    | Some r =>
+        (kld_receipt::rows_in r, kld_receipt::mean_kl_of r, kld_receipt::top1_of r)
+        |> _assert_eq (16i32, 0.0f64, 1.0f64)
+    | None => _assert_eq !+ !-
+
+///> rust
+:# a_q8_calibration_writes_one_lossy_row_per_step_that_reads_back_exactly =
+    := o = oracle::stories260k ()
+    := m = model_at (oracle::model_path o::checkpoint)
+    := pieces = vocab_of (file_system::read_bytes (oracle::model_path o::tokenizer)) m::c::vocab
+    := vs = calibrate m pieces 16
+    := back = ?= logit_kld::rows_of_text (logit_kld::rows_text vs) ?| | Ok xs => listm::length xs | Error _ => 0
+    ?= kld_receipt::receipt_of "stories260K" "cell" vs ?|
+    | Some r => (listm::length vs, back, kld_receipt::mean_kl_of r > 0.0f64) |> _assert_eq (16i32, 16i32, !+)
+    | None => _assert_eq !+ !-
+
+///> rust
+:# a_calibrated_receipt_admits_only_the_model_it_measured =
+    := o = oracle::stories260k ()
+    := m = model_at (oracle::model_path o::checkpoint)
+    := pieces = vocab_of (file_system::read_bytes (oracle::model_path o::tokenizer)) m::c::vocab
+    := text =
+        logit_kld::measured_text { base = model_identity m; measured_at = "cell"; rows = calibrate_pair m m pieces 8 }
+    (
+        kld_receipt::minted (receipt_from_rows (model_identity m) text),
+        kld_receipt::minted (
+            receipt_from_rows "dim=288 hidden=768 layers=6 heads=6 kv=6 vocab=32000 seq=256 weights=0" text
+        )
+    )
+    |> _assert_eq (!+, !-)
+
+:= calibrate_main (f : model) (t : bytes) (out : string) : i32 =
+    := steps = ?= dump_count () ?| | Some n => n | None => 256
+    := at = env::get_environment_variable "TRANSFORMER_MEASURED_AT"
+    := rows = calibrate f (vocab_of t f::c::vocab) steps
+    := m : logit_kld::measured_rows = { base = model_identity f; measured_at = ? at = "" ?> "unset" |: at; rows = rows }
+    file_system::write_bytes out (sm'::utf8_get_bytes (logit_kld::measured_text m))
+    0
+
+:= servable_of_env (f : model) : option servable =
+    ? env::get_environment_variable "TRANSFORMER_Q8" = "1" ?>
+        := path = env::get_environment_variable "TRANSFORMER_Q8_RECEIPT"
+        := text = ? path = "" ?> "" |: file_system::read_text_or_empty path
+        ?= receipt_from_rows (model_identity f) text ?|
+        | Some q => servable_q8 f q
+        | None => None
+    |: servable_f32 f
+
+:= measure_run (f : model) (t : bytes) : run =
+    := m = ? env::get_environment_variable "TRANSFORMER_Q8" = "1" ?> with_q8 f |: f
+    run_of m (vocab_of t m::c::vocab) 256
+
+:= serve (s : servable) (t : bytes) : i32 =
+    := m = served s
+    := r = run_of m (vocab_of t m::c::vocab) 256
+    console::write_line (generate_with r (prompt_tokens r t))
+    0
+
+:= write_q8_and_stop (f : model) (out : string) : i32 =
+    write_q8_file f out
+    0
+
+:= decode_main (f : model) : i32 =
+    := t = file_bytes "TRANSFORMER_TOKENIZER"
+    := force = env::get_environment_variable "TRANSFORMER_LOGIT_FORCE"
+    := calibrate_out = env::get_environment_variable "TRANSFORMER_KLD_CALIBRATE"
+    ? calibrate_out <> "" ?>
+        calibrate_main f t calibrate_out
+    |? force <> "" ?>
+        forced_dump (measure_run f t) force (env::get_environment_variable "TRANSFORMER_LOGIT_DUMP")
+        0
+    |:
+        ?= dump_count () ?|
+        | Some n =>
+            dump_steps (measure_run f t) 1 0 n
+            0
+        | None =>
+            ?= servable_of_env f ?|
+            | Some s => serve s t
+            | None =>
+                console::write_line (
+                    "refused: a q8 model decodes only with a KLD receipt admitted under the q8 bar "
+                    ^^ "(TRANSFORMER_Q8_RECEIPT, kld_row v1 rows)"
+                )
+                3
+
 := main () : i32 =
     := f = model_at (env::get_environment_variable "TRANSFORMER_CHECKPOINT")
-    := m = ? env::get_environment_variable "TRANSFORMER_Q8" = "1" ?> with_q8 f |: f
-    := t = file_bytes "TRANSFORMER_TOKENIZER"
-    := r = run_of m (vocab_of t m::c::vocab) 256
-    ?= dump_count () ?|
-    | Some n => dump_steps r 1 0 n
-    | None => console::write_line (generate_with r (prompt_tokens r t))
-    0
+    := out = env::get_environment_variable "TRANSFORMER_WRITE_Q8"
+    ? out <> "" ?> write_q8_and_stop f out |: decode_main f
+
+///> rust
+:# a_forced_dump_replays_each_reference_token_and_writes_run_c_rows =
+    := o = oracle::stories260k ()
+    := path = oracle::model_path o::checkpoint
+    := pieces = vocab_of (file_system::read_bytes (oracle::model_path o::tokenizer)) (model_at path)::c::vocab
+    := r = run_of (model_at path) pieces o::steps
+    := row = forced_row_bytes r::m::c::vocab
+    := ref : bytes = create (3 * row)
+    put_u32 ref 0 1u32
+    put_u32 ref row 300u32
+    put_u32 ref (2 * row) 42u32
+    := ~dir = file_system::get_temp_path ()
+    file_system::write_bytes (dir ++# "/spiral_forced_ref.bin") ref
+    forced_dump r (dir ++# "/spiral_forced_ref.bin") (dir ++# "/spiral_forced_out.bin")
+    := out = file_system::read_bytes (dir ++# "/spiral_forced_out.bin")
+    := fresh = run_of (model_at path) pieces o::steps
+    forward fresh::m fresh::b fresh::s 1 0
+    (
+        length out,
+        i32_at out 0,
+        i32_at out row,
+        i32_at out (2 * row),
+        f32_at out 4 = index fresh::s::logits 0,
+        f32_at out 8 = index fresh::s::logits 1
+    )
+    |> _assert_eq (3 * row, 1, 300, 42, !+, !+)

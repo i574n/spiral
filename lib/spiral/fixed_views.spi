@@ -18,6 +18,24 @@
 :+ mapped trio = \ g (trio (a, b, c)) => trio (g a, g b, g c)
 :+ mapped band = \ g (band (a, b, c, d, e, f)) => band (g a, g b, g c, g d, g e, g f)
 
+///> c
+///> rust
+///> lua
+:# a_trio_maps_like_the_other_views =
+    := ~x = 80i32
+    ?= mapped (\ h => h + 1) (trio (x, 1, 2)) ?|
+    | trio (a, b, c) => (a, b, c) |> _assert_eq (81i32, 2i32, 3i32)
+
+///> c
+:# a_view_without_mapped_is_rejected fails "mapped" =
+    mapped (\ v => v + 1) (unmapped 1i32)
+
+///> wgsl
+:# lanes_on_gpu =
+    := ~x = 80i32
+    ?= mapped (\ h => h - 1) (lanes (x, 1, 2, 3)) ?|
+    | lanes (a, b, c, d) => ? a = 79i32 && b = 0i32 && c = 1i32 && d = 2i32 ?> 0i32 |: 1i32
+
 := one_if (holds : bool) : i32 = ? holds ?> 1 |: 0
 
 :? counted f a : (a -> bool) -> f a -> i32
@@ -31,6 +49,15 @@
 :+ counted band =
     \ p (band (a, b, c, d, e, f)) =>
         one_if (p a) + one_if (p b) + one_if (p c) + one_if (p d) + one_if (p e) + one_if (p f)
+
+///> c
+///> rust
+///> lua
+:# counted_folds_every_view_the_same_way =
+    := ~x = 80i32
+    := low (h : i32) = h < 100
+    := counts = counted low (one x), counted low (lanes (x, 120, 90, 300)), counted low (trio (150, x, 99))
+    counts |> _assert_eq (1i32, 2i32, 2i32)
 
 := band_of \* a. (x : a) : band a = band (x, x, x, x, x, x)
 
@@ -52,23 +79,6 @@
         (? i = 5 ?> x |: f)
     )
 
-///> c
-///> rust
-///> lua
-:# counted_folds_every_view_the_same_way =
-    := ~x = 80i32
-    := low (h : i32) = h < 100
-    := counts = counted low (one x), counted low (lanes (x, 120, 90, 300)), counted low (trio (150, x, 99))
-    counts |> _assert_eq (1i32, 2i32, 2i32)
-
-///> c
-///> rust
-///> lua
-:# a_trio_maps_like_the_other_views =
-    := ~x = 80i32
-    ?= mapped (\ h => h + 1) (trio (x, 1, 2)) ?|
-    | trio (a, b, c) => (a, b, c) |> _assert_eq (81i32, 2i32, 3i32)
-
 := band_with_two (x : i32) : band i32 = band_of 0i32 |> band_with 2 x |> band_with 5 7
 
 ///> c
@@ -86,13 +96,3 @@
 :# a_band_counts_its_matches =
     := ~x = 5i32
     counted (\ v => v > 0) (band_with_two x) |> _assert_eq 2i32
-
-///> c
-:# a_view_without_mapped_is_rejected fails "mapped" =
-    mapped (\ v => v + 1) (unmapped 1i32)
-
-///> wgsl
-:# lanes_on_gpu =
-    := ~x = 80i32
-    ?= mapped (\ h => h - 1) (lanes (x, 1, 2, 3)) ?|
-    | lanes (a, b, c, d) => ? a = 79i32 && b = 0i32 && c = 1i32 && d = 2i32 ?> 0i32 |: 1i32

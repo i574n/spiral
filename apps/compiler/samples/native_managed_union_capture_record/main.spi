@@ -7,7 +7,8 @@
             set values 0i32 seed
             set values 1i32 (seed +. 1i32)
             := captured : payload =
-                ? seed =. 0i32 ?> Empty
+                ? seed =. 0i32
+                ?> Empty
                 |: Item { text = "hi"; values }
             (\ bias => score captured +. bias) : i32 -> i32
         ) : i32 -> (i32 -> i32)

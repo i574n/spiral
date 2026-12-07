@@ -270,6 +270,12 @@
     := m = ? is_negative magnitude ?> -magnitude |: magnitude
     ? is_negative sign ?> -m |: m
 
+///> rust
+///> zig
+:# copysign_keeps_the_sign_of_zero =
+    (copysign 3f64 -0f64, copysign -2f64 1f64, copysign 0f64 -1f64 < 0f64 || 1f64 / copysign 0f64 -1f64 < 0f64)
+    |> _assert_eq (-3f64, 2f64, !+)
+
 := round_half_even (x : f64) : f64 =
     := r = floor x
     := d = x - r
@@ -295,6 +301,12 @@
     := big = max ax ay
     := small = min ax ay
     ? big = 0f64 ?> 0f64 |: big * sqrt (1f64 + (small / big) * (small / big))
+
+///> rust
+:# hypot_neither_overflows_nor_underflows =
+    hypot 3f64 4f64 |> _assert_eq 5f64
+    hypot (10f64 ** 200f64) (10f64 ** 200f64) / (10f64 ** 200f64) |> _assert_approx_eq None 1.4142135623730951f64
+    hypot (10f64 ** -200f64) 0f64 / (10f64 ** -200f64) |> _assert_approx_eq None 1f64
 
 := cbrt (x : f64) : f64 = ? x < 0f64 ?> -((-x) ** (1f64 / 3f64)) |: x ** (1f64 / 3f64)
 
@@ -341,18 +353,6 @@
     cosx * (y0 - y1)
 
 := atanh (x : f64) : f64 = 0.5f64 * log ((1f64 + x) / (1f64 - x))
-
-///> rust
-///> zig
-:# copysign_keeps_the_sign_of_zero =
-    (copysign 3f64 -0f64, copysign -2f64 1f64, copysign 0f64 -1f64 < 0f64 || 1f64 / copysign 0f64 -1f64 < 0f64)
-    |> _assert_eq (-3f64, 2f64, !+)
-
-///> rust
-:# hypot_neither_overflows_nor_underflows =
-    hypot 3f64 4f64 |> _assert_eq 5f64
-    hypot (10f64 ** 200f64) (10f64 ** 200f64) / (10f64 ** 200f64) |> _assert_approx_eq None 1.4142135623730951f64
-    hypot (10f64 ** -200f64) 0f64 / (10f64 ** -200f64) |> _assert_approx_eq None 1f64
 
 ///> rust
 :# sine_series_sums_by_clenshaw =

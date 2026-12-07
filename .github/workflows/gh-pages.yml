@@ -33,7 +33,6 @@ jobs:
       - uses: erlef/setup-beam@v1.24.1
         with:
           otp-version: "29"
-          elixir-version: "1.20"
           gleam-version: "1.19.2"
           rebar3-version: "3.28.0"
 
@@ -80,7 +79,6 @@ jobs:
       - uses: erlef/setup-beam@v1.24.1
         with:
           otp-version: "29"
-          elixir-version: "1.20"
           gleam-version: "1.19.2"
           rebar3-version: "3.28.0"
 
@@ -131,7 +129,6 @@ jobs:
       - uses: erlef/setup-beam@v1.24.1
         with:
           otp-version: "29"
-          elixir-version: "1.20"
           gleam-version: "1.19.2"
           rebar3-version: "3.28.0"
 
@@ -149,6 +146,8 @@ jobs:
         with:
           python-version: "3.12.10"
 
+      - run: python -m pip install --disable-pip-version-check numpy
+
       - run: pwsh scripts/workflow.ps1 -Compiler
 
       - name: transformer model cache (pins in apps/transformer/oracle.spi)
@@ -164,7 +163,7 @@ jobs:
 
       - env:
           SPIRAL_CELLS_OPTIONAL_TARGETS: "cuda,wgsl,lua"
-        run: pwsh apps/cells/spi/ci_check.ps1 -Out "${{ runner.temp }}/cells-gate" -Roots lib/spiral,apps/transformer,apps/compiler/samples/mega_zeta_structural_laboratory,apps/compiler/samples/mega_spiral_proves_spiral_relative_consistency,apps/compiler/samples/mega_omniledger_erp_kernel,apps/compiler/samples/mega_brzozowski_derivatives
+        run: pwsh (@('../rig/apps/cells/ci_check.ps1', 'apps/cells/spi/ci_check.ps1') | Where-Object { Test-Path $_ } | Select-Object -First 1) -Out "${{ runner.temp }}/cells-gate" -Roots lib/spiral,apps/transformer,apps/compiler/samples/mega_spiral_proves_spiral_relative_consistency,apps/compiler/samples/mega_omniledger_erp_kernel,apps/compiler/samples/gadt_nat_stress,apps/compiler/samples/mega_brzozowski_derivatives
 
       - name: publish cells-gate metrics to the job summary
         if: always()

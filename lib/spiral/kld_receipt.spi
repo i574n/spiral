@@ -1,0 +1,101 @@
+:# kld_receipt static =
+    :< testing
+
+:! !! kld_receipt = { rows : i32; mean_kl : f64; p99_kl : f64; top1 : f64; base : string; measured_at : string }
+
+:! !! quantized = { receipt : kld_receipt; scheme : string }
+
+:== kld_bar = { mean_kl_at_most : f64; top1_at_least : f64 }
+
+:= rows_in ((kld_receipt r) : kld_receipt) : i32 = r::rows
+
+:= mean_kl_of ((kld_receipt r) : kld_receipt) : f64 = r::mean_kl
+
+:= p99_kl_of ((kld_receipt r) : kld_receipt) : f64 = r::p99_kl
+
+:= top1_of ((kld_receipt r) : kld_receipt) : f64 = r::top1
+
+:= base_of ((kld_receipt r) : kld_receipt) : string = r::base
+
+:= measured_at_of ((kld_receipt r) : kld_receipt) : string = r::measured_at
+
+:= receipt_in ((quantized q) : quantized) : kld_receipt = q::receipt
+
+:= scheme_of ((quantized q) : quantized) : string = q::scheme
+
+:= rank_99 (n : i32) : i32 = (n * 99 + 99) / 100
+
+///> rust
+:# the_p99_rank_is_the_ceiling_of_ninety_nine_percent =
+    (rank_99 4, rank_99 100, rank_99 101, rank_99 1024) |> _assert_eq (4i32, 99i32, 100i32, 1014i32)
+
+:= at_most (vs : list logit_kld::row_verdict) (x : f64) : i32 =
+    vs |> listm::fold (\ (acc : i32) (v : logit_kld::row_verdict) => ? v::kl <= x ?> acc + 1 |: acc) 0
+
+:= nearest_rank_kl (vs : list logit_kld::row_verdict) (rank : i32) (first : f64) : f64 =
+    vs
+    |> listm::fold
+        (\ (best : f64) (v : logit_kld::row_verdict) => ? at_most vs v::kl >= rank && v::kl < best ?> v::kl |: best)
+        first
+
+:= receipt_of (base : string) (measured_at : string) (vs : list logit_kld::row_verdict) : option kld_receipt =
+    := n : i32 = listm::length vs
+    ? n = 0
+    ?> None
+    |:
+        := most = vs |> listm::fold (\ (acc : f64) (v : logit_kld::row_verdict) => ? v::kl > acc ?> v::kl |: acc) 0.0f64
+        := total = vs |> listm::fold (\ (acc : f64) (v : logit_kld::row_verdict) => acc + v::kl) 0.0f64
+        := agree = vs |> listm::fold (\ (acc : i32) (v : logit_kld::row_verdict) => ? v::same_top1 ?> acc + 1 |: acc) 0
+        := rows : f64 = conv n
+        Some
+            (kld_receipt
+                {
+                    rows = n
+                    mean_kl = total / rows
+                    p99_kl = nearest_rank_kl vs (rank_99 n) most
+                    top1 = conv agree / rows
+                    base = base
+                    measured_at = measured_at
+                })
+
+:= admit (bar : kld_bar) (scheme : string) (r : kld_receipt) : option quantized =
+    ? mean_kl_of r <= bar::mean_kl_at_most && top1_of r >= bar::top1_at_least
+    ?> Some (quantized { receipt = r; scheme = scheme })
+    |: None
+
+:= verdict_row (kl : f64) (same_top1 : bool) : logit_kld::row_verdict =
+    { kl = kl; max_abs = 0.0f64; same_top1 = same_top1; exact = !- }
+
+:= minted \* t. (x : option t) : bool = ?= x ?| | Some _ => !+ | None => !-
+
+///> rust
+:# the_receipt_summarizes_mean_p99_and_top1_agreement =
+    := vs = [ verdict_row 0.125f64 !+; verdict_row 0.375f64 !+; verdict_row 0.25f64 !-; verdict_row 0.5f64 !+ ]
+    ?= receipt_of "f16" "2026-11-30" vs ?|
+    | Some r => (rows_in r, mean_kl_of r, p99_kl_of r, top1_of r) |> _assert_eq (4i32, 0.3125f64, 0.5f64, 0.75f64)
+    | None => _assert_eq !+ !-
+
+///> rust
+:# no_rows_mint_no_receipt =
+    (receipt_of "f16" "2026-11-30" [] |> minted) |> _assert_eq !-
+
+///> rust
+:# a_quantized_model_is_admitted_only_under_its_bar =
+    := vs = [ verdict_row 0.125f64 !+; verdict_row 0.375f64 !+ ]
+    ?= receipt_of "f16" "2026-11-30" vs ?|
+    | Some r =>
+        := strict = admit { mean_kl_at_most = 0.1f64; top1_at_least = 0.99f64 } "q8" r |> minted
+        := loose = admit { mean_kl_at_most = 0.5f64; top1_at_least = 0.99f64 } "q8" r |> minted
+        (strict, loose) |> _assert_eq (!-, !+)
+    | None => _assert_eq !+ !-
+
+///> rust
+:# an_admitted_model_keeps_its_receipt_and_scheme =
+    ?= receipt_of "f16" "2026-11-30" [ verdict_row 0.125f64 !+ ] ?|
+    | Some r =>
+        ?= admit { mean_kl_at_most = 0.5f64; top1_at_least = 0.5f64 } "q8" r ?|
+        | Some q =>
+            (scheme_of q, base_of (receipt_in q), measured_at_of (receipt_in q))
+            |> _assert_eq ("q8", "f16", "2026-11-30")
+        | None => _assert_eq !+ !-
+    | None => _assert_eq !+ !-

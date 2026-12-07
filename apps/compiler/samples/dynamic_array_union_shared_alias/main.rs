@@ -4,18 +4,18 @@ use std::rc::Rc;
 #[derive(Clone)]
 enum US0 {
     US0_Empty,
-    US0_Values(Rc<RefCell<Vec<i32>>>),
+    US0_Values(Rc<Vec<std::cell::Cell<i32>>>),
 }
 fn bump_0(mut v0: US0) -> i32 {
     match v0 {
         US0::US0_Empty => {
             0i32
         }
-        US0::US0_Values(values_v1) => {
-            let mut values_v1: Rc<RefCell<Vec<i32>>> = values_v1;
-            let v2: i32 = values_v1.borrow()[0i32 as usize];
+        US0::US0_Values(values) => {
+            let mut values: Rc<Vec<std::cell::Cell<i32>>> = values;
+            let v2: i32 = values[0i32 as usize].get();
             let v3: i32 = v2.wrapping_add(1i32);
-            values_v1.borrow_mut()[0i32 as usize] = v3;
+            values[0i32 as usize].set(v3);
             0i32
         }
     }
@@ -25,27 +25,27 @@ fn score_1(mut v0: US0) -> i32 {
         US0::US0_Empty => {
             0i32
         }
-        US0::US0_Values(values_v1) => {
-            let mut values_v1: Rc<RefCell<Vec<i32>>> = values_v1;
-            let v2: i32 = (values_v1.borrow().len() as i32);
-            let v3: i32 = values_v1.borrow()[0i32 as usize];
+        US0::US0_Values(values) => {
+            let mut values: Rc<Vec<std::cell::Cell<i32>>> = values;
+            let v2: i32 = (values.len() as i32);
+            let v3: i32 = values[0i32 as usize].get();
             let v4: i32 = v2.wrapping_add(v3);
-            let v5: i32 = values_v1.borrow()[1i32 as usize];
+            let v5: i32 = values[1i32 as usize].get();
             let v6: i32 = v4.wrapping_add(v5);
             v6
         }
     }
 }
 fn spiral_main() -> i32 {
-    let n_v0: i32 = 2i32;
-    let mut values_v1: Rc<RefCell<Vec<i32>>> = Rc::new(RefCell::new(vec![<i32>::default(); n_v0 as usize]));
-    values_v1.borrow_mut()[0i32 as usize] = 4i32;
-    values_v1.borrow_mut()[1i32 as usize] = 5i32;
-    let x_v2: US0 = US0::US0_Values(values_v1.clone());
-    let bumped_v3: i32 = bump_0(x_v2);
-    let x_v4: US0 = US0::US0_Values(values_v1);
+    let mut n: i32 = 2i32;
+    let mut values: Rc<Vec<std::cell::Cell<i32>>> = Rc::new(vec![std::cell::Cell::new(<i32>::default()); n as usize]);
+    values[0i32 as usize].set(4i32);
+    values[1i32 as usize].set(5i32);
+    let x_v2: US0 = US0::US0_Values(values.clone());
+    let mut bumped: i32 = bump_0(x_v2);
+    let x_v4: US0 = US0::US0_Values(values);
     let v5: i32 = score_1(x_v4);
-    let v6: i32 = v5.wrapping_add(bumped_v3);
+    let v6: i32 = v5.wrapping_add(bumped);
     let v7: i32 = v6.wrapping_sub(12i32);
     v7
 }

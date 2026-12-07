@@ -1,4 +1,5 @@
-:= path (root : string) (relative : string) : string = !!!!StaticStringConcat(!!!!StaticStringConcat(root, "/"), relative)
+:= path (root : string) (relative : string) : string =
+    !!!!StaticStringConcat(!!!!StaticStringConcat(root, "/"), relative)
 
 :~ two (root : string) : i32 =
     := a = path root "first.spi"

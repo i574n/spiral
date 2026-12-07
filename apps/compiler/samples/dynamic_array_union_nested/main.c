@@ -20,7 +20,7 @@ typedef struct {
             Array0 * v0;
         } case1; // Nested
     };
-} US0;
+} US_payload;
 static inline void ArrayDecrefBody1(Array1 * x){
     (void)x;
 }
@@ -64,7 +64,7 @@ static Array0 * ArrayLit0(uint32_t len, Array1 * * ptr){
     memcpy(x->ptr, ptr, sizeof(Array1 *) * len);
         for (uint32_t i=0; i < len; i++){
             Array1 * v = ptr[i];
-            (v)->refc++;
+            if ((v) != NULL) { (v)->refc++; }
         }
     return x;
 }
@@ -72,19 +72,19 @@ static inline void AssignArray0(int32_t * a, int32_t b){
     *a = b;
 }
 static inline void AssignArray1(Array1 * * a, Array1 * b){
-    (b)->refc++;
+    if ((b) != NULL) { (b)->refc++; }
     ArrayDecref1(*a);
     *a = b;
 }
-static inline void USIncrefBody0(US0 * x){
+static inline void US_payload_incref_body(US_payload * x){
     switch (x->tag) {
         case 1: {
-            (x->case1.v0)->refc++;
+            if ((x->case1.v0) != NULL) { (x->case1.v0)->refc++; }
             break;
         }
     }
 }
-static inline void USDecrefBody0(US0 * x){
+static inline void US_payload_decref_body(US_payload * x){
     switch (x->tag) {
         case 1: {
             ArrayDecref0(x->case1.v0);
@@ -92,34 +92,34 @@ static inline void USDecrefBody0(US0 * x){
         }
     }
 }
-void USIncref0(US0 * x){ USIncrefBody0(x); }
-void USDecref0(US0 * x){ USDecrefBody0(x); }
-US0 US0_Empty() { // Empty
-    US0 x;
+void US_payload_incref(US_payload * x){ US_payload_incref_body(x); }
+void US_payload_decref(US_payload * x){ US_payload_decref_body(x); }
+US_payload US_payload_Empty() { // Empty
+    US_payload x;
     x.tag = 0;
     return x;
 }
-US0 US0_Nested(Array0 * v0) { // Nested
-    US0 x;
+US_payload US_payload_Nested(Array0 * v0) { // Nested
+    US_payload x;
     x.tag = 1;
     x.case1.v0 = v0;
     return x;
 }
-static int32_t score0(US0 v0){
+static int32_t score0(US_payload v0){
     switch (v0.tag) {
         case 0: { // Empty
-            USDecref0(&(v0));
+            US_payload_decref(&(v0));
             return 0l;
             break;
         }
         default: { // Nested
             Array0 * v1 = v0.case1.v0;
-            (v1)->refc++;
-            USDecref0(&(v0));
+            if ((v1) != NULL) { (v1)->refc++; }
+            US_payload_decref(&(v0));
             Array1 * v2 = v1->ptr[0l];
-            (v2)->refc++;
+            if ((v2) != NULL) { (v2)->refc++; }
             Array1 * v3 = v1->ptr[1l];
-            (v3)->refc++;
+            if ((v3) != NULL) { (v3)->refc++; }
             int32_t v4 = v1->len;
             ArrayDecref0(v1);
             int32_t v5 = v2->ptr[0l];
@@ -137,25 +137,30 @@ static int32_t score0(US0 v0){
         }
     }
 }
-int32_t main(){
-    int32_t v0 = 2l;
-    Array0 * v1 = ArrayCreate0(v0, true);
-    Array1 * v2 = ArrayCreate1(v0, true);
-    Array1 * v3 = ArrayCreate1(v0, true);
-    AssignArray0(&(v2->ptr[0l]), 3l);
-    AssignArray0(&(v2->ptr[1l]), 4l);
-    AssignArray0(&(v3->ptr[0l]), 5l);
-    AssignArray0(&(v3->ptr[1l]), 6l);
-    AssignArray1(&(v1->ptr[0l]), v2);
-    ArrayDecref1(v2);
-    AssignArray1(&(v1->ptr[1l]), v3);
-    (v1)->refc++;
-    ArrayDecref1(v3);
-    US0 v4 = US0_Nested(v1);
-    USIncref0(&(v4));
-    ArrayDecref0(v1);
-    int32_t v5 = score0(v4);
-    USDecref0(&(v4));
+static int32_t spiral_int_main(void){
+    int32_t n_v0 = 2l;
+    Array0 * outer_v1 = ArrayCreate0(n_v0, true);
+    Array1 * left_v2 = ArrayCreate1(n_v0, true);
+    Array1 * right_v3 = ArrayCreate1(n_v0, true);
+    AssignArray0(&(left_v2->ptr[0l]), 3l);
+    AssignArray0(&(left_v2->ptr[1l]), 4l);
+    AssignArray0(&(right_v3->ptr[0l]), 5l);
+    AssignArray0(&(right_v3->ptr[1l]), 6l);
+    AssignArray1(&(outer_v1->ptr[0l]), left_v2);
+    ArrayDecref1(left_v2);
+    AssignArray1(&(outer_v1->ptr[1l]), right_v3);
+    if ((outer_v1) != NULL) { (outer_v1)->refc++; }
+    ArrayDecref1(right_v3);
+    US_payload x_v4 = US_payload_Nested(outer_v1);
+    US_payload_incref(&(x_v4));
+    ArrayDecref0(outer_v1);
+    int32_t v5 = score0(x_v4);
+    US_payload_decref(&(x_v4));
     int32_t v6 = v5 - 20l;
     return v6;
+}
+int32_t main(){
+    int32_t spiral_result = spiral_int_main();
+    if (fflush(stdout) != 0 || ferror(stdout)) { return 1; }
+    return spiral_result;
 }

@@ -10,11 +10,13 @@
     | Token : string * string
     | Node : string * list (gid brand)
 
-:! !! green_pool brand = i32 * ordered_map::tree string i32 * ordered_map::tree i32 (green brand) * ordered_map::tree i32 i32
+:! !! green_pool brand =
+    i32 * ordered_map::tree string i32 * ordered_map::tree i32 (green brand) * ordered_map::tree i32 i32
 
 :! sample_tree = ()
 
-:= empty_greens \* brand. () : green_pool brand = green_pool (0i32, ordered_map::empty (), ordered_map::empty (), ordered_map::empty ())
+:= empty_greens \* brand. () : green_pool brand =
+    green_pool (0i32, ordered_map::empty (), ordered_map::empty (), ordered_map::empty ())
 
 := gid_text \* brand. ((gid at) : gid brand) : string = sm'::format at
 
@@ -33,19 +35,30 @@
     | Token (_, text) => (sm'::length text : i32)
     | Node (_, children) => listm::fold (\ (acc : i32) (c : gid brand) => acc + width_of c p) 0i32 children
 
-:= intern_green \* brand. (g : green brand) ((green_pool (next, by_key, by_id, widths)) : green_pool brand) : gid brand * green_pool brand =
+:= intern_green \* brand.
+    (g : green brand) ((green_pool (next, by_key, by_id, widths)) : green_pool brand)
+    : gid brand * green_pool brand
+    =
     := p = green_pool (next, by_key, by_id, widths)
     := key = green_key g
     := w = green_width g p
     ?= ordered_map::find ordered_map::compare_string key by_key ?|
     | Some at => gid at, p
-    | None => gid next, green_pool (next + 1i32, ordered_map::insert ordered_map::compare_string key next by_key, ordered_map::insert ordered_map::compare_i32 next g by_id, ordered_map::insert ordered_map::compare_i32 next w widths)
+    | None =>
+        gid next,
+        green_pool (
+            next + 1i32,
+            ordered_map::insert ordered_map::compare_string key next by_key,
+            ordered_map::insert ordered_map::compare_i32 next g by_id,
+            ordered_map::insert ordered_map::compare_i32 next w widths
+        )
 
 := same_green \* brand. ((gid a) : gid brand) ((gid b) : gid brand) : bool = a = b
 
 := green_count \* brand. ((green_pool (next, _, _, _)) : green_pool brand) : i32 = next
 
-:= green_of \* brand. ((gid at) : gid brand) ((green_pool (_, _, by_id, _)) : green_pool brand) : option (green brand) = ordered_map::find ordered_map::compare_i32 at by_id
+:= green_of \* brand. ((gid at) : gid brand) ((green_pool (_, _, by_id, _)) : green_pool brand) : option (green brand) =
+    ordered_map::find ordered_map::compare_i32 at by_id
 
 :~ ^ text_of \* brand. (g : gid brand) (p : green_pool brand) : string =
     ?= green_of g p ?|

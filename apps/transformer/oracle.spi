@@ -111,5 +111,10 @@
 := model_path (p : pin) : string = spiral_bin () ++# "/models/llama2c/" ++# p::file
 
 := stories260k_q8_text () : string =
-    :~ ^ upon (n : i32) (acc : string) : string = ? n = 0 ?> acc |: upon (n - 1) (acc ++# " upon")
-    upon 255 "Once"
+    "Once upon a time, there was a little girl named Lily. She loved to play outside in the park. One day, she saw "
+    ^^ "a big, red ball. She wanted to play with it, but it was too high.\n"
+    ^^ "Lily's mom said, \"Lily, let's go to the park.\" Lily was sad and didn't know what to do. She said, \"I want "
+    ^^ "to play with your ball, but I can't find it.\"\n"
+    ^^ "Lily was sad and didn't know what to do. She said, \"I'm sorry, Lily. I didn't know what to do.\"\n"
+    ^^ "Lily didn't want to help, but she didn't want to go home. She said, \"I'm sorry, Lily. I didn't know what to "
+    ^^ "do.\"\nLily was sad and didn't know"

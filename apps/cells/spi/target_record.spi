@@ -3,44 +3,65 @@
 :# target_record static =
     :< testing
 
-:~ zero_or_nil (t : term) : bool = is_atom "nil" t || erlang_term::equal t (erlang_term::of 0i32)
+:| status =
+    | Passed
+    | Failed
+    | Unsupported
+    | Disagrees
+    | NotRun
 
-:~ exited_badly (value : term) : bool =
-    erlang_term::is_map value && (erlang_term::apply "maps" "is_key" [ atom "exit_status"; value ] |> erlang_term::cast) && not (zero_or_nil (field_or_nil "exit_status" value))
+:== row = { target : string; status : status; ms : option i32 }
 
-:~ tool_missing (error : term) : bool =
-    erlang_term::is_map error && is_atom "Elixir.Spiral.Cells.ProcessError" (field_or_nil "__struct__" error) && is_atom "tool_missing" (field_or_nil "reason" error)
+:| kept =
+    | Rows : list row
 
-:~ status_of (result : term) : string =
-    := value = erlang_term::element_at 2i32 result
-    ? is_atom "ok" (erlang_term::element_at 1i32 result) ?> (? exited_badly value ?> "failed" |: "passed") |: ? tool_missing value ?> "unsupported" |: "failed"
+:~ status_text (s : status) : string =
+    ?= s ?|
+    | Passed => "passed"
+    | Failed => "failed"
+    | Unsupported => "unsupported"
+    | Disagrees => "disagrees"
+    | NotRun => "not_run"
 
-:~ row_of (raw : term) (status : string) (ms : term) : term =
-    map_of [ pair "target" raw; pair "status" (erlang_term::of status); pair "ms" ms ]
+:~ running () : string = "spiral_cells_targets"
 
-:~ rows () : term =
-    := current = erlang_term::apply "erlang" "get" [ atom "spiral_cells_targets" ]
-    ? erlang_term::apply "erlang" "is_list" [ current ] |> erlang_term::cast ?> current |: erlang_term::list_term []
+:~ finished () : string = "spiral_cells_last_targets"
 
-:~ record_target (raw : term) (result : term) (ms : term) : term =
-    := row = row_of raw (status_of result) ms
-    erlang_term::apply "erlang" "put" [ atom "spiral_cells_targets"; erlang_term::appended (rows ()) (erlang_term::list_term [ row ]) ] |> ignore
-    result
+:~ rows_at (key : string) : list row =
+    := t = erlang_process::dictionary_get (atom key)
+    ? is_atom "undefined" t ?> [] |: ?= (erlang_term::cast t : kept) ?| Rows rows => rows
 
-:~ ok_with (pairs : list term) : term = erlang_term::tuple [ atom "ok"; map_of pairs ]
+:~ keep_at (key : string) (rows : list row) : () =
+    erlang_process::dictionary_put (atom key) (erlang_term::of (Rows rows)) |> ignore
+
+:~ last () : list row = rows_at (finished ())
+
+:~ forget () : () = keep_at (finished ()) []
+
+:~ start () : () = keep_at (running ()) []
+
+:~ record_target (target : string) (status : status) (ms : i32) : () =
+    := one = { target = target; status = status; ms = Some ms }
+    keep_at (running ()) (listm::append (rows_at (running ())) [ one ])
+
+:~ mark_disagrees (target : string) : () =
+    := marked = \ (r : row) => ? r::target = target ?> { target = target; status = Disagrees; ms = r::ms } |: r
+    keep_at (running ()) (listm::map marked (rows_at (running ())))
+
+:~ row_for (rows : list row) (target : string) : row =
+    listm::fold (\ (found : option row) (r : row) => ? found = None && r::target = target ?> Some r |: found) None rows
+    |> optionm'::default_value { target = target; status = NotRun; ms = None }
+
+:~ finish (asked : list string) : () =
+    keep_at (finished ()) (listm::map (row_for (rows_at (running ()))) asked)
+    start ()
 
 ///> gleam
-:# an_ok_result_without_exit_status_passes_and_a_nonzero_one_fails =
-    (status_of (ok_with []), status_of (ok_with [ erlang_term::tuple [ atom "exit_status"; erlang_term::of 2i32 ] ])) |> _assert_eq ("passed", "failed")
-
-///> gleam
-:# an_exit_status_of_zero_or_nil_passes =
-    (status_of (ok_with [ erlang_term::tuple [ atom "exit_status"; erlang_term::of 0i32 ] ]), status_of (ok_with [ erlang_term::tuple [ atom "exit_status"; atom "nil" ] ])) |> _assert_eq ("passed", "passed")
-
-///> gleam
-:# a_missing_tool_is_unsupported =
-    status_of (erlang_term::tuple [ atom "error"; error_terms::process_error (atom "nil") (atom "nil") (atom "nil") (atom "tool_missing") ]) |> _assert_eq "unsupported"
-
-///> gleam
-:# any_other_error_fails =
-    status_of (erlang_term::tuple [ atom "error"; atom "x" ]) |> _assert_eq "failed"
+:# a_finished_run_has_one_row_for_each_asked_target =
+    start ()
+    record_target "lua" Passed 3i32
+    record_target "gleam" Passed 4i32
+    mark_disagrees "gleam"
+    finish [ "lua"; "gleam"; "rust" ]
+    listm::map (\ (r : row) => r::target, r::status, r::ms) (last ())
+    |> _assert_eq [ ("lua", Passed, Some 3i32); ("gleam", Disagrees, Some 4i32); ("rust", NotRun, None) ]

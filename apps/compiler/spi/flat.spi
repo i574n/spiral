@@ -55,28 +55,29 @@
 :~ block_rows (b : flat_block) : list string =
     ?= b ?|
     | Flattened (lines, _) => listm::map line_row lines
-    | Refused (cause, first, _) => ["refused\t" ++# cause_text cause ++# "\t" ++# sm'::format first]
+    | Refused (cause, first, _) => [ "refused\t" ++# cause_text cause ++# "\t" ++# sm'::format first ]
 
 ///> rust
 ///> fsharp
 ///> gleam
 :# separators_render_as_the_formatter_joins_them =
-    render [Atom "a"; Sep Space; Atom "b"; Sep Field; Atom "c"; Sep In; Atom "d"; Sep Dot; Atom "e"] |> _assert_eq "a b; c in d . e"
+    render [ Atom "a"; Sep Space; Atom "b"; Sep Field; Atom "c"; Sep In; Atom "d"; Sep Dot; Atom "e" ]
+    |> _assert_eq "a b; c in d . e"
 
 ///> rust
 ///> fsharp
 ///> gleam
 :# an_opener_group_wraps_the_rest_in_parentheses =
-    render [Atom "f "; Paren [Atom "x"; Sep Space; Atom "y"]; Sep Space; Atom "z"] |> _assert_eq "f (x y) z"
+    render [ Atom "f "; Paren [ Atom "x"; Sep Space; Atom "y" ]; Sep Space; Atom "z" ] |> _assert_eq "f (x y) z"
 
 ///> rust
 ///> fsharp
 ///> gleam
 :# nested_groups_close_inside_out =
-    render [Atom "if c then "; Paren [Atom "g "; Paren [Atom "h x"]]] |> _assert_eq "if c then (g (h x))"
+    render [ Atom "if c then "; Paren [ Atom "g "; Paren [ Atom "h x" ] ] ] |> _assert_eq "if c then (g (h x))"
 
 ///> rust
 ///> fsharp
 ///> gleam
 :# a_refused_block_is_one_row_with_its_cause_and_line =
-    block_rows (Refused (CommentWithDelimiters, 12i32, [])) |> _assert_eq ["refused\tcomment-with-delimiters\t12"]
+    block_rows (Refused (CommentWithDelimiters, 12i32, [])) |> _assert_eq [ "refused\tcomment-with-delimiters\t12" ]

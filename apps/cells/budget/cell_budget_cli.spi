@@ -117,11 +117,11 @@
 :~ file_rows (granular : bool) (path : string) : list (string * string) =
     := source = file_system::read_all_text path
     := nominals = ? granular ?> nominals_of path source |: ""
-    lines_of (cell_budget_ruled.findings_wire granular nominals path source) |> listm::map row_of
+    lines_of (cell_budget_ruled.findings_rows cell_budget::Iana granular nominals path source) |> listm::map row_of
 
 :~ kind_rows (path : string) : string =
     := source = file_system::read_all_text path
-    cell_budget_ruled.kind_rows_wire (nominals_of path source) source
+    cell_budget_ruled.kind_rows cell_budget::Iana (nominals_of path source) source
 
 :~ kinds_line (files : list string) : string =
     files |> listm::map kind_rows |> sm'::concat_list "\n" |> cell_budget_ruled.kinds_line_of_rows

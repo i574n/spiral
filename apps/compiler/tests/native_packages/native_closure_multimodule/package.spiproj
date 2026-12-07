@@ -1,0 +1,7 @@
+packageDir: ../../../../../lib
+packages:
+    |core-
+    spiral-
+modules:
+    transport
+    native_closure_multimodule

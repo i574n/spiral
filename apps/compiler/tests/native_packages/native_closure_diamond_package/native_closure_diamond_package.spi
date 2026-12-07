@@ -1,0 +1,24 @@
+///- --package .
+:# native_closure_diamond_package_notebook static =
+    :< testing
+
+:< sm'_operators
+
+:= native_closure_diamond_package_main () : i32 =
+    := ~name = "abc"
+    := f (z : i32) : i32 = sm::length name + z
+    := ~g = f
+    left::use::add_left g 16i32 + right::use::add_right g 17i32
+
+///> pascal
+///> wasm
+///> gleam
+///> lua
+///> typescript
+///> python
+///> lean
+///> rust
+///> c
+///> zig
+:# native_closure_diamond_package_returns_42 =
+    native_closure_diamond_package_main () |> _assert_eq 42i32

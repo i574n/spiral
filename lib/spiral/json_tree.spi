@@ -295,6 +295,7 @@
 
 ///> rust
 ///> gleam
+///> c
 :# json_tree_accessors_read_fields_and_reemit_compactly =
     := doc = "{\"cell_type\":\"code\",\"source\":[\"a\\n\",\"b\"],\"metadata\":{\"x\":1},\"outputs\":[]}"
     := v = ?= parse doc ?| Some j => j | None => JNull
@@ -308,8 +309,31 @@
     | Some v => render v
     | None => ""
 
+:~ ^ insert_member ((k, x) : string * json) (xs : list (string * json)) : list (string * json) =
+    ?= xs ?|
+    | [] => [ (k, x) ]
+    | (k2, x2) :: rest => ? !!!!LT(k2, k) ?> (k2, x2) :: insert_member (k, x) rest |: (k, x) :: xs
+
+:~ ^ key_sorted (v : json) : json =
+    ?= v ?|
+    | JArr items => JArr (listm::map key_sorted items)
+    | JObj members =>
+        JObj (
+            listm::fold
+                \ (acc : list (string * json)) ((k, x) : string * json) => insert_member (k, key_sorted x) acc
+                []
+                members
+        )
+    | _ => v
+
+:= canonical_unordered (s : string) : string =
+    ?= parse s ?|
+    | Some v => render (key_sorted v)
+    | None => ""
+
 ///> rust
 ///> gleam
+///> c
 :# json_trees_parse_strictly_and_render_compact =
     canonical " {\"a\" : [ true , false , null, -0.5e+3 ], \"b\\u00e9\" : \"x\\ty\" } "
     |> _assert_eq "{\"a\":[true,false,null,-0.5e+3],\"bé\":\"x\\u0009y\"}"
@@ -322,6 +346,7 @@
 
 ///> rust
 ///> gleam
+///> c
 :# a_json_tree_answers_the_edges_like_the_cells_json_value =
     := ins =
         [
@@ -345,12 +370,29 @@
 
 ///> rust
 ///> gleam
+///> c
 :# an_empty_array_with_inner_space_parses =
     canonical "[ ]" |> _assert_eq "[]"
     canonical "{ }" |> _assert_eq "{}"
 
 ///> rust
 ///> gleam
+///> c
 :# a_json_tree_keeps_number_text_member_order_and_duplicates =
     canonical "{\"b\":1.50,\"a\":2,\"b\":3e0}" |> _assert_eq "{\"b\":1.50,\"a\":2,\"b\":3e0}"
     canonical "[0, -0, 1E+2, 0.10]" |> _assert_eq "[0,-0,1E+2,0.10]"
+
+///> rust
+///> gleam
+///> c
+:# unordered_canonical_ignores_object_key_order_at_every_depth =
+    (
+        canonical_unordered "{\"b\":1,\"a\":{\"d\":[{\"y\":2,\"x\":1}],\"c\":null}}",
+        canonical_unordered "{\"a\":{\"c\":null,\"d\":[{\"x\":1,\"y\":2}]},\"b\":1}"
+    )
+    |> _assert_eq (
+        "{\"a\":{\"c\":null,\"d\":[{\"x\":1,\"y\":2}]},\"b\":1}",
+        "{\"a\":{\"c\":null,\"d\":[{\"x\":1,\"y\":2}]},\"b\":1}"
+    )
+    canonical_unordered "[2,1]" |> _assert_eq "[2,1]"
+    canonical_unordered "{" |> _assert_eq ""

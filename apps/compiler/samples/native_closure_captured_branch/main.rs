@@ -17,15 +17,15 @@ fn method0(mut v0: Rc<dyn Fn(i32) -> i32>) -> i32 {
     v0(40i32)
 }
 fn spiral_main() -> i32 {
-    let mut v0: i32 = 2i32;
-    let v1: i32 = 3i32;
-    let v2: bool = true;
-    let v5: Rc<dyn Fn(i32) -> i32> = if v2 {
-        a_c0(v0)
+    let mut left_bias: i32 = 2i32;
+    let mut right_bias: i32 = 3i32;
+    let mut flag: bool = true;
+    let mut g: Rc<dyn Fn(i32) -> i32> = if flag {
+        a_c0(left_bias)
     } else {
-        b_c1(v1)
+        b_c1(right_bias)
     };
-    method0(v5)
+    method0(g)
 }
 fn main() { #[cfg(target_arch = "wasm32")] { spiral_main(); return; }
     let main = std::thread::Builder::new().stack_size(1 << 30).spawn(spiral_main).unwrap();

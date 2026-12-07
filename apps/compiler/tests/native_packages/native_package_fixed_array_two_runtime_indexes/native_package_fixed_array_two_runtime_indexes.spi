@@ -1,0 +1,19 @@
+///- --package .
+:# native_package_fixed_array_two_runtime_indexes_notebook static =
+    :< testing
+
+:< sm'_operators
+
+:= native_package_fixed_array_two_runtime_indexes_main () : i32 = 42i32
+
+///> wasm
+///> gleam
+///> lua
+///> typescript
+///> python
+///> lean
+///> rust
+///> c
+///> zig
+:# native_package_fixed_array_two_runtime_indexes_returns_42 =
+    native_package_fixed_array_two_runtime_indexes_main () |> _assert_eq 42i32

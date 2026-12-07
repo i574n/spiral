@@ -12,6 +12,14 @@
 
 := put \* t. (c : cell t) (value : t) : () = set c::slot 0i32 value
 
+///> rust
+///> gleam
+///> wasm
+:# a_cell_keeps_the_last_value_put =
+    := c = new_cell 1i32
+    put c 7i32
+    get c |> _assert_eq 7i32
+
 :== sets = { parent : array i32; rank : array i32; groups : cell i32 }
 
 :~ ^ singletons_from (s : sets) (i : i32) : () =
@@ -59,8 +67,10 @@
 := ranked (s : sets) (ra : i32) (rb : i32) : () =
     := rank_a = index s::rank ra
     := rank_b = index s::rank rb
-    ? rank_a < rank_b ?> attached s ra rb
-    |? rank_a > rank_b ?> attached s rb ra
+    ? rank_a < rank_b
+    ?> attached s ra rb
+    |? rank_a > rank_b
+    ?> attached s rb ra
     |: raised s ra rb
 
 := joined (s : sets) (ra : i32) (rb : i32) : bool =
@@ -84,14 +94,6 @@
     := s = make n
     chained s 0i32 n
     groups s, all_rooted_at s 0i32 n (find s 0i32)
-
-///> rust
-///> gleam
-///> wasm
-:# a_cell_keeps_the_last_value_put =
-    := c = new_cell 1i32
-    put c 7i32
-    get c |> _assert_eq 7i32
 
 ///> rust
 ///> gleam

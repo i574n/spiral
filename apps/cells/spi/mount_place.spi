@@ -1,15 +1,10 @@
+///- --package .
 :< sm'_operators
 
 :# mount_place static =
     :< testing
 
-:== trm = erlang_term::term
-
-:= (++) (left : string) (right : string) : string = left ^^ right
-
-:~ etup (xs : list trm) : trm = erlang_term::tuple xs
-
-:~ eof (x : string) : trm = erlang_term::of x
+:< strings
 
 :~ j (a : string) (b : string) : string = erlang_file::joined_path a b
 
@@ -28,74 +23,80 @@
     ?> "packageDir: " ++ mount_text::expanded (sm'::trim (drop_prefix 11i32 ln)) tg
     |: ln
 
-:~ proj_text (mt : string) (tg : string) (ab : bool) : string =
+:== known = list mount_text::mounted
+
+:~ proj_text (kn : known) (mt : string) (tg : string) (ab : bool) : string =
     ? ab
     ?> sm'::concat_list "\n" (listm::map (abs_line tg) (sm'::split_list "\n" mt))
-    |: mount_text::sibling_project mt
+    |: mount_text::sibling_project_in kn tg mt
 
 :~ ^ mem (x : string) (xs : list string) : bool =
     ?= xs ?| [] => !- | h :: t => ? h = x ?> !+ |: mem x t
 
 :~ skip (sk : list string) (n : string) : bool = mem n (manifest::manifest_names ()) || mem n sk
 
-:~ pair (ld : string) (tg : string) (n : string) : trm = etup [ eof (j ld n); eof (j tg n) ]
+:~ pair (ld : string) (tg : string) (n : string) : string * string = j ld n, j tg n
 
-:~ ^ links (ld : string) (tg : string) (sk : list string) (ns : list string) (ac : list trm) : list trm =
+:~ ^ links
+    (ld : string) (tg : string) (sk : list string) (ns : list string) (ac : list (string * string))
+    : list (string * string)
+    =
     ?= ns ?|
     | [] => listm::rev ac
     | n :: rest => ? skip sk n ?> links ld tg sk rest ac |: links ld tg sk rest (pair ld tg n :: ac)
 
-:~ shadow (ld : string) (tg : string) (mt : string) (ab : bool) : () =
+:~ shadow (kn : known) (ld : string) (tg : string) (mt : string) (ab : bool) : () =
     mkall ld |> ignore
-    fw (j ld "package.spiproj") (proj_text mt tg ab) |> ignore
+    fw (j ld "package.spiproj") (proj_text kn mt tg ab) |> ignore
     fw (j ld "spiral_cells_shadow") "" |> ignore
 
-:~ ok_plan (xs : list trm) : trm = etup [ erlang_term::atom "ok"; erlang_term::list_term xs ]
+:~ ok_links (ld : string) (tg : string) (sk : list string) : result (list (string * string)) string =
+    Ok (links ld tg sk (ls tg) [])
 
-:~ err_plan (m : string) : trm = etup [ erlang_term::atom "error"; eof m ]
-
-:~ ok_links (ld : string) (tg : string) (sk : list string) : trm = ok_plan (links ld tg sk (ls tg) [])
-
-:~ mount_plan_shadow (ld : string) (tg : string) (mt : string) (ab : bool) : trm =
-    shadow ld tg mt ab
+:~ mount_plan_shadow_in
+    (kn : known) (ld : string) (tg : string) (mt : string) (ab : bool)
+    : result (list (string * string)) string
+    =
+    shadow kn ld tg mt ab
     ok_links ld tg []
 
-:~ pe (i : i32) (p : trm) : string = erlang_term::cast (erlang_term::element_at i p)
-
 :~ perr (file : string) (old : string) (tg : string) : string =
-    "patch for " ++ file ++ " does not apply: " ++ verdict_text::elixir_inspect old ++ " is not in " ++ j tg file
+    "patch for " ++ file ++ " does not apply: " ++ verdict_text::text_literal old ++ " is not in " ++ j tg file
 
 :~ wrote (ld : string) (file : string) (r : string) : option string =
     fw (j ld file) (drop_prefix 1i32 r) |> ignore
     None
 
-:~ patch1 (ld : string) (tg : string) (p : trm) : option string =
-    := file = pe 1i32 p
-    := old = pe 2i32 p
-    := r = mount_text::patch_first (ft (j tg file)) old (pe 3i32 p)
-    ? r = "E" ?> Some (perr file old tg) |: wrote ld file r
+:~ patch1 (ld : string) (tg : string) (p : mount_text::file_patch) : option string =
+    := r = mount_text::patch_first (ft (j tg p::file)) p::before p::after
+    ? r = "E" ?> Some (perr p::file p::before tg) |: wrote ld p::file r
 
-:~ ^ patches (ld : string) (tg : string) (ps : list trm) : option string =
+:~ ^ patches (ld : string) (tg : string) (ps : list mount_text::file_patch) : option string =
     ?= ps ?| [] => None | p :: rest => ?= patch1 ld tg p ?| Some e => Some e | None => patches ld tg rest
 
-:~ pgo (ld : string) (tg : string) (mt : string) (ps : list trm) (pn : list string) (ab : bool) : trm =
-    shadow ld tg mt ab
-    ?= patches ld tg ps ?| Some e => err_plan e | None => ok_links ld tg pn
+:~ pgo
+    (kn : known) (ld : string) (tg : string) (mt : string) (ps : list mount_text::file_patch) (pn : list string)
+    (ab : bool)
+    : result (list (string * string)) string
+    =
+    shadow kn ld tg mt ab
+    ?= patches ld tg ps ?| Some e => Error e | None => ok_links ld tg pn
 
-:~ nest_err (nm : string) : string = "patch target " ++ nm ++ " is nested; patched mounts take top-level package files only"
+:~ nest_err (nm : string) : string =
+    "patch target " ++ nm ++ " is nested; patched mounts take top-level package files only"
 
 :~ nested_of (pn : list string) : string = mount_text::nested_name (sm'::concat_list "\n" pn)
 
-:~ mount_plan_patched (ld : string) (tg : string) (mt : string) (pat : trm) (ab : bool) : trm =
-    := ps = erlang_term::items_of pat
-    := pn = listm::map (pe 1i32) ps
+:~ mount_plan_patched_in
+    (kn : known) (ld : string) (tg : string) (mt : string) (ps : list mount_text::file_patch) (ab : bool)
+    : result (list (string * string)) string
+    =
+    := pn = listm::map (\ (p : mount_text::file_patch) => p::file) ps
     := nm = nested_of pn
-    ? nm = "" ?> pgo ld tg mt ps pn ab |: err_plan (nest_err nm)
+    ? nm = "" ?> pgo kn ld tg mt ps pn ab |: Error (nest_err nm)
 
-:~ fixture_suffix () : string =
-    erlang_term::charlist_text (erlang_term::apply "os" "getpid" []) ++ "-" ++ erlang_term::integer_text (erlang_term::apply "erlang" "unique_integer" [ erlang_term::list_term [ erlang_term::atom "positive" ] ])
-
-:~ fixture_dir (tag : string) : string = j (erlang_file::test_cache_directory ()) ("mount-place-" ++ tag ++ "-" ++ fixture_suffix ())
+:~ fixture_dir (tag : string) : string =
+    j (erlang_file::test_cache_directory ()) ("mount-place-" ++ tag ++ "-" ++ unique_name::fresh ())
 
 :~ seeded_target () : string =
     := tg = fixture_dir "tg"
@@ -104,18 +105,30 @@
     := _p = fw (j tg "package.spiproj") "packages: []"
     tg
 
-:~ link_count (plan : trm) : i32 = erlang_term::count_of (erlang_term::element_at 2i32 plan)
+:~ link_count (plan : result (list (string * string)) string) : i32 =
+    ?= plan ?|
+    | Ok links => listm::length links
+    | Error _ => -1i32
 
 ///> gleam
 :# a_shadow_plan_links_non_manifest_files_and_writes_its_project =
     := tg = seeded_target ()
     := ld = fixture_dir "ld"
-    := plan = mount_plan_shadow ld tg "packages: []" !-
-    (erlang_term::has_tag "ok" plan, link_count plan, erlang_file::regular_file (j ld "spiral_cells_shadow"), erlang_file::regular_file (j ld "package.spiproj"))
-    |> _assert_eq (!+, 1i32, !+, !+)
+    := plan = mount_plan_shadow_in [] ld tg "packages: []" !-
+    (
+        link_count plan,
+        erlang_file::regular_file (j ld "spiral_cells_shadow"),
+        erlang_file::regular_file (j ld "package.spiproj")
+    )
+    |> _assert_eq (1i32, !+, !+)
 
 ///> gleam
 :# only_package_dir_lines_are_rewritten_absolute =
-    := t = proj_text "name: x\npackageDir: ../lib" "/t" !+
-    (sm'::starts_with "name: x\npackageDir: " t, t <> "name: x\npackageDir: ../lib", abs_line "/t" "name: x", abs_line "/t" "packageDir:")
+    := t = proj_text [] "name: x\npackageDir: ../lib" "/t" !+
+    (
+        sm'::starts_with "name: x\npackageDir: " t,
+        t <> "name: x\npackageDir: ../lib",
+        abs_line "/t" "name: x",
+        abs_line "/t" "packageDir:"
+    )
     |> _assert_eq (!+, !+, "name: x", "packageDir:")

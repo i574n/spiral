@@ -1,5 +1,6 @@
 := ^ keep ~n (value : string) : string =
-    ? n =. 0i32 ?> value
+    ? n =. 0i32
+    ?> value
     |:
         := next = ? n %. 2i32 =. 0i32 ?> "ok" |: "go"
         ~~ keep (n -. 1i32) next

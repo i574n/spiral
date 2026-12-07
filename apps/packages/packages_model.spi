@@ -331,9 +331,12 @@
 
 := index_path (name : string) : string =
     := n = sm'::length name
-    ? n = 1i32 ?> "1/" ++# name
-    |? n = 2i32 ?> "2/" ++# name
-    |? n = 3i32 ?> "3/" ++# sm'::substring 0i32 1i32 name ++# "/" ++# name
+    ? n = 1i32
+    ?> "1/" ++# name
+    |? n = 2i32
+    ?> "2/" ++# name
+    |? n = 3i32
+    ?> "3/" ++# sm'::substring 0i32 1i32 name ++# "/" ++# name
     |: prefixed_path name
 
 := event_of (entry : index_entry) : option index_event =

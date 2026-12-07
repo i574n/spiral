@@ -1,0 +1,100 @@
+:# dom_head static =
+    :< testing
+
+:< sm'_operators
+
+:= dom_head_native () : () =
+    global """
+        #[cfg(not(target_arch = "wasm32"))]
+        thread_local! { static SPIRAL_DOM_HEAD: std::cell::RefCell<(String, Vec<(String, String)>)> = std::cell::RefCell::new((String::new(), Vec::new())); }
+        #[cfg(not(target_arch = "wasm32"))]
+        pub fn spiral_dom_set_title(s: &str) { SPIRAL_DOM_HEAD.with(|h| h.borrow_mut().0 = s.to_string()) }
+        #[cfg(not(target_arch = "wasm32"))]
+        pub fn spiral_dom_upsert_meta(n: &str, c: &str) { SPIRAL_DOM_HEAD.with(|h| { let mut h = h.borrow_mut(); match h.1.iter_mut().find(|(x, _)| x == n) { Some(e) => e.1 = c.to_string(), None => h.1.push((n.to_string(), c.to_string())) } }) }
+        #[cfg(not(target_arch = "wasm32"))]
+        pub fn spiral_dom_title() -> std::rc::Rc<str> { SPIRAL_DOM_HEAD.with(|h| std::rc::Rc::from(h.borrow().0.as_str())) }
+        #[cfg(not(target_arch = "wasm32"))]
+        pub fn spiral_dom_meta(n: &str) -> std::rc::Rc<str> { SPIRAL_DOM_HEAD.with(|h| std::rc::Rc::from(h.borrow().1.iter().find(|(x, _)| x == n).map(|(_, c)| c.as_str()).unwrap_or(""))) }
+        """
+
+:= dom_head_web () : () =
+    global """
+        #[cfg(target_arch = "wasm32")]
+        fn spiral_dom_document() -> web_sys::Document { web_sys::window().expect("window").document().expect("document") }
+        #[cfg(target_arch = "wasm32")]
+        fn spiral_dom_meta_element(n: &str) -> Option<web_sys::Element> { spiral_dom_document().query_selector(&format!("meta[name=\"{}\"]", n)).ok().flatten() }
+        #[cfg(target_arch = "wasm32")]
+        pub fn spiral_dom_set_title(s: &str) { spiral_dom_document().set_title(s) }
+        #[cfg(target_arch = "wasm32")]
+        pub fn spiral_dom_upsert_meta(n: &str, c: &str) {
+            let m = match spiral_dom_meta_element(n) {
+                Some(m) => m,
+                None => {
+                    let m = spiral_dom_document().create_element("meta").expect("meta");
+                    let _ = m.set_attribute("name", n);
+                    if let Ok(Some(h)) = spiral_dom_document().query_selector("head") { let _ = h.append_child(&m); }
+                    m
+                }
+            };
+            let _ = m.set_attribute("content", c);
+        }
+        #[cfg(target_arch = "wasm32")]
+        pub fn spiral_dom_title() -> std::rc::Rc<str> { std::rc::Rc::from(spiral_dom_document().title().as_str()) }
+        #[cfg(target_arch = "wasm32")]
+        pub fn spiral_dom_meta(n: &str) -> std::rc::Rc<str> { std::rc::Rc::from(spiral_dom_meta_element(n).and_then(|m| m.get_attribute("content")).unwrap_or_default().as_str()) }
+        """
+
+:= dom_head_globals () : () =
+    dom_head_native ()
+    dom_head_web ()
+
+:= set_title (title : string) : () =
+    backend_switch {
+        TypeScript = \ () => $'document.title = !title' : ()
+        Rust = \ () =>
+            dom_head_globals ()
+            $'spiral_dom_set_title(&*!title)' : ()
+    }
+
+:= upsert_meta (name : string) (content : string) : () =
+    backend_switch {
+        TypeScript = \ () =>
+            $'(() => { let m: any = document.getElementsByName(!name)[0]; if (m === undefined) { \
+                m = document.createElement("meta"); m.setAttribute("name", !name); document.head.appendChild(m) } \
+                m.setAttribute("content", !content) })()'
+            : ()
+        Rust = \ () =>
+            dom_head_globals ()
+            $'spiral_dom_upsert_meta(&*!name, &*!content)' : ()
+    }
+
+:= document_title () : string =
+    backend_switch {
+        TypeScript = \ () => $'document.title' : string
+        Rust = \ () =>
+            dom_head_globals ()
+            $'spiral_dom_title()' : string
+    }
+
+///> rust
+:# a_set_title_reads_back_as_the_document_title =
+    set_title "Status"
+    set_title "Status - node-a"
+    document_title () |> _assert_eq "Status - node-a"
+
+:= document_meta (name : string) : string =
+    backend_switch {
+        TypeScript = \ () =>
+            $'((document.getElementsByName(!name)[0] as any)?.getAttribute("content") ?? "")' : string
+        Rust = \ () =>
+            dom_head_globals ()
+            $'spiral_dom_meta(&*!name)' : string
+    }
+
+///> rust
+:# a_second_upsert_of_one_meta_name_replaces_its_content_and_an_unknown_name_reads_empty =
+    upsert_meta "description" "all items"
+    upsert_meta "description" "one item"
+    upsert_meta "author" "org"
+    (document_meta "description", document_meta "author", document_meta "keywords")
+    |> _assert_eq ("one item", "org", "")

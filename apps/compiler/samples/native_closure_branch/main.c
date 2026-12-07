@@ -25,7 +25,6 @@ static void ClosureDecref0(Fun0 * self){
     if (x != NULL && --(x->base.refc) == 0) { ClosureDecrefBody0(x); free(x); }
 }
 static int32_t a_c0(Fun0 * self, int32_t v0){
-    ClosureDecref0(self);
     int32_t v1 = v0 + 2l;
     return v1;
 }
@@ -44,7 +43,6 @@ static void ClosureDecref1(Fun0 * self){
     if (x != NULL && --(x->base.refc) == 0) { ClosureDecrefBody1(x); free(x); }
 }
 static int32_t b_c1(Fun0 * self, int32_t v0){
-    ClosureDecref1(self);
     int32_t v1 = v0 + 3l;
     return v1;
 }
@@ -56,15 +54,22 @@ static Fun0 * ClosureCreate1(){
     return &x->base;
 }
 static int32_t method0(Fun0 * v0){
-    return v0->fptr(v0, 40l);
+    int32_t tmp0 = v0->fptr(v0, 40l);
+    (v0)->decref_fptr(v0);
+    return tmp0;
+}
+static int32_t spiral_int_main(void){
+    bool flag_v0 = true;
+    Fun0 * g_v3;
+    if (flag_v0){
+        g_v3 = ClosureCreate0();
+    } else {
+        g_v3 = ClosureCreate1();
+    }
+    return method0(g_v3);
 }
 int32_t main(){
-    bool v0 = true;
-    Fun0 * v3;
-    if (v0){
-        v3 = ClosureCreate0();
-    } else {
-        v3 = ClosureCreate1();
-    }
-    return method0(v3);
+    int32_t spiral_result = spiral_int_main();
+    if (fflush(stdout) != 0 || ferror(stdout)) { return 1; }
+    return spiral_result;
 }

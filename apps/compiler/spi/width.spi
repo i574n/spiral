@@ -95,8 +95,14 @@
     | (lo, hi) :: rest => ? c < lo ?> !- |? c <= hi ?> !+ |: in_ranges rest c
 
 :~ is_wide (r : i32) : bool =
-    (r >= 4352 && r <= 4447) || (r >= 11904 && r <= 42191) || (r >= 44032 && r <= 55203) || (r >= 63744 && r <= 64255)
-    || (r >= 65072 && r <= 65103) || (r >= 65280 && r <= 65376) || (r >= 65504 && r <= 65510) || (r >= 127744 && r <= 129791)
+    (r >= 4352 && r <= 4447)
+    || (r >= 11904 && r <= 42191)
+    || (r >= 44032 && r <= 55203)
+    || (r >= 63744 && r <= 64255)
+    || (r >= 65072 && r <= 65103)
+    || (r >= 65280 && r <= 65376)
+    || (r >= 65504 && r <= 65510)
+    || (r >= 127744 && r <= 129791)
     || (r >= 131072 && r <= 262141)
 
 :~ rune_width (nonspacing : list (i32 * i32)) (r : i32) : i32 =
@@ -105,10 +111,14 @@
 :| hangul = HNone | HL | HV | HT | HLV | HLVT
 
 :~ hangul_of (c : i32) : hangul =
-    ? (c >= 4352 && c <= 4447) || (c >= 43360 && c <= 43388) ?> HL
-    |? (c >= 4448 && c <= 4519) || (c >= 55216 && c <= 55238) ?> HV
-    |? (c >= 4520 && c <= 4607) || (c >= 55243 && c <= 55291) ?> HT
-    |? c >= 44032 && c <= 55203 ?> (? (c - 44032) % 28 = 0 ?> HLV |: HLVT)
+    ? (c >= 4352 && c <= 4447) || (c >= 43360 && c <= 43388)
+    ?> HL
+    |? (c >= 4448 && c <= 4519) || (c >= 55216 && c <= 55238)
+    ?> HV
+    |? (c >= 4520 && c <= 4607) || (c >= 55243 && c <= 55291)
+    ?> HT
+    |? c >= 44032 && c <= 55203
+    ?> (? (c - 44032) % 28 = 0 ?> HLV |: HLVT)
     |: HNone
 
 :~ hangul_joins (previous : hangul) (next : hangul) : bool =
@@ -131,7 +141,12 @@
 
 :== tables = { extend : list (i32 * i32); after_zwj : list (i32 * i32); nonspacing : list (i32 * i32) }
 
-:~ load_tables () : tables = { extend = ranges_of (extend_text ()); after_zwj = ranges_of (after_zwj_text ()); nonspacing = ranges_of (nonspacing_text ()) }
+:~ load_tables () : tables =
+    {
+        extend = ranges_of (extend_text ())
+        after_zwj = ranges_of (after_zwj_text ())
+        nonspacing = ranges_of (nonspacing_text ())
+    }
 
 :~ joins (t : tables) (previous : i32) (regionals : i32) (c : i32) : bool =
     (previous = 13 && c = 10)
@@ -148,12 +163,18 @@
         ?> width_from t rest c (? is_regional c ?> regionals + 1 |: regionals) acc
         |: width_from t rest c (? is_regional c ?> 1 |: 0) (acc + rune_width t::nonspacing c)
 
-:~ printable (s : string) : bool = listm::fold (\ (ok : bool) (c : i32) => ok && c >= 32 && c <= 126) !+ (unicode::code_points s)
+:~ printable (s : string) : bool =
+    listm::fold (\ (ok : bool) (c : i32) => ok && c >= 32 && c <= 126) !+ (unicode::code_points s)
+
+:~ ^ printable_from (s : string) (at : i32) : bool =
+    ? at >= sm'::length s
+    ?> !+
+    |:
+        := c = sm'::index at s
+        c >= ' ' && c <= '~' && printable_from s (at + 1i32)
 
 :~ display_width_with (t : tables) (s : string) : i32 =
-    := cs = unicode::code_points s
-    ? listm::fold (\ (ok : bool) (c : i32) => ok && c >= 32 && c <= 126) !+ cs ?> (listm::length cs : i32)
-    |: width_from t cs (-1) 0 0
+    ? printable_from s 0i32 ?> sm'::length s |: width_from t (unicode::code_points s) (-1) 0 0
 
 :~ display_width (s : string) : i32 = display_width_with (load_tables ()) s
 
@@ -161,21 +182,35 @@
     ?= lines ?|
     | [] => acc
     | l :: rest =>
-        := row = ? printable l ?> acc |: (sm'::format index ++# "\t" ++# sm'::format number ++# "\t" ++# sm'::format (display_width_with t l)) :: acc
+        := row =
+            ? printable l
+            ?> acc
+            |:
+                (sm'::format index ++# "\t" ++# sm'::format number ++# "\t" ++# sm'::format (display_width_with t l))
+                :: acc
         dump_lines t index (number + 1) rest row
 
 :~ ^ dump_from (t : tables) (files : list string) (index : i32) (acc : list string) : list string =
     ?= files ?|
     | [] => acc
-    | f :: rest => dump_from t rest (index + 1) (dump_lines t index 1 (lexed::split_lines (file_system::read_all_text f)) acc)
+    | f :: rest =>
+        dump_from t rest (index + 1) (dump_lines t index 1 (lexed::split_lines (file_system::read_all_text f)) acc)
 
 :~ dump (list_path : string) (out_path : string) : i32 =
-    := files = file_system::read_all_text list_path |> sm'::replace "\r\n" "\n" |> sm'::split_list "\n" |> listm'::filter (\ (x : string) => x <> "")
+    := files =
+        file_system::read_all_text list_path
+        |> sm'::replace "\r\n" "\n"
+        |> sm'::split_list "\n"
+        |> listm'::filter \ (x : string) => x <> ""
     := rows = dump_from (load_tables ()) files 0 []
     file_system::write_all_text out_path (sm'::concat_list "\n" (listm::rev rows) ++# "\n")
-    (listm::length rows : i32)
+    listm::length rows : i32
 
 ///> rust
 :# width_counts_wide_text_twice_and_marks_as_zero =
-    (display_width "abc", display_width (unicode::char_of 44032i32 ++# "x"), display_width ("e" ++# unicode::char_of 769i32))
+    (
+        display_width "abc",
+        display_width (unicode::char_of 44032i32 ++# "x"),
+        display_width ("e" ++# unicode::char_of 769i32)
+    )
     |> _assert_eq (3i32, 3i32, 1i32)

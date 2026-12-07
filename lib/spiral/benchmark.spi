@@ -90,107 +90,117 @@
     |> listm'::to_array'
     |> am'::map_base (run count solutions)
 
-:= sort_result_list results =
-    := table =
-        := rows =
-            results
-            |> am'::map_base \ (result : test_case_result) =>
-                := best =
-                    result::time_list
-                    |> am'::indexed
-                    |> am'::map_base \ (i, time) =>
-                        i + 1i32, time
-                    |> \ x => array x : array _
-                    |> am'::sort_by snd
-                    |> am'::index 0i32
-                    |> sm'::format
-                := row =
-                    [
-                        result::input |> sm'::ellipsis_end 40 |> sm'::replace "|" ""
-                        result::expected
-                        result::result
-                        best
-                    ]
-                := color : option console::console_color =
-                    :< console
-                    ?= result::expected = result::result ?|
-                    | !+ => Some $'`console_color.DarkGreen'
-                    | !- => Some $'`console_color.DarkRed'
-                row, color
+:= best_time time_list =
+    time_list
+    |> am'::indexed
+    |> am'::map_base \ (i, time) =>
+        i + 1i32, time
+    |> \ x => array x : array _
+    |> am'::sort_by snd
+    |> am'::index 0i32
+    |> sm'::format
 
-        := header =
-            [
-                [
-                    "input"
-                    "expected"
-                    "result"
-                    "best"
-                ]
-                [
-                    "---"
-                    "---"
-                    "---"
-                    "---"
-                ]
-            ]
-            |> listm::map \ row => row, None
+:= result_color (result : test_case_result) : option console::console_color =
+    :< console
+    ?= result::expected = result::result ?|
+    | !+ => Some $'`console_color.DarkGreen'
+    | !- => Some $'`console_color.DarkRed'
+
+:= result_row (result : test_case_result) =
+    := row =
+        [
+            result::input |> sm'::ellipsis_end 40 |> sm'::replace "|" ""
+            result::expected
+            result::result
+            best_time result::time_list
+        ]
+    row, result_color result
+
+:= table_header () =
+    [
+        [
+            "input"
+            "expected"
+            "result"
+            "best"
+        ]
+        [
+            "---"
+            "---"
+            "---"
+            "---"
+        ]
+    ]
+    |> listm::map \ row => row, None
+    |> listm'::box
+    |> listm'::to_array'
+    |> \ x => array x : array _
+
+:= result_table results =
+    := rows = results |> am'::map_base result_row
+    array rows
+    |> arraym::append (table_header ())
+    |> \ (array x) => x
+
+:= column_lengths table : map::map i32 i64 =
+    table
+    |> am'::map_base (fst >> listm'::box >> listm'::to_array')
+    |> am'::transpose
+    |> am'::map_base \ column =>
+        column
+        |> am'::map_base sm::length
+        |> \ x => array x : array _
+        |> am'::sort_descending
+        |> am'::try_item 0i32
+        |> optionm'::default_value 0i64
+    |> am'::indexed
+    |> \ x => array x : array _
+    |> map::of_array
+
+:= padded_table table =
+    := length_map = column_lengths table
+    table
+    |> am'::map_base \ (row, color) =>
+        := new_row =
+            row
+            |> listm'::indexed
+            |> listm::map \ (i, cell) =>
+                cell |> sm'::pad_right (length_map |> map::item i |> conv) ' '
             |> listm'::box
             |> listm'::to_array'
-            |> \ x => array x : array _
-        array rows
-        |> arraym::append header
-        |> \ (array x) => x
+        new_row, color
 
-    := formatted_table =
-        := length_map : map::map i32 i64 =
-            table
-            |> am'::map_base (fst >> listm'::box >> listm'::to_array')
-            |> am'::transpose
-            |> am'::map_base \ column =>
-                column
-                |> am'::map_base sm::length
-                |> \ x => array x : array _
-                |> am'::sort_descending
-                |> am'::try_item 0i32
-                |> optionm'::default_value 0i64
-            |> am'::indexed
-            |> \ x => array x : array _
-            |> map::of_array
-        table
-        |> am'::map_base \ (row, color) =>
-            := new_row =
-                row
-                |> listm'::indexed
-                |> listm::map \ (i, cell) =>
-                    cell |> sm'::pad_right (length_map |> map::item i |> conv) ' '
-                |> listm'::box
-                |> listm'::to_array'
-            new_row, color
+:= print_row row color =
+    ?= color ?|
+    | Some color => color |> console::set_foreground_color
+    | None => console::reset_color ()
+
+    array row |> sm'::join' "\t| " |> console::write_line
+
+    console::reset_color ()
+
+:= average_times results =
+    results
+    |> am'::map_base \ (result : test_case_result) =>
+        result::time_list
+        |> am'::map_base ($'float' : i64 -> f64)
+    |> am'::transpose
+    |> am'::map_base ((\ x => array x : array _) >> am'::average)
+    |> am'::map_base ($'int64' : f64 -> i64)
+    |> am'::indexed
+    |> \ x => array x : array _
+
+:= sort_result_list results =
+    := formatted_table = results |> result_table |> padded_table
 
     console::write_line "```"
     formatted_table
     |> \ x => array x : array _
     |> am'::to_list'
     |> listm'::unbox
-    |> listm::iter \ (row, color) =>
-        ?= color ?|
-        | Some color => color |> console::set_foreground_color
-        | None => console::reset_color ()
+    |> listm::iter \ (row, color) => print_row row color
 
-        array row |> sm'::join' "\t| " |> console::write_line
-
-        console::reset_color ()
-
-    := averages =
-        results
-        |> am'::map_base \ result =>
-            result::time_list
-            |> am'::map_base ($'float' : i64 -> f64)
-        |> am'::transpose
-        |> am'::map_base ((\ x => array x : array _) >> am'::average)
-        |> am'::map_base ($'int64' : f64 -> i64)
-        |> am'::indexed
-        |> \ x => array x : array _
+    := averages = average_times results
 
     console::write_line "```"
     averages

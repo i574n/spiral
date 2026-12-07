@@ -1,0 +1,7 @@
+packageDir: ../../../../lib
+packages:
+    |core-
+    spiral-
+modules:
+    sample_fold
+    fold_cli

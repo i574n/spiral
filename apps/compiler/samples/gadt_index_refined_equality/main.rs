@@ -13,12 +13,12 @@ enum UH0 {
 fn method0(mut v0: Rc<UH0>, mut v1: Rc<UH0>) -> bool {
     loop {
         match (Rc::unwrap_or_clone(v1), Rc::unwrap_or_clone(v0)) {
-            (UH0::UH0_Cons(v2, v3), UH0::UH0_Cons(v4, v5)) => {
-                let v2: US0 = v2;
-                let v3: Rc<UH0> = v3;
-                let v4: US0 = v4;
-                let v5: Rc<UH0> = v5;
-                let v9: bool = match (v2, v4) {
+            (UH0::UH0_Cons(body_v2, body_v3), UH0::UH0_Cons(body_v4, body_v5)) => {
+                let body_v2: US0 = body_v2;
+                let body_v3: Rc<UH0> = body_v3;
+                let body_v4: US0 = body_v4;
+                let body_v5: Rc<UH0> = body_v5;
+                let v9: bool = match (body_v2, body_v4) {
                     (US0::US0_Vowel(v6), US0::US0_Vowel(v7)) => {
                         let v6: i32 = v6;
                         let v7: i32 = v7;
@@ -30,7 +30,7 @@ fn method0(mut v0: Rc<UH0>, mut v1: Rc<UH0>) -> bool {
                     }
                 };
                 if v9 {
-                    (v0, v1) = (v5, v3);
+                    (v0, v1) = (body_v5, body_v3);
                     continue;
                 } else {
                     return false;
@@ -47,20 +47,20 @@ fn method0(mut v0: Rc<UH0>, mut v1: Rc<UH0>) -> bool {
 }
 fn spiral_main() -> i32 {
     let v0: i32 = 1i32;
-    let v1: US0 = US0::US0_Vowel(v0);
+    let mut a: US0 = US0::US0_Vowel(v0);
     let v2: i32 = 1i32;
-    let v3: US0 = US0::US0_Vowel(v2);
+    let mut b: US0 = US0::US0_Vowel(v2);
     let v4: i32 = 2i32;
-    let v5: US0 = US0::US0_Vowel(v4);
+    let mut c: US0 = US0::US0_Vowel(v4);
     let v6: Rc<UH0> = { thread_local!{ static CASE: Rc<UH0> = Rc::new(UH0::UH0_Nil); } CASE.with(|case| case.clone()) };
-    let v7: Rc<UH0> = Rc::new(UH0::UH0_Cons(v5.clone(), v6));
-    let v8: Rc<UH0> = Rc::new(UH0::UH0_Cons(v1.clone(), v7));
+    let v7: Rc<UH0> = Rc::new(UH0::UH0_Cons(c.clone(), v6));
+    let mut x: Rc<UH0> = Rc::new(UH0::UH0_Cons(a.clone(), v7));
     let v9: Rc<UH0> = { thread_local!{ static CASE: Rc<UH0> = Rc::new(UH0::UH0_Nil); } CASE.with(|case| case.clone()) };
-    let v10: Rc<UH0> = Rc::new(UH0::UH0_Cons(v5.clone(), v9));
-    let v11: Rc<UH0> = Rc::new(UH0::UH0_Cons(v3.clone(), v10));
+    let v10: Rc<UH0> = Rc::new(UH0::UH0_Cons(c.clone(), v9));
+    let mut y: Rc<UH0> = Rc::new(UH0::UH0_Cons(b.clone(), v10));
     let v12: Rc<UH0> = { thread_local!{ static CASE: Rc<UH0> = Rc::new(UH0::UH0_Nil); } CASE.with(|case| case.clone()) };
-    let v13: Rc<UH0> = Rc::new(UH0::UH0_Cons(v1.clone(), v12));
-    let v17: bool = match (&v1, &v3) {
+    let mut z: Rc<UH0> = Rc::new(UH0::UH0_Cons(a.clone(), v12));
+    let v17: bool = match (&a, &b) {
         (US0::US0_Vowel(v14), US0::US0_Vowel(v15)) => {
             let v14: i32 = *v14;
             let v15: i32 = *v15;
@@ -72,7 +72,7 @@ fn spiral_main() -> i32 {
         }
     };
     let v23: bool = if v17 {
-        let v21: bool = match (&v1, &v5) {
+        let v21: bool = match (&a, &c) {
             (US0::US0_Vowel(v18), US0::US0_Vowel(v19)) => {
                 let v18: i32 = *v18;
                 let v19: i32 = *v19;
@@ -89,7 +89,7 @@ fn spiral_main() -> i32 {
         false
     };
     let v30: bool = if v23 {
-        let v27: bool = match (&v1, &v3) {
+        let v27: bool = match (&a, &b) {
             (US0::US0_Vowel(v24), US0::US0_Vowel(v25)) => {
                 let v24: i32 = *v24;
                 let v25: i32 = *v25;
@@ -101,7 +101,7 @@ fn spiral_main() -> i32 {
             }
         };
         if v27 {
-            method0(v11, v8.clone())
+            method0(y, x.clone())
         } else {
             false
         }
@@ -109,7 +109,7 @@ fn spiral_main() -> i32 {
         false
     };
     let v38: bool = if v30 {
-        let v34: bool = match (v1, v5) {
+        let v34: bool = match (a, c) {
             (US0::US0_Vowel(v31), US0::US0_Vowel(v32)) => {
                 let v31: i32 = v31;
                 let v32: i32 = v32;
@@ -121,7 +121,7 @@ fn spiral_main() -> i32 {
             }
         };
         let v36: bool = if v34 {
-            method0(v13, v8)
+            method0(z, x)
         } else {
             false
         };

@@ -8,7 +8,8 @@
     := ninf64 = 0f64 -. inf64
     := ~finite32 = 1f32
     := ~finite64 = 1f64
-    ? nan_is32 finite32 || nan_is64 finite64 ?> 3i32
+    ? nan_is32 finite32 || nan_is64 finite64
+    ?> 3i32
     |? inf32 > finite32 && inf64 > finite64 ?>
         ? ninf32 < 0f32 && ninf64 < 0f64 ?> 0i32 |: 2i32
     |: 1i32

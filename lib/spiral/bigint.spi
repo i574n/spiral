@@ -1,0 +1,93 @@
+:# bigint static =
+    :< testing
+
+:< sm'_operators
+
+:== bigint_types =
+    {
+        Fsharp : $'System.Numerics.BigInteger'
+        Rust : $'num_bigint::BigInt'
+        Lean : $'Int'
+    }
+
+:! bigint = $'backend_switch `(bigint_types)'
+
+:= of_i64 (x : i64) : bigint =
+    backend_switch {
+        Fsharp = \ () => $'System.Numerics.BigInteger(!x : int64)' : bigint
+        Rust = \ () => $'num_bigint::BigInt::from(!x)' : bigint
+        Lean = \ () => $'(!x).toInt' : bigint
+    }
+
+:= of_string (text : string) : bigint =
+    backend_switch {
+        Fsharp = \ () => $'System.Numerics.BigInteger.Parse(!text : string)' : bigint
+        Rust = \ () => $'(&*!text).parse::<num_bigint::BigInt>().unwrap()' : bigint
+        Lean = \ () => $'(!text).toInt\!' : bigint
+    }
+
+:= add (a : bigint) (b : bigint) : bigint =
+    backend_switch {
+        Fsharp = \ () => $'(!a + !b)' : bigint
+        Rust = \ () => $'(&!a + &!b)' : bigint
+        Lean = \ () => $'(!a + !b)' : bigint
+    }
+
+:= sub (a : bigint) (b : bigint) : bigint =
+    backend_switch {
+        Fsharp = \ () => $'(!a - !b)' : bigint
+        Rust = \ () => $'(&!a - &!b)' : bigint
+        Lean = \ () => $'(!a - !b)' : bigint
+    }
+
+:= mul (a : bigint) (b : bigint) : bigint =
+    backend_switch {
+        Fsharp = \ () => $'(!a * !b)' : bigint
+        Rust = \ () => $'(&!a * &!b)' : bigint
+        Lean = \ () => $'(!a * !b)' : bigint
+    }
+
+:= neg (a : bigint) : bigint =
+    backend_switch {
+        Fsharp = \ () => $'(-(!a))' : bigint
+        Rust = \ () => $'(-(&!a))' : bigint
+        Lean = \ () => $'(-(!a))' : bigint
+    }
+
+:= eq (a : bigint) (b : bigint) : bool =
+    backend_switch {
+        Fsharp = \ () => $'(!a = !b)' : bool
+        Rust = \ () => $'(!a == !b)' : bool
+        Lean = \ () => $'(decide (!a = !b))' : bool
+    }
+
+:= lt (a : bigint) (b : bigint) : bool =
+    backend_switch {
+        Fsharp = \ () => $'(!a < !b)' : bool
+        Rust = \ () => $'(!a < !b)' : bool
+        Lean = \ () => $'(decide (!a < !b))' : bool
+    }
+
+:= le (a : bigint) (b : bigint) : bool =
+    backend_switch {
+        Fsharp = \ () => $'(!a <= !b)' : bool
+        Rust = \ () => $'(!a <= !b)' : bool
+        Lean = \ () => $'(decide (!a ≤ !b))' : bool
+    }
+
+:= to_string (a : bigint) : string =
+    backend_switch {
+        Fsharp = \ () => $'(!a).ToString()' : string
+        Rust = \ () => $'std::rc::Rc::<str>::from((!a).to_string())' : string
+        Lean = \ () => $'(toString !a)' : string
+    }
+
+///> fsharp
+///> rust -d num-bigint
+:# bigint_does_not_overflow_where_i64_does =
+    := ~big = 9000000000000000000i64
+    := sum = add (of_i64 big) (of_i64 big)
+    := square = mul (of_string "123456789012345678901234567890") (of_i64 10i64)
+    (to_string sum, to_string square, lt (of_i64 big) sum, eq (sub sum (of_i64 big)) (of_i64 big), to_string (neg (
+        of_i64 5i64)))
+    |> _assert_eq ("18000000000000000000", "1234567890123456789012345678900", !+, !+, "-5")

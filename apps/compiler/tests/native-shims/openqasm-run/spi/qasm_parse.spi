@@ -108,13 +108,40 @@
             | Some k => Ok (k, after)
             | None => Error (Expected (head_line ts, what))
     ?= head ts ?|
-    | Keyword (KwBool) => Ok (BoolKind, rest ts)
-    | Keyword (KwInt) =>
-        sized (\ w => ? w = 8i32 ?> Some (IntKind I8) |? w = 16i32 ?> Some (IntKind I16) |? w = 32i32 ?> Some (IntKind I32) |? w = 64i32 ?> Some (IntKind I64) |: None) "int[8|16|32|64]" (rest ts)
-    | Keyword (KwUint) =>
-        sized (\ w => ? w = 8i32 ?> Some (IntKind U8) |? w = 16i32 ?> Some (IntKind U16) |? w = 32i32 ?> Some (IntKind U32) |? w = 64i32 ?> Some (IntKind U64) |: None) "uint[8|16|32|64]" (rest ts)
-    | Keyword (KwFloat) =>
-        sized (\ w => ? w = 32i32 ?> Some (FloatKind F32) |? w = 64i32 ?> Some (FloatKind F64) |: None) "float[32|64]" (rest ts)
+    | Keyword KwBool => Ok (BoolKind, rest ts)
+    | Keyword KwInt =>
+        sized
+            \ w =>
+                ? w = 8i32
+                ?> Some (IntKind I8)
+                |? w = 16i32
+                ?> Some (IntKind I16)
+                |? w = 32i32
+                ?> Some (IntKind I32)
+                |? w = 64i32
+                ?> Some (IntKind I64)
+                |: None
+            "int[8|16|32|64]"
+            (rest ts)
+    | Keyword KwUint =>
+        sized
+            \ w =>
+                ? w = 8i32
+                ?> Some (IntKind U8)
+                |? w = 16i32
+                ?> Some (IntKind U16)
+                |? w = 32i32
+                ?> Some (IntKind U32)
+                |? w = 64i32
+                ?> Some (IntKind U64)
+                |: None
+            "uint[8|16|32|64]"
+            (rest ts)
+    | Keyword KwFloat =>
+        sized
+            \ w => ? w = 32i32 ?> Some (FloatKind F32) |? w = 64i32 ?> Some (FloatKind F64) |: None
+            "float[32|64]"
+            (rest ts)
     | _ => Error (Expected (head_line ts, "a type"))
 
 :~ ^ parse_expr (min : i32) (ts : list located) : result (expr * list located) parse_error =
@@ -232,14 +259,16 @@
 ///> gleam
 :# products_bind_tighter_than_sums_and_shifts_than_compares =
     ("1 + 2 * 3" |> expression_of, "a << 1 < b" |> expression_of)
-    |> _assert_eq (Some (EBin (BAdd, ENum "1", EBin (BMul, ENum "2", ENum "3"))), Some (EBin (BLt, EBin (BShl, EVar "a", ENum "1"), EVar "b")))
+    |> _assert_eq (Some (EBin (BAdd, ENum "1", EBin (BMul, ENum "2", ENum "3"))), Some (
+        EBin (BLt, EBin (BShl, EVar "a", ENum "1"), EVar "b")))
 
 ///> rust
 ///> gleam
 :# calls_casts_unary_and_if_expressions_parse =
     "f(-x, int[32](y), (if c { 1 } else { 2 }))"
     |> expression_of
-    |> _assert_eq (Some (ECall ("f", [ EUn (UNeg, EVar "x"); ECast (IntKind I32, EVar "y"); EIf (EVar "c", ENum "1", ENum "2") ])))
+    |> _assert_eq (Some (ECall ("f",
+        [ EUn (UNeg, EVar "x"); ECast (IntKind I32, EVar "y"); EIf (EVar "c", ENum "1", ENum "2") ])))
 
 :| ^ stmt =
     | SIf : expr * list stmt * list stmt
@@ -378,7 +407,10 @@
         | Error e => Error e
         | Ok (s, after) => block_items (s :: acc) after
 
-:~ ^ params_until_close (acc : list (kind * string)) (ts : list located) : result (list (kind * string) * list located) parse_error =
+:~ ^ params_until_close
+    (acc : list (kind * string)) (ts : list located)
+    : result (list (kind * string) * list located) parse_error
+    =
     ?= parse_type ts ?|
     | Error e => Error e
     | Ok (k, after) =>
@@ -401,10 +433,13 @@
 
 := parse_ret (ts : list located) : result (ret_type * list located) parse_error =
     ?= head ts ?|
-    | Punct (LParen) =>
+    | Punct LParen =>
         ?= types_until_close [] (rest ts) ?|
         | Error e => Error e
-        | Ok (kinds, after) => ? listm::length kinds < 2i32 ?> Error (Expected (head_line ts, "two or more return values")) |: Ok (RetTuple kinds, after)
+        | Ok (kinds, after) =>
+            ? listm::length kinds < 2i32
+            ?> Error (Expected (head_line ts, "two or more return values"))
+            |: Ok (RetTuple kinds, after)
     | _ =>
         ?= parse_type ts ?|
         | Error e => Error e
@@ -470,9 +505,17 @@
 ///> rust
 ///> gleam
 :# a_whole_program_parses_into_functions_and_top_level_items =
-    ?= program_of "OPENQASM 3.0;\noutput int[32] spiral_io;\ndef sp_method0(uint[32] p0) -> bool {\n  return p0 > 3;\n}\ndef make(int[32] p0, int[32] p1) -> (int[32], int[32]) {\n  return p0, p1;\n}\ndef spiral_main() -> int[32] {\n  int[32] v0 = 1;\n  while (true) { if (v0 > 5) { break; } else { v0 = v0 + 1; } }\n  a, b = make(v0, 2);\n  return v0;\n}\nspiral_io = spiral_main();\n" ?|
-    | Ok p => (listm::length p::funcs, listm::length p::tops, p::funcs |> listm::map (\ (f : func) => f::name))
-    | Error (Expected (line, _)) => (-1i32, line, [])
+    ?=
+        program_of (
+            "OPENQASM 3.0;\noutput int[32] spiral_io;\ndef sp_method0(uint[32] p0) -> bool {\n  return p0 > 3;\n}\n"
+            ^^ "def make(int[32] p0, int[32] p1) -> (int[32], int[32]) {\n  return p0, p1;\n}\n"
+            ^^ "def spiral_main() -> int[32] {\n  int[32] v0 = 1;\n"
+            ^^ "  while (true) { if (v0 > 5) { break; } else { v0 = v0 + 1; } }\n  a, b = make(v0, 2);\n  return v0;\n"
+            ^^ "}\nspiral_io = spiral_main();\n"
+        )
+    ?|
+    | Ok p => listm::length p::funcs, listm::length p::tops, p::funcs |> listm::map \ (f : func) => f::name
+    | Error (Expected (line, _)) => -1i32, line, []
     |> _assert_eq (3i32, 2i32, [ "sp_method0"; "make"; "spiral_main" ])
 
 ///> rust

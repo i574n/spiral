@@ -188,6 +188,11 @@
     := month, day = civil_month_day day_of_era year_of_era
     year_of_era + era * 400 + (? month <= 2 ?> 1 |: 0), month, day
 
+///> rust
+///> gleam
+:# civil_of_days_names_known_dates =
+    (civil_of_days 0, civil_of_days -1, civil_of_days 11016) |> _assert_eq ((1970, 1, 1), (1969, 12, 31), (2000, 2, 29))
+
 := clock_of_day (of_day : i64) : i64 * i64 * i64 * i64 =
     := seconds = of_day / 1000000
     seconds / 3600, seconds % 3600 / 60, seconds % 60, of_day % 1000000
@@ -880,6 +885,13 @@
     |> to_timestamp
     |> _assert_eq' (1791892800123456i64 |> timestamp)
 
+///> lua
+:# pre_epoch_micros_floor_to_the_second_below_on_lua =
+    timestamp -1i64
+    |> to_calendar_utc
+    |> to_timestamp
+    |> _assert_eq' (-1000000i64 |> timestamp)
+
 := fsharp_span_of_micros (micros : i64) : time_span =
     := ticks = micros * 10i64
     $'System.TimeSpan.FromTicks(!ticks)' : time_span
@@ -1196,6 +1208,21 @@
     |> to_timestamp
     |> _assert_eq' (1792152000000000i64 |> timestamp)
 
+///> zig
+:# zig_date_time_is_micros_since_the_unix_epoch =
+    unix_epoch () |> format "yyyy-MM-dd HH:mm:ss" |> _assert_eq "1970-01-01 00:00:00"
+    min_value () |> get_year |> _assert_eq 1i32
+    max_value () |> get_year |> _assert_eq 9999i32
+    unix_epoch () |> add_days 1i32 |> format "yyyy-MM-dd" |> _assert_eq "1970-01-02"
+    max_value () |> format "HH:mm:ss.ffffff" |> _assert_eq "23:59:59.999999"
+    unix_epoch () |> add_days -1i32 |> format_file_stamp |> _assert_eq "1969-12-31T00-00-00.000"
+    unix_epoch () |> add_days -1i32 |> format_iso8601 |> _assert_eq "1969-12-31T00:00:00.000"
+
+///> rust -d chrono
+:# iso8601_uses_colons_and_the_file_stamp_keeps_hyphens =
+    := day = unix_epoch () |> add_days 3i32
+    (format_iso8601 day, format_file_stamp day) |> _assert_eq ("1970-01-04T00:00:00.000", "1970-01-04T00-00-00.000")
+
 := to_calendar_gleam (timestamp : timestamp_gleam) : date_time =
     gleam_calendar_imports ()
     := duration = $'calendar.local_offset()' : duration_gleam
@@ -1261,7 +1288,9 @@
 
 := pascal_stopwatch () : stopwatch = $'Int64(GetTickCount64)' : stopwatch
 
-:= pascal_elapsed_milliseconds (stopwatch : stopwatch) : i64 = $'Int64(GetTickCount64) - !stopwatch' : i64
+:= pascal_ticks () : i64 = $'Int64(GetTickCount64)' : i64
+
+:= pascal_elapsed_milliseconds (stopwatch : stopwatch) : i64 = pascal_ticks () - ($'!stopwatch' : i64)
 
 := stopwatch () : stopwatch =
     backend_switch {
@@ -1307,11 +1336,29 @@
         | Fsharp => \ () => $'!stopwatch.Start' ()
         | _ => \ () => failwith "date_time.stopwatch_start: no arm for this backend"
 
+///> rust
+///> pascal
+:# stopwatch_microseconds_agree_with_milliseconds =
+    := watch = stopwatch ()
+    stopwatch_start watch
+    := before = stopwatch_elapsed_microseconds watch
+    := millis = stopwatch_elapsed_milliseconds watch
+    := after = stopwatch_elapsed_microseconds watch
+    ? before < 0i64 ?> failwith "elapsed microseconds are never negative"
+    ? after < before ?> failwith "elapsed microseconds never go back"
+    ? millis * 1000i64 > after ?> failwith "the millisecond reading never runs ahead of a later microsecond reading"
+
 := monotonic_milliseconds () : i64 =
     run_target \|
         | Gleam => \ () =>
             erlang_term::apply "erlang" "monotonic_time" [ erlang_term::atom "millisecond" ] |> erlang_term::cast
         | _ => \ () => failwith "monotonic_milliseconds: no arm for this backend"
+
+///> gleam
+:# the_monotonic_clock_does_not_go_back =
+    := a = monotonic_milliseconds ()
+    := b = monotonic_milliseconds ()
+    (b >= a) |> _assert_eq !+
 
 := rust_monotonic_global () : () =
     global """
@@ -1325,21 +1372,44 @@
     rust_monotonic_global ()
     $'spiral_monotonic_nanoseconds()' : u64
 
+:= c_monotonic_global () : () =
+    global "#include <stdint.h>"
+    global "#include <time.h>"
+    global """
+        #ifdef _WIN32
+        extern int spiral_tick_count(long long *) __asm__("QueryPerformanceCounter");
+        extern int spiral_tick_rate(long long *) __asm__("QueryPerformanceFrequency");
+        static uint64_t spiral_monotonic_nanoseconds(void) {
+            long long now, rate;
+            spiral_tick_count(&now);
+            spiral_tick_rate(&rate);
+            return (uint64_t)(now / rate) * 1000000000ull + (uint64_t)(now % rate) * 1000000000ull / (uint64_t)rate;
+        }
+        #else
+        extern int spiral_clock_gettime(int, struct timespec *) __asm__("clock_gettime");
+        static uint64_t spiral_monotonic_nanoseconds(void) {
+            struct timespec now;
+            spiral_clock_gettime(1, &now);
+            return (uint64_t)now.tv_sec * 1000000000ull + (uint64_t)now.tv_nsec;
+        }
+        #endif
+        """
+
+:= c_monotonic_nanoseconds () : u64 =
+    c_monotonic_global ()
+    $'spiral_monotonic_nanoseconds()' : u64
+
 :~ monotonic_nanoseconds () : u64 =
     run_target \|
+        | C => \ () => c_monotonic_nanoseconds ()
         | Rust => \ () => rust_monotonic_nanoseconds ()
         | _ => \ () => failwith "monotonic_nanoseconds: no arm for this backend"
 
+///> c
 ///> rust
 :# the_monotonic_nanosecond_clock_does_not_go_back =
     := a = monotonic_nanoseconds ()
     := b = monotonic_nanoseconds ()
-    (b >= a) |> _assert_eq !+
-
-///> gleam
-:# the_monotonic_clock_does_not_go_back =
-    := a = monotonic_milliseconds ()
-    := b = monotonic_milliseconds ()
     (b >= a) |> _assert_eq !+
 
 :! duration' =
@@ -1594,11 +1664,6 @@
 
 ///> rust
 ///> gleam
-:# civil_of_days_names_known_dates =
-    (civil_of_days 0, civil_of_days -1, civil_of_days 11016) |> _assert_eq ((1970, 1, 1), (1969, 12, 31), (2000, 2, 29))
-
-///> rust
-///> gleam
 :# civil_of_days_inverts_days_from_civil =
     [ -719468; -1; 0; 11016; 20396; 2932896 ]
     |> listm::map (\ d => civil_of_days d |> \ (y, m, day) => days_from_civil y m day)
@@ -1756,37 +1821,3 @@
     fsharp_from_guid_exports ()
     fsharp_new_guid_exports ()
     fsharp_format_exports ()
-
-///> zig
-:# zig_date_time_is_micros_since_the_unix_epoch =
-    unix_epoch () |> format "yyyy-MM-dd HH:mm:ss" |> _assert_eq "1970-01-01 00:00:00"
-    min_value () |> get_year |> _assert_eq 1i32
-    max_value () |> get_year |> _assert_eq 9999i32
-    unix_epoch () |> add_days 1i32 |> format "yyyy-MM-dd" |> _assert_eq "1970-01-02"
-    max_value () |> format "HH:mm:ss.ffffff" |> _assert_eq "23:59:59.999999"
-    unix_epoch () |> add_days -1i32 |> format_file_stamp |> _assert_eq "1969-12-31T00-00-00.000"
-    unix_epoch () |> add_days -1i32 |> format_iso8601 |> _assert_eq "1969-12-31T00:00:00.000"
-
-///> rust -d chrono
-:# iso8601_uses_colons_and_the_file_stamp_keeps_hyphens =
-    := day = unix_epoch () |> add_days 3i32
-    (format_iso8601 day, format_file_stamp day) |> _assert_eq ("1970-01-04T00:00:00.000", "1970-01-04T00-00-00.000")
-
-///> rust
-///> pascal
-:# stopwatch_microseconds_agree_with_milliseconds =
-    := watch = stopwatch ()
-    stopwatch_start watch
-    := before = stopwatch_elapsed_microseconds watch
-    := millis = stopwatch_elapsed_milliseconds watch
-    := after = stopwatch_elapsed_microseconds watch
-    ? before < 0i64 ?> failwith "elapsed microseconds are never negative"
-    ? after < before ?> failwith "elapsed microseconds never go back"
-    ? millis * 1000i64 > after ?> failwith "the millisecond reading never runs ahead of a later microsecond reading"
-
-///> lua
-:# pre_epoch_micros_floor_to_the_second_below_on_lua =
-    timestamp -1i64
-    |> to_calendar_utc
-    |> to_timestamp
-    |> _assert_eq' (-1000000i64 |> timestamp)

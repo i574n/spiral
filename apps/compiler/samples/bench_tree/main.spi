@@ -5,7 +5,8 @@
     | Node : tree * tree
 
 :~ ^ build (depth : i32) (seed : i32) : tree =
-    ? depth <= 0 ?> Leaf seed
+    ? depth <= 0
+    ?> Leaf seed
     |: Node (build (depth -. 1) (seed *. 2), build (depth -. 1) (seed *. 2 +. 1))
 
 :~ ^ leaves (t : tree) : i32 =
@@ -40,7 +41,8 @@
     })
     := first = checksum (build depth 1)
     :~ ^ repeat (r : i32) (last : i32) : () =
-        ? r >= rounds ?> ()
+        ? r >= rounds
+        ?> ()
         |:
             := t = build (depth +. last /. 2147483647i32) 1
             := c = checksum t

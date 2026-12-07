@@ -1,0 +1,7 @@
+packageDir: ../../../../../lib
+packages:
+    |core-
+    spiral-
+    ./packages/consumer
+modules:
+    native_package_owned_array_transitive

@@ -6,7 +6,7 @@ param(
     [int]$Programs = 100000,
     [datetime]$Until = (Get-Date).AddHours(3),
     [string]$ReproDir = '',
-    [ValidateSet('lexed', 'guard')][string]$Module = 'lexed',
+    [ValidateSet('lexed', 'guard', 'flat')][string]$Module = 'lexed',
     [string]$Oracle = ''
 )
 $ErrorActionPreference = 'Stop'
@@ -41,11 +41,14 @@ $drivers = @{
         ":< sm'_operators", '', ':= main () : i32 =',
         '    := list = ?= env::try_get_environment_variable "STAGE_LIST" ?| Some x => x | None => "list.txt"',
         '    := out = ?= env::try_get_environment_variable "STAGE_OUT" ?| Some x => x | None => "rows.tsv"',
-        "    := n = $($Module)::dump list out",
+        $(if ($Module -eq 'flat') { '    := root = ?= env::try_get_environment_variable "STAGE_ROOT" ?| Some x => x | None => "."' + "`n" + '    := n = flat_build::dump_flat root list out' } else { "    := n = $($Module)::dump list out" }),
         '    0')
 }
 $exes = @{}
+$clock = [Diagnostics.Stopwatch]::StartNew()
+function Step([string]$what) { "step $([int]$clock.Elapsed.TotalSeconds)s $(Get-Date -Format HH:mm:ss) $what" }
 foreach ($name in $drivers.Keys) {
+    Step "driver ${name}: compile to Rust"
     $source = Join-Path $spi "$name.spi"
     [IO.File]::WriteAllText($source, ($drivers[$name] -join "`n") + "`n")
     try {
@@ -64,6 +67,7 @@ foreach ($name in $drivers.Keys) {
     & $tools.Rustc -O --edition 2021 -o $exe $rs 2>&1 | Out-Null
     if (-not (Test-Path $exe)) { throw "stage-fuzz-tokens: rustc did not build the $name driver" }
     $exes[$name] = $exe
+    Step "driver ${name}: built"
 }
 
 $deps = @(Get-ChildItem $bin -Filter '*.dll' | Where-Object { $_.Name -match '^(FSharp\.Control\.AsyncSeq|FParsec|Hopac)' } | ForEach-Object { "#r `"$($_.FullName -replace '\\', '/')`"" })
@@ -73,6 +77,10 @@ $oracleSource = (Join-Path $PSScriptRoot "self-hosted-oracles/$Oracle") -replace
 
 function Read-Rows([string]$path) {
     $h = @{}
+    if ($Module -eq 'flat') {
+        foreach ($l in [IO.File]::ReadAllLines($path)) { $p = $l -split "`t", 2; $h[$p[0]] = "$($h[$p[0]])$($p[1])`n" }
+        return $h
+    }
     foreach ($l in [IO.File]::ReadAllLines($path)) { $p = $l -split "`t", 3; if ($p.Count -eq 3) { $h["$($p[0])`t$($p[1])"] = $p[2] } }
     $h
 }
@@ -86,26 +94,34 @@ while ((Get-Date) -lt $Until -and $totals.programs -lt $Programs) {
     $roundDir = Join-Path $OutDir "round$round"
     New-Item -ItemType Directory -Force $roundDir | Out-Null
     $env:FUZZ_ROOT = $roundDir -replace '\\', '/'; $env:FUZZ_LIB = $libDir; $env:FUZZ_SIZE = "$size"; $env:FUZZ_FIRST = "$seed"; $env:FUZZ_COUNT = "$RoundSeeds"
+    Step "round ${round}: generate $RoundSeeds programs (size $size)"
     & $exes.fuzz_round | Out-Null
     $files = @(Get-ChildItem $roundDir -Directory | Sort-Object { [uint64]($_.Name -replace '^seed', '') } | ForEach-Object { Join-Path $_.FullName 'main.spi' } | Where-Object { Test-Path $_ } | ForEach-Object { $_ -replace '\\', '/' })
     $list = Join-Path $roundDir 'list.txt'
-    [IO.File]::WriteAllText($list, ($files -join "`n") + "`n")
+    $listed = if ($Module -eq 'flat') { $files | ForEach-Object { [IO.Path]::GetRelativePath($roundDir, $_) -replace '\\', '/' } } else { $files }
+    [IO.File]::WriteAllText($list, ($listed -join "`n") + "`n")
     $oracleOut = Join-Path $roundDir 'oracle.tsv'
-    $null = & $dotnet fsi --quiet $loader $oracleOut "@$list" 2>&1
-    $env:STAGE_LIST = $list -replace '\\', '/'; $env:STAGE_OUT = (Join-Path $roundDir 'spiral.tsv') -replace '\\', '/'
+    Step "round ${round}: F# oracle over $($files.Count) programs"
+    $env:FLAT_ROOT = $roundDir -replace '\\', '/'; $env:FLAT_OUT = $oracleOut -replace '\\', '/'
+    $oracleArguments = if ($Module -eq 'flat') { @() } else { @($oracleOut, "@$list") }
+    $oracleLog = @(& $dotnet fsi --quiet $loader @oracleArguments 2>&1 | ForEach-Object { "$_" })
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $oracleOut)) { Step "round ${round}: oracle exit $LASTEXITCODE, oracle.tsv present $(Test-Path $oracleOut)"; $oracleLog | Select-Object -Last 5 | ForEach-Object { "    | $_" } }
+    $env:STAGE_ROOT = $roundDir -replace '\\', '/'; $env:STAGE_LIST = $list -replace '\\', '/'; $env:STAGE_OUT = (Join-Path $roundDir 'spiral.tsv') -replace '\\', '/'
+    Step "round ${round}: Spiral stage"
     & $exes.stage_round | Out-Null
+    Step "round ${round}: compare"
     $want = Read-Rows $oracleOut
     $got = Read-Rows (Join-Path $roundDir 'spiral.tsv')
     $bad = @{}
     foreach ($k in $want.Keys) {
-        if ($want[$k] -like 'EXCEPTION*') { $totals.oracleExceptions++; continue }
+        if ($want[$k] -like 'EXCEPTION*' -or ($Module -eq 'flat' -and $want[$k] -match '(?m)^-\tdump-error\t')) { $totals.oracleExceptions++; continue }
         if (-not $got.ContainsKey($k)) { $totals.missing++; $bad[($k -split "`t")[0]] = $k }
         elseif ($got[$k] -ceq $want[$k]) { $totals.same++ }
         else { $totals.differ++; $bad[($k -split "`t")[0]] = $k }
     }
     foreach ($k in $got.Keys) { if (-not $want.ContainsKey($k)) { $totals.extra++; $bad[($k -split "`t")[0]] = $k } }
     foreach ($index in $bad.Keys) {
-        $file = $files[[int]$index]
+        $file = if ($Module -eq 'flat') { Join-Path $roundDir $index } else { $files[[int]$index] }
         $dest = Join-Path $ReproDir ("seed$(Split-Path (Split-Path $file) -Leaf)-round$round")
         New-Item -ItemType Directory -Force $dest | Out-Null
         Copy-Item $file (Join-Path $dest 'main.spi')

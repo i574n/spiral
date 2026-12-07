@@ -46,7 +46,10 @@
     | [] => Accepted ()
     | q :: rest => requires_then ns owner q rest
 
-:& :~ requires_then (ns : nodes) (owner : package_id) (q : exact_requirement) (rest : list exact_requirement) : lock_check =
+:& :~ requires_then
+    (ns : nodes) (owner : package_id) (q : exact_requirement) (rest : list exact_requirement)
+    : lock_check
+    =
     ?= requirement_found owner q (lookup_node q::required_id ns) ?|
     | Accepted () => check_requires ns owner rest
     | failed => failed
@@ -71,8 +74,10 @@
     | id :: rest => visit_one ns p id rest d
 
 :& :~ visit_one (ns : nodes) (p : ids) (id : package_id) (rest : ids) (d : ids) : walk =
-    ? contains_id id p ?> WalkFailed (DependencyCycle (listm::rev (id :: p)))
-    |? contains_id id d ?> visit_list ns p rest d
+    ? contains_id id p
+    ?> WalkFailed (DependencyCycle (listm::rev (id :: p)))
+    |? contains_id id d
+    ?> visit_list ns p rest d
     |: visit_new ns p id rest d
 
 :& :~ visit_new (ns : nodes) (p : ids) (id : package_id) (rest : ids) (d : ids) : walk =
@@ -146,7 +151,8 @@
 :~ blob_failed (e : blob_error) : blob_scan = ScanFailed (BlobError e)
 
 :~ cached_entry (m : module_entry) (b : cached_blob) (present : bool) (missing : blobs) : blob_scan =
-    ? b::cached_bytes = m::content_bytes ?> Scanned (present, missing)
+    ? b::cached_bytes = m::content_bytes
+    ?> Scanned (present, missing)
     |: blob_failed (BlobSizeMismatch (m::content, m::content_bytes, b::cached_bytes))
 
 :~ uncached_entry (m : module_entry) (missing : blobs) : blob_scan =
@@ -166,7 +172,10 @@
     | [] => Scanned (ok, miss)
     | m :: rest => ? revoked rq m ?> blob_failed (BlobRevoked m::content) |: scan_next rq m rest ok miss
 
-:& :~ scan_next (rq : install_request) (m : module_entry) (rest : list module_entry) (ok : bool) (miss : blobs) : blob_scan =
+:& :~ scan_next
+    (rq : install_request) (m : module_entry) (rest : list module_entry) (ok : bool) (miss : blobs)
+    : blob_scan
+    =
     ?= entry_scan rq m ok miss ?|
     | Scanned (p, ms) => scan_modules rq rest p ms
     | failed => failed
@@ -244,7 +253,8 @@
 
 := v1 () : exact_version = { major = 1u32; minor = 0u32; patch = 0u32 }
 
-:= needs (s : string) : exact_requirement = { required_name = package_name s; required_version = v1 (); required_id = id_of s }
+:= needs (s : string) : exact_requirement =
+    { required_name = package_name s; required_version = v1 (); required_id = id_of s }
 
 := one_module (s : string) : source_layout =
     SingleModule { module_path = relative_path s; content = blob_of s; content_bytes = 10u64 }
@@ -252,7 +262,11 @@
 := identity_of (s : string) : release_identity = { name = package_name s; version = v1 (); author = author_id 1u64 }
 
 := build_of () : release_build =
-    { edition = ForkEdition3; numerics = { default_int = DefaultI32; default_float = DefaultF64 }; targets = [ TargetRust ] }
+    {
+        edition = ForkEdition3
+        numerics = { default_int = DefaultI32; default_float = DefaultF64 }
+        targets = [ TargetRust ]
+    }
 
 := release_of (s : string) (requires : list exact_requirement) (cs : list capability) : release_manifest =
     {
@@ -263,7 +277,8 @@
 := node_of (s : string) (requires : list string) (cs : list capability) : lock_node =
     { node_id = id_of s; release = release_of s (listm::map needs requires) cs }
 
-:= lock_of (root : string) (ns : nodes) : locked unvalidated = Unchecked { schema = SpiralLockV1; root = id_of root; nodes = ns }
+:= lock_of (root : string) (ns : nodes) : locked unvalidated =
+    Unchecked { schema = SpiralLockV1; root = id_of root; nodes = ns }
 
 := net_access () : capability = NetworkTo (host_pattern "*.example")
 
@@ -294,14 +309,16 @@
 
 := key (s : string) : public_key_text = public_key_text s
 
-:= signature_of (k : string) : detached_signature = { algorithm = Ed25519; signer_key = key k; signature = signature_text "sig" }
+:= signature_of (k : string) : detached_signature =
+    { algorithm = Ed25519; signer_key = key k; signature = signature_text "sig" }
 
 := signed_by (s : string) (k : string) : index_entry =
     Released { manifest = release_of s [] []; id = id_of s; author_signature = signature_of k }
 
 := author () : author_id = author_id 1u64
 
-:= x_release () : signed_release = { manifest = release_of "x" [] []; id = id_of "x"; author_signature = signature_of "a" }
+:= x_release () : signed_release =
+    { manifest = release_of "x" [] []; id = id_of "x"; author_signature = signature_of "a" }
 
 := added (k : string) : index_entry = KeyAdded (author (), key k, ForgeVouched)
 
@@ -321,7 +338,8 @@
 
 ///> rust
 :# a_release_signed_by_a_revoked_key_is_refused =
-    check_signers [ added "a"; revoked_by "a" "a"; signed_by "y" "a" ] [] |> _assert_eq (Rejected (SignerError (SignerKeyNotLive (id_of "y"))))
+    check_signers [ added "a"; revoked_by "a" "a"; signed_by "y" "a" ] [] |> _assert_eq (Rejected (SignerError (
+        SignerKeyNotLive (id_of "y"))))
 
 ///> rust
 :# a_rotated_key_signs_after_the_old_one_is_revoked =
@@ -338,7 +356,8 @@
 
 ///> rust
 :# a_dependency_cycle_is_named_along_its_path =
-    order_of (validate (id_of "a") (cycle_lock ())) |> _assert_eq (Rejected (GraphError (DependencyCycle (cycle_path ()))))
+    order_of (validate (id_of "a") (cycle_lock ()))
+    |> _assert_eq (Rejected (GraphError (DependencyCycle (cycle_path ()))))
 
 ///> rust
 :# a_node_nothing_requires_is_unreachable =
@@ -366,7 +385,8 @@
 
 ///> rust
 :# a_second_forge_vouched_key_is_refused_once_the_author_has_one =
-    check_signers [ added "a"; added "b" ] [] |> _assert_eq (Rejected (SignerError (KeyChangeNotAuthorized (author ()))))
+    check_signers [ added "a"; added "b" ] []
+    |> _assert_eq (Rejected (SignerError (KeyChangeNotAuthorized (author ()))))
 
 := html_lower () : list string = [ "html_model"; "html_inline"; "html_table"; "html_parse"; "html_render" ]
 
@@ -386,7 +406,16 @@
 := html_nodes () : nodes = html_cli () :: listm::append (html_core ()) (listm::append (html_mid ()) (html_top ()))
 
 := html_order () : ids =
-    listm::map id_of [ "html_model"; "html_inline"; "html_table"; "html_parse"; "html_render"; "html_pages"; "html_walk"; "cli" ]
+    listm::map id_of [
+        "html_model"
+        "html_inline"
+        "html_table"
+        "html_parse"
+        "html_render"
+        "html_pages"
+        "html_walk"
+        "cli"
+    ]
 
 := markdown () : lock_node = node_of "markdown" (listm::append (html_lower ()) [ "html_pages" ]) []
 

@@ -1,0 +1,7 @@
+packageDir: ../../../../../lib
+packages:
+    |core-
+    spiral-
+modules:
+    support
+    native_managed_union_capture_record

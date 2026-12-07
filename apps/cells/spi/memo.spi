@@ -3,7 +3,7 @@
 :# memo static =
     :< testing
 
-:= (++) (left : string) (right : string) : string = left ^^ right
+:< strings
 
 :~ ^ keep \* t. (ok : t -> bool) (xs : list t) : list t =
     ?= xs ?|
@@ -27,17 +27,22 @@
 
 :~ has_i32 (xs : list i32) (n : i32) : bool = any (\ x => x = n) xs
 
-:~ ^ strip_from (line : string) (i : i32) (in_string : bool) (acc : string) : string =
-    ? i >= text::length line
+:~ escaped_at (s : string) (i : i32) (quoted : bool) : bool =
+    quoted && text::one s i = "\\" && i + 1i32 < text::length s
+
+:~ comment_start (s : string) (i : i32) (quoted : bool) : bool = quoted = !- && text::starts_at s i "//"
+
+:~ next_strip (s : string) (i : i32) (quoted : bool) : i32 * bool * i32 =
+    ? escaped_at s i quoted
+    ?> i + 2i32, !+, 2i32
+    |: i + 1i32, (? text::one s i = "\"" ?> quoted = !- |: quoted), 1i32
+
+:~ ^ strip_from (s : string) (i : i32) (quoted : bool) (acc : string) : string =
+    ? i >= text::length s || comment_start s i quoted
     ?> acc
     |:
-        := ch = text::one line i
-        ? in_string && ch = "\\" && i + 1i32 < text::length line
-        ?> strip_from line (i + 2i32) !+ (acc ++ text::slice_len line i 2i32)
-        |? ch = "\""
-        ?> strip_from line (i + 1i32) (in_string = !-) (acc ++ ch)
-        |? in_string = !- && text::starts_at line i "//" ?> acc
-        |: strip_from line (i + 1i32) in_string (acc ++ ch)
+        := next, q, w = next_strip s i quoted
+        strip_from s next q (acc ++ text::slice_len s i w)
 
 :~ strip_line_comment (line : string) : string = strip_from line 0i32 !- ""
 
@@ -69,13 +74,16 @@
 :~ ^ word_end (s : string) (i : i32) : i32 =
     ? i < text::length s && word_at s i ?> word_end s (i + char_width s i) |: i
 
+:~ ident_next (s : string) (i : i32) (acc : list string) : i32 * list string =
+    := stop = word_end s (i + 1i32)
+    ? ident_start_byte (text::byte_at s i) ?> (stop, text::slice_len s i (stop - i) :: acc) |: (i + char_width s i, acc)
+
 :~ ^ identifiers_from (s : string) (i : i32) (acc : list string) : list string =
     ? i >= text::length s
     ?> listm::rev acc
-    |? ident_start_byte (text::byte_at s i) ?>
-        := stop = word_end s (i + 1i32)
-        identifiers_from s stop (text::slice_len s i (stop - i) :: acc)
-    |: identifiers_from s (i + char_width s i) acc
+    |:
+        := next, kept = ident_next s i acc
+        identifiers_from s next kept
 
 :~ identifiers (s : string) : list string = identifiers_from s 0i32 []
 
@@ -124,31 +132,35 @@
 
 :~ type_keys () : list string = [ "type"; "union"; "nominal"; "prototype"; ":=="; ":|"; ":!"; ":?" ]
 
+:~ case_next (code : string) (bar : i32) (acc : list string) : i32 * list string =
+    := at = spaces_end code (bar + 1i32)
+    := stop = word_end code (at + 1i32)
+    ? at < text::length code && upper_byte (text::byte_at code at)
+    ?> stop, text::slice_len code at (stop - at) :: acc
+    |: bar + 1i32, acc
+
 :~ ^ cases_from (code : string) (i : i32) (acc : list string) : list string =
     := bar = text::find_from code "|" i
     ? bar < 0i32
     ?> listm::rev acc
     |:
-        := at = spaces_end code (bar + 1i32)
-        ? at < text::length code && upper_byte (text::byte_at code at) ?>
-            := stop = word_end code (at + 1i32)
-            cases_from code stop (text::slice_len code at (stop - at) :: acc)
-        |: cases_from code (bar + 1i32) acc
+        := next, kept = case_next code bar acc
+        cases_from code next kept
+
+:~ operator_named (op : string) : shape = { kind = Definition; names = [ "(" ++ op ++ ")" ]; operators = [ op ] }
 
 :~ operator_shape (header : string) (at : i32) : option shape =
     := stop = until_any header (at + 1i32) ")"
-    ? text::one header at = "(" && stop > at + 1i32 && text::one header stop = ")" ?>
-        := op = text::slice_len header (at + 1i32) (stop - at - 1i32)
-        Some { kind = Definition; names = [ "(" ++ op ++ ")" ]; operators = [ op ] }
-    |: None
+    := wrapped = text::one header at = "(" && stop > at + 1i32 && text::one header stop = ")"
+    ? wrapped ?> Some (operator_named (text::slice_len header (at + 1i32) (stop - at - 1i32))) |: None
+
+:~ plain_value_shape (header : string) (v : i32) : shape =
+    := stop = until_any header v "(:="
+    := name = text::slice_len header v (stop - v)
+    ? stop = v || name = "_" ?> other_shape () |: named_shape [ name ]
 
 :~ value_shape (header : string) (v : i32) : shape =
-    ?= operator_shape header v ?|
-    | Some s => s
-    | None =>
-        := stop = until_any header v "(:="
-        := name = text::slice_len header v (stop - v)
-        ? stop = v || name = "_" ?> other_shape () |: named_shape [ name ]
+    ?= operator_shape header v ?| Some s => s | None => plain_value_shape header v
 
 :~ type_shape (header : string) (code : string) (t : i32) : shape =
     := stop = until_any header t "="
@@ -158,17 +170,14 @@
     := stop = until_any header at ""
     ? stop = at ?> other_shape () |: named_shape [ text::slice_len header at (stop - at) ]
 
+:~ other_or_instance (header : string) : shape =
+    := inst = first_keyword header 0i32 [ "instance"; ":+" ]
+    ? inst >= 0i32 ?> instance_shape header inst |: other_shape ()
+
 :~ block_shape (header : string) (code : string) : shape =
     := v = name_start header (value_keys ())
     := t = name_start header (type_keys ())
-    := inst = first_keyword header 0i32 [ "instance"; ":+" ]
-    ? v >= 0i32
-    ?> value_shape header v
-    |? t >= 0i32
-    ?> type_shape header code t
-    |? inst >= 0i32
-    ?> instance_shape header inst
-    |: other_shape ()
+    ? v >= 0i32 ?> value_shape header v |? t >= 0i32 ?> type_shape header code t |: other_or_instance header
 
 :~ ^ spaced (xs : list string) (acc : string) : string =
     ?= xs ?|
@@ -191,9 +200,7 @@
     | l :: rest =>
         ? row > s::last
         ?> listm::rev acc
-        |? row >= s::header
-        ?> lines_between rest (row + 1i32) s (l :: acc)
-        |: lines_between rest (row + 1i32) s acc
+        |: lines_between rest (row + 1i32) s (? row >= s::header ?> l :: acc |: acc)
 
 :~ is_instance (header : string) : bool =
     word_then_space header 0i32 "instance" >= 0i32 || word_then_space header 0i32 ":+" >= 0i32
@@ -206,7 +213,11 @@
 :~ ident_at (s : string) (i : i32) : bool = i < text::length s && ident_start_byte (text::byte_at s i)
 
 :~ sep_width (s : string) (i : i32) : i32 =
-    ? text::starts_at s i "::" && ident_at s (i + 2i32) ?> 2i32 |? text::starts_at s i "." && ident_at s (i + 1i32) ?> 1i32 |: 0i32
+    ? text::starts_at s i "::" && ident_at s (i + 2i32)
+    ?> 2i32
+    |? text::starts_at s i "." && ident_at s (i + 1i32)
+    ?> 1i32
+    |: 0i32
 
 :~ ^ chain_end (s : string) (i : i32) : i32 =
     := w = sep_width s i
@@ -223,21 +234,31 @@
         word_at s j && text::byte_at s j <> 39i32
 
 :~ keyword_end (s : string) (i : i32) : i32 =
-    ? text::starts_at s i ":<" ?> i + 2i32
-    |? text::starts_at s i "open" && word_before s i = !- ?> i + 4i32
+    ? text::starts_at s i ":<"
+    ?> i + 2i32
+    |? text::starts_at s i "open" && word_before s i = !-
+    ?> i + 4i32
     |: -1i32
 
-:~ open_name_at (s : string) (k : i32) : i32 = ? k < 0i32 ?> -1i32 |: (? spaces_end s k > k && ident_at s (spaces_end s k) ?> spaces_end s k |: -1i32)
+:~ open_name_at (s : string) (k : i32) : i32 =
+    ? k < 0i32
+    ?> -1i32
+    |:
+        ? spaces_end s k > k && ident_at s (spaces_end s k)
+        ?> spaces_end s k
+        |: -1i32
+
+:~ open_next (s : string) (i : i32) (acc : list string) : i32 * list string =
+    := j = open_name_at s (keyword_end s i)
+    := stop = ? j >= 0i32 ?> chain_end s (word_end s (j + 1i32)) |: -1i32
+    ? j >= 0i32 ?> (stop, text::replace (text::slice_len s j (stop - j)) "::" "." :: acc) |: (i + char_width s i, acc)
 
 :~ ^ opens_from (s : string) (i : i32) (acc : list string) : list string =
     ? i >= text::length s
     ?> listm::rev acc
     |:
-        := j = open_name_at s (keyword_end s i)
-        ? j >= 0i32 ?>
-            := stop = chain_end s (word_end s (j + 1i32))
-            opens_from s stop (text::replace (text::slice_len s j (stop - j)) "::" "." :: acc)
-        |: opens_from s (i + char_width s i) acc
+        := next, kept = open_next s i acc
+        opens_from s next kept
 
 :~ opened_wire (code : string) : string = spaced (uniq_from (opens_from code 0i32 []) (dict::empty ()) []) ""
 
@@ -251,32 +272,52 @@
 :~ comment_at (s : string) (i : i32) : bool =
     text::byte_at s i = 47i32 && i + 1i32 < text::length s && text::byte_at s (i + 1i32) = 47i32
 
-:~ ^ strip_run (s : string) (from : i32) (i : i32) (in_string : bool) (acc : string) : string =
-    ? i >= text::length s
-    ?> acc ++ text::slice_len s from (i - from)
-    |? text::byte_at s i = 10i32 ?> strip_run s from (i + 1i32) !- acc
-    |? in_string && escape_at s i ?> strip_run s from (i + 2i32) !+ acc
-    |? text::byte_at s i = 34i32 ?> strip_run s from (i + 1i32) (in_string = !-) acc
-    |? in_string = !- && comment_at s i ?>
-        := e = line_end s i
-        strip_run s e e !- (acc ++ text::slice_len s from (i - from))
-    |: strip_run s from (i + 1i32) in_string acc
+:== strip_state = { from : i32; i : i32; quoted : bool; acc : string }
 
-:~ strip_comments (s : string) : string = strip_run s 0i32 0i32 !- ""
+:~ kept_run (s : string) (r : strip_state) : string = r::acc ++ text::slice_len s r::from (r::i - r::from)
+
+:~ run_next (s : string) (i : i32) (quoted : bool) : i32 * bool =
+    ? text::byte_at s i = 10i32
+    ?> (i + 1i32, !-)
+    |? quoted && escape_at s i
+    ?> (i + 2i32, !+)
+    |? text::byte_at s i = 34i32
+    ?> (i + 1i32, quoted = !-)
+    |: (i + 1i32, quoted)
+
+:~ comment_skip (s : string) (r : strip_state) : strip_state =
+    := e = line_end s r::i
+    { from = e; i = e; quoted = !-; acc = kept_run s r }
+
+:~ char_step (s : string) (r : strip_state) : strip_state =
+    := next, q = run_next s r::i r::quoted
+    { r ?| i = next; quoted = q }
+
+:~ run_step (s : string) (r : strip_state) : strip_state =
+    ? r::quoted = !- && comment_at s r::i ?> comment_skip s r |: char_step s r
+
+:~ ^ strip_run (s : string) (r : strip_state) : string =
+    ? r::i >= text::length s
+    ?> kept_run s r
+    |: strip_run s (run_step s r)
+
+:~ strip_comments (s : string) : string = strip_run s { from = 0i32; i = 0i32; quoted = !-; acc = "" }
 
 :~ ^ token_end (s : string) (i : i32) (e : i32) : i32 =
     ? i < e && text::is_space (text::index s i) = !- ?> token_end s (i + 1i32) e |: i
+
+:~ package_next (s : string) (k : i32) (e : i32) (acc : list string) : i32 * list string =
+    := p = spaces_end s (k + 9i32)
+    := q = token_end s p e
+    ? p > k + 9i32 && p < e ?> (q, text::slice_len s p (q - p) :: acc) |: (k + 1i32, acc)
 
 :~ ^ package_args (s : string) (i : i32) (e : i32) (acc : list string) : list string =
     := k = text::find_from s "--package" i
     ? k < 0i32 || k >= e
     ?> acc
     |:
-        := p = spaces_end s (k + 9i32)
-        ? p > k + 9i32 && p < e ?>
-            := q = token_end s p e
-            package_args s q e (text::slice_len s p (q - p) :: acc)
-        |: package_args s (k + 1i32) e acc
+        := next, kept = package_next s k e acc
+        package_args s next e kept
 
 :~ ^ flags_from (s : string) (i : i32) (acc : list string) : list string =
     ? i >= text::length s
@@ -289,7 +330,10 @@
 
 :~ ws_byte (b : i32) : bool = b = 32i32 || (b >= 9i32 && b <= 13i32)
 
-:~ ^ ws_end (s : string) (i : i32) (e : i32) : i32 = ? i < e && ws_byte (text::byte_at s i) ?> ws_end s (i + 1i32) e |: i
+:~ ^ ws_end (s : string) (i : i32) (e : i32) : i32 =
+    ? i < e && ws_byte (text::byte_at s i)
+    ?> ws_end s (i + 1i32) e
+    |: i
 
 :~ ^ value_end (s : string) (i : i32) (e : i32) : i32 =
     := b = ? i < e ?> text::byte_at s i |: 34i32
@@ -300,7 +344,9 @@
 :~ value_start (s : string) (b : i32) (e : i32) : i32 =
     := j = ws_end s b e
     := k = ws_end s (j + 4i32) e
-    ? text::starts_at s j "path" && k < e && text::byte_at s k = 61i32 ?> quote_skip s (ws_end s (k + 1i32) e) e |: -1i32
+    ? text::starts_at s j "path" && k < e && text::byte_at s k = 61i32
+    ?> quote_skip s (ws_end s (k + 1i32) e) e
+    |: -1i32
 
 :~ shim_line (s : string) (b : i32) (e : i32) : option string =
     := v = value_start s b e
@@ -318,17 +364,23 @@
 
 :~ shim_path (text : string) : string = shim_from text 0i32
 
-:~ posix_info (path : string) : erlang_term::term = erlang_term::apply "file" "read_file_info" [ erlang_term::of path; memo_store::posix_opts () ]
+:~ hex_text (bytes : erlang_term::term) : string =
+    erlang_term::apply "binary" "encode_hex" [ bytes; erlang_term::atom "lowercase" ] |> erlang_term::cast
 
-:~ is_ok (r : erlang_term::term) : bool = memo_store::tagged "ok" r
+:~ sha256_hex (data : string) : string =
+    hex_text (erlang_term::apply "crypto" "hash" [ erlang_term::atom "sha256"; erlang_term::of data ])
 
-:~ info_field (n : i32) (r : erlang_term::term) : erlang_term::term = erlang_term::element_at n (memo_store::second_of r)
+:~ print_of (parts : list string) : string =
+    := sized = \ (p : string) => text::show_i32 (text::length p) ++ ":" ++ p
+    sha256_hex (sm'::concat_list "" (listm::map sized parts))
 
-:~ sha256 (data : erlang_term::term) : erlang_term::term = erlang_term::apply "crypto" "hash" [ erlang_term::atom "sha256"; data ]
+:~ shim_file (path : string) : string =
+    erlang_file::text_of_call "filename" "rootname" [ erlang_term::of path ] ++ ".shim"
 
-:~ shim_file (path : string) : string = erlang_file::text_of_call "filename" "rootname" [ erlang_term::of path ] ++ ".shim"
-
-:~ shim_wire (shim : string) : string = ? erlang_file::regular_file shim ?> shim_path (erlang_file::file_text shim) |: "0\t"
+:~ shim_wire (shim : string) : string =
+    ? erlang_file::regular_file shim
+    ?> shim_path (erlang_file::file_text shim)
+    |: "0\t"
 
 :~ shim_target (path : string) : string =
     := wire = shim_wire (shim_file path)
@@ -338,37 +390,33 @@
     := shimmed = shim_target path
     ? shimmed <> "" ?> shimmed |: path
 
-:~ stat_of (resolved : string) : erlang_term::term =
-    := r = posix_info resolved
-    := name = erlang_term::of resolved
-    ? is_ok r ?> erlang_term::tuple [ name; info_field 2i32 r; info_field 6i32 r ] |: erlang_term::tuple [ name; erlang_term::atom "missing" ]
+:~ tool_stamp (path : string) : string =
+    := resolved = resolved_tool path
+    ? path = "" ?> "none" |: resolved ++ " " ++ files::stamp_text resolved
 
-:~ tool_stamp (path : string) : erlang_term::term = ? path = "" ?> erlang_term::atom "nil" |: stat_of (resolved_tool path)
+:~ opened_file (path : string) : erlang_term::term =
+    := modes = erlang_term::list_term [ erlang_term::atom "read"; erlang_term::atom "binary" ]
+    erlang_term::apply "file" "open" [ erlang_term::of path; modes ]
 
-:~ read_opts () : erlang_term::term = erlang_term::list_term [ erlang_term::atom "read"; erlang_term::atom "binary" ]
-
-:~ read_closed (fd : erlang_term::term) : erlang_term::term =
+:~ read_head (fd : erlang_term::term) : option string =
     := got = erlang_term::apply "file" "read" [ fd; erlang_term::of 65536i32 ]
     erlang_term::apply "file" "close" [ fd ] |> ignore
-    got
+    ? erlang_term::has_tag "ok" got ?> Some (erlang_term::element_at 2i32 got |> erlang_term::cast) |: None
 
-:~ head_bytes (path : string) : erlang_term::term =
-    := opened = erlang_term::apply "file" "open" [ erlang_term::of path; read_opts () ]
-    ? is_ok opened ?> read_closed (memo_store::second_of opened) |: erlang_term::atom "error"
+:~ head_text (path : string) : option string =
+    := opened = opened_file path
+    ? erlang_term::has_tag "ok" opened ?> read_head (erlang_term::element_at 2i32 opened) |: None
 
-:~ stamp_of (r : erlang_term::term) (head : erlang_term::term) : erlang_term::term =
-    erlang_term::tuple [ info_field 2i32 r; info_field 6i32 r; sha256 (memo_store::second_of head) ]
+:~ file_stamp (path : string) : string =
+    ?= head_text path ?|
+    | Some head => files::stamp_text path ++ " " ++ sha256_hex head
+    | None => "missing"
 
-:~ file_stamp (path : string) : erlang_term::term =
-    := r = posix_info path
-    := head = ? is_ok r ?> head_bytes path |: erlang_term::atom "error"
-    ? is_ok head ?> stamp_of r head |: erlang_term::atom "missing"
+:~ content_hash (path : string) : string =
+    ?= files::text_at path ?| Some bytes => sha256_hex bytes | None => "missing"
 
-:~ content_hash (path : string) : erlang_term::term =
-    := r = erlang_term::apply "file" "read_file" [ erlang_term::of path ]
-    ? is_ok r ?> sha256 (memo_store::second_of r) |: erlang_term::atom "missing"
-
-:~ written_in (dir : string) (name : string) (content : string) : () = erlang_file::file_written (erlang_file::joined_path dir name) content |> ignore
+:~ written_in (dir : string) (name : string) (content : string) : () =
+    erlang_file::file_written (erlang_file::joined_path dir name) content |> ignore
 
 :~ shimmed_tool () : string =
     := dir = memo_store::test_dir "memo_prints_stamps"
@@ -376,20 +424,14 @@
     written_in dir "tool.shim" ("path = \"" ++ erlang_file::joined_path dir "real-tool" ++ "\"\n")
     erlang_file::joined_path dir "tool.exe"
 
-:~ missing_tool () : erlang_term::term = erlang_term::tuple [ erlang_term::of "/no/tool"; erlang_term::atom "missing" ]
+///> gleam
+:# no_tool_and_a_missing_tool_have_their_own_stamps =
+    (tool_stamp "", tool_stamp "/no/tool") |> _assert_eq ("none", "/no/tool missing")
 
 ///> gleam
-:# no_tool_stamps_nil_and_a_missing_tool_stamps_missing =
-    (equal (tool_stamp "") (erlang_term::atom "nil"), equal (tool_stamp "/no/tool") (missing_tool ())) |> _assert_eq (!+, !+)
-
-///> gleam
-:# a_tool_stamp_names_the_shim_target =
+:# a_tool_stamp_names_the_shim_target_and_its_size =
     := target = erlang_file::joined_path (memo_store::test_dir "memo_prints_stamps") "real-tool"
-    equal (erlang_term::element_at 1i32 (tool_stamp (shimmed_tool ()))) (erlang_term::of target) |> _assert_eq !+
-
-///> gleam
-:# a_tool_stamp_carries_the_target_size =
-    equal (memo_store::second_of (tool_stamp (shimmed_tool ()))) (erlang_term::of 3i32) |> _assert_eq !+
+    text::starts_with (tool_stamp (shimmed_tool ())) (target ++ " 3 ") |> _assert_eq !+
 
 :~ hashes_dir () : string =
     := dir = memo_store::test_dir "memo_prints_hashes"
@@ -399,11 +441,16 @@
 
 ///> gleam
 :# a_file_stamp_needs_bytes =
-    equal (file_stamp (erlang_file::joined_path (hashes_dir ()) "empty")) (erlang_term::atom "missing") |> _assert_eq !+
+    file_stamp (erlang_file::joined_path (hashes_dir ()) "empty") |> _assert_eq "missing"
 
 ///> gleam
 :# a_content_hash_is_the_sha256_of_the_bytes =
-    equal (content_hash (erlang_file::joined_path (hashes_dir ()) "abc")) (sha256 (erlang_term::of "abc")) |> _assert_eq !+
+    (content_hash (erlang_file::joined_path (hashes_dir ()) "abc"), text::length (print_of []))
+    |> _assert_eq (sha256_hex "abc", 64i32)
+
+///> gleam
+:# a_print_depends_on_where_its_parts_end =
+    (print_of [ "ab"; "c" ] = print_of [ "a"; "bc" ]) |> _assert_eq !-
 
 :~ base_name (p : string) : string = erlang_file::text_of_call "filename" "basename" [ erlang_term::of p ]
 
@@ -411,43 +458,41 @@
 
 :~ seen_lower (seen : list string) (n : string) : bool = listm::fold (\ hit s => hit || lowered s = lowered n) !- seen
 
-:~ first_spellings (names : list string) : list string = listm::fold (\ (seen : list string) n => ? seen_lower seen n ?> seen |: n :: seen) [] names
+:~ first_spellings (names : list string) : list string =
+    listm::fold (\ (seen : list string) n => ? seen_lower seen n ?> seen |: n :: seen) [] names
 
-:~ dll_names (dll : string) : list string = base_name dll :: listm::map base_name (memo_store::glob (erlang_file::dir_name dll) "SpiralCompiler*.dll")
+:~ dll_names (dll : string) : list string =
+    base_name dll :: listm::map base_name (memo_store::glob (erlang_file::dir_name dll) "SpiralCompiler*.dll")
 
-:~ entry_row (dir : string) (n : string) : erlang_term::term = erlang_term::tuple [ erlang_term::of (lowered n); erlang_term::of (erlang_file::joined_path dir n) ]
+:== dll_file = string * string
 
-:~ entry_terms (dll : string) : list erlang_term::term =
-    := rows = listm::map (entry_row (erlang_file::dir_name dll)) (first_spellings (dll_names dll))
-    erlang_term::apply "lists" "sort" [ erlang_term::list_term rows ] |> erlang_term::items_of
+:~ dll_pair (dir : string) (n : string) : dll_file = lowered n, erlang_file::joined_path dir n
 
-:~ entry_print (f : string -> erlang_term::term) (e : erlang_term::term) : erlang_term::term =
-    erlang_term::tuple [ erlang_term::element_at 1i32 e; f (memo_store::second_of e |> erlang_term::cast) ]
+:~ dll_before (a : dll_file) (b : dll_file) : bool = json_value::text_before_from (fst a) (fst b) 0i32
 
-:~ prints_of (f : string -> erlang_term::term) (entries : list erlang_term::term) : erlang_term::term = erlang_term::list_term (listm::map (entry_print f) entries)
+:~ dll_files (dll : string) : list dll_file =
+    listm::map (dll_pair (erlang_file::dir_name dll)) (first_spellings (dll_names dll))
+    |> list_sort::sorted_by dll_before
 
-:~ put_back (key : erlang_term::term) (value : erlang_term::term) : erlang_term::term =
-    erlang_term::apply "persistent_term" "put" [ key; value ] |> ignore
+:~ prints_of (shown : string -> string) (rows : list dll_file) : string =
+    sm'::concat_list "\n" (listm::map (\ (row : dll_file) => fst row ++ " " ++ shown (snd row)) rows)
+
+:~ memo_name (kind : string) (key : string) : erlang_term::term =
+    erlang_term::tuple [ erlang_term::atom "spiral_cells_memo"; erlang_term::of kind; erlang_term::of key ]
+
+:~ stored_value (name : erlang_term::term) (value : string) : string =
+    erlang_term::apply "persistent_term" "put" [ name; erlang_term::of value ] |> ignore
     value
 
-:~ memo_miss () : erlang_term::term = erlang_term::atom "spiral_cells_memo_miss"
+:~ cached_or (kind : string) (key : string) (make : () -> string) : string =
+    := name = memo_name kind key
+    := hit : string = erlang_term::apply "persistent_term" "get" [ name; erlang_term::of "" ] |> erlang_term::cast
+    ? hit <> "" ?> hit |: stored_value name (make ())
 
-:~ cached (key : erlang_term::term) : erlang_term::term = erlang_term::apply "persistent_term" "get" [ key; memo_miss () ]
-
-:~ cached_or (key : erlang_term::term) (make : () -> erlang_term::term) : erlang_term::term =
-    := hit = cached key
-    ? equal hit (memo_miss ()) ?> put_back key (make ()) |: hit
-
-:~ memo_key (kind : string) (parts : list erlang_term::term) : erlang_term::term =
-    erlang_term::tuple (erlang_term::atom "spiral_cells_memo" :: erlang_term::atom kind :: parts)
-
-:~ binaries_key (dll : string) (entries : list erlang_term::term) : erlang_term::term =
-    memo_key "compiler_binaries" [ erlang_term::of (erlang_file::dir_name dll); prints_of file_stamp entries ]
-
-:~ compiler_binaries_print (dll : string) : erlang_term::term =
-    := entries = entry_terms dll
-    := key = binaries_key dll entries
-    cached_or key (\ () => prints_of content_hash entries)
+:~ compiler_binaries_print (dll : string) : string =
+    := rows = dll_files dll
+    := key = erlang_file::dir_name dll ++ "\n" ++ prints_of file_stamp rows
+    cached_or "compiler_binaries" key (\ () => prints_of content_hash rows)
 
 :~ binaries_dll () : string =
     := dir = memo_store::test_dir "memo_prints_binaries"
@@ -455,37 +500,33 @@
     written_in dir "SpiralCompilerCore.dll" "core"
     erlang_file::joined_path dir "SpiralCompiler.dll"
 
-:~ hashed_row (name : string) (content : string) : erlang_term::term = erlang_term::tuple [ erlang_term::of name; sha256 (erlang_term::of content) ]
-
-:~ wanted_binaries () : erlang_term::term = erlang_term::list_term [ hashed_row "spiralcompiler.dll" "main"; hashed_row "spiralcompilercore.dll" "core" ]
+:~ wanted_binaries () : string =
+    "spiralcompiler.dll " ++ sha256_hex "main" ++ "\nspiralcompilercore.dll " ++ sha256_hex "core"
 
 ///> gleam
 :# compiler_binaries_print_lists_each_lowercased_dll_once_with_its_hash =
-    equal (compiler_binaries_print (binaries_dll ())) (wanted_binaries ()) |> _assert_eq !+
+    compiler_binaries_print (binaries_dll ()) |> _assert_eq (wanted_binaries ())
 
 ///> gleam
 :# a_compiler_binaries_print_is_reused_while_the_stamps_hold =
     := dll = binaries_dll ()
-    equal (compiler_binaries_print dll) (compiler_binaries_print dll) |> _assert_eq !+
+    (compiler_binaries_print dll = compiler_binaries_print dll) |> _assert_eq !+
 
-:~ md5_call (m : erlang_term::term) : erlang_term::term = erlang_term::apply "erlang" "apply" [ m; erlang_term::atom "module_info"; erlang_term::list_term [ erlang_term::atom "md5" ] ]
+:~ module_print (name : string) : list string =
+    := m = erlang_term::atom name
+    := found = erlang_term::apply "code" "ensure_loaded" [ m ]
+    := asked = erlang_term::list_term [ erlang_term::atom "md5" ]
+    ? erlang_term::has_tag "module" found
+    ?> [ name ++ " " ++ hex_text (erlang_term::apply "erlang" "apply" [ m; erlang_term::atom "module_info"; asked ]) ]
+    |: []
 
-:~ module_md5 (m : erlang_term::term) : erlang_term::term = erlang_term::tuple [ m; md5_call m ]
-
-:~ loaded (m : erlang_term::term) : bool = erlang_term::equal (erlang_term::element_at 1i32 (erlang_term::apply "code" "ensure_loaded" [ m ])) (erlang_term::atom "module")
-
-:~ md5_print (modules : erlang_term::term) : erlang_term::term =
-    := pairs = erlang_term::items_of modules |> keep loaded |> listm::map module_md5
-    sha256 (erlang_term::apply "erlang" "term_to_binary" [ erlang_term::list_term pairs ])
-
-:~ kino_identity (modules : erlang_term::term) : erlang_term::term = cached_or (memo_key "kino" [ modules ]) (\ () => md5_print modules)
-
-:~ atoms (names : list string) : erlang_term::term = erlang_term::list_term (listm::map erlang_term::atom names)
+:~ code_print (modules : list string) : string =
+    cached_or "code" (sm'::concat_list " " modules) \ () => print_of (listm::concat (listm::map module_print modules))
 
 ///> gleam
-:# kino_identity_hashes_only_the_loaded_modules_and_is_stable =
-    := some = atoms [ "lists"; "no_such_module_1116" ]
-    (equal (kino_identity some) (kino_identity (atoms [ "lists" ])), equal (kino_identity some) (kino_identity some)) |> _assert_eq (!+, !+)
+:# a_code_print_hashes_only_the_loaded_modules_and_is_stable =
+    := both = [ "lists"; "no_such_module_1116" ]
+    (code_print both = code_print [ "lists" ], code_print both = code_print both) |> _assert_eq (!+, !+)
 
 :== folder = { level : i32; name : string }
 
@@ -557,7 +598,9 @@
         := stop = word_end s (i + 1i32)
         := last = chain_end s stop
         := head = text::slice_len s i (stop - i)
-        ? last = stop ?> refs_from s stop (head :: unq) quals |: refs_from s last (head :: unq) (text::slice_len s i (last - i) :: quals)
+        ? last = stop
+        ?> refs_from s stop (head :: unq) quals
+        |: refs_from s last (head :: unq) (text::slice_len s i (last - i) :: quals)
     |: refs_from s (i + char_width s i) unq quals
 
 :~ ^ dotted_init (parts : list string) (acc : string) : string =
@@ -700,7 +743,7 @@
     identifiers "x² y³ a¼ ¾b" |> _assert_eq [ "x²"; "y³"; "a¼"; "b" ]
 
 ///> gleam
-:# headers_shape_like_the_elixir_regexes =
+:# headers_take_their_shape =
     := op = block_shape ":= (</>) (a : string) (b : string) : string =" ""
     := fn = block_shape ":~ ^ walk (src : string) : cells =" ""
     := ty = block_shape ":| test_mode =" "    | IgnoredTest\n    | PlainTest"
@@ -755,7 +798,8 @@
 
 ///> gleam
 :# module_entries_walk_folders_and_open_marks_until_the_next_section =
-    := project = "packages:\n    |core-\nmodules:\n    a\n    b-\n\n    lib/\n        c*\n        d\n    e\nother:\n    z\n"
+    := project =
+        "packages:\n    |core-\nmodules:\n    a\n    b-\n\n    lib/\n        c*\n        d\n    e\nother:\n    z\n"
     module_entries project |> _assert_eq "0\ta\n1\tb\n1\tlib/c\n0\tlib/d\n0\te"
 
 ///> gleam

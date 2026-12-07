@@ -111,15 +111,15 @@
 := step (d : draft) (line : string) : outcome draft text_error =
     ?= sm'::split_list " " line ?|
     | "target" :: t :: [] =>
-        added line (printed_as target_text t (all_targets ())) \ x => { d with targets = x :: d::targets }
+        added line (printed_as target_text t (all_targets ())) \ x => { d ?| targets = x :: d::targets }
     | "requires" :: n :: v :: id :: [] =>
-        added line (requirement_of n v id) \ x => { d with requires = x :: d::requires }
-    | "crate" :: n :: v :: fs :: [] => added line (crate_of n v fs) \ x => { d with crates = x :: d::crates }
-    | "capability" :: words => added line (capability_of words) \ x => { d with capabilities = x :: d::capabilities }
-    | "layout" :: "single" :: [] => Accepted { d with kind = SingleLayout }
-    | "layout" :: "directory" :: [] => Accepted { d with kind = DirectoryLayout }
+        added line (requirement_of n v id) \ x => { d ?| requires = x :: d::requires }
+    | "crate" :: n :: v :: fs :: [] => added line (crate_of n v fs) \ x => { d ?| crates = x :: d::crates }
+    | "capability" :: words => added line (capability_of words) \ x => { d ?| capabilities = x :: d::capabilities }
+    | "layout" :: "single" :: [] => Accepted { d ?| kind = SingleLayout }
+    | "layout" :: "directory" :: [] => Accepted { d ?| kind = DirectoryLayout }
     | "module" :: p :: blob :: bytes :: [] =>
-        added line (module_of p blob bytes) \ x => { d with modules = x :: d::modules }
+        added line (module_of p blob bytes) \ x => { d ?| modules = x :: d::modules }
     | _ => Rejected (BadLine line)
 
 :~ ^ steps (d : draft) (lines : list string) : outcome draft text_error =
@@ -246,7 +246,7 @@
     := b = build_of ()
     {
         identity = identity_of "pdf2md"
-        build = { b with targets = [ TargetRust; TargetC ] }
+        build = { b ?| targets = [ TargetRust; TargetC ] }
         requires = [ needs "core" ]
         rust_crates = [ { crate = crate_name "miniz"; crate_version = v1 (); features = [ cargo_feature "std" ] } ]
         capabilities = [ ReadFiles (UnderRelativePath (relative_path "fixtures")); WallClock ]

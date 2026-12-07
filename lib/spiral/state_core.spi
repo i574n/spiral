@@ -2,11 +2,34 @@
 :< leptos
 :< sm'_operators
 
-:= open_database () =
+:== rexie_resource = leptos::arc_local_resource (threading::arc wasm::rexie)
+
+:= resource_value resource =
+    resource |> leptos::arc_local_resource_get |> optionm'::unbox
+
+:= browser_storage () =
+    leptos::window () |> store::local_storage |> resultm::unbox |> resultm::map optionm'::unbox
+
+:= awaited_all futures =
+    futures
+    |> async::try_join_all
+    |> async::try_await_all
+    |> resultm::try'
+
+:= awaited_or_error future =
+    future
+    |> async::await
+    |> resultm::map_error' sm'::format'
+    |> resultm::try'
+
+:= rexie_future () =
     := rexie : async::future_pin (resultm::result' wasm::rexie wasm::rexie_error) =
         !\($'"Box::pin(rexie::Rexie::builder(\\\"database\\\").version(1).add_object_store(rexie::ObjectStore::new\
             (\\\"store\\\")).build())"')
     rexie
+
+:= open_database () =
+    rexie_future ()
     |> async::await
     |> resultm::map_error' \ (x : wasm::rexie_error) => x |> sm'::format'
 
@@ -20,42 +43,57 @@
 := get_core_state_heap_key () =
     "core-state-heap"
 
-:= get_data_value rexie (id : string) =
-    := store_name = "store"
+:= store_object rexie store_name =
     := store_names = am'::base ;[ store_name ]
     := transaction =
         rexie
         |> store::transaction_read_only store_names
         |> resultm::try'
-    := rexie_store =
-        transaction
-        |> store::transaction_store store_name
-        |> resultm::try'
-    rexie_store
+    transaction
+    |> store::transaction_store store_name
+    |> resultm::try'
+
+:= get_data_value rexie (id : string) =
+    store_object rexie "store"
     |> store::store_get id
     |> async::await
     |> resultm::map_error' \ (x : wasm::rexie_error) => x |> sm'::format'
     |> resultm::try'
     |> optionm'::unbox
 
-:= get_data_decode \* t. mode_value : option t =
-    := mode_data =
-        mode_value
-        |> wasm::from_js_value
+:= js_value_data mode_value =
+    mode_value
+    |> wasm::from_js_value
+    |> resultm::try'
+
+:= decoded_vec mode_data =
+    := data =
+        mode_data
+        |> sm'::deserialize_vec
         |> resultm::try'
+        |> am'::from_vec
+    := data_len = length data
+    leptos::log ("state_core.get_data () / data_len: " ++# sm'::obj_to_string data_len)
+    data
+
+:= decoded_value \* t. mode_data : t =
+    mode_data
+    |> decoded_vec
+    |> \ (array x : array _) => x |> sm'::borsh_deserialize : resultm::result' t sm'::std_string
+    |> resultm::try'
+
+:= get_data_decode \* t. mode_value : option t =
+    := mode_data = js_value_data mode_value
     ?= mode_data |> optionm'::unbox ?|
     | Some mode_data =>
-        := data =
-            mode_data
-            |> sm'::deserialize_vec
-            |> resultm::try'
-            |> am'::from_vec
-        := data_len = length data
-        leptos::log ("state_core.get_data () / data_len: " ++# sm'::obj_to_string data_len)
-        data
-        |> \ (array x : array _) => x |> sm'::borsh_deserialize : resultm::result' t sm'::std_string
-        |> resultm::try'
+        mode_data
+        |> decoded_value
         |> Some
+    | None => None
+
+:= found_data rexie id =
+    ?= get_data_value rexie id ?|
+    | Some mode_value => get_data_decode mode_value
     | None => None
 
 := get_data \* t (u : * -> *).
@@ -65,33 +103,42 @@
     leptos::log ("state_core.get_data () / id: " ++# id)
     := rexie = ~~ rexie
     \ () =>
-        ?= get_data_value rexie id ?|
-        | Some mode_value => get_data_decode mode_value
-        | None => None
+        found_data rexie id
         |> optionm'::box
         |> Ok
         |> resultm::box
     |> async::new_future_move
 
-:= put_data database (data_js_value : wasm::js_value) id =
+:= open_store database =
     inl transaction : wasm.rexie_transaction = !\\(database, $'"$0.transaction(&[\\\"store\\\"], \
         rexie::TransactionMode::ReadWrite)?"')
     := store : wasm::rexie_store = !\($'"!transaction.store(\\\"store\\\")?"')
+    transaction, store
+
+:= put_data database (data_js_value : wasm::js_value) id =
+    := (transaction, store) = open_store database
     (!\\(id, $'"true; !store.put(&!data_js_value, Some(&$0.into())).await?"') : bool) |> ignore
     (!\($'"true; !transaction.done().await?"') : bool) |> ignore
 
     Ok () |> resultm::box
 
+:= log_data_size data =
+    := data_len : i64 = #?*data |> sm::length
+    leptos::log ("state_core.set_data () / data_len: " ++# sm'::obj_to_string data_len)
+
+:= js_value_of_data data =
+    := data = data |> sm'::borsh_serialize
+    := data_js_value : wasm::js_value = !\($'"serde_wasm_bindgen::to_value(&!data).unwrap()"')
+    data_js_value
+
 := set_data \* t (u : * -> *).
     (id : string) (data : t) (database : u wasm::rexie)
     : async::future_pin (resultm::result' () wasm::rexie_error)
     =
-    := data_len : i64 = #?*data |> sm::length
-    leptos::log ("state_core.set_data () / data_len: " ++# sm'::obj_to_string data_len)
+    log_data_size data
 
     \ () =>
-        := data = data |> sm'::borsh_serialize
-        := data_js_value : wasm::js_value = !\($'"serde_wasm_bindgen::to_value(&!data).unwrap()"')
+        := data_js_value = js_value_of_data data
         := id = ~~ id
         := id = id |> sm'::as_str
         put_data database data_js_value id
@@ -119,547 +166,844 @@
         loading : leptos::arc_rw_signal (map::hash_map sm'::std_string (leptos::arc_rw_signal bool))
     }
 
+:= core_state_heap_of_result result =
+    result
+    |> resultm::unbox
+    |> \|
+        | Ok x => x |> optionm'::unbox
+        | Error error =>
+            leptos::log ("state_core.use_core_database (3) / error: " ++# sm'::from_std_string error)
+            None
+
+:= core_state_heap_of_database core_state_heap_key database =
+    ?= database |> optionm'::map' rust::unwrap_0 |> optionm'::unbox ?|
+    | Some database =>
+        database |> get_data core_state_heap_key |> async::await |> core_state_heap_of_result
+    | None => None
+    |> optionm::map optionm'::unbox
+    |> optionm'::flatten
+
+:= log_heap_resource_database database =
+    := database_log = #?*database
+    leptos::log (
+        "state_core.use_core_database (2) / core_state_heap new_local_resource / database: " ++# database_log
+    )
+
+:= core_state_heap_future core_state_heap_key database =
+    \ () =>
+        log_heap_resource_database database
+        core_state_heap_of_database core_state_heap_key database
+    |> async::new_future_move
+
+:= core_state_heap_resource \* core_state_data.
+    (database : rexie_resource)
+    core_state_heap_key
+    : leptos::arc_local_resource (option (core_state_heap core_state_data))
+    =
+    \ () =>
+        database
+        |> leptos::arc_local_resource_get
+        |> optionm'::map' threading::new_partial_eq_wrapper_arc
+        |> core_state_heap_future core_state_heap_key
+    |> leptos::new_arc_local_resource
+
+:= heap_of_storage_text (value : sm'::std_string) =
+    value |> sm'::from_std_string |> sm'::deserialize |> resultm::ok' |> optionm'::unbox
+
+:= stored_text_heap storage core_state_heap_key =
+    storage
+    |> store::storage_get core_state_heap_key
+    |> resultm::ok
+    |> optionm'::flatten
+    |> optionm'::box
+    |> optionm'::map heap_of_storage_text
+    |> optionm'::unbox
+    |> optionm'::flatten
+
+:= stored_core_state_heap storage core_state_heap_key core_state_heap =
+    ?= core_state_heap ?|
+    | Some (Some core_state_heap) => Some core_state_heap
+    | _ => stored_text_heap storage core_state_heap_key
+
+:= update_core_signal (label : string) value signal =
+    signal
+    |> leptos::signal_update \ _ =>
+        leptos::log label
+        value
+
+:= dark_mode_signal \* core_state_data. (global_state : global_state core_state_data) =
+    leptos::signal_get_untracked global_state::core_state ::dark_mode
+
+:= debug_signal \* core_state_data. (global_state : global_state core_state_data) =
+    leptos::signal_get_untracked global_state::core_state ::debug
+
+:= url_hash_signal \* core_state_data. (global_state : global_state core_state_data) =
+    leptos::signal_get_untracked global_state::core_state ::url_hash
+
+:= data_signal \* core_state_data. (global_state : global_state core_state_data) =
+    leptos::signal_get_untracked global_state::core_state ::data
+
+:= sync_dark_mode \* core_state_data.
+    (global_state : global_state core_state_data)
+    (core_state_heap : core_state_heap core_state_data)
+    : ()
+    =
+    dark_mode_signal global_state
+    |> update_core_signal
+        "state_core.use_core_database (7) / effect core_state_heap / dark_mode signal_update"
+        core_state_heap::dark_mode
+
+:= sync_debug \* core_state_data.
+    (global_state : global_state core_state_data)
+    (core_state_heap : core_state_heap core_state_data)
+    : ()
+    =
+    debug_signal global_state
+    |> update_core_signal
+        "state_core.use_core_database (8) / effect core_state_heap / debug signal_update"
+        core_state_heap::debug
+
+:= sync_url_hash \* core_state_data.
+    (global_state : global_state core_state_data)
+    (core_state_heap : core_state_heap core_state_data)
+    : ()
+    =
+    url_hash_signal global_state
+    |> update_core_signal
+        "state_core.use_core_database (9) / effect core_state_heap / url_hash signal_update"
+        core_state_heap::url_hash
+
+:= sync_data \* core_state_data.
+    (global_state : global_state core_state_data)
+    (core_state_heap : core_state_heap core_state_data)
+    : ()
+    =
+    data_signal global_state
+    |> update_core_signal
+        "state_core.use_core_database (10) / effect core_state_heap / data signal_update"
+        core_state_heap::data
+
+:= sync_core_state \* core_state_data.
+    (global_state : global_state core_state_data)
+    (core_state_heap : core_state_heap core_state_data)
+    : ()
+    =
+    sync_dark_mode global_state core_state_heap
+    sync_debug global_state core_state_heap
+    sync_url_hash global_state core_state_heap
+    sync_data global_state core_state_heap
+
+:= log_loaded_core_state_heap core_state_heap =
+    := core_state_heap_log = #?*core_state_heap
+    leptos::log (
+        "state_core.use_core_database (5) / effect core_state_heap / ##2 / core_state_heap: "
+        ++# core_state_heap_log
+    )
+
+:= log_stored_core_state_heap core_state_heap =
+    := core_state_heap_log = #?*core_state_heap
+    leptos::log (
+        "state_core.use_core_database (6) / effect core_state_heap / ##3 / core_state_heap: "
+        ++# core_state_heap_log
+    )
+
+:= synced_core_state global_state core_state_heap =
+    ?= core_state_heap ?|
+    | Some core_state_heap =>
+        sync_core_state global_state core_state_heap
+        !+
+    | _ => !-
+
+:= observed_stored_heap storage core_state_heap_key core_state_heap =
+    := core_state_heap = stored_core_state_heap storage core_state_heap_key core_state_heap
+    log_stored_core_state_heap core_state_heap
+    core_state_heap
+
+:= sync_stored_heap global_state core_state_heap_key core_state_heap storage =
+    := core_state_heap = resource_value core_state_heap
+    log_loaded_core_state_heap core_state_heap
+
+    observed_stored_heap storage core_state_heap_key core_state_heap |> synced_core_state global_state
+
+:= write_core_state_heap database core_state_heap_key value value_log =
+    leptos::log ("state_core.use_core_database (12) / set_core_state_heap_action / value: " ++# value_log)
+    database
+    |> set_data core_state_heap_key value
+    |> async::await
+    |> resultm::unwrap'
+
+:= store_core_state_heap database core_state_heap_key value value_log =
+    ?= database ?|
+    | Some database =>
+        write_core_state_heap database core_state_heap_key value value_log
+        !+
+    | None =>
+        leptos::log "state_core.use_core_database (13) / set_core_state_heap_action / database=None"
+        !-
+
+:= signal_now signal =
+    signal |> leptos::signal_get
+
+:= new_core_state_heap_of \* core_state_data.
+    (global_state : global_state core_state_data)
+    : core_state_heap core_state_data
+    =
+    heap {
+        dark_mode = dark_mode_signal global_state |> signal_now
+
+        debug = debug_signal global_state |> signal_now
+
+        url_hash = url_hash_signal global_state |> signal_now
+
+        data = data_signal global_state |> signal_now
+    }
+
+:= dark_mode_loading_of loading =
+    loading
+    |> leptos::signal_get
+    |> map::get ("dark_mode_key" |> sm'::to_std_string)
+    |> optionm'::unbox
+    |> optionm::map leptos::signal_get
+    |> optionm'::default_value !-
+
+:= dispatch_core_state_heap storage set_core_state_heap_action core_state_heap_key new_core_state_heap =
+    set_core_state_heap_action |> leptos::arc_action_dispatch new_core_state_heap
+    storage |> store::storage_set core_state_heap_key new_core_state_heap
+
+:= save_core_state_heap set_core_state_heap_action core_state_heap_key heap =
+    leptos::log "state_core.use_core_database (18) / effect new_core_state_heap / ##4"
+
+    ?= browser_storage () ?|
+    | Ok (Some storage) =>
+        dispatch_core_state_heap storage set_core_state_heap_action core_state_heap_key heap
+        !+
+    | _ => !-
+
+:= sync_from_storage global_state core_state_heap_key core_state_heap =
+    ?= browser_storage () ?|
+    | Ok (Some storage) => sync_stored_heap global_state core_state_heap_key core_state_heap storage
+    | _ => !-
+
+:= core_state_heap_effect global_state core_state_heap_key core_state_heap =
+    \ () =>
+        leptos::log "state_core.use_core_database (4) / effect core_state_heap / ##1"
+
+        sync_from_storage global_state core_state_heap_key core_state_heap |> ignore
+    |> leptos::new_effect
+
+:= set_core_state_heap_action_of database core_state_heap_key =
+    leptos::new_arc_action \ value =>
+        := value_log = #?*value
+        := database = resource_value database
+        \ () =>
+            store_core_state_heap database core_state_heap_key value value_log
+            |> ignore
+        |> async::new_future_move
+
+:= log_loaded loaded =
+    leptos::log (
+        "state_core.use_core_database (14) / effect new_core_state_heap / ##1 / loaded: "
+        ++# sm'::obj_to_string loaded
+    )
+
+:= log_new_core_state_heap new_core_state_heap =
+    := new_core_state_heap_log = #?*new_core_state_heap
+    leptos::log (
+        "state_core.use_core_database (15) / effect new_core_state_heap / ##2 / new_core_state_heap: "
+        ++# new_core_state_heap_log
+    )
+
+:= log_dark_mode_loading dark_mode_loading =
+    leptos::log (
+        "state_core.use_core_database (16) / effect new_core_state_heap / ##3 / dark_mode_loading: "
+        ++# sm'::obj_to_string dark_mode_loading
+    )
+
+:= mark_loaded set_loaded =
+    set_loaded
+    |> leptos::signal_update \ _ =>
+        leptos::log (
+            "state_core.use_core_database (17) / effect new_core_state_heap / set_loaded |> "
+            ^^ "signal_update true"
+        )
+        !+
+    !+
+
+:= apply_new_core_state_heap
+    set_loaded set_core_state_heap_action core_state_heap_key loaded dark_mode_loading new_core_state_heap
+    =
+    ? not dark_mode_loading ?>
+        ? not loaded
+        ?> mark_loaded set_loaded
+        |: save_core_state_heap set_core_state_heap_action core_state_heap_key new_core_state_heap
+    |: !-
+    |> ignore
+
+:= observed_loaded loaded =
+    := loaded = loaded |> leptos::signal_get
+    log_loaded loaded
+    loaded
+
+:= observed_core_state_heap global_state =
+    := new_core_state_heap = new_core_state_heap_of global_state
+    log_new_core_state_heap new_core_state_heap
+    new_core_state_heap
+
+:= observed_dark_mode_loading loading =
+    := dark_mode_loading = dark_mode_loading_of loading
+    log_dark_mode_loading dark_mode_loading
+    dark_mode_loading
+
+:= observed_heap_inputs global_state loading loaded =
+    := loaded = observed_loaded loaded
+    := new_core_state_heap = observed_core_state_heap global_state
+    := dark_mode_loading = observed_dark_mode_loading loading
+    loaded, dark_mode_loading, new_core_state_heap
+
+:= apply_heap_inputs set_loaded set_core_state_heap_action core_state_heap_key inputs =
+    := (loaded, dark_mode_loading, new_core_state_heap) = inputs
+    apply_new_core_state_heap set_loaded set_core_state_heap_action core_state_heap_key loaded dark_mode_loading
+        new_core_state_heap
+
+:= new_core_state_heap_effect global_state loading loaded set_loaded set_core_state_heap_action core_state_heap_key =
+    \ () =>
+        observed_heap_inputs global_state loading loaded
+        |> apply_heap_inputs set_loaded set_core_state_heap_action core_state_heap_key
+    |> leptos::new_effect
+
+:== stored_heap_resource d = leptos::arc_local_resource (option (core_state_heap d))
+
+:= load_core_database \* core_state_data.
+    (database : rexie_resource)
+    (global_state : global_state core_state_data)
+    core_state_heap_key
+    =
+    := core_state_heap : stored_heap_resource core_state_data = core_state_heap_resource database core_state_heap_key
+
+    core_state_heap_effect global_state core_state_heap_key core_state_heap
+
+:= observe_core_database \* core_state_data.
+    (database : rexie_resource)
+    (global_state : global_state core_state_data)
+    core_state_heap_key
+    loading
+    =
+    :~ (loaded, set_loaded) = leptos::create_signal !-
+
+    := set_core_state_heap_action = set_core_state_heap_action_of database core_state_heap_key
+
+    new_core_state_heap_effect global_state loading loaded set_loaded set_core_state_heap_action core_state_heap_key
+
+:= loading_memo \* core_state_data. (global_state : global_state core_state_data) =
+    \ () =>
+        leptos::log "state_core.use_core_database (11) / loading new_arc_memo"
+        global_state::loading |> leptos::signal_get_untracked
+    |> leptos::new_arc_memo
+
+:= save_core_database \* core_state_data.
+    (database : rexie_resource)
+    (global_state : global_state core_state_data)
+    core_state_heap_key
+    =
+    :~ loading = loading_memo global_state
+
+    observe_core_database database global_state core_state_heap_key loading
+
 := use_core_database \* core_state_data.
-    (database : leptos::arc_local_resource (threading::arc wasm::rexie))
+    (database : rexie_resource)
     (global_state : global_state core_state_data)
     =
     leptos::log "state_core.use_core_database (1)"
 
     := core_state_heap_key = get_core_state_heap_key ()
 
-    := core_state_heap
-        : leptos::arc_local_resource
-            (option (core_state_heap core_state_data))
-        =
-        \ () =>
-            := database =
-                database
-                |> leptos::arc_local_resource_get
-                |> optionm'::map' threading::new_partial_eq_wrapper_arc
-            \ () =>
-                := database_log = #?*database
-                leptos::log (
-                    "state_core.use_core_database (2) / core_state_heap new_local_resource / database: "
-                    ++# database_log
-                )
-                ?= database |> optionm'::map' rust::unwrap_0 |> optionm'::unbox ?|
-                | Some database =>
-                    database
-                    |> get_data core_state_heap_key
-                    |> async::await
-                    |> resultm::unbox
-                    |> \|
-                        | Ok x => x |> optionm'::unbox
-                        | Error error =>
-                            leptos::log ("state_core.use_core_database (3) / error: " ++# sm'::from_std_string error)
-                            None
-                | None => None
-                |> optionm::map optionm'::unbox
-                |> optionm'::flatten
-            |> async::new_future_move
-        |> leptos::new_arc_local_resource
+    load_core_database database global_state core_state_heap_key
+    save_core_database database global_state core_state_heap_key
 
+:= awaited_database () =
+    build_database ()
+    |> async::await
+    |> resultm::unwrap'
+    |> ~~ id
+    |> threading::new_arc
+
+:= logged_new_database database =
+    database
+    |> leptos::log_format \ log =>
+        "state_core.use_database (3) / database new_local_resource / result: " ++# log
+
+:= new_database_future () =
     \ () =>
-        leptos::log "state_core.use_core_database (4) / effect core_state_heap / ##1"
-
-        ?= leptos::window () |> store::local_storage |> resultm::unbox |> resultm::map optionm'::unbox ?|
-        | Ok (Some storage) =>
-            := core_state_heap = core_state_heap |> leptos::arc_local_resource_get |> optionm'::unbox
-            := core_state_heap_log = #?*core_state_heap
-            leptos::log (
-                "state_core.use_core_database (5) / effect core_state_heap / ##2 / core_state_heap: "
-                ++# core_state_heap_log
-            )
-
-            := core_state_heap =
-                ?= core_state_heap ?|
-                | Some (Some core_state_heap) =>
-                    Some core_state_heap
-                | _ =>
-                    storage
-                    |> store::storage_get core_state_heap_key
-                    |> resultm::ok
-                    |> optionm'::flatten
-                    |> optionm'::box
-                    |> optionm'::map \ (value : sm'::std_string) =>
-                        value |> sm'::from_std_string |> sm'::deserialize |> resultm::ok' |> optionm'::unbox
-                    |> optionm'::unbox
-                    |> optionm'::flatten
-
-            := core_state_heap_log = #?*core_state_heap
-            leptos::log (
-                "state_core.use_core_database (6) / effect core_state_heap / ##3 / core_state_heap: "
-                ++# core_state_heap_log
-            )
-
-            ?= core_state_heap ?|
-            | Some core_state_heap =>
-                leptos::signal_get_untracked global_state::core_state ::dark_mode
-                |> leptos::signal_update \ _ =>
-                    leptos::log "state_core.use_core_database (7) / effect core_state_heap / dark_mode signal_update"
-                    core_state_heap::dark_mode
-
-                leptos::signal_get_untracked global_state::core_state ::debug
-                |> leptos::signal_update \ _ =>
-                    leptos::log "state_core.use_core_database (8) / effect core_state_heap / debug signal_update"
-                    core_state_heap::debug
-
-                leptos::signal_get_untracked global_state::core_state ::url_hash
-                |> leptos::signal_update \ _ =>
-                    leptos::log "state_core.use_core_database (9) / effect core_state_heap / url_hash signal_update"
-                    core_state_heap::url_hash
-
-                leptos::signal_get_untracked global_state::core_state ::data
-                |> leptos::signal_update \ _ =>
-                    leptos::log "state_core.use_core_database (10) / effect core_state_heap / data signal_update"
-                    core_state_heap::data
-
-                !+
-            | _ => !-
-        | _ => !-
-        |> ignore
-    |> leptos::new_effect
-
-    :~ loading =
-        \ () =>
-            leptos::log "state_core.use_core_database (11) / loading new_arc_memo"
-            global_state::loading |> leptos::signal_get_untracked
-        |> leptos::new_arc_memo
-
-    :~ (loaded, set_loaded) = leptos::create_signal !-
-
-    := set_core_state_heap_action = leptos::new_arc_action \ value =>
-        := value_log = #?*value
-        := database =
-            database
-            |> leptos::arc_local_resource_get
-            |> optionm'::unbox
-        \ () =>
-            ?= database ?|
-            | Some database =>
-                leptos::log ("state_core.use_core_database (12) / set_core_state_heap_action / value: " ++# value_log)
-                database
-                |> set_data core_state_heap_key value
-                |> async::await
-                |> resultm::unwrap'
-                !+
-            | None =>
-                leptos::log "state_core.use_core_database (13) / set_core_state_heap_action / database=None"
-                !-
-            |> ignore
-        |> async::new_future_move
-
-    \ () =>
-        := loaded = loaded |> leptos::signal_get
-        leptos::log (
-            "state_core.use_core_database (14) / effect new_core_state_heap / ##1 / loaded: "
-            ++# sm'::obj_to_string loaded
-        )
-
-        := new_core_state_heap : core_state_heap core_state_data =
-            heap {
-                dark_mode =
-                    leptos::signal_get_untracked global_state::core_state ::dark_mode
-                    |> leptos::signal_get
-
-                debug =
-                    leptos::signal_get_untracked global_state::core_state ::debug
-                    |> leptos::signal_get
-
-                url_hash =
-                    leptos::signal_get_untracked global_state::core_state ::url_hash
-                    |> leptos::signal_get
-
-                data =
-                    leptos::signal_get_untracked global_state::core_state ::data
-                    |> leptos::signal_get
-            }
-
-        := new_core_state_heap_log = #?*new_core_state_heap
-        leptos::log (
-            "state_core.use_core_database (15) / effect new_core_state_heap / ##2 / new_core_state_heap: "
-            ++# new_core_state_heap_log
-        )
-
-        := dark_mode_loading =
-            loading
-            |> leptos::signal_get
-            |> map::get ("dark_mode_key" |> sm'::to_std_string)
-            |> optionm'::unbox
-            |> optionm::map leptos::signal_get
-            |> optionm'::default_value !-
-
-        leptos::log (
-            "state_core.use_core_database (16) / effect new_core_state_heap / ##3 / dark_mode_loading: "
-            ++# sm'::obj_to_string dark_mode_loading
-        )
-
-        ? not dark_mode_loading ?>
-            ? not loaded ?>
-                set_loaded
-                |> leptos::signal_update \ _ =>
-                    leptos::log (
-                        "state_core.use_core_database (17) / effect new_core_state_heap / set_loaded |> "
-                        ^^ "signal_update true"
-                    )
-                    !+
-                !+
-            |:
-                leptos::log "state_core.use_core_database (18) / effect new_core_state_heap / ##4"
-
-                ?= leptos::window () |> store::local_storage |> resultm::unbox |> resultm::map optionm'::unbox ?|
-                | Ok (Some storage) =>
-                    set_core_state_heap_action |> leptos::arc_action_dispatch new_core_state_heap
-                    storage |> store::storage_set core_state_heap_key new_core_state_heap
-                    !+
-                | _ => !-
-        |: !-
-        |> ignore
-    |> leptos::new_effect
+        leptos::log "state_core.use_database (2) / database new_local_resource"
+        awaited_database () |> logged_new_database
+    |> async::new_future_move
 
 := use_database () =
     leptos::log "state_core.use_database (1)"
 
-    := database : leptos::arc_local_resource (threading::arc wasm::rexie) =
+    := database : rexie_resource =
         \ () =>
-            \ () =>
-                leptos::log "state_core.use_database (2) / database new_local_resource"
-                build_database ()
-                |> async::await
-                |> resultm::unwrap'
-                |> ~~ id
-                |> threading::new_arc
-                |> leptos::log_format \ log =>
-                    "state_core.use_database (3) / database new_local_resource / result: " ++# log
-            |> async::new_future_move
+            new_database_future ()
         |> leptos::new_arc_local_resource
 
     database
 
-:~ use_requests_with \* t u.
-    (requests : leptos::arc_memo (am'::vec networking::request))
+:= request_key ({ url body } : networking::request) =
+    "url[" ++# url ++# "](" ++# sm'::format_pretty body ++# ")"
+
+:= log_two (first : string) a (second : string) b =
+    leptos::log (first ++# a ++# second ++# b)
+
+:= state_data_log_line database requests =
+    := database_log = #?*database
+    := requests_log = requests |> sm'::format_ellipsis
+    log_two
+        "state_core.use_requests (3) / state_data_resource new_local_resource / request : "
+        requests_log
+        " / database: "
+        database_log
+
+:= stored_requests database requests =
+    requests
+    |> am'::vec_map (\ request => database |> get_data (request_key request))
+    |> awaited_all
+
+:= state_data_of_database database requests =
+    ?= database |> optionm'::map' rust::unwrap_0 |> optionm'::unbox ?|
+    | Some database => stored_requests database requests |> Ok
+    | _ => "database=None" |> sm'::to_std_string |> Error
+
+:= state_data_result database requests =
+    state_data_log_line database requests
+    state_data_of_database database requests
+    |> resultm::box
+
+:= state_data_future database requests =
+    \ () =>
+        state_data_result database requests
+        |> leptos::log_format \ log =>
+            "state_core.use_requests (4) / state_data_resource new_local_resource / result: " ++# log
+    |> async::new_future_move
+
+:= state_data_of_storage state_data_resource =
+    ?= browser_storage () ?|
+    | Ok (Some _storage) =>
+        state_data_resource
+        |> leptos::arc_local_resource_get
+    | _ => None |> optionm'::box
+    |> leptos::log_format \ log => "state_core.use_requests (6) / state_data_func func0 / result: " ++# log
+
+:= should_fetch_of auto_refresh state_data state_data' =
+    ?= auto_refresh, state_data, state_data' ?|
+    | !+, _, _ => !+
+    | _, Some (Ok x), _ ?& (x |> am'::from_vec |> am'::length) = 0i32 => !-
+    | _, _, Some (Ok (None)) => !+
+    | _ => !-
+
+:= json_request request =
+    := content_type = !\($'"reqwest_wasm::header::CONTENT_TYPE.to_string()"') |> sm'::from_std_string
+    request |> networking::request_header content_type "application/json"
+
+:= request_of (request_type : networking::request_type) url body json =
+    ?= request_type ?|
+    | networking::Get => networking::new_request_get url
+    | networking::Post => networking::new_request_post url
+    |> networking::request_body body
+    |> \ request => ? not json ?> !\($'"!request"') |: json_request request
+
+:= stored_or_logged result =
+    result
+    |> resultm::unbox
+    |> \|
+        | Ok () => ()
+        | Error error =>
+            := error = error |> sm'::from_std_string
+            leptos::log ("state_core.use_requests (11) / json / set_data error: " ++# error)
+
+:= write_fetched database url key (text : sm'::std_string) =
+    leptos::log ("state_core.use_requests (10) / json / set_data / url: " ++# url)
+    database
+    |> set_data key (text |> heap)
+    |> async::await
+    |> resultm::map_error' sm'::format'
+    |> stored_or_logged
+
+:= store_fetched database url key (text : sm'::std_string) =
+    ?= database |> optionm'::unbox ?|
+    | Some database => write_fetched database url key text
+    | None => leptos::log ("state_core.use_requests (12) / json / database=None / url: " ++# url)
+    text
+
+:= log_json_requests requests =
+    := requests_log = requests |> sm'::format_ellipsis
+    leptos::log ("state_core.use_requests (7) / json new_local_resource / requests: " ++# requests_log)
+
+:= unboxed_state_data state_data =
+    state_data
+    |> optionm'::unbox
+    |> optionm::map (
+        resultm::unbox
+        >> resultm::map \ items =>
+            items |> am'::vec_map optionm'::unbox
+    )
+
+:= log_json_state_data state_data =
+    := state_data_log = state_data |> sm'::format_ellipsis
+    leptos::log ("state_core.use_requests (8) / result_memo / state_data: " ++# state_data_log)
+
+:= fetched_item database key request_type url body json =
+    request_of request_type url body json
+    |> networking::request_send
+    |> awaited_or_error
+    |> networking::response_text
+    |> awaited_or_error
+    |> store_fetched database url key
+    |> sm'::from_std_string
+    |> Some
+    |> optionm'::box
+    |> Ok
+
+:= stored_item_at i state_data =
+    state_data
+    |> optionm::map (resultm::map (
+        am'::from_vec
+        >> \ x => x : array _
+        >> am'::try_item i
+        >> optionm'::flatten
+        >> optionm::map \ x =>
+            !x |> sm'::from_std_string
+    ))
+
+:= log_should_fetch_line request_log state_data_log state_data'_log should_fetch =
+    leptos::log (
+        "state_core.use_requests (9) / result memo / state_data: " ++# state_data_log
+        ++# " / state_data': " ++# state_data'_log
+        ++# " / request: " ++# request_log
+        ++# " / should_fetch: " ++# sm'::obj_to_string should_fetch
+    )
+
+:= log_should_fetch request_log state_data state_data' should_fetch =
+    := state_data_log = state_data |> sm'::format_ellipsis
+    := state_data'_log = state_data' |> sm'::format_ellipsis
+    log_should_fetch_line request_log state_data_log state_data'_log should_fetch
+
+:= result_state_data state_data_memo =
+    state_data_memo
+    |> leptos::signal_get
+    |> optionm'::unbox
+    |> optionm::map (
+        resultm::unbox
+        >> resultm::map (
+            am'::vec_map optionm'::unbox
+            >> am'::from_vec
+            >> \ x => x : array _
+        )
+    )
+
+:= result_json json =
+    resource_value json
+    |> optionm::map resultm::unbox
+    |> optionm::map (resultm::map (am'::vec_map optionm'::unbox))
+    |> optionm'::default_value (;[] |> am'::base |> am'::to_vec |> Ok)
+
+:= state_data_item i state_data =
+    state_data
+    |> optionm::map (resultm::map (
+        am'::try_item i
+        >> optionm'::flatten
+        >> optionm::map \ x =>
+            !x |> sm'::from_std_string
+    ))
+
+:= json_item i json =
+    ?= json ?|
+    | Ok json =>
+        json
+        |> am'::from_vec
+        |> \ x => x : array _
+        |> am'::try_item i
+        |> optionm'::flatten
+    | Error error =>
+        None
+
+:= log_json_error value =
+    := value_log = #?*value
+    leptos::log ("state_core.use_request (17) / json Error / value: " ++# value_log)
+
+:= decoded_item decode json state_data =
+    ?= json, state_data ?|
+    | Some value, _ | _, Some (Ok (Some value)) =>
+        value
+        |> decode
+        |> resultm::map'' (Some >> optionm'::box)
+    | value =>
+        log_json_error value
+        None |> optionm'::box |> Ok |> resultm::box
+
+:= loaded_state_data state_data_resource =
+    resource_value state_data_resource
+    |> optionm::map (
+        resultm::unbox
+        >> resultm::map (
+            am'::vec_map optionm'::unbox
+            >> am'::from_vec
+        )
+    )
+
+:= fetch_request_log request_type json auto_refresh =
+    { request_type json auto_refresh } |> sm'::format_ellipsis
+
+:= checked_should_fetch i state_data request_type json auto_refresh =
+    := item = stored_item_at i state_data
+    := request_log = fetch_request_log request_type json auto_refresh
+    := should_fetch = should_fetch_of auto_refresh state_data item
+    log_should_fetch request_log state_data item should_fetch
+    should_fetch
+
+:= fetch_request_item i database state_data key request_type url body json auto_refresh =
+    := should_fetch = checked_should_fetch i state_data request_type json auto_refresh
+
+    ? not should_fetch
+    ?> None |> optionm'::box |> Ok
+    |: fetched_item database key (~~ request_type) url body json
+    |> resultm::box : _ _ sm'::std_string
+
+:= log_result_item request state_data =
+    := request_log = request |> sm'::format_ellipsis
+    := state_data_log = state_data |> sm'::format_ellipsis
+    log_two "state_core.use_request (15) / result memo / request: " request_log " / state_data: " state_data_log
+
+:= log_result_json json =
+    := json_log = json |> sm'::format_ellipsis
+    leptos::log ("state_core.use_request (16) / effect / json: " ++# json_log)
+
+:= result_item decode json state_data i request =
+    := state_data = state_data_item i state_data
+    log_result_item request state_data
+    log_result_json json
+
+    decoded_item decode (json_item i json) state_data
+
+:= log_four (first : string) a (second : string) b (third : string) c (fourth : string) d =
+    leptos::log (first ++# a ++# second ++# b ++# third ++# c ++# fourth ++# d)
+
+:= shown x =
+    x |> sm'::obj_to_string
+
+:= log_result_move_line database database_loading rows rows_loading =
+    log_four
+        "state_core.use_request (19) / result move / database: "
+        database
+        " / database_loading: "
+        (shown database_loading)
+        " / state_data: "
+        rows
+        " / state_data_loading: "
+        (shown rows_loading)
+
+:= log_result_move database database_loading state_data state_data_loading =
+    := database_log = database |> sm'::format_ellipsis
+    := state_data_log = state_data |> sm'::format_ellipsis
+    log_result_move_line database_log database_loading state_data_log state_data_loading
+
+:== rexie_memo_value = optionm'::option' (rust::partial_eq_wrapper (threading::arc wasm::rexie))
+
+:== state_rows = resultm::result' (am'::vec (optionm'::option' (heap sm'::std_string))) sm'::std_string
+
+:== json_rows = resultm::result' (am'::vec (optionm'::option' string)) sm'::std_string
+
+:== decoded_results u = array (resultm::result' (optionm'::option' u) sm'::std_string)
+
+:== request_results t = am'::vec (resultm::result' (optionm'::option' t) sm'::std_string)
+
+:== request_list_memo = leptos::arc_memo (am'::vec networking::request)
+
+:== rexie_memo = leptos::arc_memo rexie_memo_value
+
+:== state_rows_resource = leptos::arc_local_resource state_rows
+
+:== state_rows_memo = leptos::arc_memo (optionm'::option' state_rows)
+
+:== json_rows_resource = leptos::arc_local_resource json_rows
+
+:== decoded_results_memo u = leptos::arc_memo (decoded_results u)
+
+:== request_results_memo t = leptos::arc_memo (request_results t)
+
+:= database_memo_of database =
+    \ () =>
+        leptos::log "state_core.use_requests (2) / database_memo"
+        database
+        |> leptos::arc_local_resource_get
+        |> optionm'::map' threading::new_partial_eq_wrapper_arc
+    |> leptos::new_arc_memo
+
+:= wrapped_database database =
+    database
+    |> leptos::arc_local_resource_get
+    |> optionm'::map' threading::new_partial_eq_wrapper_arc
+
+:= state_data_resource_of database requests =
+    \ () =>
+        := database = wrapped_database database
+        state_data_future database (requests |> leptos::signal_get)
+    |> leptos::new_arc_local_resource
+
+:= state_data_memo_of state_data_resource =
+    \ () =>
+        leptos::log "state_core.use_requests (5) / state_data_func"
+        state_data_of_storage state_data_resource
+    |> leptos::new_arc_memo
+
+:= request_item_future state_data database get_key i ({ url request_type body json auto_refresh } &= request) =
+    := state_data = ~~ state_data
+    := database = ~~ database
+    \ () =>
+        := key = get_key request
+        fetch_request_item i database state_data key request_type url body json auto_refresh
+    |> async::new_future_move
+
+:= requests_future requests state_data database get_key =
+    \ () =>
+        := state_data = unboxed_state_data state_data
+        log_json_state_data state_data
+
+        requests
+        |> am'::vec_mapi (request_item_future state_data database get_key)
+        |> awaited_all
+        |> Ok
+        |> resultm::box
+
+:= untracked_database database_memo =
+    database_memo
+    |> leptos::signal_get_untracked
+    |> optionm'::map' rust::unwrap_0
+
+:= observed_json_inputs requests state_data_memo database_memo =
+    := requests = requests |> leptos::signal_get
+    := state_data = state_data_memo |> leptos::signal_get
+    := database = untracked_database database_memo
+
+    log_json_requests requests
+    requests, state_data, database
+
+:= json_resource_of requests state_data_memo database_memo get_key =
+    \ () =>
+        := (requests, state_data, database) = observed_json_inputs requests state_data_memo database_memo
+        requests_future requests state_data database get_key
+        |> async::new_future_move
+    |> leptos::new_arc_local_resource
+
+:= log_result_requests requests =
+    := requests_log = #?*requests
+    leptos::log ("state_core.use_requests (13) / result memo / requests: " ++# requests_log)
+
+:= log_result_state_data state_data =
+    := state_data_log = state_data |> sm'::format_ellipsis
+    leptos::log ("state_core.use_request (14) / result_memo / state_data: " ++# state_data_log)
+
+:= mapped_results result_func map =
+    result_func
+    |> leptos::signal_get
+    |> \ (array x) => x
+    |> am'::to_vec
+    |> am'::vec_map (resultm::map'' (optionm'::map map))
+    |> leptos::log_format \ log => "state_core.use_requests (20) / result func0 / result: " ++# log
+
+:= observed_requests requests =
+    := requests = requests |> leptos::signal_get
+    log_result_requests requests
+    requests
+
+:= observed_state_data state_data_memo =
+    := state_data = result_state_data state_data_memo
+    log_result_state_data state_data
+    state_data
+
+:= result_items decode json state_data requests =
+    requests
+    |> am'::vec_mapi \ i request => result_item decode json state_data i request
+    |> am'::from_vec
+    |> leptos::log_format \ log => "state_core.use_requests (18) / result_func func0 / result: " ++# log
+
+:= result_func_of requests state_data_memo json decode =
+    \ () =>
+        := requests = observed_requests requests
+        := state_data = observed_state_data state_data_memo
+
+        := json = result_json json
+        result_items decode json state_data requests
+    |> leptos::new_arc_memo
+
+:= resource_loading resource =
+    resource |> leptos::arc_local_resource_loading |> leptos::signal_get
+
+:= log_observed_move database state_data_resource database_loading state_data_loading =
+    := database = resource_value database
+    := state_data : option (result (array _) _) = loaded_state_data state_data_resource
+    log_result_move database database_loading state_data state_data_loading
+
+:= observed_result_move database state_data_resource =
+    := database_loading = resource_loading database
+
+    := state_data_loading = resource_loading state_data_resource
+
+    log_observed_move database state_data_resource database_loading state_data_loading
+
+:= result_of database state_data_resource result_func map =
+    \ () =>
+        observed_result_move database state_data_resource
+        mapped_results result_func map
+    |> leptos::new_arc_memo
+
+:= state_rows_of database requests =
+    := state_data_resource : state_rows_resource = state_data_resource_of database requests
+    := state_data_memo : state_rows_memo = state_data_memo_of state_data_resource
+    state_data_resource, state_data_memo
+
+:= request_sources database requests =
+    := database_memo : rexie_memo = database_memo_of database
+
+    := (state_data_resource, state_data_memo) = state_rows_of database requests
+
+    database_memo, state_data_resource, state_data_memo
+
+:= request_results_of \* t u.
+    database
+    state_data_resource
+    requests
+    state_data_memo
+    json
     (decode : string -> resultm::result' u sm'::std_string)
     (map : u -> t)
-    : leptos::arc_memo (am'::vec (resultm::result' (optionm'::option' t) sm'::std_string))
+    : request_results_memo t
+    =
+    := result_func : decoded_results_memo u = result_func_of requests state_data_memo json decode
+
+    := result : request_results_memo t = result_of database state_data_resource result_func map
+
+    result
+
+:= request_results_from database requests decode map =
+    := (database_memo, rows_resource, rows_memo) = request_sources database requests
+    := json : json_rows_resource = json_resource_of requests rows_memo database_memo request_key
+    request_results_of database rows_resource requests rows_memo json decode map
+
+:~ use_requests_with \* t u.
+    (requests : request_list_memo)
+    (decode : string -> resultm::result' u sm'::std_string)
+    (map : u -> t)
+    : request_results_memo t
     =
     leptos::log "state_core.use_requests (1)"
 
     := database = use_database ()
 
-    := database_memo
-        : leptos::arc_memo
-            (optionm'::option' (rust::partial_eq_wrapper (threading::arc wasm::rexie))) =
-        \ () =>
-            leptos::log "state_core.use_requests (2) / database_memo"
-            database
-            |> leptos::arc_local_resource_get
-            |> optionm'::map' threading::new_partial_eq_wrapper_arc
-        |> leptos::new_arc_memo
-
-    := get_key ({ url body } : networking::request) =
-        "url[" ++# url ++# "](" ++# sm'::format_pretty body ++# ")"
-
-    := state_data_resource
-        : leptos::arc_local_resource
-            (resultm::result' (am'::vec (optionm'::option' (heap sm'::std_string))) sm'::std_string)
-        =
-        \ () =>
-            := database =
-                database
-                |> leptos::arc_local_resource_get
-                |> optionm'::map' threading::new_partial_eq_wrapper_arc
-            := requests =
-                requests |> leptos::signal_get
-            \ () =>
-                := database_log = #?*database
-                := requests_log = requests |> sm'::format_ellipsis
-                leptos::log (
-                    "state_core.use_requests (3) / state_data_resource new_local_resource / request : "
-                    ++# requests_log
-                    ++# " / database: "
-                    ++# database_log
-                )
-
-                ?= database |> optionm'::map' rust::unwrap_0 |> optionm'::unbox ?|
-                | Some database =>
-                    requests
-                    |> am'::vec_map \ request =>
-                        database
-                        |> get_data (get_key request)
-                    |> async::try_join_all
-                    |> async::try_await_all
-                    |> resultm::try'
-                    |> Ok
-                | _ =>
-                    "database=None"
-                    |> sm'::to_std_string
-                    |> Error
-                |> resultm::box
-                |> leptos::log_format \ log =>
-                    "state_core.use_requests (4) / state_data_resource new_local_resource / result: " ++# log
-            |> async::new_future_move
-        |> leptos::new_arc_local_resource
-
-    := state_data_memo
-        : leptos::arc_memo
-            (optionm'::option' (resultm::result' (am'::vec (optionm'::option' (heap sm'::std_string))) sm'::std_string))
-        =
-        \ () =>
-            leptos::log "state_core.use_requests (5) / state_data_func"
-
-            ?= leptos::window () |> store::local_storage |> resultm::unbox |> resultm::map optionm'::unbox ?|
-            | Ok (Some _storage) =>
-                state_data_resource
-                |> leptos::arc_local_resource_get
-            | _ => None |> optionm'::box
-            |> leptos::log_format \ log => "state_core.use_requests (6) / state_data_func func0 / result: " ++# log
-        |> leptos::new_arc_memo
-
-    := json
-        : leptos::arc_local_resource
-            (resultm::result' (am'::vec (optionm'::option' string)) sm'::std_string)
-        =
-        \ () =>
-            := requests = requests |> leptos::signal_get
-            := state_data = state_data_memo |> leptos::signal_get
-            := database =
-                database_memo
-                |> leptos::signal_get_untracked
-                |> optionm'::map' rust::unwrap_0
-
-            := requests_log = requests |> sm'::format_ellipsis
-            leptos::log ("state_core.use_requests (7) / json new_local_resource / requests: " ++# requests_log)
-            \ () =>
-                := state_data =
-                    state_data
-                    |> optionm'::unbox
-                    |> optionm::map (
-                        resultm::unbox
-                        >> resultm::map \ items =>
-                            items |> am'::vec_map optionm'::unbox
-                    )
-
-                := state_data_log = state_data |> sm'::format_ellipsis
-                leptos::log ("state_core.use_requests (8) / result_memo / state_data: " ++# state_data_log)
-
-                requests
-                |> am'::vec_mapi \ i ({ url request_type body json auto_refresh } &= request) =>
-                    := state_data = ~~ state_data
-                    := database = ~~ database
-                    \ () =>
-                        := state_data' =
-                            state_data
-                            |> optionm::map (resultm::map (
-                                am'::from_vec
-                                >> \ x => x : array _
-                                >> am'::try_item i
-                                >> optionm'::flatten
-                                >> optionm::map \ x =>
-                                    !x |> sm'::from_std_string
-                            ))
-
-                        := request_log = { request_type json auto_refresh } |> sm'::format_ellipsis
-                        := state_data_log = state_data |> sm'::format_ellipsis
-                        := state_data'_log = state_data' |> sm'::format_ellipsis
-                        := should_fetch =
-                            ?= auto_refresh, state_data, state_data' ?|
-                            | !+, _, _ => !+
-                            | _, Some (Ok x), _ ?& (x |> am'::from_vec |> am'::length) = 0i32 => !-
-                            | _, _, Some (Ok (None)) => !+
-                            | _ => !-
-                        leptos::log (
-                            "state_core.use_requests (9) / result memo / state_data: " ++# state_data_log
-                            ++# " / state_data': " ++# state_data'_log
-                            ++# " / request: " ++# request_log
-                            ++# " / should_fetch: " ++# sm'::obj_to_string should_fetch
-                        )
-
-                        ? not should_fetch
-                        ?> None |> optionm'::box |> Ok
-                        |:
-                            ?= ~~ request_type ?|
-                            | Get => networking::new_request_get url
-                            | Post => networking::new_request_post url
-                            |> networking::request_body body
-                            |> \ request =>
-                                ? not json
-                                ?> !\($'"!request"')
-                                |:
-                                    := content_type =
-                                        !\($'"reqwest_wasm::header::CONTENT_TYPE.to_string()"')
-                                        |> sm'::from_std_string
-                                    request
-                                    |> networking::request_header content_type "application/json"
-                            |> networking::request_send
-                            |> async::await
-                            |> resultm::map_error' sm'::format'
-                            |> resultm::try'
-                            |> networking::response_text
-                            |> async::await
-                            |> resultm::map_error' sm'::format'
-                            |> resultm::try'
-                            |> \ (text : sm'::std_string) =>
-                                ?= database |> optionm'::unbox ?|
-                                | Some database =>
-                                    leptos::log ("state_core.use_requests (10) / json / set_data / url: " ++# url)
-                                    database
-                                    |> set_data (get_key request) (text |> heap)
-                                    |> async::await
-                                    |> resultm::map_error' sm'::format'
-                                    |> resultm::unbox
-                                    |> \|
-                                        | Ok () => ()
-                                        | Error error =>
-                                            := error = error |> sm'::from_std_string
-                                            leptos::log (
-                                                "state_core.use_requests (11) / json / set_data error: " ++# error
-                                            )
-                                | None =>
-                                    leptos::log (
-                                        "state_core.use_requests (12) / json / database=None / url: " ++# url
-                                    )
-                                text
-                            |> sm'::from_std_string
-                            |> Some
-                            |> optionm'::box
-                            |> Ok
-                        |> resultm::box : _ _ sm'::std_string
-                    |> async::new_future_move
-                |> async::try_join_all
-                |> async::try_await_all
-                |> resultm::try'
-                |> Ok
-                |> resultm::box
-            |> async::new_future_move
-        |> leptos::new_arc_local_resource
-
-    := result_func : leptos::arc_memo (array (resultm::result' (optionm'::option' u) sm'::std_string)) =
-        \ () =>
-            := requests = requests |> leptos::signal_get
-            := requests_log = #?*requests
-            leptos::log ("state_core.use_requests (13) / result memo / requests: " ++# requests_log)
-
-            := state_data =
-                state_data_memo
-                |> leptos::signal_get
-                |> optionm'::unbox
-                |> optionm::map (
-                    resultm::unbox
-                    >> resultm::map (
-                        am'::vec_map optionm'::unbox
-                        >> am'::from_vec
-                        >> \ x => x : array _
-                    )
-                )
-
-            := state_data_log = state_data |> sm'::format_ellipsis
-            leptos::log ("state_core.use_request (14) / result_memo / state_data: " ++# state_data_log)
-
-            := json =
-                json
-                |> leptos::arc_local_resource_get
-                |> optionm'::unbox
-                |> optionm::map resultm::unbox
-                |> optionm::map (resultm::map (am'::vec_map optionm'::unbox))
-                |> optionm'::default_value (;[] |> am'::base |> am'::to_vec |> Ok)
-
-            requests
-            |> am'::vec_mapi \ i request =>
-                := state_data =
-                    state_data
-                    |> optionm::map (resultm::map (
-                        am'::try_item i
-                        >> optionm'::flatten
-                        >> optionm::map \ x =>
-                            !x |> sm'::from_std_string
-                    ))
-
-                := request_log = request |> sm'::format_ellipsis
-                := state_data_log = state_data |> sm'::format_ellipsis
-                leptos::log (
-                    "state_core.use_request (15) / result memo / request: "
-                    ++# request_log
-                    ++# " / state_data: "
-                    ++# state_data_log
-                )
-
-                := json_log = json |> sm'::format_ellipsis
-                leptos::log ("state_core.use_request (16) / effect / json: " ++# json_log)
-
-                := json =
-                    ?= json ?|
-                    | Ok json =>
-                        json
-                        |> am'::from_vec
-                        |> \ x => x : array _
-                        |> am'::try_item i
-                        |> optionm'::flatten
-                    | Error error =>
-                        None
-
-                ?= json, state_data ?|
-                | Some value, _ | _, Some (Ok (Some value)) =>
-                    value
-                    |> decode
-                    |> resultm::map'' (Some >> optionm'::box)
-                | value =>
-                    := value_log = #?*value
-                    leptos::log ("state_core.use_request (17) / json Error / value: " ++# value_log)
-                    None |> optionm'::box |> Ok |> resultm::box
-            |> am'::from_vec
-            |> leptos::log_format \ log => "state_core.use_requests (18) / result_func func0 / result: " ++# log
-        |> leptos::new_arc_memo
-
-    := result : leptos::arc_memo (am'::vec (resultm::result' (optionm'::option' t) sm'::std_string)) =
-        \ () =>
-            := database_loading = database |> leptos::arc_local_resource_loading |> leptos::signal_get
-
-            := state_data_loading = state_data_resource |> leptos::arc_local_resource_loading |> leptos::signal_get
-
-            := database =
-                database
-                |> leptos::arc_local_resource_get
-                |> optionm'::unbox
-
-            := state_data : option (result (array _) _) =
-                state_data_resource
-                |> leptos::arc_local_resource_get
-                |> optionm'::unbox
-                |> optionm::map (
-                    resultm::unbox
-                    >> resultm::map (
-                        am'::vec_map optionm'::unbox
-                        >> am'::from_vec
-                    )
-                )
-
-            := database_log = database |> sm'::format_ellipsis
-            := state_data_log = state_data |> sm'::format_ellipsis
-
-            leptos::log (
-                "state_core.use_request (19) / result move / database: "
-                ++# database_log
-                ++# " / database_loading: "
-                ++# sm'::obj_to_string database_loading
-                ++# " / state_data: "
-                ++# state_data_log
-                ++# " / state_data_loading: "
-                ++# sm'::obj_to_string state_data_loading
-            )
-
-            result_func
-            |> leptos::signal_get
-            |> \ (array x) => x
-            |> am'::to_vec
-            |> am'::vec_map (resultm::map'' (optionm'::map map))
-            |> leptos::log_format \ log => "state_core.use_requests (20) / result func0 / result: " ++# log
-        |> leptos::new_arc_memo
-
-    result
+    request_results_from database requests decode map
 
 :~ use_requests \* t u.
-    (requests : leptos::arc_memo (am'::vec networking::request))
+    (requests : request_list_memo)
     (map : u -> t)
-    : leptos::arc_memo (am'::vec (resultm::result' (optionm'::option' t) sm'::std_string))
+    : request_results_memo t
     =
     use_requests_with requests sm'::deserialize map

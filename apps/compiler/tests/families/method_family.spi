@@ -262,7 +262,10 @@
     | MethodPairUnionHeapNone
     | MethodPairUnionHeapSome : i32
 
-:= method_pair_union_heap_pick (n : i32) (cell : heap { value : i32 }) : method_pair_union_heap_slot * heap { value : i32 } =
+:= method_pair_union_heap_pick
+    (n : i32) (cell : heap { value : i32 })
+    : method_pair_union_heap_slot * heap { value : i32 }
+    =
     MethodPairUnionHeapSome n, cell
 
 ///> c

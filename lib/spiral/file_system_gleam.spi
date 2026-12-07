@@ -180,6 +180,41 @@
         | Error _ => failwith "file_system.read_all_text: the file is not UTF-8"
     | Error _ => failwith "file_system.read_all_text: file:read_file failed"
 
+:= read_text_lossy (path : string) : string =
+    files_imports ()
+    global "import gleam/string"
+    global """
+        fn spiral_fs_lossy_utf8(bits: BitArray, acc: String) -> String {
+          case bits {
+            <<c:utf8_codepoint, rest:bits>> -> spiral_fs_lossy_utf8(rest, acc <> string.from_utf_codepoints([c]))
+            <<_:8, rest:bits>> -> {
+              let assert Ok(replacement) = string.utf_codepoint(65533)
+              spiral_fs_lossy_utf8(rest, acc <> string.from_utf_codepoints([replacement]))
+            }
+            _ -> acc
+          }
+        }
+
+        """
+    ?= ($'spiral_fs_read_file(!path)' : resultm::result' bytes dynamic) |> resultm::unbox ?|
+    | Ok bytes =>
+        ?= ($'bit_array.to_string(!bytes)' : resultm::result' string ()) |> resultm::unbox ?|
+        | Ok text => text
+        | Error _ => $'spiral_fs_lossy_utf8(!bytes, "")' : string
+    | Error _ => ""
+
+:= write_bits (path : string) (data : bytes) : () =
+    files_imports ()
+    global """
+        @external(erlang, "file", "write_file")
+        fn spiral_fs_write_bits(path: String, data: BitArray) -> Dynamic
+
+        """
+    := raw : dynamic = $'spiral_fs_write_bits(!path, !data)'
+    := written : atom = $'spiral_fs_coerce(!raw)'
+    ? atoms_equal written (atom_named "ok") |> not
+    ?> failwith "file_system_gleam.write_bits: the write failed"
+
 := write_text (path : string) (text : string) : () =
     files_imports ()
     := raw : dynamic = $'spiral_fs_write_file(!path, !text)'

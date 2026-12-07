@@ -1,0 +1,79 @@
+///- --package .
+:# prepared_checks static =
+    :< testing
+
+:< strings
+
+:~ made (code : string) : prepared::prep = ?= prepared::prepare code !- ?| Ok p => p | Error why => failwith why
+
+:~ made_code (code : string) : string = (made code)::code
+
+:~ body (text : string) : string = "inl main () : i32 =\n" ++ text
+
+:~ refused (code : string) : string = ?= prepared::prepare code !- ?| Ok _ => "accepted" | Error why => why
+
+:~ tools_of (code : string) : list string =
+    listm::map (\ (b : builders::builder) => builders::tool_name b::tool) (made code)::builders
+
+:~ backend_row (tool : string) : string =
+    := b = builder_calls::named tool
+    builder_calls::backend b ++ " " ++ builder_calls::ext b
+
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
+:# every_prepared_checks_case_holds =
+    erlang_file::drop_environment "SPIRAL_CELLS_TIMEOUT_SCALE"
+    made_code "inl square x = x * x\n\nconsole.write_line \"Hello from Spiral!\"\nsquare 7i32\n"
+    |> _assert_eq (
+        "inl square x = x * x\n\n" ++ body "    console.write_line \"Hello from Spiral!\"\n    square 7i32\n"
+    )
+    (made_code "inl main () : i32 = 1i32\n", (made "inl main () : i32 = 1i32\n")::generated_main)
+    |> _assert_eq ("inl main () : i32 = 1i32\n", !-)
+    (
+        made_code "1i32 + 2i32",
+        made_code "()\n",
+        made_code "open testing\n",
+        (made "open testing\n")::no_value,
+        (made "1i32")::no_value
+    )
+    |> _assert_eq (
+        body "    1i32 + 2i32\n",
+        body "    0i32\n",
+        "open testing\ninl main () : i32 = 0i32\n",
+        !+,
+        !-
+    )
+    (
+        (made "///- --print-code --timeout 5000\n1i32")::timeout,
+        (made "///- --print-code --timeout 5000\n1i32")::print_code,
+        made_code "///- --timeout 5\n1i32\n///- --timeout 9\n"
+    )
+    |> _assert_eq (Some 5000i32, !+, body "    1i32\n")
+    (
+        text::contains (refused "///- --import-types producer:list_event,event --timeout 5000\n1i32") "unknown kernel flag --import-types",
+        text::contains (refused "///- --trace\n1i32") "unknown kernel flag --trace",
+        text::contains (refused "/// nope\n1i32") "unknown Spiral directive",
+        text::contains (refused "///> _\n1i32") "retired",
+        text::contains (refused "1i32\n#!fsharp\n") "#!"
+    )
+    |> _assert_eq (!+, !+, !+, !+, !+)
+    (tools_of "///> rust\n1i32", tools_of "///> fsharp\n///> gleam\n1i32", tools_of "///> lua\n1i32", tools_of "////> lua\n1i32")
+    |> _assert_eq ([ "rust" ], [ "fsharp"; "gleam" ], [ "lua" ], [])
+    := packages = (made "///- --package ../dice --test\n1i32")::packages
+    (packages, made_code "///- --package ../dice --test\n1i32") |> _assert_eq ([ "../dice" ], body "    1i32\n")
+    listm::map backend_row [ "rust"; "fsharp"; "typescript"; "python"; "cuda"; "cpp"; "gleam"; "lua"; "c"; "pascal"; "zig"; "lean"; "wgsl" ]
+    |> _assert_eq [
+        "Rust .rs"
+        "Fsharp .fsx"
+        "TypeScript .ts"
+        "Python + Cuda .py"
+        "Python + Cuda .py"
+        "Cpp + Cuda .cpp"
+        "Gleam .gleam"
+        "Lua .lua"
+        "C .c"
+        "Pascal .pas"
+        "Zig .zig"
+        "Lean .lean"
+        "Wgsl .wgsl"
+    ]
+    (tools_of "///> pascal\n1i32", tools_of "///> delphi\n1i32") |> _assert_eq ([ "pascal" ], [ "pascal" ])

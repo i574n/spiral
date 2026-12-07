@@ -11,6 +11,33 @@
 :~ ^ dot_l \* n. (k : len n) (a : floats) (ao : i32) (b : floats) (j : i32) (acc : f32) : f32 =
     ? j >= width k ?> acc |: dot_l k a ao b (j + 1) (acc + index a (ao + j) * index b j)
 
+:! accs k = i32
+
+:= count \* k. (_ : accs k) : i32 = ~> real_core::type_lit_to_lit `k
+
+:~ ^ dot_parts \* n k. (kn : len n) (ka : accs k) (a : floats) (ao : i32) (b : floats) (parts : floats) (j : i32) : () =
+    ? j < width kn ?>
+        := r = j % count ka
+        set parts r (index parts r + index a (ao + j) * index b j)
+        dot_parts kn ka a ao b parts (j + 1)
+
+:~ ^ sum_parts \* k. (ka : accs k) (parts : floats) (r : i32) (acc : f32) : f32 =
+    ? r >= count ka ?> acc |: sum_parts ka parts (r + 1) (acc + index parts r)
+
+:~ ^ zero_parts (parts : floats) (r : i32) (end : i32) : () =
+    ? r < end ?>
+        set parts r 0.0f32
+        zero_parts parts (r + 1) end
+
+:= dot_k \* n k. (kn : len n) (ka : accs k) (a : floats) (ao : i32) (b : floats) : f32 =
+    ? count ka = 1
+    ?> dot_l kn a ao b 0 0.0f32
+    |:
+        := parts : floats = create (count ka)
+        zero_parts parts 0 (count ka)
+        dot_parts kn ka a ao b parts 0
+        sum_parts ka parts 0 0.0f32
+
 :~ ^ rows_l \* n d.
     (kn : len n) (kd : len d) (o : floats) (x : floats) (w : floats) (off : i32) (i : i32) (end : i32)
     : ()
@@ -73,3 +100,21 @@
     := none : floats = create 0
     rows_par_fused (len 0 : len 2) x w { o = a; off = 0; d = 1 } { o = b; off = 2; d = 2 } { o = none; off = 0; d = 0 }
     (index a 0, index b 0, index b 1) |> _assert_eq (1.0f32, 11.0f32, 1.0f32)
+
+///> rust
+:# dot_k_with_one_accumulator_is_dot_l =
+    := a = floats_of [ 0.1f32; 0.2f32; 0.3f32; 0.4f32; 0.5f32 ]
+    := b = floats_of [ 1.5f32; 2.5f32; 3.5f32; 4.5f32; 5.5f32 ]
+    dot_k (len 0 : len 5) (accs 0 : accs 1) a 0 b |> _assert_eq (dot_l (len 0 : len 5) a 0 b 0 0.0f32)
+
+///> rust
+:# dot_k_with_two_accumulators_sums_even_and_odd_terms =
+    := a = floats_of [ 1.0f32; 2.0f32; 3.0f32; 4.0f32; 5.0f32 ]
+    := b = floats_of [ 1.0f32; 1.0f32; 1.0f32; 1.0f32; 1.0f32 ]
+    dot_k (len 0 : len 5) (accs 0 : accs 2) a 0 b |> _assert_eq 15.0f32
+
+///> rust
+:# dot_k_reads_from_its_offset =
+    := a = floats_of [ 9.0f32; 9.0f32; 1.0f32; 2.0f32; 3.0f32 ]
+    := b = floats_of [ 2.0f32; 2.0f32; 2.0f32 ]
+    dot_k (len 0 : len 3) (accs 0 : accs 3) a 2 b |> _assert_eq 12.0f32

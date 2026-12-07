@@ -18,7 +18,12 @@ static int32_t count0(int32_t v0){
         }
     }
 }
+static int32_t spiral_int_main(void){
+    int32_t x_v0 = 5l;
+    return count0(x_v0);
+}
 int32_t main(){
-    int32_t v0 = 5l;
-    return count0(v0);
+    int32_t spiral_result = spiral_int_main();
+    if (fflush(stdout) != 0 || ferror(stdout)) { return 1; }
+    return spiral_result;
 }

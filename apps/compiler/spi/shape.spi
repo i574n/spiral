@@ -10,7 +10,8 @@
 
 :~ text_of (acc : out) : string = sm'::concat_list "" (listm::rev acc)
 
-:~ utf16_length (s : string) : i32 = listm::fold (\ (n : i32) (c : i32) => n + (? c > 65535 ?> 2 |: 1)) 0 (unicode::code_points s)
+:~ utf16_length (s : string) : i32 =
+    listm::fold (\ (n : i32) (c : i32) => n + (? c > 65535 ?> 2 |: 1)) 0 (unicode::code_points s)
 
 :~ quoted (s : string) : string = "\"" ++# sm'::format (utf16_length s) ++# ":" ++# s
 
@@ -78,7 +79,13 @@
 
 :~ type_var ((h, cs) : ast::type_var) (acc : out) : out = acc |> e "<" |> hovar h |> listed named cs |> e ">"
 
-:~ global_id (x : ast::global_id) (acc : out) : out = acc |> e "{" |> number x::package_id |> number x::module_id |> number x::tag |> e "}"
+:~ global_id (x : ast::global_id) (acc : out) : out =
+    acc
+    |> e "{"
+    |> number x::package_id
+    |> number x::module_id
+    |> number x::tag
+    |> e "}"
 
 :~ ^ folded (x : ast::raw_expr) : option string =
     ?= x ?|
@@ -103,37 +110,272 @@
     | Some text => e ("(RawLit <pp> (LitString " ++# quoted text ++# "))") acc
     | None =>
         ?= x ?|
-        | ast::RawSeq _ => acc |> e "(RawSeq*" |> spaced_exprs (sequence_items x []) |> e ")"
-        | ast::RawB r => acc |> e "(RawB " |> rng r |> e ")"
-        | ast::RawV (r, n, b) => acc |> e "(RawV " |> rng r |> e " " |> q n |> e " " |> flag b |> e ")"
-        | ast::RawLit (r, l) => acc |> e "(RawLit " |> rng r |> e " " |> literal l |> e ")"
-        | ast::RawDefaultLit (r, s) => acc |> e "(RawDefaultLit " |> rng r |> e " " |> q s |> e ")"
-        | ast::RawSymbol (r, s) => acc |> e "(RawSymbol " |> rng r |> e " " |> q s |> e ")"
-        | ast::RawType (r, t) => acc |> e "(RawType " |> rng r |> e " " |> texpr t |> e ")"
-        | ast::RawMatch (r, a, cs) => acc |> e "(RawMatch " |> rng r |> e " " |> expr a |> e " " |> listed clause cs |> e ")"
-        | ast::RawFun (r, cs) => acc |> e "(RawFun " |> rng r |> e " " |> listed clause cs |> e ")"
-        | ast::RawForall (r, v, a) => acc |> e "(RawForall " |> rng r |> e " " |> type_var v |> e " " |> expr a |> e ")"
-        | ast::RawExists (r, (r2, ts), a) => acc |> e "(RawExists " |> rng r |> e " <" |> rng r2 |> optional (listed texpr) ts |> e "> " |> expr a |> e ")"
-        | ast::RawRecBlock (r, l, a) => acc |> e "(RawRecBlock " |> rng r |> e " " |> listed rec_binding l |> e " " |> expr a |> e ")"
-        | ast::RawRecordWith (r, xs, ws, wos) => acc |> e "(RawRecordWith " |> rng r |> e " " |> listed expr xs |> e " " |> listed record_with ws |> e " " |> listed record_without wos |> e ")"
-        | ast::RawOp (r, o, xs) => acc |> e "(RawOp " |> rng r |> e " " |> bare o |> e " " |> listed expr xs |> e ")"
-        | ast::RawJoinPoint (r, b, a, n) => acc |> e "(RawJoinPoint " |> rng r |> e " " |> optional named b |> e " " |> expr a |> e " " |> optional q n |> e ")"
-        | ast::RawAnnot (r, a, t) => acc |> e "(RawAnnot " |> rng r |> e " " |> expr a |> e " " |> texpr t |> e ")"
-        | ast::RawTypecase (r, t, cs) => acc |> e "(RawTypecase " |> rng r |> e " " |> texpr t |> e " " |> listed type_clause cs |> e ")"
-        | ast::RawOpen (r, n, xs, a) => acc |> e "(RawOpen " |> rng r |> e " " |> named n |> e " " |> listed named xs |> e " " |> expr a |> e ")"
-        | ast::RawApply (r, a, b) => acc |> e "(RawApply " |> rng r |> e " " |> expr a |> e " " |> expr b |> e ")"
-        | ast::RawIfThenElse (r, a, b, c) => acc |> e "(RawIfThenElse " |> rng r |> e " " |> expr a |> e " " |> expr b |> e " " |> expr c |> e ")"
-        | ast::RawIfThen (r, a, b) => acc |> e "(RawIfThen " |> rng r |> e " " |> expr a |> e " " |> expr b |> e ")"
-        | ast::RawTypeIfThenElse (r, a, b, c, d) => acc |> e "(RawTypeIfThenElse " |> rng r |> e " " |> texpr a |> e " " |> texpr b |> e " " |> expr c |> e " " |> expr d |> e ")"
-        | ast::RawTypeIfThen (r, a, b, c) => acc |> e "(RawTypeIfThen " |> rng r |> e " " |> texpr a |> e " " |> texpr b |> e " " |> expr c |> e ")"
-        | ast::RawPair (r, a, b) => acc |> e "(RawPair " |> rng r |> e " " |> expr a |> e " " |> expr b |> e ")"
-        | ast::RawHeapMutableSet (r, a, xs, b) => acc |> e "(RawHeapMutableSet " |> rng r |> e " " |> expr a |> e " " |> listed expr xs |> e " " |> expr b |> e ")"
-        | ast::RawReal (r, a) => acc |> e "(RawReal " |> rng r |> e " " |> expr a |> e ")"
-        | ast::RawMacro (r, l) => acc |> e "(RawMacro " |> rng r |> e " " |> listed macro l |> e ")"
-        | ast::RawArray (r, xs) => acc |> e "(RawArray " |> rng r |> e " " |> listed expr xs |> e ")"
-        | ast::RawLayoutIndex (r, a) => acc |> e "(RawLayoutIndex " |> rng r |> e " " |> expr a |> e ")"
-        | ast::RawMissingBody r => acc |> e "(RawMissingBody " |> rng r |> e ")"
-        | ast::RawFilledForall (r, s, a) => acc |> e "(RawFilledForall " |> rng r |> e " " |> q s |> e " " |> expr a |> e ")"
+        | ast::RawSeq _ =>
+            acc
+            |> e "(RawSeq*"
+            |> spaced_exprs (sequence_items x [])
+            |> e ")"
+        | ast::RawB r =>
+            acc
+            |> e "(RawB "
+            |> rng r
+            |> e ")"
+        | ast::RawV (r, n, b) =>
+            acc
+            |> e "(RawV "
+            |> rng r
+            |> e " "
+            |> q n
+            |> e " "
+            |> flag b
+            |> e ")"
+        | ast::RawLit (r, l) =>
+            acc
+            |> e "(RawLit "
+            |> rng r
+            |> e " "
+            |> literal l
+            |> e ")"
+        | ast::RawDefaultLit (r, s) =>
+            acc
+            |> e "(RawDefaultLit "
+            |> rng r
+            |> e " "
+            |> q s
+            |> e ")"
+        | ast::RawSymbol (r, s) =>
+            acc
+            |> e "(RawSymbol "
+            |> rng r
+            |> e " "
+            |> q s
+            |> e ")"
+        | ast::RawType (r, t) =>
+            acc
+            |> e "(RawType "
+            |> rng r
+            |> e " "
+            |> texpr t
+            |> e ")"
+        | ast::RawMatch (r, a, cs) =>
+            acc
+            |> e "(RawMatch "
+            |> rng r
+            |> e " "
+            |> expr a
+            |> e " "
+            |> listed clause cs
+            |> e ")"
+        | ast::RawFun (r, cs) =>
+            acc
+            |> e "(RawFun "
+            |> rng r
+            |> e " "
+            |> listed clause cs
+            |> e ")"
+        | ast::RawForall (r, v, a) =>
+            acc
+            |> e "(RawForall "
+            |> rng r
+            |> e " "
+            |> type_var v
+            |> e " "
+            |> expr a
+            |> e ")"
+        | ast::RawExists (r, (r2, ts), a) =>
+            acc
+            |> e "(RawExists "
+            |> rng r
+            |> e " <"
+            |> rng r2
+            |> optional (listed texpr) ts
+            |> e "> "
+            |> expr a
+            |> e ")"
+        | ast::RawRecBlock (r, l, a) =>
+            acc
+            |> e "(RawRecBlock "
+            |> rng r
+            |> e " "
+            |> listed rec_binding l
+            |> e " "
+            |> expr a
+            |> e ")"
+        | ast::RawRecordWith (r, xs, ws, wos) =>
+            acc
+            |> e "(RawRecordWith "
+            |> rng r
+            |> e " "
+            |> listed expr xs
+            |> e " "
+            |> listed record_with ws
+            |> e " "
+            |> listed record_without wos
+            |> e ")"
+        | ast::RawOp (r, o, xs) =>
+            acc
+            |> e "(RawOp "
+            |> rng r
+            |> e " "
+            |> bare o
+            |> e " "
+            |> listed expr xs
+            |> e ")"
+        | ast::RawJoinPoint (r, b, a, n) =>
+            acc
+            |> e "(RawJoinPoint "
+            |> rng r
+            |> e " "
+            |> optional named b
+            |> e " "
+            |> expr a
+            |> e " "
+            |> optional q n
+            |> e ")"
+        | ast::RawAnnot (r, a, t) =>
+            acc
+            |> e "(RawAnnot "
+            |> rng r
+            |> e " "
+            |> expr a
+            |> e " "
+            |> texpr t
+            |> e ")"
+        | ast::RawTypecase (r, t, cs) =>
+            acc
+            |> e "(RawTypecase "
+            |> rng r
+            |> e " "
+            |> texpr t
+            |> e " "
+            |> listed type_clause cs
+            |> e ")"
+        | ast::RawOpen (r, n, xs, a) =>
+            acc
+            |> e "(RawOpen "
+            |> rng r
+            |> e " "
+            |> named n
+            |> e " "
+            |> listed named xs
+            |> e " "
+            |> expr a
+            |> e ")"
+        | ast::RawApply (r, a, b) =>
+            acc
+            |> e "(RawApply "
+            |> rng r
+            |> e " "
+            |> expr a
+            |> e " "
+            |> expr b
+            |> e ")"
+        | ast::RawIfThenElse (r, a, b, c) =>
+            acc
+            |> e "(RawIfThenElse "
+            |> rng r
+            |> e " "
+            |> expr a
+            |> e " "
+            |> expr b
+            |> e " "
+            |> expr c
+            |> e ")"
+        | ast::RawIfThen (r, a, b) =>
+            acc
+            |> e "(RawIfThen "
+            |> rng r
+            |> e " "
+            |> expr a
+            |> e " "
+            |> expr b
+            |> e ")"
+        | ast::RawTypeIfThenElse (r, a, b, c, d) =>
+            acc
+            |> e "(RawTypeIfThenElse "
+            |> rng r
+            |> e " "
+            |> texpr a
+            |> e " "
+            |> texpr b
+            |> e " "
+            |> expr c
+            |> e " "
+            |> expr d
+            |> e ")"
+        | ast::RawTypeIfThen (r, a, b, c) =>
+            acc
+            |> e "(RawTypeIfThen "
+            |> rng r
+            |> e " "
+            |> texpr a
+            |> e " "
+            |> texpr b
+            |> e " "
+            |> expr c
+            |> e ")"
+        | ast::RawPair (r, a, b) =>
+            acc
+            |> e "(RawPair "
+            |> rng r
+            |> e " "
+            |> expr a
+            |> e " "
+            |> expr b
+            |> e ")"
+        | ast::RawHeapMutableSet (r, a, xs, b) =>
+            acc
+            |> e "(RawHeapMutableSet "
+            |> rng r
+            |> e " "
+            |> expr a
+            |> e " "
+            |> listed expr xs
+            |> e " "
+            |> expr b
+            |> e ")"
+        | ast::RawReal (r, a) =>
+            acc
+            |> e "(RawReal "
+            |> rng r
+            |> e " "
+            |> expr a
+            |> e ")"
+        | ast::RawMacro (r, l) =>
+            acc
+            |> e "(RawMacro "
+            |> rng r
+            |> e " "
+            |> listed macro l
+            |> e ")"
+        | ast::RawArray (r, xs) =>
+            acc
+            |> e "(RawArray "
+            |> rng r
+            |> e " "
+            |> listed expr xs
+            |> e ")"
+        | ast::RawLayoutIndex (r, a) =>
+            acc
+            |> e "(RawLayoutIndex "
+            |> rng r
+            |> e " "
+            |> expr a
+            |> e ")"
+        | ast::RawMissingBody r =>
+            acc
+            |> e "(RawMissingBody "
+            |> rng r
+            |> e ")"
+        | ast::RawFilledForall (r, s, a) =>
+            acc
+            |> e "(RawFilledForall "
+            |> rng r
+            |> e " "
+            |> q s
+            |> e " "
+            |> expr a
+            |> e ")"
 
 :& :~ spaced_exprs (xs : list ast::raw_expr) (acc : out) : out =
     ?= xs ?|
@@ -142,16 +384,45 @@
 
 :& :~ clause ((p, a) : ast::pattern * ast::raw_expr) (acc : out) : out = acc |> e "<" |> pattern p |> expr a |> e ">"
 
-:& :~ type_clause ((t, a) : ast::raw_texpr * ast::raw_expr) (acc : out) : out = acc |> e "<" |> texpr t |> expr a |> e ">"
+:& :~ type_clause ((t, a) : ast::raw_texpr * ast::raw_expr) (acc : out) : out =
+    acc
+    |> e "<"
+    |> texpr t
+    |> expr a
+    |> e ">"
 
 :& :~ rec_binding ((n, a) : ast::named * ast::raw_expr) (acc : out) : out = acc |> e "<" |> named n |> expr a |> e ">"
 
 :& :~ record_with (x : ast::raw_record_with) (acc : out) : out =
     ?= x ?|
-    | ast::RawRecordWithSymbol (n, a) => acc |> e "(RawRecordWithSymbol " |> named n |> e " " |> expr a |> e ")"
-    | ast::RawRecordWithSymbolModify (n, a) => acc |> e "(RawRecordWithSymbolModify " |> named n |> e " " |> expr a |> e ")"
-    | ast::RawRecordWithInjectVar (n, a) => acc |> e "(RawRecordWithInjectVar " |> named n |> e " " |> expr a |> e ")"
-    | ast::RawRecordWithInjectVarModify (n, a) => acc |> e "(RawRecordWithInjectVarModify " |> named n |> e " " |> expr a |> e ")"
+    | ast::RawRecordWithSymbol (n, a) =>
+        acc
+        |> e "(RawRecordWithSymbol "
+        |> named n
+        |> e " "
+        |> expr a
+        |> e ")"
+    | ast::RawRecordWithSymbolModify (n, a) =>
+        acc
+        |> e "(RawRecordWithSymbolModify "
+        |> named n
+        |> e " "
+        |> expr a
+        |> e ")"
+    | ast::RawRecordWithInjectVar (n, a) =>
+        acc
+        |> e "(RawRecordWithInjectVar "
+        |> named n
+        |> e " "
+        |> expr a
+        |> e ")"
+    | ast::RawRecordWithInjectVarModify (n, a) =>
+        acc
+        |> e "(RawRecordWithInjectVarModify "
+        |> named n
+        |> e " "
+        |> expr a
+        |> e ")"
 
 :& :~ record_without (x : ast::raw_record_without) (acc : out) : out =
     ?= x ?|
@@ -167,33 +438,184 @@
 
 :& :~ record_member (x : ast::pat_record_member) (acc : out) : out =
     ?= x ?|
-    | ast::PatRecordMembersSymbol (n, p) => acc |> e "(PatRecordMembersSymbol " |> named n |> e " " |> pattern p |> e ")"
-    | ast::PatRecordMembersInjectVar (n, p) => acc |> e "(PatRecordMembersInjectVar " |> named n |> e " " |> pattern p |> e ")"
+    | ast::PatRecordMembersSymbol (n, p) =>
+        acc
+        |> e "(PatRecordMembersSymbol "
+        |> named n
+        |> e " "
+        |> pattern p
+        |> e ")"
+    | ast::PatRecordMembersInjectVar (n, p) =>
+        acc
+        |> e "(PatRecordMembersInjectVar "
+        |> named n
+        |> e " "
+        |> pattern p
+        |> e ")"
 
 :& :~ pattern (x : ast::pattern) (acc : out) : out =
     ?= x ?|
-    | ast::PatB r => acc |> e "(PatB " |> rng r |> e ")"
-    | ast::PatE r => acc |> e "(PatE " |> rng r |> e ")"
-    | ast::PatVar (r, n) => acc |> e "(PatVar " |> rng r |> e " " |> q n |> e ")"
-    | ast::PatDyn (r, p) => acc |> e "(PatDyn " |> rng r |> e " " |> pattern p |> e ")"
-    | ast::PatUnbox (r, s, p) => acc |> e "(PatUnbox " |> rng r |> e " " |> q s |> e " " |> pattern p |> e ")"
-    | ast::PatExists (r, ns, p) => acc |> e "(PatExists " |> rng r |> e " " |> listed named ns |> e " " |> pattern p |> e ")"
-    | ast::PatAnnot (r, p, t) => acc |> e "(PatAnnot " |> rng r |> e " " |> pattern p |> e " " |> texpr t |> e ")"
-    | ast::PatPair (r, a, b) => acc |> e "(PatPair " |> rng r |> e " " |> pattern a |> e " " |> pattern b |> e ")"
-    | ast::PatSymbol (r, s) => acc |> e "(PatSymbol " |> rng r |> e " " |> q s |> e ")"
-    | ast::PatRecordMembers (r, ms) => acc |> e "(PatRecordMembers " |> rng r |> e " " |> listed record_member ms |> e ")"
-    | ast::PatOr (r, a, b) => acc |> e "(PatOr " |> rng r |> e " " |> pattern a |> e " " |> pattern b |> e ")"
-    | ast::PatAnd (r, a, b) => acc |> e "(PatAnd " |> rng r |> e " " |> pattern a |> e " " |> pattern b |> e ")"
-    | ast::PatValue (r, l) => acc |> e "(PatValue " |> rng r |> e " " |> literal l |> e ")"
-    | ast::PatDefaultValue (r, s) => acc |> e "(PatDefaultValue " |> rng r |> e " " |> q s |> e ")"
-    | ast::PatWhen (r, p, a) => acc |> e "(PatWhen " |> rng r |> e " " |> pattern p |> e " " |> expr a |> e ")"
-    | ast::PatNominal (r, n, ns, p) => acc |> e "(PatNominal " |> rng r |> e " " |> named n |> e " " |> listed named ns |> e " " |> pattern p |> e ")"
-    | ast::PatArray (r, ps) => acc |> e "(PatArray " |> rng r |> e " " |> listed pattern ps |> e ")"
-    | ast::PatFilledDefaultValue (r, s, t) => acc |> e "(PatFilledDefaultValue " |> rng r |> e " " |> q s |> e " " |> texpr t |> e ")"
+    | ast::PatB r =>
+        acc
+        |> e "(PatB "
+        |> rng r
+        |> e ")"
+    | ast::PatE r =>
+        acc
+        |> e "(PatE "
+        |> rng r
+        |> e ")"
+    | ast::PatVar (r, n) =>
+        acc
+        |> e "(PatVar "
+        |> rng r
+        |> e " "
+        |> q n
+        |> e ")"
+    | ast::PatDyn (r, p) =>
+        acc
+        |> e "(PatDyn "
+        |> rng r
+        |> e " "
+        |> pattern p
+        |> e ")"
+    | ast::PatUnbox (r, s, p) =>
+        acc
+        |> e "(PatUnbox "
+        |> rng r
+        |> e " "
+        |> q s
+        |> e " "
+        |> pattern p
+        |> e ")"
+    | ast::PatExists (r, ns, p) =>
+        acc
+        |> e "(PatExists "
+        |> rng r
+        |> e " "
+        |> listed named ns
+        |> e " "
+        |> pattern p
+        |> e ")"
+    | ast::PatAnnot (r, p, t) =>
+        acc
+        |> e "(PatAnnot "
+        |> rng r
+        |> e " "
+        |> pattern p
+        |> e " "
+        |> texpr t
+        |> e ")"
+    | ast::PatPair (r, a, b) =>
+        acc
+        |> e "(PatPair "
+        |> rng r
+        |> e " "
+        |> pattern a
+        |> e " "
+        |> pattern b
+        |> e ")"
+    | ast::PatSymbol (r, s) =>
+        acc
+        |> e "(PatSymbol "
+        |> rng r
+        |> e " "
+        |> q s
+        |> e ")"
+    | ast::PatRecordMembers (r, ms) =>
+        acc
+        |> e "(PatRecordMembers "
+        |> rng r
+        |> e " "
+        |> listed record_member ms
+        |> e ")"
+    | ast::PatOr (r, a, b) =>
+        acc
+        |> e "(PatOr "
+        |> rng r
+        |> e " "
+        |> pattern a
+        |> e " "
+        |> pattern b
+        |> e ")"
+    | ast::PatAnd (r, a, b) =>
+        acc
+        |> e "(PatAnd "
+        |> rng r
+        |> e " "
+        |> pattern a
+        |> e " "
+        |> pattern b
+        |> e ")"
+    | ast::PatValue (r, l) =>
+        acc
+        |> e "(PatValue "
+        |> rng r
+        |> e " "
+        |> literal l
+        |> e ")"
+    | ast::PatDefaultValue (r, s) =>
+        acc
+        |> e "(PatDefaultValue "
+        |> rng r
+        |> e " "
+        |> q s
+        |> e ")"
+    | ast::PatWhen (r, p, a) =>
+        acc
+        |> e "(PatWhen "
+        |> rng r
+        |> e " "
+        |> pattern p
+        |> e " "
+        |> expr a
+        |> e ")"
+    | ast::PatNominal (r, n, ns, p) =>
+        acc
+        |> e "(PatNominal "
+        |> rng r
+        |> e " "
+        |> named n
+        |> e " "
+        |> listed named ns
+        |> e " "
+        |> pattern p
+        |> e ")"
+    | ast::PatArray (r, ps) =>
+        acc
+        |> e "(PatArray "
+        |> rng r
+        |> e " "
+        |> listed pattern ps
+        |> e ")"
+    | ast::PatFilledDefaultValue (r, s, t) =>
+        acc
+        |> e "(PatFilledDefaultValue "
+        |> rng r
+        |> e " "
+        |> q s
+        |> e " "
+        |> texpr t
+        |> e ")"
 
-:& :~ record_entry (((i, s), t) : (i32 * string) * ast::raw_texpr) (acc : out) : out = acc |> e "{<" |> number i |> q s |> e ">" |> texpr t |> e "}"
+:& :~ record_entry (((i, s), t) : (i32 * string) * ast::raw_texpr) (acc : out) : out =
+    acc
+    |> e "{<"
+    |> number i
+    |> q s
+    |> e ">"
+    |> texpr t
+    |> e "}"
 
-:& :~ union_entry (((i, s), (b, t)) : (i32 * string) * (bool * ast::raw_texpr)) (acc : out) : out = acc |> e "{<" |> number i |> q s |> e "><" |> flag b |> texpr t |> e ">}"
+:& :~ union_entry (((i, s), (b, t)) : (i32 * string) * (bool * ast::raw_texpr)) (acc : out) : out =
+    acc
+    |> e "{<"
+    |> number i
+    |> q s
+    |> e "><"
+    |> flag b
+    |> texpr t
+    |> e ">}"
 
 :& :~ entries_record (xs : list ((i32 * string) * ast::raw_texpr)) (acc : out) : out =
     ?= xs ?|
@@ -205,43 +627,284 @@
     | [] => acc
     | x :: rest => acc |> union_entry x |> entries_union rest
 
-:& :~ type_type_clause ((a, b) : ast::raw_texpr * ast::raw_texpr) (acc : out) : out = acc |> e "<" |> texpr a |> texpr b |> e ">"
+:& :~ type_type_clause ((a, b) : ast::raw_texpr * ast::raw_texpr) (acc : out) : out =
+    acc
+    |> e "<"
+    |> texpr a
+    |> texpr b
+    |> e ">"
 
 :& :~ texpr (x : ast::raw_texpr) (acc : out) : out =
     ?= x ?|
-    | ast::RawTWildcard r => acc |> e "(RawTWildcard " |> rng r |> e ")"
-    | ast::RawTB r => acc |> e "(RawTB " |> rng r |> e ")"
-    | ast::RawTMetaVar (r, s) => acc |> e "(RawTMetaVar " |> rng r |> e " " |> q s |> e ")"
-    | ast::RawTLit (r, l) => acc |> e "(RawTLit " |> rng r |> e " " |> literal l |> e ")"
-    | ast::RawTVar (r, s) => acc |> e "(RawTVar " |> rng r |> e " " |> q s |> e ")"
-    | ast::RawTPair (r, a, b) => acc |> e "(RawTPair " |> rng r |> e " " |> texpr a |> e " " |> texpr b |> e ")"
-    | ast::RawTFun (r, a, b, f) => acc |> e "(RawTFun " |> rng r |> e " " |> texpr a |> e " " |> texpr b |> e " " |> fun_type f |> e ")"
-    | ast::RawTArray (r, a) => acc |> e "(RawTArray " |> rng r |> e " " |> texpr a |> e ")"
-    | ast::RawTRecord (r, l) => acc |> e "(RawTRecord " |> rng r |> e " [" |> entries_record l |> e "])"
-    | ast::RawTSymbol (r, s) => acc |> e "(RawTSymbol " |> rng r |> e " " |> q s |> e ")"
-    | ast::RawTApply (r, a, b) => acc |> e "(RawTApply " |> rng r |> e " " |> texpr a |> e " " |> texpr b |> e ")"
-    | ast::RawTForall (r, v, a) => acc |> e "(RawTForall " |> rng r |> e " " |> type_var v |> e " " |> texpr a |> e ")"
-    | ast::RawTExists (r, vs, a) => acc |> e "(RawTExists " |> rng r |> e " " |> listed type_var vs |> e " " |> texpr a |> e ")"
-    | ast::RawTPrim (r, p) => acc |> e "(RawTPrim " |> rng r |> e " " |> bare p |> e ")"
-    | ast::RawTTerm (r, a) => acc |> e "(RawTTerm " |> rng r |> e " " |> expr a |> e ")"
-    | ast::RawTMacro (r, l) => acc |> e "(RawTMacro " |> rng r |> e " " |> listed macro l |> e ")"
-    | ast::RawTUnion (r, l, layout, this) => acc |> e "(RawTUnion " |> rng r |> e " [" |> entries_union l |> e "] " |> bare layout |> e " " |> texpr this |> e ")"
-    | ast::RawTLayout (r, a, layout) => acc |> e "(RawTLayout " |> rng r |> e " " |> texpr a |> e " " |> bare layout |> e ")"
-    | ast::RawTTypecase (r, a, cs) => acc |> e "(RawTTypecase " |> rng r |> e " " |> texpr a |> e " " |> listed type_type_clause cs |> e ")"
-    | ast::RawTFilledNominal (r, g) => acc |> e "(RawTFilledNominal " |> rng r |> e " " |> global_id g |> e ")"
+    | ast::RawTWildcard r =>
+        acc
+        |> e "(RawTWildcard "
+        |> rng r
+        |> e ")"
+    | ast::RawTB r =>
+        acc
+        |> e "(RawTB "
+        |> rng r
+        |> e ")"
+    | ast::RawTMetaVar (r, s) =>
+        acc
+        |> e "(RawTMetaVar "
+        |> rng r
+        |> e " "
+        |> q s
+        |> e ")"
+    | ast::RawTLit (r, l) =>
+        acc
+        |> e "(RawTLit "
+        |> rng r
+        |> e " "
+        |> literal l
+        |> e ")"
+    | ast::RawTVar (r, s) =>
+        acc
+        |> e "(RawTVar "
+        |> rng r
+        |> e " "
+        |> q s
+        |> e ")"
+    | ast::RawTPair (r, a, b) =>
+        acc
+        |> e "(RawTPair "
+        |> rng r
+        |> e " "
+        |> texpr a
+        |> e " "
+        |> texpr b
+        |> e ")"
+    | ast::RawTFun (r, a, b, f) =>
+        acc
+        |> e "(RawTFun "
+        |> rng r
+        |> e " "
+        |> texpr a
+        |> e " "
+        |> texpr b
+        |> e " "
+        |> fun_type f
+        |> e ")"
+    | ast::RawTArray (r, a) =>
+        acc
+        |> e "(RawTArray "
+        |> rng r
+        |> e " "
+        |> texpr a
+        |> e ")"
+    | ast::RawTRecord (r, l) =>
+        acc
+        |> e "(RawTRecord "
+        |> rng r
+        |> e " ["
+        |> entries_record l
+        |> e "])"
+    | ast::RawTSymbol (r, s) =>
+        acc
+        |> e "(RawTSymbol "
+        |> rng r
+        |> e " "
+        |> q s
+        |> e ")"
+    | ast::RawTApply (r, a, b) =>
+        acc
+        |> e "(RawTApply "
+        |> rng r
+        |> e " "
+        |> texpr a
+        |> e " "
+        |> texpr b
+        |> e ")"
+    | ast::RawTForall (r, v, a) =>
+        acc
+        |> e "(RawTForall "
+        |> rng r
+        |> e " "
+        |> type_var v
+        |> e " "
+        |> texpr a
+        |> e ")"
+    | ast::RawTExists (r, vs, a) =>
+        acc
+        |> e "(RawTExists "
+        |> rng r
+        |> e " "
+        |> listed type_var vs
+        |> e " "
+        |> texpr a
+        |> e ")"
+    | ast::RawTPrim (r, p) =>
+        acc
+        |> e "(RawTPrim "
+        |> rng r
+        |> e " "
+        |> bare p
+        |> e ")"
+    | ast::RawTTerm (r, a) =>
+        acc
+        |> e "(RawTTerm "
+        |> rng r
+        |> e " "
+        |> expr a
+        |> e ")"
+    | ast::RawTMacro (r, l) =>
+        acc
+        |> e "(RawTMacro "
+        |> rng r
+        |> e " "
+        |> listed macro l
+        |> e ")"
+    | ast::RawTUnion (r, l, layout, this) =>
+        acc
+        |> e "(RawTUnion "
+        |> rng r
+        |> e " ["
+        |> entries_union l
+        |> e "] "
+        |> bare layout
+        |> e " "
+        |> texpr this
+        |> e ")"
+    | ast::RawTLayout (r, a, layout) =>
+        acc
+        |> e "(RawTLayout "
+        |> rng r
+        |> e " "
+        |> texpr a
+        |> e " "
+        |> bare layout
+        |> e ")"
+    | ast::RawTTypecase (r, a, cs) =>
+        acc
+        |> e "(RawTTypecase "
+        |> rng r
+        |> e " "
+        |> texpr a
+        |> e " "
+        |> listed type_type_clause cs
+        |> e ")"
+    | ast::RawTFilledNominal (r, g) =>
+        acc
+        |> e "(RawTFilledNominal "
+        |> rng r
+        |> e " "
+        |> global_id g
+        |> e ")"
 
 :~ ^ top_shape (x : ast::top_statement) (acc : out) : out =
     ?= x ?|
-    | ast::TopAnd (r, s) => acc |> e "(TopAnd " |> rng r |> e " " |> top_shape s |> e ")"
-    | ast::TopInl (c, r, n, a, b) => acc |> e "(TopInl " |> q c |> e " " |> rng r |> e " " |> named n |> e " " |> expr a |> e " " |> flag b |> e ")"
-    | ast::TopRecInl (c, r, n, a, b) => acc |> e "(TopRecInl " |> q c |> e " " |> rng r |> e " " |> named n |> e " " |> expr a |> e " " |> flag b |> e ")"
-    | ast::TopNominal (r, n, hs, t) => acc |> e "(TopNominal " |> rng r |> e " " |> named n |> e " " |> listed hovar hs |> e " " |> texpr t |> e ")"
-    | ast::TopNominalRec (r, n, hs, t) => acc |> e "(TopNominalRec " |> rng r |> e " " |> named n |> e " " |> listed hovar hs |> e " " |> texpr t |> e ")"
-    | ast::TopType (r, n, hs, t) => acc |> e "(TopType " |> rng r |> e " " |> named n |> e " " |> listed hovar hs |> e " " |> texpr t |> e ")"
-    | ast::TopPrototype (c, r, a, b, vs, t) => acc |> e "(TopPrototype " |> q c |> e " " |> rng r |> e " " |> named a |> e " " |> named b |> e " " |> listed type_var vs |> e " " |> texpr t |> e ")"
-    | ast::TopInstance (r, a, b, vs, body) => acc |> e "(TopInstance " |> rng r |> e " " |> named a |> e " " |> named b |> e " " |> listed type_var vs |> e " " |> expr body |> e ")"
-    | ast::TopOpen (r, n, xs) => acc |> e "(TopOpen " |> rng r |> e " " |> named n |> e " " |> listed named xs |> e ")"
-    | ast::TopStatic (r, xs) => acc |> e "(TopStatic " |> rng r |> e " " |> listed top_shape xs |> e ")"
+    | ast::TopAnd (r, s) =>
+        acc
+        |> e "(TopAnd "
+        |> rng r
+        |> e " "
+        |> top_shape s
+        |> e ")"
+    | ast::TopInl (c, r, n, a, b) =>
+        acc
+        |> e "(TopInl "
+        |> q c
+        |> e " "
+        |> rng r
+        |> e " "
+        |> named n
+        |> e " "
+        |> expr a
+        |> e " "
+        |> flag b
+        |> e ")"
+    | ast::TopRecInl (c, r, n, a, b) =>
+        acc
+        |> e "(TopRecInl "
+        |> q c
+        |> e " "
+        |> rng r
+        |> e " "
+        |> named n
+        |> e " "
+        |> expr a
+        |> e " "
+        |> flag b
+        |> e ")"
+    | ast::TopNominal (r, n, hs, t) =>
+        acc
+        |> e "(TopNominal "
+        |> rng r
+        |> e " "
+        |> named n
+        |> e " "
+        |> listed hovar hs
+        |> e " "
+        |> texpr t
+        |> e ")"
+    | ast::TopNominalRec (r, n, hs, t) =>
+        acc
+        |> e "(TopNominalRec "
+        |> rng r
+        |> e " "
+        |> named n
+        |> e " "
+        |> listed hovar hs
+        |> e " "
+        |> texpr t
+        |> e ")"
+    | ast::TopType (r, n, hs, t) =>
+        acc
+        |> e "(TopType "
+        |> rng r
+        |> e " "
+        |> named n
+        |> e " "
+        |> listed hovar hs
+        |> e " "
+        |> texpr t
+        |> e ")"
+    | ast::TopPrototype (c, r, a, b, vs, t) =>
+        acc
+        |> e "(TopPrototype "
+        |> q c
+        |> e " "
+        |> rng r
+        |> e " "
+        |> named a
+        |> e " "
+        |> named b
+        |> e " "
+        |> listed type_var vs
+        |> e " "
+        |> texpr t
+        |> e ")"
+    | ast::TopInstance (r, a, b, vs, body) =>
+        acc
+        |> e "(TopInstance "
+        |> rng r
+        |> e " "
+        |> named a
+        |> e " "
+        |> named b
+        |> e " "
+        |> listed type_var vs
+        |> e " "
+        |> expr body
+        |> e ")"
+    | ast::TopOpen (r, n, xs) =>
+        acc
+        |> e "(TopOpen "
+        |> rng r
+        |> e " "
+        |> named n
+        |> e " "
+        |> listed named xs
+        |> e ")"
+    | ast::TopStatic (r, xs) =>
+        acc
+        |> e "(TopStatic "
+        |> rng r
+        |> e " "
+        |> listed top_shape xs
+        |> e ")"
 
 :~ parser_error (x : ast::parser_error) (acc : out) : out =
     ?= x ?|
@@ -254,6 +917,7 @@
     | ast::ExpectedParenthesis (p, s) => acc |> e "(ExpectedParenthesis " |> bare p |> e " " |> bare s |> e ")"
     | ast::ExpectedMacroExpression (k, s) => acc |> e "(ExpectedMacroExpression " |> bare k |> e " " |> bare s |> e ")"
     | ast::BottomUpNumberParseError (a, b) => acc |> e "(BottomUpNumberParseError " |> q a |> e " " |> q b |> e ")"
+    | ast::ExpectedUnaryOperator' => acc |> e "(ExpectedUnaryOperator')"
     | _ => bare x acc
 
 :~ errors_shape (xs : list (ast::range * ast::parser_error)) : string =
@@ -271,7 +935,9 @@
 ///> rust
 :# a_raw_string_line_under_its_closing_quotes_is_reported =
     := text = ":= x () =\n    \"\"\"\n        kept\n  under\n        \"\"\"\n"
-    := lines = sm'::split_list "\n" text |> listm::map (\ (l : string) => (tokens::tokenize_line (tokens::lex_state_init ()) l)::tokens)
+    := lines =
+        sm'::split_list "\n" text
+        |> listm::map \ (l : string) => (tokens::tokenize_line (tokens::lex_state_init ()) l)::tokens
     result_shape lines |> _assert_eq "error RawStringLineUnderIndented"
 
 :~ code_tokens (row : list tokens::token_row) : list tokens::token_row =
@@ -293,14 +959,16 @@
     | _ :: rest => equals_end rest
 
 :~ ^ drop_n \* t. (n : i32) (xs : list t) : list t =
-    ? n <= 0 ?> xs
+    ? n <= 0
+    ?> xs
     |:
         ?= xs ?|
         | [] => []
         | _ :: rest => drop_n (n - 1) rest
 
 :~ ^ take_n \* t. (n : i32) (xs : list t) (taken : list t) : list t =
-    ? n <= 0 ?> listm::rev taken
+    ? n <= 0
+    ?> listm::rev taken
     |:
         ?= xs ?|
         | [] => listm::rev taken
@@ -311,16 +979,20 @@
     | [] => d
     | x :: rest => ? n <= 0 ?> x |: nth_or (n - 1) rest d
 
-:~ block_text (texts : list string) (b : blocks::block) : string =
+:~ block_rows (texts : list string) (b : blocks::block) : bool * list blocks::line_rows =
     ?= header_at b::lines 0 ?|
-    | None => result_shape b::lines
+    | None => !-, b::lines
     | Some (h, row) =>
         := header = nth_or h texts ""
         := same_line = ?= equals_end row ?| | Some at => sm'::slice_or_empty at (sm'::length header) header | None => ""
         := synthetic = sm'::concat_list "\n" (("inl test_block_body () =" ++# same_line) :: drop_n (h + 1) texts)
         ?= blocks::block_all (blocks::file_lines synthetic) ?|
-        | first :: _ => "test " ++# result_shape first::lines
-        | [] => "test empty"
+        | first :: _ => !+, first::lines
+        | [] => !+, []
+
+:~ block_text (texts : list string) (b : blocks::block) : string =
+    := is_test, rows = block_rows texts b
+    ? is_test ?> "test " ++# result_shape rows |: result_shape rows
 
 :~ escaped (s : string) : string = s |> sm'::replace "\t" "\\t" |> sm'::replace "\n" "\\n"
 
@@ -330,7 +1002,10 @@
     | b :: rest =>
         := n = (listm::length b::lines : i32)
         := mine = take_n n texts []
-        file_rows name (drop_n n texts) rest ((name ++# "\t" ++# sm'::format b::offset ++# "\t" ++# escaped (block_text mine b)) :: rows)
+        file_rows name
+            (drop_n n texts)
+            rest
+            ((name ++# "\t" ++# sm'::format b::offset ++# "\t" ++# escaped (block_text mine b)) :: rows)
 
 :~ file_shapes (name : string) (text : string) : list string =
     := clean = sm'::replace "\r" "\n" (sm'::replace "\r\n" "\n" text)
@@ -342,12 +1017,27 @@
     | [] => path
 
 :~ dump (list_path : string) (out_path : string) : i32 =
-    := files = file_system::read_all_text list_path |> sm'::replace "\r\n" "\n" |> sm'::split_list "\n" |> listm'::filter (\ (x : string) => x <> "")
-    := rows = listm::fold (\ (acc : list string) (f : string) => listm::fold (\ (a : list string) (r : string) => r :: a) acc (file_shapes (base_name f) (file_system::read_all_text f))) [] files
+    := files =
+        file_system::read_all_text list_path
+        |> sm'::replace "\r\n" "\n"
+        |> sm'::split_list "\n"
+        |> listm'::filter \ (x : string) => x <> ""
+    := rows =
+        listm::fold
+            \ (acc : list string) (f : string) =>
+                listm::fold
+                    \ (a : list string) (r : string) => r :: a
+                    acc
+                    (file_shapes (base_name f) (file_system::read_all_text f))
+            []
+            files
     file_system::write_all_text out_path (sm'::concat_list "\n" (listm::rev rows) ++# "\n")
-    (listm::length rows : i32)
+    listm::length rows : i32
 
 ///> rust
 :# a_statement_prints_like_the_reference_shape =
     result_shape [ (tokens::tokenize_line (tokens::lex_state_init ()) "inl f x = x")::tokens ]
-    |> _assert_eq "(TopInl \"0: <pp> <<pp>\"1:f> (RawFun <pp> (Cons <(PatVar <pp> \"1:x)(RawV <pp> \"1:x True;)> (Empty))) True;)"
+    |> _assert_eq (
+        "(TopInl \"0: <pp> <<pp>\"1:f> (RawFun <pp> (Cons <(PatVar <pp> \"1:x)(RawV <pp> \"1:x True;)> "
+        ^^ "(Empty))) True;)"
+    )

@@ -1,0 +1,8 @@
+packageDir: ../../../../../lib
+packages:
+    |core-
+    spiral-
+    ./packages/consumer
+    ./packages/types
+modules:
+    native_package_owned_array_type

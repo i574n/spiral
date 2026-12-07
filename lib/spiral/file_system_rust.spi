@@ -36,6 +36,8 @@
 
 :! io_done = $'std::io::Result<()>'
 
+:! text_found = $'std::io::Result<String>'
+
 := metadata_of (path : string) : metadata_found = $'std::fs::metadata(&*!path)'
 
 := metadata_ok (r : metadata_found) : bool = $'!r.is_ok()'
@@ -86,6 +88,37 @@
     (!text).as_bytes())'
 
 := io_ok (r : io_done) : bool = $'!r.is_ok()'
+
+:= file_created (path : string) : file_opened = $'std::fs::File::create(&*!path)'
+
+:= synced (f : open_file) : io_done = $'!f.sync_all()'
+
+:= renamed (from : string) (into : string) : bool = $'std::fs::rename(&*!from, &*!into).is_ok()'
+
+:= text_of_file (path : string) : text_found = $'std::fs::read_to_string(&*!path)'
+
+:= text_found_ok (r : text_found) : bool = $'!r.is_ok()'
+
+:= text_found_or (fallback : string) (r : text_found) : string =
+    $'Rc::<str>::from(!r.as_deref().unwrap_or(&*!fallback))'
+
+///> rust
+:# a_missing_file_reads_as_its_fallback =
+    := ~path = "file_system_rust_missing_probe/absent.txt"
+    := found = text_of_file path
+    (text_found_ok found, text_found_or "absent" found) |> _assert_eq (!-, "absent")
+
+///> rust
+:# a_created_file_is_written_synced_and_renamed_into_place =
+    := ~from = "file_system_rust_replace_probe.tmp"
+    := ~into = "file_system_rust_replace_probe.txt"
+    := opened = file_created from
+    := made = file_opened_ok opened
+    := file = file_of opened
+    := wrote = io_ok (written_all file "x")
+    := flushed = io_ok (synced file)
+    := moved = renamed from into
+    (made, wrote, flushed, moved, text_found_or "" (text_of_file into)) |> _assert_eq (!+, !+, !+, !+, "x")
 
 := append_text (path : string) (text : string) : () =
     := opened = append_opened path

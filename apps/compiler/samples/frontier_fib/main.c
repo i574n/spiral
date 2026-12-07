@@ -16,9 +16,14 @@ static int32_t fib0(int32_t v0){
         return v6;
     }
 }
-int32_t main(){
-    int32_t v0 = 10l;
-    int32_t v1 = fib0(v0);
+static int32_t spiral_int_main(void){
+    int32_t n_v0 = 10l;
+    int32_t v1 = fib0(n_v0);
     int32_t v2 = v1 - 55l;
     return v2;
+}
+int32_t main(){
+    int32_t spiral_result = spiral_int_main();
+    if (fflush(stdout) != 0 || ferror(stdout)) { return 1; }
+    return spiral_result;
 }

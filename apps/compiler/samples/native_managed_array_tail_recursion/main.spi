@@ -1,5 +1,6 @@
 := ^ keep ~n (left : array i32) (right : array i32) : array i32 =
-    ? n =. 0i32 ?> left
+    ? n =. 0i32
+    ?> left
     |: ~~ keep (n -. 1i32) right left
 
 := main () : i32 =

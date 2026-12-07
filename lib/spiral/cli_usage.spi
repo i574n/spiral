@@ -1,0 +1,90 @@
+:< sm'_operators
+
+:| arg_kind =
+    | Text
+    | Count
+    | Duration
+    | PathArg
+    | Switch
+
+:== arg_spec = { name : string; kind : arg_kind; required : bool }
+
+:= kind_placeholder (a : arg_spec) : string =
+    ?= a::kind ?|
+    | Text => a::name
+    | Count => "n"
+    | Duration => "8h|30m|iso"
+    | PathArg => "path"
+    | Switch => ""
+
+:= flag_usage (a : arg_spec) : string =
+    := flag = "--" ++# a::name
+    := body = ? a::kind = Switch ?> flag |: flag ++# " <" ++# kind_placeholder a ++# ">"
+    ? a::required ?> body |: "[" ++# body ++# "]"
+
+:= operand_usage (name : string) : string = "<" ++# name ++# ">"
+
+:= usage_line (operands : list string) (flags : list arg_spec) : string =
+    listm::append (listm::map operand_usage operands) (listm::map flag_usage flags) |> sm'::concat_list " "
+
+:| arg_parse =
+    | Parsed : list (string * string)
+    | Missing : string
+    | Unknown : string
+
+:= ^ flag_named (flags : list arg_spec) (word : string) : option arg_spec =
+    ?= flags ?|
+    | a :: rest => ? "--" ++# a::name = word ?> Some a |: flag_named rest word
+    | [] => None
+
+:= ^ parsed_words (flags : list arg_spec) (words : list string) (found : list (string * string)) : arg_parse =
+    ?= words ?|
+    | word :: rest =>
+        ?= flag_named flags word ?|
+        | Some a =>
+            ? a::kind = Switch
+            ?> parsed_words flags rest ((a::name, "") :: found)
+            |:
+                ?= rest ?|
+                | value :: more => parsed_words flags more ((a::name, value) :: found)
+                | [] => Missing a::name
+        | None => Unknown word
+    | [] => Parsed (listm::rev found)
+
+:= ^ first_missing (flags : list arg_spec) (found : list (string * string)) : string =
+    ?= flags ?|
+    | a :: rest =>
+        ? a::required && not (listm'::exists' (\ ((n, _) : string * string) => n = a::name) found)
+        ?> a::name
+        |: first_missing rest found
+    | [] => ""
+
+:= parse_flags (flags : list arg_spec) (words : list string) : arg_parse =
+    ?= parsed_words flags words [] ?|
+    | Parsed found =>
+        := missing = first_missing flags found
+        ? missing = "" ?> Parsed found |: Missing missing
+    | other => other
+
+///> rust
+///> gleam
+:# a_usage_line_is_folded_from_typed_specs_not_written_by_hand =
+    := since = { name = "since"; kind = Duration; required = !+ }
+    := team = { name = "team"; kind = Text; required = !- }
+    := dry = { name = "dry-run"; kind = Switch; required = !- }
+    := line = usage_line [ "root" ] [ since; team ]
+    testing::expect (line = "<root> --since <8h|30m|iso> [--team <team>]") line
+    testing::expect (flag_usage dry = "[--dry-run]") "a switch takes no value"
+
+///> rust
+///> gleam
+:# flags_parse_into_pairs_and_name_what_is_missing_or_unknown =
+    := since = { name = "since"; kind = Duration; required = !+ }
+    := dry = { name = "dry-run"; kind = Switch; required = !- }
+    := specs = [ since; dry ]
+    testing::expect
+        (parse_flags specs [ "--since"; "8h"; "--dry-run" ] = Parsed [ ("since", "8h"); ("dry-run", "") ])
+        "both"
+    testing::expect (parse_flags specs [ "--dry-run" ] = Missing "since") "a required flag is missing"
+    testing::expect (parse_flags specs [ "--since" ] = Missing "since") "a flag without its value"
+    testing::expect (parse_flags specs [ "--nope" ] = Unknown "--nope") "an unknown word"

@@ -23,9 +23,12 @@
     := program () : i32 =
         := ~selector = 3i32
         := value =
-            ? selector =. 0i32 ?> Cold
-            |? selector =. 1i32 ?> Warm
-            |? selector =. 2i32 ?> Hot
+            ? selector =. 0i32
+            ?> Cold
+            |? selector =. 1i32
+            ?> Warm
+            |? selector =. 2i32
+            ?> Hot
             |: Done
         phase_score value -. 4i32
     program () |> _assert_eq 0i32
@@ -83,8 +86,10 @@
     := program () : i32 =
         := ~selector = 2i32
         := value =
-            ? selector =. 0i32 ?> ThreeIdle
-            |? selector =. 1i32 ?> ThreeHit 7i32
+            ? selector =. 0i32
+            ?> ThreeIdle
+            |? selector =. 1i32
+            ?> ThreeHit 7i32
             |: ThreeFlag !+
         three_score value -. 11i32
     program () |> _assert_eq 0i32

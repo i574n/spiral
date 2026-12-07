@@ -662,6 +662,7 @@
                 := written = $'FileWrite(!handle, (!text)[!first], !length)' : i32
                 ? written <> length ?> failwith "file_system.write_all_text / short write"
             $'FileClose(!handle)' : ()
+        | C => \ path, text => file_system_c::write_bytes path (sm'::utf8_get_bytes text)
         | _ => \ _ => ()
 
 := read_all_bytes (path : string) : am'::vec u8 =
@@ -806,6 +807,7 @@
                 ? read <> size ?> failwith "file_system.read_all_text / short read"
             $'FileClose(!handle)' : ()
             text
+        | C => \ () => file_system_c::read_text path
         | _ => \ () => null ()
 
 ///> pascal
@@ -819,15 +821,17 @@
 := read_text_or_empty (path : string) : string =
     run_target \|
         | Rust => \ () =>
-            $'std::rc::Rc::<str>::from(std::fs::read_to_string(&*!path).unwrap_or_default().as_str())' : string
+            $'std::rc::Rc::<str>::from(String::from_utf8_lossy(&std::fs::read(&*!path).unwrap_or_default()).as_ref())'
+            : string
         | Fsharp => \ () =>
             $'(try System.IO.File.ReadAllText(!path : string) with _ -> "")' : string
-        | Gleam => \ () => ? file_exists path ?> read_all_text path |: ""
+        | Gleam => \ () => file_system_gleam::read_text_lossy path
         | Zig => \ () => ? file_exists path ?> read_all_text path |: ""
         | Lua => \ () => ? file_exists path ?> read_all_text path |: ""
         | TypeScript => \ () =>
             global "import * as spiral_node_fs from 'node:fs';"
             $'(spiral_node_fs.existsSync(!path) ? spiral_node_fs.readFileSync(!path, "utf8") : "")' : string
+        | C => \ () => file_system_c::read_text_or_empty path
         | _ => \ () => no_arm "file_system.read_text_or_empty"
 
 := read_text_or_empty_trial () : string =
@@ -840,9 +844,34 @@
 ///> zig
 ///> typescript
 ///> lua
+///> c
 :# read_text_or_empty_reads_a_file_or_gives_empty =
     := path = read_text_or_empty_trial ()
     (read_text_or_empty path, read_text_or_empty (path ++# ".missing")) |> _assert_eq ("kept", "")
+
+///> c
+///> rust
+:# read_all_text_round_trips_non_ascii =
+    := path = get_temp_path () </> "spiral-read-all-text-round-trip.txt"
+    write_all_text path "héllo\nwörld"
+    path |> read_all_text |> _assert_eq "héllo\nwörld"
+
+:= invalid_utf8_trial () : string =
+    := path = get_temp_path () </> "spiral-read-text-lossy.txt"
+    run_target \|
+        | Gleam => \ () => file_system_gleam::write_bits path ($'<<110, 198, 111, 10, 122>>' : file_system_gleam::bytes)
+        | TypeScript => \ () =>
+            global "import * as spiral_node_fs from 'node:fs';"
+            $'spiral_node_fs.writeFileSync(!path, Buffer.from([110, 198, 111, 10, 122]))' : ()
+        | _ => \ () => write_bytes path ;[110u8; 198u8; 111u8; 10u8; 122u8]
+    path
+
+///> rust
+///> gleam
+///> typescript
+:# read_text_or_empty_decodes_invalid_utf8_lossily =
+    := text = read_text_or_empty (invalid_utf8_trial ())
+    (text |> sm'::starts_with "n", text |> sm'::ends_with "\nz") |> _assert_eq (!+, !+)
 
 := read_text_under (root : string) (relative : string) : string = read_text_or_empty (root </> relative)
 
@@ -1197,8 +1226,13 @@
                 ?= acc ?|
                 | Some dir => Some dir
                 | None => dir () |> run
-            |> optionm::value
-        deps_workspace_root root </> "spiral"
+        ?= root ?|
+        | Some root => deps_workspace_root root </> "spiral"
+        | None =>
+            failwith (
+                "file_system.get_workspace_root: no spiral/workspace above the current directory, the executable "
+                ^^ "directory or the source directory; set SPIRAL_REPO_ROOT to the repo root"
+            )
 
 := get_workspace_root_external () =
     := workspace_root = get_workspace_root ()
@@ -1364,7 +1398,7 @@
     path |> get_full_path |> sm'::replace "\\" "/" |> sm'::trim_end [ '/' ] |> sm'::to_lower
 
 := delete_target_contains (target : string) (root : string) : bool =
-    root <> "" && (target = root || sm'::starts_with (target ++# "/") root)
+    root <> "" && (target = root || (root |> sm'::starts_with (target ++# "/")))
 
 :~ delete_shape_protected (target : string) : bool =
     := parts = sm'::split "/" target |> array
@@ -1385,11 +1419,55 @@
         ?> !+
         |: delete_variable_protected target rest
 
-:= delete_target_is_protected (path : string) : bool =
-    := variables =
-        [ "USERPROFILE"; "HOME"; "TEMP"; "TMP"; "TMPDIR"; "LOCALAPPDATA"; "APPDATA"; "SystemRoot"; "ProgramData" ]
+:| delete_target =
+    | EmptyTarget
+    | RelativeTarget
+    | DriveRoot
+    | UserProfile
+    | TempRoot
+    | SystemFolder
+    | NestedTarget
+
+:= delete_target_text (shape : delete_target) : string =
+    ?= shape ?|
+    | EmptyTarget => "an empty path"
+    | RelativeTarget => "a relative path"
+    | DriveRoot => "a drive root"
+    | UserProfile => "a user profile"
+    | TempRoot => "a temp root"
+    | SystemFolder => "a system folder"
+    | NestedTarget => "a nested path"
+
+:= delete_path_rooted (path : string) : bool =
+    (path |> sm'::starts_with "/")
+    || (path |> sm'::starts_with "\\")
+    || ((sm::length path : i32) >= 2i32 && sm::slice path { from = 1i32; to = 1i32 } = ":")
+
+:= delete_target_of (path : string) : delete_target =
     := target = delete_comparable_path path
-    path = "" || delete_shape_protected target || delete_variable_protected target variables
+    := parts = sm'::split "/" target |> array
+    ? path = ""
+    ?> EmptyTarget
+    |? not (delete_path_rooted path)
+    ?> RelativeTarget
+    |? am'::length parts <= 1i32
+    ?> DriveRoot
+    |? am'::length parts = 2i32 && am'::index 1i32 parts = "windows"
+    ?> SystemFolder
+    |? delete_variable_protected target [ "SystemRoot"; "ProgramData" ]
+    ?> SystemFolder
+    |? delete_variable_protected target [ "TEMP"; "TMP"; "TMPDIR" ]
+    ?> TempRoot
+    |?
+        delete_shape_protected target
+        || delete_variable_protected target [ "USERPROFILE"; "HOME"; "LOCALAPPDATA"; "APPDATA" ]
+    ?> UserProfile
+    |: NestedTarget
+
+:= delete_target_is_protected (path : string) : bool =
+    ?= delete_target_of path ?|
+    | NestedTarget => !-
+    | _ => !+
 
 ///> rust
 :# delete_target_is_protected_refuses_kits_cases_on_windows =
@@ -1424,16 +1502,33 @@
     )
     |> _assert_eq (!+, !+, !+, !+, !-)
 
+///> rust
+:# delete_target_names_every_refused_shape =
+    (
+        delete_target_of "",
+        delete_target_of "scratch/inner",
+        delete_target_of (get_temp_path () </> "spiral-delete-shape-nested"),
+        delete_target_is_protected "scratch/inner",
+        delete_target_is_protected (get_temp_path () </> "spiral-delete-shape-nested")
+    )
+    |> _assert_eq (EmptyTarget, RelativeTarget, NestedTarget, !+, !-)
+
 :~ directory_delete recursive (path : string) : () =
     run_target_args' (path, recursive) \|
         | Fsharp => \ path, recursive =>
             ? recursive && delete_target_is_protected path ?>
-                "file_system.directory_delete: refusing a drive root, profile, temp root or system folder: " ++# path
+                "file_system.directory_delete: refusing "
+                ++# delete_target_text (delete_target_of path)
+                ++# ": "
+                ++# path
                 |> failwith
             $'System.IO.Directory.Delete (!path, !recursive)'
         | Rust => \ path, recursive =>
             ? recursive && delete_target_is_protected path ?>
-                "file_system.directory_delete: refusing a drive root, profile, temp root or system folder: " ++# path
+                "file_system.directory_delete: refusing "
+                ++# delete_target_text (delete_target_of path)
+                ++# ": "
+                ++# path
                 |> failwith
             ? path |> directory_exists ?>
                 ? recursive
@@ -1486,6 +1581,32 @@
             disposable
         | _ => \ _ => null ()
 
+///> rust -d sha2 regex
+:# directory_create_junction_links_reads_and_refuses_a_taken_path =
+    := test_dir = get_workspace_root () </> "target/test/file_system/junction"
+    ? test_dir |> directory_exists ?> test_dir |> directory_delete !+
+    := target = test_dir </> "target"
+    target |> create_dir |> ignore
+    "through the junction" |> write_all_text (target </> "hello.txt")
+    := link = test_dir </> "link"
+    := first = directory_create_junction target link
+    := second = directory_create_junction target link
+    := read = (link </> "hello.txt") |> read_all_text
+    (first = Ok (), second <> Ok (), read) |> _assert_eq (!+, !+, "through the junction")
+
+///> rust -d sha2 regex
+:# file_read_only_round_trips =
+    := test_dir = get_workspace_root () </> "target/test/file_system/read_only"
+    test_dir |> create_dir |> ignore
+    := path = test_dir </> "blob.txt"
+    ? path |> file_exists ?> file_set_read_only !- path |> ignore
+    "blob" |> write_all_text path
+    := before = file_is_read_only path
+    := locked = file_set_read_only !+ path
+    := after = file_is_read_only path
+    := unlocked = file_set_read_only !- path
+    (before, locked, after, unlocked, file_is_read_only path) |> _assert_eq (!-, !+, !+, !+, !-)
+
 := create_temp_directory () =
     := dir = create_temp_path ()
     dir, dir |> create_dir
@@ -1504,6 +1625,22 @@
     path
     |> directory_exists
     |> _assert_eq !-
+
+///> rust -d chrono
+:# rust_file_length_and_rust_is_symlink_read_one_path =
+    := root, disposable = create_temp_directory ()
+    ~~
+        := file = root </> "a.txt"
+        "abc" |> write_all_text file
+        := target = root </> "target"
+        target |> create_dir_all |> resultm::unwrap'
+        := link = root </> "link"
+        directory_create_symbolic_link target link
+        := missing = root </> "missing.txt"
+        := lengths = rust_file_length file, rust_file_length missing
+        := links = rust_is_symlink file, rust_is_symlink link, rust_is_symlink missing
+        (lengths, links) |> _assert_eq ((3i64, 0i64), (!-, !+, !-))
+        disposable |> use |> ignore
 
 := create_temp_directory' (hash : string) =
     := dir = hash |> guid::hash_guid |> create_temp_path'
@@ -1607,32 +1744,6 @@
     |> convert::convert
     |> _assert sm'::ends_with "LICENSE"
 
-///> rust -d sha2 regex
-:# directory_create_junction_links_reads_and_refuses_a_taken_path =
-    := test_dir = get_workspace_root () </> "target/test/file_system/junction"
-    ? test_dir |> directory_exists ?> test_dir |> directory_delete !+
-    := target = test_dir </> "target"
-    target |> create_dir |> ignore
-    "through the junction" |> write_all_text (target </> "hello.txt")
-    := link = test_dir </> "link"
-    := first = directory_create_junction target link
-    := second = directory_create_junction target link
-    := read = (link </> "hello.txt") |> read_all_text
-    (first = Ok (), second <> Ok (), read) |> _assert_eq (!+, !+, "through the junction")
-
-///> rust -d sha2 regex
-:# file_read_only_round_trips =
-    := test_dir = get_workspace_root () </> "target/test/file_system/read_only"
-    test_dir |> create_dir |> ignore
-    := path = test_dir </> "blob.txt"
-    ? path |> file_exists ?> file_set_read_only !- path |> ignore
-    "blob" |> write_all_text path
-    := before = file_is_read_only path
-    := locked = file_set_read_only !+ path
-    := after = file_is_read_only path
-    := unlocked = file_set_read_only !- path
-    (before, locked, after, unlocked, file_is_read_only path) |> _assert_eq (!-, !+, !+, !+, !-)
-
 /// ## rust
 :~ file_exists_content path content : bool =
     run_target \|
@@ -1719,22 +1830,6 @@
         := canonical_ok = ?= tree |> canonicalize |> resultm::unbox ?| Ok _ => !+ | Error _ => !-
         tree |> remove_dir_all |> resultm::unwrap'
         (copied, names, canonical_ok, tree |> directory_exists) |> _assert_eq (1u64, 2i32, !+, !-)
-        disposable |> use |> ignore
-
-///> rust -d chrono
-:# rust_file_length_and_rust_is_symlink_read_one_path =
-    := root, disposable = create_temp_directory ()
-    ~~
-        := file = root </> "a.txt"
-        "abc" |> write_all_text file
-        := target = root </> "target"
-        target |> create_dir_all |> resultm::unwrap'
-        := link = root </> "link"
-        directory_create_symbolic_link target link
-        := missing = root </> "missing.txt"
-        := lengths = rust_file_length file, rust_file_length missing
-        := links = rust_is_symlink file, rust_is_symlink link, rust_is_symlink missing
-        (lengths, links) |> _assert_eq ((3i64, 0i64), (!-, !+, !-))
         disposable |> use |> ignore
 
 :~ last_write_ms (path : string) : u64 =

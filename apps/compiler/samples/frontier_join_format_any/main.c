@@ -52,23 +52,22 @@ static Mut0 * MutCreate0(String * v0){
     x->v0 = v0;
     return x;
 }
-static inline String * StringConcat(String * left, String * right){
-    uint32_t left_len = left->len - 1;
-    uint32_t right_len = right->len - 1;
+static inline String * StringConcat(const char * left, uint32_t left_len, const char * right, uint32_t right_len){
     String * result = ArrayCreate0(left_len + right_len + 1, false);
-    memcpy(result->ptr, left->ptr, left_len);
-    memcpy(result->ptr + left_len, right->ptr, right_len + 1);
+    memcpy(result->ptr, left, left_len);
+    memcpy(result->ptr + left_len, right, right_len);
+    result->ptr[left_len + right_len] = '\0';
     return result;
 }
 static inline void AssignMut0(String * * a0, String * b0){
-    (b0)->refc++;
+    if ((b0) != NULL) { (b0)->refc++; }
     StringDecref(*a0);
     *a0 = b0;
 }
 static void method3(Mut0 * v0, String * v1){
     String * v2 = v0->v0;
-    (v2)->refc++;
-    String * v3 = StringConcat(v2, v1);
+    if ((v2) != NULL) { (v2)->refc++; }
+    String * v3 = StringConcat(v2->ptr, v2->len - 1, v1->ptr, v1->len - 1);
     StringDecref(v1); StringDecref(v2);
     AssignMut0(&(v0->v0), v3);
     MutDecref0(v0); StringDecref(v3);
@@ -76,40 +75,45 @@ static void method3(Mut0 * v0, String * v1){
 }
 static String * format_real2(int32_t v0){
     String * v1 = StringLit(1, "");
-    (v1)->refc++;
+    if ((v1) != NULL) { (v1)->refc++; }
     Mut0 * v2 = MutCreate0(v1);
     StringDecref(v1);
     String * v3 = StringLit(spiral_format_i64((long long)(v0)), spiral_format_buffer);
-    (v2)->refc++; (v3)->refc++;
+    if ((v2) != NULL) { (v2)->refc++; } if ((v3) != NULL) { (v3)->refc++; }
     method3(v2, v3);
     StringDecref(v3);
     String * v4 = v2->v0;
-    (v4)->refc++;
+    if ((v4) != NULL) { (v4)->refc++; }
     MutDecref0(v2);
     return v4;
 }
 static String * method1(){
     int32_t v0 = 1l;
     String * v1 = format_real2(v0);
-    String * v2 = StringConcat(StringLit(6, "Some("), v1);
+    String * v2 = StringConcat("Some(", 5, v1->ptr, v1->len - 1);
     StringDecref(v1);
-    String * v3 = StringConcat(v2, StringLit(2, ")"));
+    String * v3 = StringConcat(v2->ptr, v2->len - 1, ")", 1);
     StringDecref(v2);
     return v3;
 }
 static String * method0(){
     String * v0 = method1();
-    String * v1 = StringConcat(StringLit(4, "x: "), v0);
+    String * v1 = StringConcat("x: ", 3, v0->ptr, v0->len - 1);
     StringDecref(v0);
     return v1;
 }
-int32_t main(){
-    String * v0 = method0();
-    bool v1 = strcmp(v0->ptr, "") == 0;
-    StringDecref(v0);
+static int32_t spiral_int_main(void){
+    String * s_v0 = method0();
+    bool v1 = strcmp(s_v0->ptr, "") == 0;
+    StringDecref(s_v0);
     if (v1){
         return 1l;
     } else {
         return 0l;
     }
+}
+int32_t main(){
+    int32_t spiral_result = spiral_int_main();
+    if (fflush(stdout) != 0 || ferror(stdout)) { return 1; }
+    return spiral_result;
 }

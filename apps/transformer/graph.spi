@@ -89,7 +89,10 @@
     transformer::embed m b::x token
     run_all dims m b s pos (schedule m::c::layers)
 
-:= forward (m : transformer::model) (b : transformer::buffers) (s : transformer::caches) (token : i32) (pos : i32) : () =
+:= forward
+    (m : transformer::model) (b : transformer::buffers) (s : transformer::caches) (token : i32) (pos : i32)
+    : ()
+    =
     ?= m::q8 ?|
     | Some _ => transformer::forward m b s token pos
     | None =>
@@ -100,7 +103,11 @@
         | transformer::Stories260K => forward_shaped (transformer::dims_260k ()) m b s token pos
         | transformer::Unknown => transformer::forward m b s token pos
 
-:~ ^ greedy_from (graph : bool) (m : transformer::model) (b : transformer::buffers) (s : transformer::caches) (token : i32) (pos : i32) (n : i32) (acc : list i32) : list i32 =
+:~ ^ greedy_from
+    (graph : bool) (m : transformer::model) (b : transformer::buffers) (s : transformer::caches) (token : i32)
+    (pos : i32) (n : i32) (acc : list i32)
+    : list i32
+    =
     ? pos >= n
     ?> listm::rev acc
     |:
@@ -159,7 +166,12 @@
     := d15, _, _, _ = transformer::dims_15m ()
     := d110, _, _, _ = transformer::dims_110m ()
     (schedule_text (schedule layers), f32_shaped::width d15, f32_shaped::width d110)
-    |> _assert_eq ("norm_qkv 0;attend 0;wo_residual 0;norm_swiglu 0;w2_residual 0;norm_qkv 1;attend 1;wo_residual 1;norm_swiglu 1;w2_residual 1;final_logits", 288i32, 768i32)
+    |> _assert_eq (
+        "norm_qkv 0;attend 0;wo_residual 0;norm_swiglu 0;w2_residual 0;norm_qkv 1;attend 1;wo_residual "
+        ^^ "1;norm_swiglu 1;w2_residual 1;final_logits",
+        288i32,
+        768i32
+    )
 
 ///> rust
 :# the_schedule_has_five_stages_per_layer_then_the_logits =

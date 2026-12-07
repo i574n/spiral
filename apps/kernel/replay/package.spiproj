@@ -2,8 +2,9 @@ packageDir: ../../../lib
 packages:
     |core-
     spiral-
-    ../src-
+    ..-
 modules:
     replay
     h0
     arena
+    scoreboard

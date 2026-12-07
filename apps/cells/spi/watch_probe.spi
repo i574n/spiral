@@ -2,8 +2,6 @@
 :# watch_probe static =
     :< testing
 
-:= (++) (left : string) (right : string) : string = left ^^ right
-
 :~ probe_args (code : string) : erlang_term::term =
     [ "-noshell"; "-eval"; code ] |> listm::map erlang_term::charlist |> erlang_term::list_term
 
@@ -23,7 +21,10 @@
 
 ///> gleam
 :# watch_main_sees_data_then_exit_status =
-    := sel = erlang_watch::watch_main (probe_port "io:format(\"hi~n\"), halt(0).") (erlang_watch::trap_and_monitor (erlang_process::self ()))
+    := sel =
+        erlang_watch::watch_main
+            (probe_port "io:format(\"hi~n\"), halt(0).")
+            (erlang_watch::trap_and_monitor (erlang_process::self ()))
     (next_tag sel, next_tag sel) |> _assert_eq ("data", "exit0")
 
 ///> gleam
@@ -32,7 +33,8 @@
     := sel = erlang_watch::watch_after (probe_port "halt(0).")
     (next_tag sel, next_tag sel) |> _assert_eq ("exit0", "port_closed")
 
-///> gleam
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
 :# watch_main_sees_caller_down =
     := p = probe_port "timer:sleep(30000), halt(0)."
-    caller_down_tag p (erlang_watch::trap_and_monitor (erlang_process::spawn_unlinked (\ () => ()))) |> _assert_eq "caller_down"
+    caller_down_tag p (erlang_watch::trap_and_monitor (erlang_process::spawn_unlinked (\ () => ())))
+    |> _assert_eq "caller_down"

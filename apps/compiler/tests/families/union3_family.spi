@@ -1,0 +1,221 @@
+///- --package .
+:# union3_family static =
+    :< testing
+
+:< sm'_operators
+
+:| union3_all_heap_union_heap_union_heap_pair_heaps_slot =
+    | Union3AllHeapUnionHeapUnionHeapPairHeapsNone
+    | Union3AllHeapUnionHeapUnionHeapPairHeapsHeld :
+        (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
+
+:| union3_all_heap_union_heap_union_heap_pair_heaps_wrap =
+    | Union3AllHeapUnionHeapUnionHeapPairHeapsAbsent
+    | Union3AllHeapUnionHeapUnionHeapPairHeapsBox :
+        (heap { value : union3_all_heap_union_heap_union_heap_pair_heaps_slot })
+    | Union3AllHeapUnionHeapUnionHeapPairHeapsMark : i32
+
+:~ union3_all_heap_union_heap_union_heap_pair_heaps_score x : i32 =
+    ?= x ?|
+    | Union3AllHeapUnionHeapUnionHeapPairHeapsAbsent => 1i32
+    | Union3AllHeapUnionHeapUnionHeapPairHeapsMark k => ? k =. 0i32 ?> 1i32 |: 1i32
+    | Union3AllHeapUnionHeapUnionHeapPairHeapsBox box =>
+        := opened = !!!!LayoutIndex(box)
+        ?= opened::value ?|
+        | Union3AllHeapUnionHeapUnionHeapPairHeapsNone => 1i32
+        | Union3AllHeapUnionHeapUnionHeapPairHeapsHeld inner =>
+            := inner_opened = !!!!LayoutIndex(inner)
+            := ~(inner_held, flag) = inner_opened::value
+            := deep_opened = !!!!LayoutIndex(inner_held)
+            := ~(left, right) = deep_opened::value
+            := left_opened = !!!!LayoutIndex(left)
+            := ~(a, b) = left_opened::value
+            := right_opened = !!!!LayoutIndex(right)
+            := ~(c, d) = right_opened::value
+            ? a =. 7i32 && !!!!EQ(b, "hi") && c =. 4i32 && !!!!EQ(d, "yo") && flag =. 2i32 ?> 0i32 |: 1i32
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# union3_all_heap_union_heap_union_heap_pair_heaps_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        := ~word = "hi"
+        := left_pair = n, word
+        := left_heap = !!!!LayoutToHeap({ value = left_pair })
+        := ~m = 4i32
+        := ~other = "yo"
+        := right_pair = m, other
+        := right_heap = !!!!LayoutToHeap({ value = right_pair })
+        := pair = left_heap, right_heap
+        := inner = !!!!LayoutToHeap({ value = pair })
+        := ~mark = 2i32
+        := outer_pair = inner, mark
+        := outer = !!!!LayoutToHeap({ value = outer_pair })
+        := ~on = !+
+        := held =
+            ? on
+            ?> Union3AllHeapUnionHeapUnionHeapPairHeapsHeld outer
+            |: Union3AllHeapUnionHeapUnionHeapPairHeapsNone
+        := box = !!!!LayoutToHeap({ value = held })
+        := ~use_box = !+
+        := wrapped =
+            ? use_box
+            ?> Union3AllHeapUnionHeapUnionHeapPairHeapsBox box
+            |: Union3AllHeapUnionHeapUnionHeapPairHeapsMark 1i32
+        := ~tag = 3i32
+        := marked = Union3AllHeapUnionHeapUnionHeapPairHeapsMark tag
+        := absent = Union3AllHeapUnionHeapUnionHeapPairHeapsAbsent
+        := box_score = union3_all_heap_union_heap_union_heap_pair_heaps_score wrapped
+        := mark_score = union3_all_heap_union_heap_union_heap_pair_heaps_score marked
+        := absent_score = union3_all_heap_union_heap_union_heap_pair_heaps_score absent
+        ? box_score =. 0i32 && mark_score =. 1i32 && absent_score =. 1i32 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:| union3_both_heap_union_heap_union_heap_pair_heaps_slot =
+    | Union3BothHeapUnionHeapUnionHeapPairHeapsNone
+    | Union3BothHeapUnionHeapUnionHeapPairHeapsHeld :
+        (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
+
+:| union3_both_heap_union_heap_union_heap_pair_heaps_wrap =
+    | Union3BothHeapUnionHeapUnionHeapPairHeapsAbsent
+    | Union3BothHeapUnionHeapUnionHeapPairHeapsBox :
+        (heap { value : union3_both_heap_union_heap_union_heap_pair_heaps_slot })
+    | Union3BothHeapUnionHeapUnionHeapPairHeapsMark : i32
+
+:~ union3_both_heap_union_heap_union_heap_pair_heaps_score x : i32 =
+    ?= x ?|
+    | Union3BothHeapUnionHeapUnionHeapPairHeapsAbsent => 1i32
+    | Union3BothHeapUnionHeapUnionHeapPairHeapsMark k => ? k =. 0i32 ?> 1i32 |: 1i32
+    | Union3BothHeapUnionHeapUnionHeapPairHeapsBox box =>
+        := opened = !!!!LayoutIndex(box)
+        ?= opened::value ?|
+        | Union3BothHeapUnionHeapUnionHeapPairHeapsNone => 1i32
+        | Union3BothHeapUnionHeapUnionHeapPairHeapsHeld inner =>
+            := inner_opened = !!!!LayoutIndex(inner)
+            := ~(inner_held, flag) = inner_opened::value
+            := deep_opened = !!!!LayoutIndex(inner_held)
+            := ~(left, right) = deep_opened::value
+            := left_opened = !!!!LayoutIndex(left)
+            := ~(a, b) = left_opened::value
+            := right_opened = !!!!LayoutIndex(right)
+            := ~(c, d) = right_opened::value
+            ? a =. 7i32 && !!!!EQ(b, "hi") && c =. 4i32 && !!!!EQ(d, "yo") && flag =. 2i32 ?> 0i32 |: 1i32
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# union3_both_heap_union_heap_union_heap_pair_heaps_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        := ~word = "hi"
+        := left_pair = n, word
+        := left_heap = !!!!LayoutToHeap({ value = left_pair })
+        := ~m = 4i32
+        := ~other = "yo"
+        := right_pair = m, other
+        := right_heap = !!!!LayoutToHeap({ value = right_pair })
+        := pair = left_heap, right_heap
+        := inner = !!!!LayoutToHeap({ value = pair })
+        := ~mark = 2i32
+        := outer_pair = inner, mark
+        := outer = !!!!LayoutToHeap({ value = outer_pair })
+        := ~on = !+
+        := held =
+            ? on
+            ?> Union3BothHeapUnionHeapUnionHeapPairHeapsHeld outer
+            |: Union3BothHeapUnionHeapUnionHeapPairHeapsNone
+        := box = !!!!LayoutToHeap({ value = held })
+        := ~use_box = !+
+        := wrapped =
+            ? use_box
+            ?> Union3BothHeapUnionHeapUnionHeapPairHeapsBox box
+            |: Union3BothHeapUnionHeapUnionHeapPairHeapsMark 1i32
+        := ~tag = 3i32
+        := marked = Union3BothHeapUnionHeapUnionHeapPairHeapsMark tag
+        := box_score = union3_both_heap_union_heap_union_heap_pair_heaps_score wrapped
+        := mark_score = union3_both_heap_union_heap_union_heap_pair_heaps_score marked
+        ? box_score =. 0i32 && mark_score =. 1i32 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:| union3_heap_union_heap_union_heap_pair_heaps_slot =
+    | Union3HeapUnionHeapUnionHeapPairHeapsNone
+    | Union3HeapUnionHeapUnionHeapPairHeapsHeld :
+        (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
+
+:| union3_heap_union_heap_union_heap_pair_heaps_wrap =
+    | Union3HeapUnionHeapUnionHeapPairHeapsAbsent
+    | Union3HeapUnionHeapUnionHeapPairHeapsBox : (heap { value : union3_heap_union_heap_union_heap_pair_heaps_slot })
+    | Union3HeapUnionHeapUnionHeapPairHeapsMark : i32
+
+:~ union3_heap_union_heap_union_heap_pair_heaps_score x : i32 =
+    ?= x ?|
+    | Union3HeapUnionHeapUnionHeapPairHeapsAbsent => 1i32
+    | Union3HeapUnionHeapUnionHeapPairHeapsMark k => ? k =. 0i32 ?> 1i32 |: 1i32
+    | Union3HeapUnionHeapUnionHeapPairHeapsBox box =>
+        := opened = !!!!LayoutIndex(box)
+        ?= opened::value ?|
+        | Union3HeapUnionHeapUnionHeapPairHeapsNone => 1i32
+        | Union3HeapUnionHeapUnionHeapPairHeapsHeld inner =>
+            := inner_opened = !!!!LayoutIndex(inner)
+            := ~(inner_held, flag) = inner_opened::value
+            := deep_opened = !!!!LayoutIndex(inner_held)
+            := ~(left, right) = deep_opened::value
+            := left_opened = !!!!LayoutIndex(left)
+            := ~(a, b) = left_opened::value
+            := right_opened = !!!!LayoutIndex(right)
+            := ~(c, d) = right_opened::value
+            ? a =. 7i32 && !!!!EQ(b, "hi") && c =. 4i32 && !!!!EQ(d, "yo") && flag =. 2i32 ?> 0i32 |: 1i32
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# union3_heap_union_heap_union_heap_pair_heaps_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        := ~word = "hi"
+        := left_pair = n, word
+        := left_heap = !!!!LayoutToHeap({ value = left_pair })
+        := ~m = 4i32
+        := ~other = "yo"
+        := right_pair = m, other
+        := right_heap = !!!!LayoutToHeap({ value = right_pair })
+        := pair = left_heap, right_heap
+        := inner = !!!!LayoutToHeap({ value = pair })
+        := ~mark = 2i32
+        := outer_pair = inner, mark
+        := outer = !!!!LayoutToHeap({ value = outer_pair })
+        := ~on = !+
+        := held = ? on ?> Union3HeapUnionHeapUnionHeapPairHeapsHeld outer |: Union3HeapUnionHeapUnionHeapPairHeapsNone
+        := box = !!!!LayoutToHeap({ value = held })
+        := ~use_box = !+
+        := wrapped =
+            ? use_box
+            ?> Union3HeapUnionHeapUnionHeapPairHeapsBox box
+            |: Union3HeapUnionHeapUnionHeapPairHeapsMark 1i32
+        union3_heap_union_heap_union_heap_pair_heaps_score wrapped
+    program () |> _assert_eq 0i32

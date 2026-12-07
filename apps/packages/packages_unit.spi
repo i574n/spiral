@@ -30,8 +30,10 @@
 :~ sibling_name (entry : string) : package_name = package_name (sm'::substring 3i32 (sm'::length entry - 4i32) entry)
 
 :~ entry_kind_of (entry : string) : entry_kind =
-    ? entry = "|core-" || entry = "spiral-" ?> LibEntry
-    |? sibling_entry entry ?> SiblingEntry (sibling_name entry)
+    ? entry = "|core-" || entry = "spiral-"
+    ?> LibEntry
+    |? sibling_entry entry
+    ?> SiblingEntry (sibling_name entry)
     |: UnknownEntry
 
 :~ ^ pin_of (name : package_name) (pins : list pin) : option pin =

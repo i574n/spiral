@@ -33,11 +33,34 @@
     | Admitted _ => admit env axiom
     | Refused why => Refused why
 
-:~ admitted_by (env : list decl) (it : item) : admitted =
+:~ uses_partial (ps : list string) (d : decl) : bool =
+    ?= ps ?|
+    | [] => !-
+    | _ =>
+        ?= d ?|
+        | Def (_, _, ty, v) => mentions ps ty || mentions ps v
+        | other => mentions ps (decl_type other)
+
+:~ admitted_by (env : list decl) (partials : list string) (it : item) : admitted =
     ?= it ?|
-    | Single d => ? built_in_match env d ?> Admitted env |: admit env d
-    | Opaque (axiom, as_def) => opaque_checked env axiom (admit env as_def)
-    | Group (inds, nested, _) => ? nested ?> admit_nested env inds |: admit_mutual env inds
+    | Single d =>
+        ? uses_partial partials d
+        ?> Refused (PartialInSafe (decl_name d))
+        |? built_in_match env d
+        ?> Admitted env
+        |: admit env d
+    | Opaque (axiom, as_def) =>
+        ? uses_partial partials as_def
+        ?> Refused (PartialInSafe (decl_name as_def))
+        |: opaque_checked env axiom (admit env as_def)
+    | Theorem d =>
+        ? uses_partial partials d
+        ?> Refused (PartialInSafe (decl_name d))
+        |? built_in_match env d
+        ?> Admitted env
+        |: admit_theorem env d
+    | Partial d => admit env d
+    | Group (inds, nested, _, _) => ? nested ?> admit_nested env inds |: admit_mutual env inds
     | QuotPackage => admit_quotients env
     | Skipped why => Refused (UnknownVar why)
 
@@ -65,35 +88,104 @@
     same_count
     && defeq_agrees env (decl_type d) (instantiate_levels lean_type lean_ps (listm::map (\ p => Param p) ours))
 
-:~ ^ recs_differ (env : list decl) (recs : list (name * list name * term)) (first : list string) : list string =
+:~ ^ rule_rhs (rules : list (name * i32 * term)) (c : string) : option (i32 * term) =
+    ?= rules ?|
+    | (n, k, rhs) :: rest => ? name_text n = c ?> Some (k, rhs) |: rule_rhs rest c
+    | [] => None
+
+:~ rule_problem
+    (env : list decl) (our_ps : list name) (lean_ps : list name) (rules : list (name * i32 * term))
+    ((c, lean_fields, rhs) : name * i32 * term)
+    : option string
+    =
+    ?= rule_rhs rules (name_text c) ?|
+    | None => Some ("recursor rule for a constructor Lean does not have: " ++# name_text c)
+    | Some (fields, _) ?& fields <> lean_fields =>
+        Some ("recursor rule field count differs from Lean's: " ++# name_text c)
+    | Some (_, ours) =>
+        := theirs = instantiate_levels rhs lean_ps (listm::map (\ p => Param p) our_ps)
+        ? defeq_agrees env ours theirs ?> None |: Some ("recursor rule differs from Lean's: " ++# name_text c)
+
+:~ ^ rule_problems
+    (env : list decl) (our_ps : list name) (lean_ps : list name) (rules : list (name * i32 * term))
+    (us : list (name * i32 * term))
+    : list string
+    =
+    ?= us ?|
+    | u :: rest =>
+        ?= rule_problem env our_ps lean_ps rules u ?|
+        | Some p => p :: rule_problems env our_ps lean_ps rules rest
+        | None => rule_problems env our_ps lean_ps rules rest
+    | [] => []
+
+:~ rec_problems (env : list decl) (r : lean_rec) : list string =
+    := n = name_text r::name
+    ?= find_decl env n, recursor_rules env n ?|
+    | Some d, Some (ps, np, ni, rules, _) =>
+        ? rec_agrees env d r::levels r::type_ |> not
+        ?> [ "recursor type differs from Lean's: " ++# n ]
+        |? np <> r::np || ni <> r::ni
+        ?> [ "recursor parameter or index count differs from Lean's: " ++# n ]
+        |? (listm::length rules : i32) <> (listm::length r::rules : i32)
+        ?> [ "recursor rule count differs from Lean's: " ++# n ]
+        |: rule_problems env ps r::levels rules r::rules
+    | _ => []
+
+:~ ^ pi_count (t : term) : i32 =
+    ?= t ?|
+    | Pi (_, _, _, body) => 1i32 + pi_count body
+    | _ => 0i32
+
+:~ ctor_problem (c : lean_ctor) : option string =
+    ? pi_count c::type_ - c::np <> c::nfields
+    ?> Some ("constructor field count differs from its type: " ++# name_text c::name)
+    |: None
+
+:~ ^ ctor_problems (cs : list lean_ctor) : list string =
+    ?= cs ?|
+    | c :: rest =>
+        ?= ctor_problem c ?|
+        | Some p => p :: ctor_problems rest
+        | None => ctor_problems rest
+    | [] => []
+
+:~ ^ recs_problems (env : list decl) (recs : list lean_rec) : list string =
     ?= recs ?|
-    | ((name n), lean_ps, lean_type) :: rest =>
-        ?= find_decl env n ?|
-        | Some d =>
-            ? rec_agrees env d lean_ps lean_type
-            ?> recs_differ env rest first
-            |: recs_differ env rest (noted first ("recursor type differs from Lean's: " ++# n))
-        | None => recs_differ env rest first
-    | [] => first
+    | r :: rest => listm::append (rec_problems env r) (recs_problems env rest)
+    | [] => []
 
-:~ missing_recs (env : list decl) (it : item) (first : list string) : list string =
+:~ group_problems (env : list decl) (it : item) : list string =
     ?= it ?|
-    | Group (inds, _, recs) => recs_differ env recs (recs_missing env inds first)
-    | _ => first
+    | Group (inds, _, recs, ctors) =>
+        listm::concat [ recs_missing env inds []; recs_problems env recs; ctor_problems ctors ]
+    | _ => []
 
-:~ ^ replayed (env : list decl) (items : list item) (t : replay_counts) : replay_counts =
+:~ ^ replayed_with
+    (env : list decl) (partials : list string) (items : list item) (t : replay_counts)
+    : replay_counts
+    =
     ?= items ?|
     | it :: rest =>
         ?= it ?|
-        | Skipped _ => replayed env rest { t ?| skipped = t::skipped + 1i32 }
+        | Skipped _ => replayed_with env partials rest { t ?| skipped = t::skipped + 1i32 }
         | _ =>
-            ?= admitted_by env it ?|
+            ?= admitted_by env partials it ?|
             | Admitted grown =>
-                replayed grown rest { t ?| accepted = t::accepted + 1i32; first = missing_recs grown it t::first }
+                := marked =
+                    ?= it ?|
+                    | Partial d => decl_name d :: partials
+                    | _ => partials
+                ?= group_problems grown it ?|
+                | [] => replayed_with grown marked rest { t ?| accepted = t::accepted + 1i32 }
+                | why :: _ =>
+                    := line = item_text it ++# ": " ++# why
+                    replayed_with env partials rest { t ?| refused = t::refused + 1i32; first = noted t::first line }
             | Refused why =>
                 := line = item_text it ++# ": " ++# sm'::obj_to_string why
-                replayed env rest { t ?| refused = t::refused + 1i32; first = noted t::first line }
+                replayed_with env partials rest { t ?| refused = t::refused + 1i32; first = noted t::first line }
     | [] => t
+
+:~ replayed (env : list decl) (items : list item) (t : replay_counts) : replay_counts = replayed_with env [] items t
 
 :~ ^ listed_lines (xs : array string) (i : i32) (n : i32) : list string =
     ? i >= n

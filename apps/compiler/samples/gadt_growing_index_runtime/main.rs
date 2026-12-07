@@ -23,9 +23,9 @@ fn size_3(mut v0: Rc<UH1>) -> i32 {
             let v10: i32 = v8.wrapping_add(v9);
             v10
         }
-        UH1::UH1_Lam(body_v2) => {
-            let body_v2: Rc<UH1> = body_v2;
-            let v3: i32 = size_2(body_v2);
+        UH1::UH1_Lam(body) => {
+            let mut body: Rc<UH1> = body;
+            let v3: i32 = size_2(body);
             let v4: i32 = 1i32.wrapping_add(v3);
             v4
         }
@@ -45,9 +45,9 @@ fn size_2(mut v0: Rc<UH1>) -> i32 {
             let v10: i32 = v8.wrapping_add(v9);
             v10
         }
-        UH1::UH1_Lam(body_v2) => {
-            let body_v2: Rc<UH1> = body_v2;
-            let v3: i32 = size_2(body_v2);
+        UH1::UH1_Lam(body) => {
+            let mut body: Rc<UH1> = body;
+            let v3: i32 = size_2(body);
             let v4: i32 = 1i32.wrapping_add(v3);
             v4
         }
@@ -67,9 +67,9 @@ fn size_1(mut v0: Rc<UH1>) -> i32 {
             let v10: i32 = v8.wrapping_add(v9);
             v10
         }
-        UH1::UH1_Lam(body_v2) => {
-            let body_v2: Rc<UH1> = body_v2;
-            let v3: i32 = size_2(body_v2);
+        UH1::UH1_Lam(body) => {
+            let mut body: Rc<UH1> = body;
+            let v3: i32 = size_2(body);
             let v4: i32 = 1i32.wrapping_add(v3);
             v4
         }
@@ -89,9 +89,9 @@ fn size_0(mut v0: &Rc<UH1>) -> i32 {
             let v10: i32 = v8.wrapping_add(v9);
             v10
         }
-        UH1::UH1_Lam(body_v2) => {
-            let body_v2: Rc<UH1> = body_v2.clone();
-            let v3: i32 = size_2(body_v2);
+        UH1::UH1_Lam(body) => {
+            let mut body: Rc<UH1> = body.clone();
+            let v3: i32 = size_2(body);
             let v4: i32 = 1i32.wrapping_add(v3);
             v4
         }
@@ -108,8 +108,8 @@ fn spiral_main() -> i32 {
     let v4: Rc<UH1> = Rc::new(UH1::UH1_Var(v3));
     let v5: Rc<UH1> = Rc::new(UH1::UH1_Lam(v4));
     let v6: Rc<UH1> = Rc::new(UH1::UH1_App(v1, v5));
-    let t_v7: Rc<UH1> = Rc::new(UH1::UH1_Lam(v6));
-    size_0(&t_v7)
+    let mut t: Rc<UH1> = Rc::new(UH1::UH1_Lam(v6));
+    size_0(&t)
 }
 fn main() { #[cfg(target_arch = "wasm32")] { spiral_main(); return; }
     let main = std::thread::Builder::new().stack_size(1 << 30).spawn(spiral_main).unwrap();

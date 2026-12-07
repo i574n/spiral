@@ -8,7 +8,16 @@
     | KeepAll
     | MadCutoff : f64
 
-:== plan = { rounds : i32; passes : i32; warmup_passes : i32; quiet_cores : f64; aa_low : f64; aa_high : f64; outliers : outlier_rule }
+:== plan =
+    {
+        rounds : i32
+        passes : i32
+        warmup_passes : i32
+        quiet_cores : f64
+        aa_low : f64
+        aa_high : f64
+        outliers : outlier_rule
+    }
 
 :== machine_state = { busy_cores : f64; load : f64 }
 
@@ -63,9 +72,17 @@
         := limit = k * mad xs
         listm'::filter (\ (x : f64) => abs_f64 (x - m) <= limit) xs
 
+///> rust
+:# a_far_outlier_is_dropped_by_the_mad_cutoff_and_kept_by_keep_all =
+    := xs = [ 10.0; 11.0; 10.0; 12.0; 11.0; 90.0 ]
+    (listm::length (kept (MadCutoff 3.0) xs), listm::length (kept KeepAll xs)) |> _assert_eq (5i32, 6i32)
+
 :~ quiet (p : plan) (s : sample) : bool = s::state::busy_cores < p::quiet_cores
 
-:~ aa_of (p : plan) (ratio : f64) : aa_verdict = ? ratio >= p::aa_low && ratio <= p::aa_high ?> InBand ratio |: Void ratio
+:~ aa_of (p : plan) (ratio : f64) : aa_verdict =
+    ? ratio >= p::aa_low && ratio <= p::aa_high
+    ?> InBand ratio
+    |: Void ratio
 
 :~ ^ rotated (k : i32) (arms : list string) : list string =
     ? k <= 0i32
@@ -99,7 +116,10 @@
 :~ ^ boot_medians (xs : list f64) (b : i32) (acc : list f64) : list f64 =
     ? b <= 0i32
     ?> acc
-    |: boot_medians xs (b - 1i32) (median (resample (keyed_rng::mix32 (convert::convert b : u32)) xs (listm::length xs) 0i32 []) :: acc)
+    |:
+        boot_medians xs
+            (b - 1i32)
+            (median (resample (keyed_rng::mix32 (convert::convert b : u32)) xs (listm::length xs) 0i32 []) :: acc)
 
 :~ bootstrap_ci (resamples : i32) (xs : list f64) : spread =
     := ms = boot_medians xs resamples []
@@ -155,7 +175,15 @@
     | WithinNoise _ => "within noise"
 
 := default_plan () : plan =
-    { rounds = 15i32; passes = 25i32; warmup_passes = 3i32; quiet_cores = 2.0; aa_low = 0.95; aa_high = 1.05; outliers = MadCutoff 3.0 }
+    {
+        rounds = 15i32
+        passes = 25i32
+        warmup_passes = 3i32
+        quiet_cores = 2.0
+        aa_low = 0.95
+        aa_high = 1.05
+        outliers = MadCutoff 3.0
+    }
 
 := calm () : machine_state = { busy_cores = 0.5; load = 0.4 }
 
@@ -185,11 +213,6 @@
     | Nanos => "ns"
 
 ///> rust
-:# a_far_outlier_is_dropped_by_the_mad_cutoff_and_kept_by_keep_all =
-    := xs = [ 10.0; 11.0; 10.0; 12.0; 11.0; 90.0 ]
-    (listm::length (kept (MadCutoff 3.0) xs), listm::length (kept KeepAll xs)) |> _assert_eq (5i32, 6i32)
-
-///> rust
 :# an_aa_ratio_outside_the_band_voids_the_table =
     := p = default_plan ()
     (aa_of p 1.02, aa_of p 1.2) |> _assert_eq (InBand 1.02, Void 1.2)
@@ -201,7 +224,8 @@
 
 ///> rust
 :# a_value_scales_into_its_unit =
-    (in_unit (unit_of 0.5) 0.5, in_unit (unit_of 0.25) 0.25, unit_name (unit_of 0.0005)) |> _assert_eq (500.0, 250.0, "ns")
+    (in_unit (unit_of 0.5) 0.5, in_unit (unit_of 0.25) 0.25, unit_name (unit_of 0.0005))
+    |> _assert_eq (500.0, 250.0, "ns")
 
 ///> rust
 :# rounds_interleave_every_arm_and_rotate_the_order =
@@ -212,12 +236,14 @@
 := rows_of (arm : string) (values : list u64) : list row =
     values |> listm::map (\ (v : u64) => { workload = "w"; backend = "c"; arm = arm; round = 1i32; nanos = v })
 
-:= arm_summary (arm : string) (values : list u64) : summary = summary_of (default_plan ()) 200i32 (rows_of arm values) "w" "c" arm
+:= arm_summary (arm : string) (values : list u64) : summary =
+    summary_of (default_plan ()) 200i32 (rows_of arm values) "w" "c" arm
 
 ///> rust
 :# the_interval_brackets_the_median =
     := s = arm_summary "a" [ 100u64; 102u64; 98u64; 101u64; 99u64; 500u64 ]
-    (s::count, s::ci::middle, s::ci::low <= s::ci::middle && s::ci::middle <= s::ci::high) |> _assert_eq (5i32, 100.0, !+)
+    (s::count, s::ci::middle, s::ci::low <= s::ci::middle && s::ci::middle <= s::ci::high)
+    |> _assert_eq (5i32, 100.0, !+)
 
 ///> rust
 :# a_twin_inside_the_band_passes =

@@ -20,5 +20,6 @@
     := key = !!!!ShiftLeft(k, shift)
     := status = map_update key 11i32 0i32
     := got = map_lookup key 11i32
-    ? key =. 6i32 && status =. 0i32 && got =. 11i32 ?> 0i32
+    ? key =. 6i32 && status =. 0i32 && got =. 11i32
+    ?> 0i32
     |: 1i32

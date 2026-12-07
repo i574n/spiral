@@ -1,0 +1,89 @@
+///- --package .
+:# target_audit static =
+    :< testing
+
+:< strings
+
+:~ targets () : list (string * string) =
+    [
+        ("rust", "rust")
+        ("c", "c")
+        ("cpp", "cpp")
+        ("pascal", "pascal")
+        ("fsharp", "fsharp")
+        ("python", "python")
+        ("cuda", "cuda")
+        ("typescript", "typescript")
+        ("lua", "lua")
+        ("gleam", "gleam")
+        ("gleam_javascript", "gleam -t javascript")
+        ("zig", "zig")
+        ("lean", "lean")
+        ("wgsl", "wgsl")
+    ]
+
+:~ raises_unless (condition : string) : string =
+    "if dyn " ++ condition ++ " then failwith \"__assert_eq { actual = 1; expected = 2 }\""
+
+:~ bodies (name : string) : string * string =
+    ? name = "wgsl"
+    ?> "1i32", "0i32"
+    |? name = "cpp" || name = "gleam_javascript"
+    ?> raises_unless "1i32 <> 2i32", raises_unless "2i32 <> 2i32"
+    |: "1i32 |> _assert_eq 2i32", "2i32 |> _assert_eq 2i32"
+
+:~ block (name : string) (target : string) (body : string) : string =
+    (? target = "" ?> "" |: "///> " ++ target ++ "\n") ++ "test " ++ name ++ " =\n    " ++ body ++ "\n"
+
+:~ blocks (target : string * string) : string =
+    := name, flags = target
+    := failing, passing = bodies name
+    block (name ++ "_fails") flags failing ++ "\n" ++ block (name ++ "_passes") flags passing
+
+:~ audit_source () : string =
+    "/// # target audit\ntest target_audit static =\n    open testing\n\n"
+    ++ sm'::concat_list "\n" (listm::map blocks (targets ()))
+
+:~ status_of (rows : list json_tree::json) (name : string) : string * string =
+    listm::fold
+        (\ (found : string * string) (row : json_tree::json) =>
+            ? stubbed_notebook::row_text "name" row = name
+            ?> stubbed_notebook::row_text "status" row, stubbed_notebook::row_text "message" row
+            |: found)
+        ("absent", "")
+        rows
+
+:~ judged (name : string) (failing : string * string) (passing : string) : string =
+    := status, why = failing
+    ? status = "passed"
+    ?> "false pass"
+    |? status = "unsupported" && (passing = "unsupported" || passing = "passed")
+    ?> "unsupported"
+    |? status = "failed" && passing = "passed"
+    ?> "ok"
+    |: "failing " ++ status ++ ", passing " ++ passing ++ ", " ++ why
+
+:~ audited () : list string =
+    := path = stubbed_notebook::notebook_file "audit.spi" (audit_source ())
+    := options =
+        [
+            erlang_term::pair "timeout" (erlang_term::of 900000i32)
+            erlang_term::pair "memo" (erlang_term::atom "false")
+        ]
+    := report =
+        stubbed_notebook::report_of (notebook_entry::run_report path (run_options::for_notebook (
+            erlang_term::list_term options)))
+    := rows = stubbed_notebook::rows report
+    listm::map
+        (\ (target : string * string) =>
+            := name, _ = target
+            := passing, _ = status_of rows (name ++ "_passes")
+            name ++ " " ++ judged name (status_of rows (name ++ "_fails")) passing)
+        (targets ())
+
+:~ wrong (verdict : string) : bool = not (sm'::ends_with " ok" verdict || sm'::ends_with " unsupported" verdict)
+
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
+///- --timeout 3600000
+:# a_failing_assertion_fails_on_every_target_that_runs_here =
+    listm'::filter wrong (audited ()) |> _assert_eq []

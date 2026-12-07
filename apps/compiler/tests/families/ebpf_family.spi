@@ -22,7 +22,8 @@
                     ? !!!!ShiftLeft(neg3, 2i32) =. neg12 ?>
                         ? (e +. 1u32) =. 0u32 ?>
                             ? (e *. e) =. 1u32 ?>
-                                ? !!!!ShiftRight(e, 28i32) =. 15u32 ?> 0i32
+                                ? !!!!ShiftRight(e, 28i32) =. 15u32
+                                ?> 0i32
                                 |: 7i32
                             |: 6i32
                         |: 5i32
@@ -48,7 +49,8 @@
         ? a =. (0i32 -. 4i32) ?>
             ? b =. 6i32 ?>
                 ? d =. 268435455u32 ?>
-                    ? e =. 4294967294u32 ?> 0i32
+                    ? e =. 4294967294u32
+                    ?> 0i32
                     |: 4i32
                 |: 3i32
             |: 2i32
@@ -56,8 +58,10 @@
     program () |> _assert_eq 0i32
 
 := pick ~a ~b =
-    ? a && b ?> 1i32
-    |? a || b ?> 2i32
+    ? a && b
+    ?> 1i32
+    |? a || b
+    ?> 2i32
     |: 3i32
 
 ///> c
@@ -70,6 +74,767 @@
         := one = ~~ pick yes no
         := none = ~~ pick no no
         := differ = ? yes =. no ?> !- |: !+
-        ? both =. 1i32 && one =. 2i32 && none =. 3i32 && differ ?> 0i32
+        ? both =. 1i32 && one =. 2i32 && none =. 3i32 && differ
+        ?> 0i32
         |: 1i32
+    program () |> _assert_eq 0i32
+
+:= ^ ebpf_bacc_all_pos ~n ~ok =
+    ? n =. 0i32 ?> ok |:
+        ~~ ebpf_bacc_all_pos (n -. 1i32) (ok && (n > 0i32))
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# ebpf_bacc_returns_zero =
+    := program () : i32 =
+        := ~n = 3i32
+        := yes = ~~ ebpf_bacc_all_pos n !+
+        := no = ~~ ebpf_bacc_all_pos n !-
+        ? yes ?>
+            ? no ?> 1i32 |: 0i32
+        |: 2i32
+    program () |> _assert_eq 0i32
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# ebpf_bits_returns_zero =
+    := program () : i32 =
+        := ~a = 4294967295u32
+        := ~b = 15u32
+        := band = !!!!BitwiseAnd(a, b)
+        := bor = !!!!BitwiseOr(a, b)
+        := bxor = !!!!BitwiseXor(a, b)
+        := inv = !!!!BitwiseComplement(b)
+        ? band =. 15u32 && bor =. a && bxor =. inv && inv =. 4294967280u32
+        ?> 0i32
+        |: 1i32
+    program () |> _assert_eq 0i32
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# ebpf_cast_returns_zero =
+    := program () : i32 =
+        := ~n = 3i32
+        := ~neg = 0i32 -. 2i32
+        := ~u = 7u32
+        := ~f = 2.9f32
+        := from_i = !!!!Conv(`f32, n)
+        := from_neg = !!!!Conv(`f32, neg)
+        := from_u = !!!!Conv(`f32, u)
+        := from_f = !!!!Conv(`u32, f)
+        ? from_i =. 3.0f32 && from_neg =. (0.0f32 -. 2.0f32) && from_u =. 7.0f32 && from_f =. 2u32
+        ?> 0i32
+        |: 1i32
+    program () |> _assert_eq 0i32
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# ebpf_char_returns_zero =
+    := program () : i32 =
+        := ~c = 'A'
+        := ~d = 'B'
+        ? c = 'A' ?>
+            ? d = 'B' ?>
+                ? c = d ?> 2i32 |: 0i32
+            |: 3i32
+        |: 1i32
+    program () |> _assert_eq 0i32
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# ebpf_conv_returns_zero =
+    := program () : i32 =
+        := ~m = -2147483648i32
+        := ~hi = 4294967295u32
+        := ~neg1 = 0i32 -. 1i32
+        := ~zero_f = 0.0f32
+        := ~one_nine = 1.9f32
+        := ~two_nine = 2.9f32
+        := ~big = 4294967294u32
+        := ~five = 5u32
+        := ~zero_u = 0u32
+        := f = zero_f -. one_nine
+        := as_u = !!!!Conv(`u32, m)
+        := back = !!!!Conv(`i32, as_u)
+        := from_hi = !!!!Conv(`i32, hi)
+        := from_neg = !!!!Conv(`u32, neg1)
+        := trunc = !!!!Conv(`i32, f)
+        := trunc_pos = !!!!Conv(`i32, two_nine)
+        := half = as_u /. 2u32
+        := q = big /. 2u32
+        := r = five % 3u32
+        := flipped = !!!!BitwiseComplement(zero_u)
+        := top = !!!!ShiftRight(hi, 31i32)
+        ? m < -1i32 && m <= m && (m > 0i32) =. !- ?>
+            ? as_u > 1u32 && back =. m && from_hi =. neg1 && from_neg =. hi ?>
+                ? trunc =. neg1 && trunc_pos =. 2i32 ?>
+                    ? half =. 1073741824u32 && q =. 2147483647u32 && r =. 2u32 ?>
+                        ? flipped =. hi && top =. 1u32
+                        ?> 0i32
+                        |: 5i32
+                    |: 4i32
+                |: 3i32
+            |: 2i32
+        |: 1i32
+    program () |> _assert_eq 0i32
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# ebpf_div_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        := ~d = 0i32 -. 2i32
+        := ~m = 0i32 -. 7i32
+        := ~u = 100u32
+        := ~k = 7u32
+        := q = n /. d
+        := r = n % d
+        := q2 = m /. d
+        := r2 = m % d
+        := uq = u /. k
+        := ur = u % k
+        ? q =. (0i32 -. 3i32) && r =. 1i32 && q2 =. 3i32 && r2 =. (0i32 -. 1i32) && uq =. 14u32 && ur =. 2u32
+        ?> 0i32
+        |: 1i32
+    program () |> _assert_eq 0i32
+
+:= ^ ebpf_facc_addf ~n ~acc =
+    ? n =. 0i32 ?> acc |:
+        ~~ ebpf_facc_addf (n -. 1i32) (acc +. 1.5f32)
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# ebpf_facc_returns_zero =
+    := program () : i32 =
+        := ~n = 4i32
+        := ~acc = 0.0f32
+        := s = ~~ ebpf_facc_addf n acc
+        ? s =. 6.0f32 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# ebpf_fdiv_returns_zero =
+    := program () : i32 =
+        := ~x = 1.5f32
+        := ~y = 0.0f32 -. 2.0f32
+        := ~z = 0.0f32 -. 0.5f32
+        := q = x /. y
+        := p = z /. y
+        ? q =. (0.0f32 -. 0.75f32) && p =. 0.25f32
+        ?> 0i32
+        |: 1i32
+    program () |> _assert_eq 0i32
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# ebpf_float_returns_zero =
+    := program () : i32 =
+        := ~x = 0.0f32 -. 1.5f32
+        := ~y = 2.0f32
+        := q = x /. y
+        := ~expect = 0.0f32 -. 0.75f32
+        := scaled = x *. y +. 0.5f32
+        := ~scaled_expect = 0.0f32 -. 2.5f32
+        ? q =. expect ?>
+            ? scaled =. scaled_expect
+            ?> 0i32
+            |: 2i32
+        |: 1i32
+    program () |> _assert_eq 0i32
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# ebpf_flt_returns_zero =
+    := program () : i32 =
+        := ~a = 0.0f32 -. 2.0f32
+        := ~b = 0.0f32 -. 1.0f32
+        := ~z = 0.0f32
+        ? a < b && b < z && (a > b) =. !- && (a >= b) =. !- && b <= z
+        ?> 0i32
+        |: 1i32
+    program () |> _assert_eq 0i32
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# ebpf_ineq_returns_zero =
+    := program () : i32 =
+        := ~a = 0i32 -. 3i32
+        := ~b = 0i32 -. 4i32
+        := ~c = 0i32 -. 3i32
+        := ~u = 4294967295u32
+        := ~v = 0u32
+        := ~w = 4294967295u32
+        := ~x = 0.0f32 -. 1.5f32
+        := ~y = 0.0f32 -. 0.5f32
+        := ~z = 0.0f32 -. 1.5f32
+        := idiff = !!!!NEQ(a, b)
+        := isame = !!!!NEQ(a, c)
+        := udiff = !!!!NEQ(u, v)
+        := usame = !!!!NEQ(u, w)
+        := fdiff = !!!!NEQ(x, y)
+        := fsame = !!!!NEQ(x, z)
+        ? idiff && udiff && fdiff ?>
+            ? isame ?> 1i32 |:
+                ? usame ?> 2i32 |:
+                    ? fsame ?> 3i32 |: 0i32
+        |: 4i32
+    program () |> _assert_eq 0i32
+
+:= ebpf_key_map_update (key : i32) (value : i32) (expect : i32) : i32 =
+    !!!!BackendSwitch({
+        C = \ () => $"!expect" : i32
+        Ebpf = \ () => $"spiral_map_update(!key, !value)" : i32
+        Bend = \ () => expect
+        Zig = \ () => expect
+    })
+
+:= ebpf_key_map_lookup (key : i32) (expect : i32) : i32 =
+    !!!!BackendSwitch({
+        C = \ () => $"!expect" : i32
+        Ebpf = \ () => $"spiral_map_lookup(!key)" : i32
+        Bend = \ () => expect
+        Zig = \ () => expect
+    })
+
+///> c
+///> zig
+:# ebpf_key_returns_zero =
+    := program () : i32 =
+        := ~k = 3i32
+        := ~shift = 1i32
+        := key = !!!!ShiftLeft(k, shift)
+        := status = ebpf_key_map_update key 11i32 0i32
+        := got = ebpf_key_map_lookup key 11i32
+        ? key =. 6i32 && status =. 0i32 && got =. 11i32
+        ?> 0i32
+        |: 1i32
+    program () |> _assert_eq 0i32
+
+:= ebpf_map_map_update (key : i32) (value : i32) : i32 =
+    !!!!BackendSwitch({
+        C = \ () => $"0" : i32
+        Ebpf = \ () => $"spiral_map_update(!key, !value)" : i32
+        Bend = \ () => 0i32
+        Zig = \ () => 0i32
+    })
+
+:= ebpf_map_map_lookup (key : i32) (expect : i32) : i32 =
+    !!!!BackendSwitch({
+        C = \ () => $"!expect" : i32
+        Ebpf = \ () => $"spiral_map_lookup(!key)" : i32
+        Bend = \ () => expect
+        Zig = \ () => expect
+    })
+
+///> c
+///> zig
+:# ebpf_map_returns_zero =
+    := program () : i32 =
+        := wrote1 = ebpf_map_map_update 7i32 42i32
+        := got1 = ebpf_map_map_lookup 7i32 42i32
+        := wrote2 = ebpf_map_map_update 7i32 9i32
+        := got2 = ebpf_map_map_lookup 7i32 9i32
+        := missing = ebpf_map_map_lookup 8i32 0i32
+        wrote1 +. wrote2 +. (got1 -. 42i32) +. (got2 -. 9i32) +. missing
+    program () |> _assert_eq 0i32
+
+:= ebpf_map_full_while' (cond : () -> bool) (body : () -> ()) : () =
+    !!!!While((~~ cond ()), (body ()))
+
+:= ebpf_map_full_set' \* t. (a : t) ~(b : t) : () =
+    !!!!BackendSwitch({
+        C = \ () => $"!a = !b" : ()
+        Ebpf = \ () => $"!a = !b" : ()
+        Zig = \ () => $"!a = !b" : ()
+    })
+
+:= ebpf_map_full_map_update (key : i32) (value : i32) (expect : i32) : i32 =
+    !!!!BackendSwitch({
+        C = \ () => $"!expect" : i32
+        Ebpf = \ () => $"spiral_map_update(!key, !value)" : i32
+        Zig = \ () => expect
+    })
+
+:= ebpf_map_full_map_lookup (key : i32) (expect : i32) : i32 =
+    !!!!BackendSwitch({
+        C = \ () => $"!expect" : i32
+        Ebpf = \ () => $"spiral_map_lookup(!key)" : i32
+        Zig = \ () => expect
+    })
+
+///> c
+///> zig
+:# ebpf_map_full_returns_zero =
+    := program () : i32 =
+        := ~bad = 0i32
+        := ~i = 1i32
+        ebpf_map_full_set' bad (bad +. ebpf_map_full_map_update (-1i32) (-5i32) 0i32)
+        ebpf_map_full_set' bad (bad +. (ebpf_map_full_map_lookup (-1i32) (-5i32) -. (-5i32)))
+        ebpf_map_full_set' bad (bad +. ebpf_map_full_map_update 0i32 0i32 0i32)
+        ebpf_map_full_set' bad (bad +. ebpf_map_full_map_lookup 0i32 0i32)
+        ebpf_map_full_while' (\ () => i < 63i32) \ () =>
+            ebpf_map_full_set' bad (bad +. ebpf_map_full_map_update i (i +. 1i32) 0i32)
+            ebpf_map_full_set' i (i +. 1i32)
+        ebpf_map_full_set' bad (bad +. (ebpf_map_full_map_update 63i32 1i32 1i32 -. 1i32))
+        ebpf_map_full_set' bad (bad +. ebpf_map_full_map_lookup 63i32 0i32)
+        ebpf_map_full_set' bad (bad +. ebpf_map_full_map_update (-1i32) 8i32 0i32)
+        ebpf_map_full_set' bad (bad +. (ebpf_map_full_map_lookup (-1i32) 8i32 -. 8i32))
+        ebpf_map_full_set' bad (bad +. ebpf_map_full_map_update 0i32 4i32 0i32)
+        ebpf_map_full_set' bad (bad +. (ebpf_map_full_map_lookup 0i32 4i32 -. 4i32))
+        ebpf_map_full_set' bad (bad +. (ebpf_map_full_map_update 100i32 1i32 1i32 -. 1i32))
+        ebpf_map_full_set' i 1i32
+        ebpf_map_full_while' (\ () => i < 63i32) \ () =>
+            ebpf_map_full_set' bad (bad +. (ebpf_map_full_map_lookup i (i +. 1i32) -. (i +. 1i32)))
+            ebpf_map_full_set' i (i +. 1i32)
+        bad
+    program () |> _assert_eq 0i32
+
+:= ebpf_minkey_map_update (key : i32) (value : i32) (expect : i32) : i32 =
+    !!!!BackendSwitch({
+        C = \ () => $"!expect" : i32
+        Ebpf = \ () => $"spiral_map_update(!key, !value)" : i32
+        Bend = \ () => expect
+        Zig = \ () => expect
+    })
+
+:= ebpf_minkey_map_lookup (key : i32) (expect : i32) : i32 =
+    !!!!BackendSwitch({
+        C = \ () => $"!expect" : i32
+        Ebpf = \ () => $"spiral_map_lookup(!key)" : i32
+        Bend = \ () => expect
+        Zig = \ () => expect
+    })
+
+///> c
+///> zig
+:# ebpf_minkey_returns_zero =
+    := program () : i32 =
+        := ~k = -2147483648i32
+        := status = ebpf_minkey_map_update k 3i32 0i32
+        := got = ebpf_minkey_map_lookup k 3i32
+        ? status =. 0i32 && got =. 3i32
+        ?> 0i32
+        |: 1i32
+    program () |> _assert_eq 0i32
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# ebpf_neq_returns_zero =
+    := program () : i32 =
+        := ~a = 3i32
+        := ~b = 4i32
+        := ~u = 1u32
+        := ~v = 1u32
+        := ~x = 1.5f32
+        := n = (~-) x
+        ? a <> b ?>
+            ? u <> v
+            ?> 2i32
+            |:
+                ? n = (0.0f32 - 1.5f32)
+                ?> 0i32
+                |: 3i32
+        |: 1i32
+    program () |> _assert_eq 0i32
+
+:= ebpf_nest3_make ~n ~u ~f =
+    n, (u, f)
+
+:= ebpf_nest3_take ~(n, (u, f)) : i32 =
+    ? n =. 2i32 && u =. 3u32 && f =. 1.5f32 ?> 0i32 |: 1i32
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# ebpf_nest3_returns_zero =
+    := program () : i32 =
+        := ~n = 2i32
+        := ~u = 3u32
+        := ~f = 1.5f32
+        ~~ ebpf_nest3_take (~~ ebpf_nest3_make n u f)
+    program () |> _assert_eq 0i32
+
+:= ebpf_nested_while' (cond : () -> bool) (body : () -> ()) : () =
+    !!!!While((~~ cond ()), (body ()))
+
+:= ebpf_nested_set' \* t. (a : t) ~(b : t) : () =
+    !!!!BackendSwitch({
+        C = \ () => $"!a = !b" : ()
+        Ebpf = \ () => $"!a = !b" : ()
+        Zig = \ () => $"!a = !b" : ()
+    })
+
+:= ^ ebpf_nested_walk ~n ~acc =
+    ? n =. 0i32 ?> acc |:
+        := ~k = 0i32
+        := ~extra = 0i32
+        ebpf_nested_while' (\ () => k < 3i32) \ () =>
+            ebpf_nested_set' extra (extra +. 1i32)
+            ebpf_nested_set' k (k +. 1i32)
+        ~~ ebpf_nested_walk (n -. 1i32) (acc +. extra)
+
+///> c
+///> zig
+:# ebpf_nested_returns_zero =
+    := program () : i32 =
+        ~~ ebpf_nested_walk 5i32 0i32 -. 15i32
+    program () |> _assert_eq 0i32
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# ebpf_sh31_returns_zero =
+    := program () : i32 =
+        := ~u = 1u32
+        := ~z = 0i32
+        := ~s = 31i32
+        := hi = !!!!ShiftLeft(u, s)
+        := back = !!!!ShiftRight(hi, s)
+        := same = !!!!ShiftLeft(u, z)
+        ? hi =. 2147483648u32 && back =. 1u32 && same =. 1u32
+        ?> 0i32
+        |: 1i32
+    program () |> _assert_eq 0i32
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# ebpf_snot_returns_zero =
+    := program () : i32 =
+        := ~a = 0i32 -. 1i32
+        := ~b = 0i32 -. 8i32
+        := na = !!!!BitwiseComplement(a)
+        := nb = !!!!BitwiseComplement(b)
+        ? na =. 0i32 && nb =. 7i32 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:= ebpf_t2_make2 ~a ~b = a, b
+
+:= ebpf_t2_make3 ~a ~b ~c = a, b, c
+
+:= ebpf_t2_sum2 ~(a, b) : i32 = a +. b
+
+:= ebpf_t2_sum3 ~(a, b, c) : i32 = a +. b +. c
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# ebpf_t2_returns_zero =
+    := program () : i32 =
+        := ~a = 1i32
+        := ~b = 2i32
+        := ~c = 3i32
+        (~~ ebpf_t2_sum2 (~~ ebpf_t2_make2 a b)) +. (~~ ebpf_t2_sum3 (~~ ebpf_t2_make3 a b c)) -. 9i32
+    program () |> _assert_eq 0i32
+
+:= ^ ebpf_t3_step ~n ~a ~b ~c =
+    ? n =. 0i32 ?> a, b, c |:
+        ~~ ebpf_t3_step (n -. 1i32) (a +. 1i32) (b +. 2i32) (c +. 3i32)
+
+:= ebpf_t3_read ~(a, b, c) : i32 =
+    ? a =. 3i32 && b =. 6i32 && c =. 9i32 ?> 0i32 |: 1i32
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# ebpf_t3_returns_zero =
+    := program () : i32 =
+        := ~n = 3i32
+        ~~ ebpf_t3_read (~~ ebpf_t3_step n 0i32 0i32 0i32)
+    program () |> _assert_eq 0i32
+
+:= ^ ebpf_tacc_step ~n ~acc ~extra =
+    ? n =. 0i32 ?> acc, extra |:
+        ~~ ebpf_tacc_step (n -. 1i32) (acc +. 1i32) (extra +. 2i32)
+
+:= ebpf_tacc_read ~(acc, extra) : i32 =
+    ? acc =. 4i32 && extra =. 8i32 ?> 0i32 |: 1i32
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# ebpf_tacc_returns_zero =
+    := program () : i32 =
+        := ~n = 4i32
+        ~~ ebpf_tacc_read (~~ ebpf_tacc_step n 0i32 0i32)
+    program () |> _assert_eq 0i32
+
+:= ^ ebpf_tworec_climb ~n ~acc =
+    ? n =. 0i32 ?> acc |:
+        ~~ ebpf_tworec_climb (n -. 1i32) (acc +. 3i32)
+
+:= ^ ebpf_tworec_drop ~n ~acc =
+    ? n =. 0i32 ?> acc |:
+        ~~ ebpf_tworec_drop (n -. 1i32) (acc -. 2i32)
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# ebpf_tworec_returns_zero =
+    := program () : i32 =
+        := ~n = 4i32
+        := up = ~~ ebpf_tworec_climb n 0i32
+        := down = ~~ ebpf_tworec_drop n 0i32
+        ? up =. 12i32 && down =. (0i32 -. 8i32) ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:= ^ ebpf_uacc_grow ~n ~acc =
+    ? n =. 0i32 ?> acc |:
+        ~~ ebpf_uacc_grow (n -. 1i32) (acc +. 3000000000u32)
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# ebpf_uacc_returns_zero =
+    := program () : i32 =
+        := ~n = 2i32
+        := ~acc = 0u32
+        := s = ~~ ebpf_uacc_grow n acc
+        ? s =. 1705032704u32 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# ebpf_uadd_returns_zero =
+    := program () : i32 =
+        := ~a = 2147483647u32
+        := ~b = 2u32
+        := ~c = 1u32
+        := s = a +. b
+        := t = a +. c
+        ? s =. 2147483649u32 && t =. 2147483648u32
+        ?> 0i32
+        |: 1i32
+    program () |> _assert_eq 0i32
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# ebpf_umul_returns_zero =
+    := program () : i32 =
+        := ~a = 65536u32
+        := ~b = 65536u32
+        := ~all = 4294967295u32
+        := ~c = 3u32
+        := p = a *. b
+        := q = all *. c
+        ? p =. 0u32 && q =. 4294967293u32
+        ?> 0i32
+        |: 1i32
+    program () |> _assert_eq 0i32
+
+:= ebpf_unit_map_update (key : i32) (value : i32) (expect : i32) : i32 =
+    !!!!BackendSwitch({
+        C = \ () => $"!expect" : i32
+        Ebpf = \ () => $"spiral_map_update(!key, !value)" : i32
+        Bend = \ () => expect
+        Zig = \ () => expect
+    })
+
+:= ebpf_unit_map_lookup (key : i32) (expect : i32) : i32 =
+    !!!!BackendSwitch({
+        C = \ () => $"!expect" : i32
+        Ebpf = \ () => $"spiral_map_lookup(!key)" : i32
+        Bend = \ () => expect
+        Zig = \ () => expect
+    })
+
+:= ebpf_unit_put () : i32 =
+    ebpf_unit_map_update 1i32 7i32 0i32
+
+///> c
+///> zig
+:# ebpf_unit_returns_zero =
+    := program () : i32 =
+        ~~ ebpf_unit_put () +. (ebpf_unit_map_lookup 1i32 7i32 -. 7i32)
     program () |> _assert_eq 0i32

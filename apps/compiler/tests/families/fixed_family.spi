@@ -1,0 +1,78 @@
+///- --package .
+:# fixed_family static =
+    :< testing
+
+:< sm'_operators
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# fixed_array_runtime_index_returns_zero =
+    := program () =
+        := ~xs : array i32 = create 4i32
+        set xs 0i32 2i32
+        set xs 1i32 3i32
+        set xs 2i32 5i32
+        set xs 3i32 7i32
+        := ~i = 2i32
+        := ~value = index xs i
+        value -. 5i32
+    program () |> _assert_eq 0i32
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# fixed_array_runtime_update_returns_zero =
+    := program () =
+        := ~xs : array i32 = create 4i32
+        set xs 0i32 2i32
+        set xs 1i32 3i32
+        set xs 2i32 5i32
+        set xs 3i32 7i32
+        := ~i = 1i32
+        set xs i 11i32
+        := ~x0 = index xs 0i32
+        := ~x1 = index xs 1i32
+        := ~x2 = index xs 2i32
+        := ~x3 = index xs 3i32
+        x0 +. x1 +. x2 +. x3 -. 25i32
+    program () |> _assert_eq 0i32
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# fixed_array_scalar_returns_zero =
+    := program () =
+        := ~xs : array i32 = create 3i32
+        set xs 0i32 2i32
+        set xs 1i32 3i32
+        set xs 2i32 5i32
+        := ~x0 = index xs 0i32
+        := ~x1 = index xs 1i32
+        := ~x2 = index xs 2i32
+        x0 +. x1 +. x2 -. 10i32
+    program () |> _assert_eq 0i32

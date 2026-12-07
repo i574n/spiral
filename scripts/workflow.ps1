@@ -139,8 +139,9 @@ if ($Compiler) {
         $env:SPIRAL_BIN_CACHE_DIR = $cacheDir
         pwsh ../apps/compiler/scripts/test.ps1 -Mode single-flight -Suite $Suite -Native -Parallel 4 @($Accept ? @('-Accept') : @()) *> $log
         $code = $LASTEXITCODE
-        $path = (Select-String -Path $log -Pattern 'results: (.*results\.tsv)' | Select-Object -Last 1).Matches.Groups[1].Value
         Get-Content $log -Tail 25
+        $found = Select-String -Path $log -Pattern 'results: (.*results\.tsv)' | Select-Object -Last 1
+        $path = $found ? $found.Matches[0].Groups[1].Value : $null
         [pscustomobject]@{ Code = $code; Results = $path }
     }
     $trtCache = $env:SPIRAL_BIN_CACHE_DIR

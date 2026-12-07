@@ -261,7 +261,6 @@
     ?> 0u32
     |: conv (digits64 s (skip_spaces s at) (sm::length s) 0i64) : u32
 
-
 ///> rust
 :# numbers_parse_as_f64_and_u32_up_to_their_span =
     (parse_f64 "{\"a\":1.5e-3,\"b\":7}" 5i32, parse_u32 "[4000000000]" 1i32, number_end "-2.5]" 0i32 5i32)
@@ -299,14 +298,13 @@
     := starts = item_positions s at
     fill_array (am'::length_base starts) \ i => parse_string s (skip_spaces s (am'::index_base i starts))
 
-:~ item_count (s : string) (at : i32) : i32 =
-    := starts = item_positions s at
-    am'::length_base starts
+:~ position_count (starts : array_base i32) : i32 = am'::length_base starts
 
-:~ item_start (s : string) (at : i32) (i : i32) : i32 =
-    := starts = item_positions s at
-    := start = am'::index_base i starts
-    skip_spaces s start
+:~ item_count (s : string) (at : i32) : i32 = position_count (item_positions s at)
+
+:~ item_at (s : string) (starts : array_base i32) (i : i32) : i32 = skip_spaces s (am'::index_base i starts)
+
+:~ item_start (s : string) (at : i32) (i : i32) : i32 = item_at s (item_positions s at) i
 
 :~ union_case_name (s : string) (at : i32) : string =
     ? at < 0i32

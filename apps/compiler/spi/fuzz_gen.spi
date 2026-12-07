@@ -224,7 +224,7 @@
     ?= v ?|
     | VBool b => b
     | VCell (_, b) => b
-    | VInt _ => false
+    | VInt _ => !-
 
 :~ apply_op (k : i32) (a : i32) (b : i32) : i32 =
     ? k = 1
@@ -258,7 +258,7 @@
         |? k = 4
         ?> eval_b env p || eval_b env q
         |: not (eval_b env p)
-    | _ => false
+    | _ => !-
 
 :~ value_of (env : list value) (st : stmt) : value =
     ?= st::body ?|
@@ -298,7 +298,7 @@
     | SBool e => depth e
     | SCell (a, b) => max (depth a) (depth b)
 
-:~ fuel_bound (sts : list stmt) : bool = listm::fold (\ (ok : bool) (st : stmt) => ok && deepest st <= 4) true sts
+:~ fuel_bound (sts : list stmt) : bool = listm::fold (\ (ok : bool) (st : stmt) => ok && deepest st <= 4) !+ sts
 
 ///> gleam
 ///> rust
@@ -306,14 +306,14 @@
     := ~a = program 42 12
     := ~b = program 42 12
     := ~c = program 43 12
-    (a = b) |> _assert_eq true
-    (a = c) |> _assert_eq false
+    (a = b) |> _assert_eq !+
+    (a = c) |> _assert_eq !-
 
 ///> gleam
 :# programs_have_one_line_per_statement_and_a_checksum =
     := ~text = program 7 5
     sm'::split_list "\n" text |> listm::length |> _assert_eq 15i32
-    sm'::starts_with ":== cell" text |> _assert_eq true
+    sm'::starts_with ":== cell" text |> _assert_eq !+
 
 ///> gleam
 :# the_evaluator_matches_what_c_and_python_printed_for_seed_1_of_8 =
@@ -326,5 +326,5 @@
     := ~seeds : list u64 = [ 1; 2; 3; 42; 1001 ]
     seeds
     |> listm::map (\ (s : u64) => fuel_bound (generated s 30))
-    |> listm::fold (\ (a : bool) (b : bool) => a && b) true
-    |> _assert_eq true
+    |> listm::fold (\ (a : bool) (b : bool) => a && b) !+
+    |> _assert_eq !+

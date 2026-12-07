@@ -3,8 +3,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-typedef struct UH0 UH0;
-static void UHDecref0(UH0 * x);
+typedef struct UH_list_i32 UH_list_i32;
+static void UH_list_i32_decref(UH_list_i32 * x);
 typedef struct {
     int refc;
     uint32_t len;
@@ -18,19 +18,19 @@ typedef struct {
     int refc;
     int32_t v0;
 } Mut1;
-struct UH0 {
+struct UH_list_i32 {
     int refc;
     int tag;
     union {
         struct {
-            UH0 * v1;
+            UH_list_i32 * v1;
             int32_t v0;
         } case1; // Cons
     };
 };
 typedef struct {
     int refc;
-    UH0 * v0;
+    UH_list_i32 * v0;
 } Mut2;
 static inline void ArrayDecrefBody0(Array0 * x){
     (void)x;
@@ -86,17 +86,17 @@ static Mut1 * MutCreate1(int32_t v0){
     x->v0 = v0;
     return x;
 }
-static inline void UHDecrefBody0(UH0 * x){
+static inline void UH_list_i32_decref_body(UH_list_i32 * x){
     switch (x->tag) {
         case 1: {
-            UHDecref0(x->case1.v1);
+            UH_list_i32_decref(x->case1.v1);
             break;
         }
     }
 }
-static void UHDecref0(UH0 * x){
+static void UH_list_i32_decref(UH_list_i32 * x){
     while (x != NULL && --(x->refc) == 0) {
-        UH0 * next = NULL;
+        UH_list_i32 * next = NULL;
         switch (x->tag) {
             case 1: {
                 next = x->case1.v1;
@@ -107,24 +107,24 @@ static void UHDecref0(UH0 * x){
         x = next;
     }
 }
-UH0 * UH0_Nil() { // Nil
-    static UH0 x = { .refc = 1073741823, .tag = 0 };
+UH_list_i32 * UH_list_i32_Nil() { // Nil
+    static UH_list_i32 x = { .refc = 1073741823, .tag = 0 };
     return &x;
 }
-UH0 * UH0_Cons(int32_t v0, UH0 * v1) { // Cons
-    UH0 * x = malloc(sizeof(UH0));
+UH_list_i32 * UH_list_i32_Cons(int32_t v0, UH_list_i32 * v1) { // Cons
+    UH_list_i32 * x = malloc(sizeof(UH_list_i32));
     x->tag = 1;
     x->refc = 1;
     x->case1.v0 = v0; x->case1.v1 = v1;
     return x;
 }
 static inline void MutDecrefBody2(Mut2 * x){
-    UHDecref0(x->v0);
+    UH_list_i32_decref(x->v0);
 }
 static void MutDecref2(Mut2 * x){
     if (x != NULL && --(x->refc) == 0) { MutDecrefBody2(x); free(x); }
 }
-static Mut2 * MutCreate2(UH0 * v0){
+static Mut2 * MutCreate2(UH_list_i32 * v0){
     Mut2 * x = malloc(sizeof(Mut2));
     x->refc = 1;
     x->v0 = v0;
@@ -135,12 +135,12 @@ static bool method_while1(Mut1 * v0){
     bool v2 = v1 < 4l;
     return v2;
 }
-static inline void AssignMut1(UH0 * * a0, UH0 * b0){
-    (b0)->refc++;
-    UHDecref0(*a0);
+static inline void AssignMut1(UH_list_i32 * * a0, UH_list_i32 * b0){
+    if ((b0) != NULL) { (b0)->refc++; }
+    UH_list_i32_decref(*a0);
     *a0 = b0;
 }
-int32_t main(){
+static int32_t spiral_int_main(void){
     Array0 * v0 = ArrayCreate0(3l, true);
     Mut0 * v1 = MutCreate0(0l);
     while (method_while0(v1)){
@@ -153,10 +153,10 @@ int32_t main(){
     MutDecref0(v1);
     Mut1 * v6 = MutCreate1(0l);
     Mut1 * v7 = MutCreate1(0l);
-    UH0 * v8 = UH0_Nil();
-    (v8)->refc++;
+    UH_list_i32 * v8 = UH_list_i32_Nil();
+    if ((v8) != NULL) { (v8)->refc++; }
     Mut2 * v9 = MutCreate2(v8);
-    UHDecref0(v8);
+    UH_list_i32_decref(v8);
     while (method_while1(v6)){
         int32_t v11 = v6->v0;
         int32_t v12 = v11 % 2l;
@@ -167,42 +167,42 @@ int32_t main(){
             AssignMut0(&(v7->v0), v15);
         } else {
         }
-        UH0 * v16 = v9->v0;
-        (v16)->refc += 2;
-        UH0 * v17 = UH0_Cons(v11, v16);
-        UHDecref0(v16);
+        UH_list_i32 * v16 = v9->v0;
+        if ((v16) != NULL) { (v16)->refc += 2; }
+        UH_list_i32 * v17 = UH_list_i32_Cons(v11, v16);
+        UH_list_i32_decref(v16);
         AssignMut1(&(v9->v0), v17);
-        UHDecref0(v17);
+        UH_list_i32_decref(v17);
         int32_t v18 = v11 + 1l;
         AssignMut0(&(v6->v0), v18);
     }
     MutDecref1(v6);
-    UH0 * v19 = v9->v0;
-    (v19)->refc++;
+    UH_list_i32 * v19 = v9->v0;
+    if ((v19) != NULL) { (v19)->refc++; }
     MutDecref2(v9);
     int32_t v38;
     switch (v19->tag) {
         case 1: { // Cons
-            int32_t v20 = v19->case1.v0; UH0 * v21 = v19->case1.v1;
-            (v21)->refc++;
+            int32_t v20 = v19->case1.v0; UH_list_i32 * v21 = v19->case1.v1;
+            if ((v21) != NULL) { (v21)->refc++; }
             switch (v21->tag) {
                 case 1: { // Cons
-                    int32_t v22 = v21->case1.v0; UH0 * v23 = v21->case1.v1;
-                    (v23)->refc++;
-                    UHDecref0(v21);
+                    int32_t v22 = v21->case1.v0; UH_list_i32 * v23 = v21->case1.v1;
+                    if ((v23) != NULL) { (v23)->refc++; }
+                    UH_list_i32_decref(v21);
                     switch (v23->tag) {
                         case 1: { // Cons
-                            int32_t v24 = v23->case1.v0; UH0 * v25 = v23->case1.v1;
-                            (v25)->refc++;
-                            UHDecref0(v23);
+                            int32_t v24 = v23->case1.v0; UH_list_i32 * v25 = v23->case1.v1;
+                            if ((v25) != NULL) { (v25)->refc++; }
+                            UH_list_i32_decref(v23);
                             switch (v25->tag) {
                                 case 1: { // Cons
-                                    int32_t v26 = v25->case1.v0; UH0 * v27 = v25->case1.v1;
-                                    (v27)->refc++;
-                                    UHDecref0(v25);
+                                    int32_t v26 = v25->case1.v0; UH_list_i32 * v27 = v25->case1.v1;
+                                    if ((v27) != NULL) { (v27)->refc++; }
+                                    UH_list_i32_decref(v25);
                                     switch (v27->tag) {
                                         case 0: { // Nil
-                                            UHDecref0(v27);
+                                            UH_list_i32_decref(v27);
                                             int32_t v28 = v20 * 64l;
                                             int32_t v29 = v22 * 16l;
                                             int32_t v30 = v28 + v29;
@@ -213,28 +213,28 @@ int32_t main(){
                                             break;
                                         }
                                         default: {
-                                            UHDecref0(v27);
+                                            UH_list_i32_decref(v27);
                                             v38 = -1l;
                                         }
                                     }
                                     break;
                                 }
                                 default: {
-                                    UHDecref0(v25);
+                                    UH_list_i32_decref(v25);
                                     v38 = -1l;
                                 }
                             }
                             break;
                         }
                         default: {
-                            UHDecref0(v23);
+                            UH_list_i32_decref(v23);
                             v38 = -1l;
                         }
                     }
                     break;
                 }
                 default: {
-                    UHDecref0(v21);
+                    UH_list_i32_decref(v21);
                     v38 = -1l;
                 }
             }
@@ -244,7 +244,7 @@ int32_t main(){
             v38 = -1l;
         }
     }
-    UHDecref0(v19);
+    UH_list_i32_decref(v19);
     int32_t v39 = v7->v0;
     MutDecref1(v7);
     int32_t v40 = v38 + v39;
@@ -254,4 +254,9 @@ int32_t main(){
     ArrayDecref0(v0);
     int32_t v44 = v42 - v43;
     return v44;
+}
+int32_t main(){
+    int32_t spiral_result = spiral_int_main();
+    if (fflush(stdout) != 0 || ferror(stdout)) { return 1; }
+    return spiral_result;
 }

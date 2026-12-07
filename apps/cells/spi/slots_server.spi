@@ -13,23 +13,37 @@
 
 := has_room (s : cells_model::slot_state) : bool = listm::length s::held < s::limit
 
-:= held_by (w : cells_model::waiter) : cells_model::held_slot = { owner = w::owner; watch = erlang_process::monitor w::owner }
+:= held_by (w : cells_model::waiter) : cells_model::held_slot =
+    { owner = w::owner; watch = erlang_process::monitor w::owner }
 
-:~ ^ promoted (s : cells_model::slot_state) (grants : list cells_model::waiter) : cells_model::slot_state * list cells_model::waiter =
+:~ ^ promoted
+    (s : cells_model::slot_state) (grants : list cells_model::waiter)
+    : cells_model::slot_state * list cells_model::waiter
+    =
     ?= s::waiting ?|
     | w :: rest ?& has_room s => promoted { s ?| held = held_by w :: s::held; waiting = rest } (w :: grants)
     | _ => s, listm::rev grants
 
-:= admitted (s : cells_model::slot_state) (w : cells_model::waiter) : cells_model::slot_state * list cells_model::waiter =
-    ? has_room s && listm::length s::waiting = 0i32 ?> { s ?| held = held_by w :: s::held }, [ w ]
+:= admitted
+    (s : cells_model::slot_state) (w : cells_model::waiter)
+    : cells_model::slot_state * list cells_model::waiter
+    =
+    ? has_room s && listm::length s::waiting = 0i32
+    ?> { s ?| held = held_by w :: s::held }, [ w ]
     |: { s ?| waiting = listm::append s::waiting [ w ] }, []
 
-:~ ^ without_first (keep : cells_model::held_slot -> bool) (rest : list cells_model::held_slot) (kept : list cells_model::held_slot) : list cells_model::held_slot * option cells_model::held_slot =
+:~ ^ without_first
+    (keep : cells_model::held_slot -> bool) (rest : list cells_model::held_slot) (kept : list cells_model::held_slot)
+    : list cells_model::held_slot * option cells_model::held_slot
+    =
     ?= rest ?|
     | [] => listm::rev kept, None
     | h :: tail => ? keep h ?> without_first keep tail (h :: kept) |: listm::append (listm::rev kept) tail, Some h
 
-:= dropped (s : cells_model::slot_state) (gone : cells_model::held_slot -> bool) : cells_model::slot_state * list cells_model::waiter =
+:= dropped
+    (s : cells_model::slot_state) (gone : cells_model::held_slot -> bool)
+    : cells_model::slot_state * list cells_model::waiter
+    =
     := held, hit = without_first (\ h => not (gone h)) s::held []
     ?= hit ?|
     | Some h =>
@@ -37,7 +51,8 @@
         promoted { s ?| held = held } []
     | None => s, []
 
-:= status_of (s : cells_model::slot_state) : cells_model::slot_status = { limit = s::limit; held = listm::length s::held; waiting = listm::length s::waiting }
+:= status_of (s : cells_model::slot_state) : cells_model::slot_status =
+    { limit = s::limit; held = listm::length s::held; waiting = listm::length s::waiting }
 
 := granted (outcome : cells_model::slot_state * list cells_model::waiter) : cells_model::slot_state =
     := s, grants = outcome
@@ -47,7 +62,8 @@
 := step (s : cells_model::slot_state) (m : cells_model::slot_message) : cells_model::slot_state =
     ?= m ?|
     | cells_model::Acquire (owner, reply) => granted (admitted s { owner = owner; reply = reply })
-    | cells_model::Release owner => granted (dropped s (\ (h : cells_model::held_slot) => erlang_process::same_pid h::owner owner))
+    | cells_model::Release owner =>
+        granted (dropped s (\ (h : cells_model::held_slot) => erlang_process::same_pid h::owner owner))
     | cells_model::OwnerDown d =>
         := m = erlang_process::down_monitor d
         granted (dropped s (\ (h : cells_model::held_slot) => erlang_process::same_monitor h::watch m))
@@ -56,7 +72,9 @@
         s
 
 := inbox_of (me : slots) : erlang_process::selector cells_model::slot_message =
-    erlang_process::new_selector () |> erlang_process::select_subject me |> erlang_process::select_monitors (\ d => cells_model::OwnerDown d)
+    erlang_process::new_selector ()
+    |> erlang_process::select_subject me
+    |> erlang_process::select_monitors \ d => cells_model::OwnerDown d
 
 :~ ^ serve (inbox : erlang_process::selector cells_model::slot_message) (s : cells_model::slot_state) : () =
     serve inbox (step s (erlang_process::selector_receive_forever inbox))
@@ -111,22 +129,6 @@
         | Some v => v, waited
         | None => failwith "slots_server: the guarded work returned no value"
 
-:= host_server (server : erlang_term::term) : slots =
-    ? erlang_term::is_atom "nil" server ?> ensure () |: erlang_term::cast server
-
-:~ host_on_wait (on_wait : erlang_term::term) : i64 -> () =
-    ? erlang_term::is_atom "nil" on_wait ?> (\ _ => ()) |: \ (ms : i64) => erlang_term::call_host on_wait [ erlang_term::of ms ] |> ignore
-
-:~ slots_start (limit : i32) : erlang_term::term = erlang_term::of (start_server limit)
-
-:~ slots_run (work : erlang_term::term) (on_wait : erlang_term::term) (server : erlang_term::term) : erlang_term::term =
-    := v, waited = held_run (host_server server) (host_on_wait on_wait) (erlang_term::host_thunk work)
-    erlang_term::tuple [ v; erlang_term::of waited ]
-
-:~ slots_status_of (server : erlang_term::term) : erlang_term::term =
-    := t = status (host_server server)
-    erlang_term::map_of [ erlang_term::pair "limit" (erlang_term::of t::limit); erlang_term::pair "held" (erlang_term::of t::held); erlang_term::pair "waiting" (erlang_term::of t::waiting) ]
-
 ///> gleam -d exception=">= 2.0.0 and < 3.0.0"
 :# a_run_returns_the_work_value_and_gives_the_slot_back =
     := srv = start_server 1i32
@@ -162,7 +164,8 @@
     := queued = erlang_process::receive_within done 100i32 |> erlang_process::receipt_value
     := t = status srv
     erlang_process::send go ()
-    (queued, t::waiting, erlang_process::receive_within done 2000i32 |> erlang_process::receipt_value) |> _assert_eq (None, 1i32, Some 2i32)
+    (queued, t::waiting, erlang_process::receive_within done 2000i32 |> erlang_process::receipt_value)
+    |> _assert_eq (None, 1i32, Some 2i32)
 
 ///> gleam -d exception=">= 2.0.0 and < 3.0.0"
 :# a_holder_that_dies_gives_its_slot_back =

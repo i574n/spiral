@@ -1,0 +1,1077 @@
+///- --package .
+:# long_tail_family static =
+    :< testing
+
+:< sm'_operators
+
+///> wasm
+///> pascal
+///> lua
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# arithmetic_branch_returns_zero =
+    := program () : i32 =
+        := ~a = 6i32
+        := ~b = 7i32
+        := product = a *. b
+        ? product =. 42i32 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:| array2_heap_union_heap_union_heap_pair_heaps_slot =
+    | Array2HeapUnionHeapUnionHeapPairHeapsNone
+    | Array2HeapUnionHeapUnionHeapPairHeapsHeld :
+        (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
+
+:| array2_heap_union_heap_union_heap_pair_heaps_wrap =
+    | Array2HeapUnionHeapUnionHeapPairHeapsAbsent
+    | Array2HeapUnionHeapUnionHeapPairHeapsBox : (heap { value : array2_heap_union_heap_union_heap_pair_heaps_slot })
+
+:! array2_heap_union_heap_union_heap_pair_heaps_box_array =
+    array_base (heap { value : array2_heap_union_heap_union_heap_pair_heaps_wrap })
+
+:= array2_heap_union_heap_union_heap_pair_heaps_create
+    (n : i32)
+    : array2_heap_union_heap_union_heap_pair_heaps_box_array
+    =
+    array2_heap_union_heap_union_heap_pair_heaps_box_array
+        !!!!ArrayCreate(`(heap { value : array2_heap_union_heap_union_heap_pair_heaps_wrap }), n)
+:= array2_heap_union_heap_union_heap_pair_heaps_get
+    (values : array2_heap_union_heap_union_heap_pair_heaps_box_array) (i : i32)
+    : heap { value : array2_heap_union_heap_union_heap_pair_heaps_wrap }
+    =
+    ?= values ?|
+    | array2_heap_union_heap_union_heap_pair_heaps_box_array raw => !!!!ArrayIndex(raw, i)
+:= array2_heap_union_heap_union_heap_pair_heaps_set
+    (values : array2_heap_union_heap_union_heap_pair_heaps_box_array) (i : i32)
+    (value : heap { value : array2_heap_union_heap_union_heap_pair_heaps_wrap })
+    : ()
+    =
+    ?= values ?|
+    | array2_heap_union_heap_union_heap_pair_heaps_box_array raw => !!!!ArrayIndexSet(raw, i, value)
+
+:~ array2_heap_union_heap_union_heap_pair_heaps_score x : i32 =
+    ?= x ?|
+    | Array2HeapUnionHeapUnionHeapPairHeapsAbsent => 1i32
+    | Array2HeapUnionHeapUnionHeapPairHeapsBox box =>
+        := opened = !!!!LayoutIndex(box)
+        ?= opened::value ?|
+        | Array2HeapUnionHeapUnionHeapPairHeapsNone => 1i32
+        | Array2HeapUnionHeapUnionHeapPairHeapsHeld inner =>
+            := inner_opened = !!!!LayoutIndex(inner)
+            := ~(inner_held, flag) = inner_opened::value
+            := deep_opened = !!!!LayoutIndex(inner_held)
+            := ~(left, right) = deep_opened::value
+            := left_opened = !!!!LayoutIndex(left)
+            := ~(p, q) = left_opened::value
+            := right_opened = !!!!LayoutIndex(right)
+            := ~(r, s) = right_opened::value
+            ? p =. 7i32 && !!!!EQ(q, "hi") && r =. 4i32 && !!!!EQ(s, "yo") && flag =. 2i32 ?> 0i32 |: 1i32
+
+:~ array2_heap_union_heap_union_heap_pair_heaps_score_b x : i32 =
+    ?= x ?|
+    | Array2HeapUnionHeapUnionHeapPairHeapsAbsent => 1i32
+    | Array2HeapUnionHeapUnionHeapPairHeapsBox box =>
+        := opened = !!!!LayoutIndex(box)
+        ?= opened::value ?|
+        | Array2HeapUnionHeapUnionHeapPairHeapsNone => 1i32
+        | Array2HeapUnionHeapUnionHeapPairHeapsHeld inner =>
+            := inner_opened = !!!!LayoutIndex(inner)
+            := ~(inner_held, flag) = inner_opened::value
+            := deep_opened = !!!!LayoutIndex(inner_held)
+            := ~(left, right) = deep_opened::value
+            := left_opened = !!!!LayoutIndex(left)
+            := ~(p, q) = left_opened::value
+            := right_opened = !!!!LayoutIndex(right)
+            := ~(r, s) = right_opened::value
+            ? p =. 8i32 && !!!!EQ(q, "ok") && r =. 5i32 && !!!!EQ(s, "no") && flag =. 9i32 ?> 0i32 |: 1i32
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# array2_heap_union_heap_union_heap_pair_heaps_returns_zero =
+    := program () : i32 =
+        := ~a0 = 7i32
+        := ~b0 = "hi"
+        := left_pair = a0, b0
+        := left_heap = !!!!LayoutToHeap({ value = left_pair })
+        := ~c0 = 4i32
+        := ~d0 = "yo"
+        := right_pair = c0, d0
+        := right_heap = !!!!LayoutToHeap({ value = right_pair })
+        := pair = left_heap, right_heap
+        := inner = !!!!LayoutToHeap({ value = pair })
+        := ~e0 = 2i32
+        := outer_pair = inner, e0
+        := outer = !!!!LayoutToHeap({ value = outer_pair })
+        := held = Array2HeapUnionHeapUnionHeapPairHeapsHeld outer
+        := box = !!!!LayoutToHeap({ value = held })
+        := wrapped = Array2HeapUnionHeapUnionHeapPairHeapsBox box
+        := first = !!!!LayoutToHeap({ value = wrapped })
+        := ~a1 = 8i32
+        := ~b1 = "ok"
+        := left_pair_b = a1, b1
+        := left_heap_b = !!!!LayoutToHeap({ value = left_pair_b })
+        := ~c1 = 5i32
+        := ~d1 = "no"
+        := right_pair_b = c1, d1
+        := right_heap_b = !!!!LayoutToHeap({ value = right_pair_b })
+        := pair_b = left_heap_b, right_heap_b
+        := inner_b = !!!!LayoutToHeap({ value = pair_b })
+        := ~e1 = 9i32
+        := outer_pair_b = inner_b, e1
+        := outer_b = !!!!LayoutToHeap({ value = outer_pair_b })
+        := held_b = Array2HeapUnionHeapUnionHeapPairHeapsHeld outer_b
+        := box_b = !!!!LayoutToHeap({ value = held_b })
+        := wrapped_b = Array2HeapUnionHeapUnionHeapPairHeapsBox box_b
+        := second = !!!!LayoutToHeap({ value = wrapped_b })
+        := values = array2_heap_union_heap_union_heap_pair_heaps_create 2i32
+        array2_heap_union_heap_union_heap_pair_heaps_set values 0i32 first
+        array2_heap_union_heap_union_heap_pair_heaps_set values 1i32 second
+        := loaded0 = array2_heap_union_heap_union_heap_pair_heaps_get values 0i32
+        := loaded1 = array2_heap_union_heap_union_heap_pair_heaps_get values 1i32
+        := opened0 = !!!!LayoutIndex(loaded0)
+        := opened1 = !!!!LayoutIndex(loaded1)
+        := s0 = array2_heap_union_heap_union_heap_pair_heaps_score opened0::value
+        := s1 = array2_heap_union_heap_union_heap_pair_heaps_score_b opened1::value
+        ? s0 =. 0i32 && s1 =. 0i32 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:| array3_union3_all_heap_union_heap_union_heap_pair_heaps_slot =
+    | Array3Union3AllHeapUnionHeapUnionHeapPairHeapsNone
+    | Array3Union3AllHeapUnionHeapUnionHeapPairHeapsHeld :
+        (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
+
+:| array3_union3_all_heap_union_heap_union_heap_pair_heaps_wrap =
+    | Array3Union3AllHeapUnionHeapUnionHeapPairHeapsAbsent
+    | Array3Union3AllHeapUnionHeapUnionHeapPairHeapsBox :
+        (heap { value : array3_union3_all_heap_union_heap_union_heap_pair_heaps_slot })
+    | Array3Union3AllHeapUnionHeapUnionHeapPairHeapsMark : i32
+
+:! array3_union3_all_heap_union_heap_union_heap_pair_heaps_wrap_array =
+    array_base array3_union3_all_heap_union_heap_union_heap_pair_heaps_wrap
+
+:= array3_union3_all_heap_union_heap_union_heap_pair_heaps_create
+    (n : i32)
+    : array3_union3_all_heap_union_heap_union_heap_pair_heaps_wrap_array
+    =
+    array3_union3_all_heap_union_heap_union_heap_pair_heaps_wrap_array
+        !!!!ArrayCreate(`array3_union3_all_heap_union_heap_union_heap_pair_heaps_wrap, n)
+:= array3_union3_all_heap_union_heap_union_heap_pair_heaps_get
+    (values : array3_union3_all_heap_union_heap_union_heap_pair_heaps_wrap_array) (i : i32)
+    : array3_union3_all_heap_union_heap_union_heap_pair_heaps_wrap
+    =
+    ?= values ?|
+    | array3_union3_all_heap_union_heap_union_heap_pair_heaps_wrap_array raw => !!!!ArrayIndex(raw, i)
+:= array3_union3_all_heap_union_heap_union_heap_pair_heaps_set
+    (values : array3_union3_all_heap_union_heap_union_heap_pair_heaps_wrap_array) (i : i32)
+    (value : array3_union3_all_heap_union_heap_union_heap_pair_heaps_wrap)
+    : ()
+    =
+    ?= values ?|
+    | array3_union3_all_heap_union_heap_union_heap_pair_heaps_wrap_array raw => !!!!ArrayIndexSet(raw, i, value)
+:~ array3_union3_all_heap_union_heap_union_heap_pair_heaps_score x : i32 =
+    ?= x ?|
+    | Array3Union3AllHeapUnionHeapUnionHeapPairHeapsAbsent => 1i32
+    | Array3Union3AllHeapUnionHeapUnionHeapPairHeapsMark k => ? k =. 0i32 ?> 1i32 |: 1i32
+    | Array3Union3AllHeapUnionHeapUnionHeapPairHeapsBox box =>
+        := opened = !!!!LayoutIndex(box)
+        ?= opened::value ?|
+        | Array3Union3AllHeapUnionHeapUnionHeapPairHeapsNone => 1i32
+        | Array3Union3AllHeapUnionHeapUnionHeapPairHeapsHeld inner =>
+            := inner_opened = !!!!LayoutIndex(inner)
+            := ~(inner_held, flag) = inner_opened::value
+            := deep_opened = !!!!LayoutIndex(inner_held)
+            := ~(left, right) = deep_opened::value
+            := left_opened = !!!!LayoutIndex(left)
+            := ~(a, b) = left_opened::value
+            := right_opened = !!!!LayoutIndex(right)
+            := ~(c, d) = right_opened::value
+            ? a =. 7i32 && !!!!EQ(b, "hi") && c =. 4i32 && !!!!EQ(d, "yo") && flag =. 2i32 ?> 0i32 |: 1i32
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# array3_union3_all_heap_union_heap_union_heap_pair_heaps_returns_zero =
+    := program () : i32 =
+        := ~n = 7i32
+        := ~word = "hi"
+        := left_pair = n, word
+        := left_heap = !!!!LayoutToHeap({ value = left_pair })
+        := ~m = 4i32
+        := ~other = "yo"
+        := right_pair = m, other
+        := right_heap = !!!!LayoutToHeap({ value = right_pair })
+        := pair = left_heap, right_heap
+        := inner = !!!!LayoutToHeap({ value = pair })
+        := ~mark = 2i32
+        := outer_pair = inner, mark
+        := outer = !!!!LayoutToHeap({ value = outer_pair })
+        := ~on = !+
+        := held =
+            ? on
+            ?> Array3Union3AllHeapUnionHeapUnionHeapPairHeapsHeld outer
+            |: Array3Union3AllHeapUnionHeapUnionHeapPairHeapsNone
+        := box = !!!!LayoutToHeap({ value = held })
+        := ~use_box = !+
+        := wrapped =
+            ? use_box
+            ?> Array3Union3AllHeapUnionHeapUnionHeapPairHeapsBox box
+            |: Array3Union3AllHeapUnionHeapUnionHeapPairHeapsMark 1i32
+        := ~tag = 3i32
+        := marked = Array3Union3AllHeapUnionHeapUnionHeapPairHeapsMark tag
+        := absent = Array3Union3AllHeapUnionHeapUnionHeapPairHeapsAbsent
+        := values = array3_union3_all_heap_union_heap_union_heap_pair_heaps_create 3i32
+        array3_union3_all_heap_union_heap_union_heap_pair_heaps_set values 0i32 wrapped
+        array3_union3_all_heap_union_heap_union_heap_pair_heaps_set values 1i32 marked
+        array3_union3_all_heap_union_heap_union_heap_pair_heaps_set values 2i32 absent
+        := box_score =
+            array3_union3_all_heap_union_heap_union_heap_pair_heaps_score (
+                array3_union3_all_heap_union_heap_union_heap_pair_heaps_get values 0i32
+            )
+        := mark_score =
+            array3_union3_all_heap_union_heap_union_heap_pair_heaps_score (
+                array3_union3_all_heap_union_heap_union_heap_pair_heaps_get values 1i32
+            )
+        := absent_score =
+            array3_union3_all_heap_union_heap_union_heap_pair_heaps_score (
+                array3_union3_all_heap_union_heap_union_heap_pair_heaps_get values 2i32
+            )
+        ? box_score =. 0i32 && mark_score =. 1i32 && absent_score =. 1i32 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:= assign_primitive_loop_while' (cond : () -> bool) (body : () -> ()) : () =
+    !!!!While((~~ cond ()), (body ()))
+
+///> pascal
+///> fsharp
+///> rust
+///> c
+:# assign_primitive_loop_returns_zero =
+    := program () : i32 =
+        := ~i = 0i32
+        := ~acc = 0i32
+        assign_primitive_loop_while' (\ () => i < 10i32) \ () =>
+            !!!!Assign(acc, acc +. i)
+            !!!!Assign(i, i +. 1i32)
+        acc -. 45i32
+    program () |> _assert_eq 0i32
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# branch_select_returns_zero =
+    := program () : i32 =
+        := ~x = 5i32
+        ? x =. 5i32 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+///> pascal
+///> fsharp
+///> rust
+///> c
+:# char_nul_literal_returns_zero =
+    := program () : i32 =
+        := ~nul = '\0'
+        := ~zero = '0'
+        ? nul =. zero ?> 1i32 |: 0i32
+    program () |> _assert_eq 0i32
+
+///> pascal
+///> fsharp
+///> rust
+///> c
+:# delphi_literal_index_returns_42 =
+    := program () : i32 =
+        := ~at = 0i32
+        := c = !!!!StringIndex("z", at)
+        ? !!!!EQ(c, 'z') ?> 42i32 |: 1i32
+    program () |> _assert_eq 42i32
+
+:= delphi_uses_units_reversed_ok (text : string) : i32 =
+    !!!!BackendSwitch({
+        C = \ () => 7i32
+        Pascal = \ () =>
+            !!!!Global("uses StrUtils;")
+            $"IfThen(ReverseString(!text) = 'cba', 7, 1)" : i32
+    })
+
+///> pascal
+///> c
+:# delphi_uses_units_returns_7 =
+    := program () : i32 =
+        := ~text = "abc"
+        delphi_uses_units_reversed_ok text
+    program () |> _assert_eq 7i32
+
+:= expression_precedence_negate ~value : i32 =
+    $'-!value '
+
+:= expression_precedence_accepts ~x ~y =
+    expression_precedence_negate x <= 0i32 && ((x +. y *. 2i32) >= 9i32 || y =. 0i32)
+
+///> pascal
+///> lua
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# expression_precedence_returns_zero =
+    := program () : i32 =
+        := ~x = 3i32
+        := ~y = 3i32
+        ? ~~ expression_precedence_accepts x y ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# f64_scalar_returns_zero =
+    := program () : i32 =
+        := ~x = 1.5f64
+        := ~y = 0.0f64 -. 2.0f64
+        := q = x /. y
+        := ~m = 1000000.0f64
+        := big = m *. m *. m *. 10000.0f64
+        := sq = big *. big
+        := ~n = 3i32
+        := from_i = !!!!Conv(`f64, n)
+        := ~z = 2.9f64
+        := ~nz = 0.0f64 -. 1.9f64
+        := as_i = !!!!Conv(`i32, z)
+        := as_n = !!!!Conv(`i32, nz)
+        := ~f = 1.5f32
+        := widened = !!!!Conv(`f64, f)
+        ?
+            q =. (0.0f64 -. 0.75f64)
+            && sq > big
+            && sq < (big *. big *. big)
+            && from_i =. 3.0f64
+            && as_i =. 2i32
+            && as_n =. (0i32 -. 1i32)
+            && widened =. 1.5f64
+        ?> 0i32
+        |: 1i32
+    program () |> _assert_eq 0i32
+
+:= float_math_scale ~x ~y = x *. y +. 0.5f32
+
+///> wasm
+///> pascal
+///> lua
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# float_math_returns_zero =
+    := program () : i32 =
+        := ~x = 1.5f32
+        := ~y = 2.0f32
+        := result = ~~ float_math_scale x y
+        ? result >= 3.5f32 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:= function_call_add ~a ~b = a +. b
+
+///> wasm
+///> pascal
+///> lua
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# function_call_returns_zero =
+    := program () : i32 =
+        := ~x = 20i32
+        := ~y = 22i32
+        ~~ function_call_add x y -. 42i32
+    program () |> _assert_eq 0i32
+
+:~ gleam_dead_arm_let_globals_gleam_marked (x : i32) : i32 =
+    !!!!BackendSwitch({
+        Gleam = \ () =>
+            global "import spiral_dead_arm_marker"
+            x
+        Rust = \ () => x
+        C = \ () => x
+    })
+
+:~ gleam_dead_arm_let_globals_picked (x : i32) : i32 =
+    !!!!BackendSwitch({
+        Rust = \ () => gleam_dead_arm_let_globals_gleam_marked x
+        Gleam = \ () => x
+        C = \ () => x
+    })
+
+///> rust
+///> c
+:# gleam_dead_arm_let_globals_returns_6 =
+    := program () : i32 =
+        := ~x = 5i32
+        gleam_dead_arm_let_globals_picked x + 1i32
+    program () |> _assert_eq 6i32
+
+:| gleam_match_narrowed_shape =
+    | GleamMatchNarrowedCircle : i32
+    | GleamMatchNarrowedSquare : i32
+    | GleamMatchNarrowedTri : i32
+    | GleamMatchNarrowedDot
+
+:~ gleam_match_narrowed_measure (s : gleam_match_narrowed_shape) (k : i32) : i32 =
+    ?= s ?|
+    | GleamMatchNarrowedCircle r => r * 3
+    | _ =>
+        := bonus = k * k
+        := ~flag = bonus > 3
+        ?= s ?|
+        | GleamMatchNarrowedSquare a => ? flag ?> a * a |: a
+        | GleamMatchNarrowedTri b => ? flag ?> b * 2 |: b
+        | GleamMatchNarrowedDot => bonus
+
+:~ gleam_match_narrowed_measure_tri (s : gleam_match_narrowed_shape) (k : i32) : i32 =
+    ?= s ?|
+    | GleamMatchNarrowedCircle r => r
+    | GleamMatchNarrowedSquare a => a
+    | GleamMatchNarrowedDot => 0
+    | _ =>
+        := ~shift = k + 2
+        ?= s ?|
+        | GleamMatchNarrowedTri b => b * shift
+
+:~ gleam_match_narrowed_pick (k : i32) : gleam_match_narrowed_shape =
+    ? k = 0
+    ?> GleamMatchNarrowedCircle 5
+    |? k = 1
+    ?> GleamMatchNarrowedSquare 4
+    |? k = 2
+    ?> GleamMatchNarrowedTri 7
+    |: GleamMatchNarrowedDot
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# gleam_match_narrowed_returns_61 =
+    := program () : i32 =
+        := ~a = 0i32
+        := narrowed =
+            gleam_match_narrowed_measure (gleam_match_narrowed_pick a) a
+            + gleam_match_narrowed_measure (gleam_match_narrowed_pick (a + 1)) (a + 1)
+            + gleam_match_narrowed_measure (gleam_match_narrowed_pick (a + 2)) (a + 2)
+            + gleam_match_narrowed_measure (gleam_match_narrowed_pick (a + 3)) (a + 3)
+        narrowed
+        + gleam_match_narrowed_measure_tri (gleam_match_narrowed_pick (a + 2)) a
+        + gleam_match_narrowed_measure_tri (gleam_match_narrowed_pick a) a
+    program () |> _assert_eq 61i32
+
+:| gleam_match_single_case_step = Step : i32 * i32 * i32
+
+:= gleam_match_single_case_open_step (x : i32) : gleam_match_single_case_step =
+    ? x > 2 ?> Step (x, x + 1, x + 2) |: Step (0, 1, 2)
+
+:~ gleam_match_single_case_walk (x : i32) : i32 =
+    ?= gleam_match_single_case_open_step x ?|
+    | Step (a, b, c) => a + b * c
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# gleam_match_single_case_returns_49 =
+    := program () : i32 =
+        := ~n = 5i32
+        gleam_match_single_case_walk n + gleam_match_single_case_walk (n - 4)
+    program () |> _assert_eq 49i32
+
+:= global_multiline_outdented_dedup_noted (x : i32) : i32 =
+    !!!!Global("""
+        // one copy of this multi-line global, whatever the call count
+        // the closing quote sits left of the content on purpose
+    """)
+    x +. 1i32
+
+///> pascal
+///> fsharp
+///> rust
+///> c
+:# global_multiline_outdented_dedup_returns_zero =
+    := program () : i32 =
+        := ~a = 1i32
+        global_multiline_outdented_dedup_noted a
+        +. global_multiline_outdented_dedup_noted a
+        +. global_multiline_outdented_dedup_noted a
+        -. 6i32
+    program () |> _assert_eq 0i32
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# i64_scalar_returns_zero =
+    := program () : i32 =
+        := ~x = 5000000000i64
+        := ~y = 0i64 -. 4i64
+        := q = x /. y
+        := ~m = 1000000i64
+        := prod = m *. m
+        := ~neg = 0i64 -. 8i64
+        := shifted = !!!!ShiftRight(neg, 1i32)
+        := ~n = 7i32
+        := from_i = !!!!Conv(`i64, n)
+        := ~z = 9i64
+        := as_i = !!!!Conv(`i32, z)
+        := ~u = 4294967296u64
+        := u2 = u +. 1u64
+        := ushift = !!!!ShiftRight(u, 1i32)
+        := from_u = !!!!Conv(`u64, n)
+        ?
+            q =. (0i64 -. 1250000000i64)
+            && prod =. 1000000000000i64
+            && shifted =. (0i64 -. 4i64)
+            && from_i =. 7i64
+            && as_i =. 9i32
+            && u2 =. 4294967297u64
+            && ushift =. 2147483648u64
+            && from_u =. 7u64
+        ?> 0i32
+        |: 1i32
+    program () |> _assert_eq 0i32
+
+:== literal_shared_record_fields_run_report = { report : string; failures : string; count : i32 }
+
+:~ ^ literal_shared_record_fields_run
+    (n : i32) (t : literal_shared_record_fields_run_report)
+    : literal_shared_record_fields_run_report
+    =
+    ? n <= 0i32
+    ?> t
+    |: literal_shared_record_fields_run (n -. 1i32) { report = t::failures; failures = "y"; count = t::count +. 1i32 }
+
+///> pascal
+///> fsharp
+///> rust
+///> c
+:# literal_shared_record_fields_returns_zero =
+    := program () : i32 =
+        := t = literal_shared_record_fields_run 5i32 { report = ""; failures = ""; count = 0i32 }
+        t::count -. 5i32
+    program () |> _assert_eq 0i32
+
+///> lua
+///> c
+///> zig
+:# lua_paren_statement_returns_7 =
+    := program () : i32 =
+        := ~x = 5i32
+        !!!!BackendSwitch({ C = \ () => $"(void)0" : (); Lua = \ () => $"(function() end)()" : (); Zig = \ () => () })
+        x + 2i32
+    program () |> _assert_eq 7i32
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# lua_while_union_pair_returns_235 =
+    := program () : i32 =
+        := ar : array i32 = arraym::init 3 (\ j => j * 5)
+        := i = mut 0i32
+        := odd = mut 0i32
+        := acc = mut (Nil : list i32)
+        loop::while' (\ _ => *i < 4) \ _ =>
+            := x = *i
+            ? x % 2 = 1 ?> odd <- *odd + 1
+            acc <- Cons (x, *acc)
+            i <- x + 1
+        := r =
+            ?= *acc ?|
+            | Cons (a, Cons (b, Cons (c, Cons (d, Nil)))) => a * 64 + b * 16 + c * 4 + d
+            | _ => -1
+        r + *odd + index ar 2 - index ar 1
+    program () |> _assert_eq 235i32
+
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# macro_splice_before_quote_returns_17 =
+    := program () : i32 =
+        := ~b = 7i32
+        := ~c' = 5i32
+        := twice = $'!c' * 2' : i32
+        := last = $'!b' : i32
+        twice + last
+    program () |> _assert_eq 17i32
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# mutable_alias_method_branch_returns_zero =
+    := program () : i32 =
+        := counter = mut 0i32
+        := add (x : i32) : () = ? x > 0 ?> counter <- *counter + x
+        ~~ add 5
+        ~~ add 0
+        ~~ add 7
+        *counter - 12
+    program () |> _assert_eq 0i32
+
+:= nested_tuple_make ~x =
+    (x, x +. 1i32), (x +. 2i32, x +. 3i32)
+
+:= nested_tuple_score ~(left, right) : i32 =
+    := a, b = left
+    := c, d = right
+    a +. b +. c +. d -. 10i32
+
+///> wasm
+///> pascal
+///> lua
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# nested_tuple_returns_zero =
+    := program () : i32 =
+        := ~x = 1i32
+        := state = ~~ nested_tuple_make x
+        ~~ nested_tuple_score state
+    program () |> _assert_eq 0i32
+
+:| or_pattern_bound_alternatives_shape =
+    | OrPatternBoundAlternativesCircle : i32
+    | OrPatternBoundAlternativesSquare : i32
+    | OrPatternBoundAlternativesTriangle : i32
+    | OrPatternBoundAlternativesDot
+
+:~ or_pattern_bound_alternatives_area (s : or_pattern_bound_alternatives_shape) : i32 =
+    ?= s ?|
+    | OrPatternBoundAlternativesCircle x
+    | OrPatternBoundAlternativesSquare x
+    | OrPatternBoundAlternativesTriangle x => x *. x +. 7i32 *. x -. 3i32
+    | OrPatternBoundAlternativesDot => 0i32
+
+///> pascal
+///> fsharp
+///> rust
+///> c
+:# or_pattern_bound_alternatives_returns_41 =
+    := program () : i32 =
+        := ~s = OrPatternBoundAlternativesSquare 4i32
+        or_pattern_bound_alternatives_area s
+    program () |> _assert_eq 41i32
+
+:= predicate_call_is_answer ~x = ~~ (x =. 42i32)
+
+///> wasm
+///> pascal
+///> lua
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# predicate_call_returns_zero =
+    := program () : i32 =
+        := ~x = 42i32
+        ? ~~ predicate_call_is_answer x ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# printf_portable_returns_zero =
+    := program () : i32 =
+        := ~frames = 60i32
+        := ~big = -9000000000i64
+        := ~byte = 200u8
+        := ~name = "cube"
+        !!!!Printf("%s: %d frames, checksum %d\n", name, frames, 970392i32)
+        !!!!Printf("big %d, small %d, byte %d\n", big, -5i32, byte)
+        !!!!Printf("100%% {braces} \"quoted\" \\ tab\tend\n")
+        !!!!Printf("%s\n", "literal")
+        !!!!Printf("%s", name)
+        !!!!Printf("\n")
+        0i32
+    program () |> _assert_eq 0i32
+
+:! python_macro_annotations_res = $'Result<i32, string>'
+:! python_macro_annotations_tok = $'System.Threading.CancellationToken'
+
+:| python_macro_annotations_u =
+    | PythonMacroAnnotationsW : python_macro_annotations_res
+    | PythonMacroAnnotationsT : python_macro_annotations_tok
+
+:= python_macro_annotations_python_annotated_macro_types (k : i32) : i32 =
+    := w : python_macro_annotations_res = $'!k + 1'
+    := r = ~~ $'!w * 2' : i32
+    := x = ? k > 0 ?> PythonMacroAnnotationsW w |: PythonMacroAnnotationsT ($'None' : python_macro_annotations_tok)
+    ?= x ?|
+    | PythonMacroAnnotationsW y => r + $'(!y)' : i32
+    | PythonMacroAnnotationsT _ => 0i32
+
+///> python
+///> c
+:# python_macro_annotations_returns_24 =
+    := program () : i32 =
+        := ~k = 7i32
+        !!!!BackendSwitch({
+            C = \ () => 24i32 : i32
+            Python = \ () => python_macro_annotations_python_annotated_macro_types k : i32
+            Bend = \ () => 24i32 : i32
+        })
+    program () |> _assert_eq 24i32
+
+:~ ^ python_self_tail_call_depth_count_down (n : i32) (acc : i32) : i32 =
+    ? !!!!LT(0i32, n) ?>
+        := n' = !!!!Sub(n, 1i32)
+        := acc' = !!!!Add(acc, 1i32)
+        python_self_tail_call_depth_count_down n' acc'
+    |: acc
+
+///> wasm
+///> lua
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# python_self_tail_call_depth_returns_zero =
+    := program () : i32 =
+        := ~n = 5000i32
+        := total = python_self_tail_call_depth_count_down n 0i32
+        ? !!!!EQ(total, 5000i32) ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:~ ^ recur_sum_sum (n : i32) : i32 =
+    ? n < 1i32 ?> 0i32 |: n +. recur_sum_sum (n -. 1i32)
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# recur_sum_returns_zero =
+    := program () : i32 =
+        ? recur_sum_sum 4i32 =. 10i32 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:= static_string_same ~x ~y = x =. y
+
+///> wasm
+///> pascal
+///> lua
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# static_string_returns_zero =
+    := program () : i32 =
+        := ~text = "spiral"
+        ? ~~ static_string_same text text ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:| tagged_union_enum_phase =
+    | TaggedUnionEnumCold
+    | TaggedUnionEnumWarm
+    | TaggedUnionEnumHot
+    | TaggedUnionEnumDone
+
+:~ tagged_union_enum_score x : i32 =
+    ?= x ?|
+    | TaggedUnionEnumCold => 1i32
+    | TaggedUnionEnumWarm => 2i32
+    | TaggedUnionEnumHot => 3i32
+    | TaggedUnionEnumDone => 4i32
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# tagged_union_enum_returns_zero =
+    := program () =
+        := ~selector = 3i32
+        := value =
+            ? selector =. 0i32
+            ?> TaggedUnionEnumCold
+            |? selector =. 1i32
+            ?> TaggedUnionEnumWarm
+            |? selector =. 2i32
+            ?> TaggedUnionEnumHot
+            |: TaggedUnionEnumDone
+        tagged_union_enum_score value -. 4i32
+    program () |> _assert_eq 0i32
+
+:| tagged_union_heterogeneous_outcome =
+    | TaggedUnionHeterogeneousHit : i32
+    | TaggedUnionHeterogeneousFlag : bool
+
+:~ tagged_union_heterogeneous_score x : i32 =
+    ?= x ?|
+    | TaggedUnionHeterogeneousHit value => value
+    | TaggedUnionHeterogeneousFlag value => ? value ?> 9i32 |: 4i32
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# tagged_union_heterogeneous_returns_zero =
+    := program () =
+        := ~choose_hit = !-
+        := value = ? choose_hit ?> TaggedUnionHeterogeneousHit 7i32 |: TaggedUnionHeterogeneousFlag !+
+        tagged_union_heterogeneous_score value -. 9i32
+    program () |> _assert_eq 0i32
+
+:| tagged_union_scalar_outcome =
+    | TaggedUnionScalarHit : i32
+    | TaggedUnionScalarMiss : i32
+
+:~ tagged_union_scalar_score x : i32 =
+    ?= x ?|
+    | TaggedUnionScalarHit value => value
+    | TaggedUnionScalarMiss value => 0i32 -. value
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# tagged_union_scalar_returns_zero =
+    := program () =
+        := ~flag = !+
+        := value = ? flag ?> TaggedUnionScalarHit 7i32 |: TaggedUnionScalarMiss 3i32
+        tagged_union_scalar_score value -. 7i32
+    program () |> _assert_eq 0i32
+
+:| tagged_union_three_case_outcome =
+    | TaggedUnionThreeCaseIdle
+    | TaggedUnionThreeCaseHit : i32
+    | TaggedUnionThreeCaseFlag : bool
+
+:~ tagged_union_three_case_score x : i32 =
+    ?= x ?|
+    | TaggedUnionThreeCaseIdle => 3i32
+    | TaggedUnionThreeCaseHit value => value
+    | TaggedUnionThreeCaseFlag value => ? value ?> 11i32 |: 5i32
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# tagged_union_three_case_returns_zero =
+    := program () =
+        := ~selector = 2i32
+        := value =
+            ? selector =. 0i32
+            ?> TaggedUnionThreeCaseIdle
+            |? selector =. 1i32
+            ?> TaggedUnionThreeCaseHit 7i32
+            |: TaggedUnionThreeCaseFlag !+
+        tagged_union_three_case_score value -. 11i32
+    program () |> _assert_eq 0i32
+
+:= ^ tail_loop_sum_down ~n ~acc =
+    ? n =. 0i32
+    ?> acc
+    |: ~~ tail_loop_sum_down (n -. 1i32) (acc +. n)
+
+///> wasm
+///> pascal
+///> lua
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# tail_loop_returns_zero =
+    := program () : i32 =
+        := ~n = 10i32
+        ~~ tail_loop_sum_down n 0i32 -. 55i32
+    program () |> _assert_eq 0i32
+
+:= upstream_type_if_pick \* t. (x : t) : i32 = ? :== t = i32 ?> 7i32 |: 3i32
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# upstream_type_if_returns_7 =
+    := program () : i32 = !!!!Sub(!!!!Add(upstream_type_if_pick 1i32, upstream_type_if_pick "a"), 3i32)
+
+    program () |> _assert_eq 7i32
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> rust
+///> c
+///> zig
+:# zig_exit_wide_returns_305 =
+    := program () : i32 =
+        := ~code = 305i32
+        code
+    program () |> _assert_eq 305i32
+
+///> wasm
+///> fsharp
+///> rust
+///> c
+///> zig
+:# zig_lib_console_returns_zero =
+    := program () : i32 =
+        := x = dyn 41i32
+        console::write_line (sm'::obj_to_string x)
+        console::write_line "hi"
+        console::write_line (sm'::obj_to_string (dyn !+))
+        ? x + 1i32 = 42i32 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32

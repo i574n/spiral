@@ -1,0 +1,251 @@
+///- --package .
+:< sm'_operators
+
+:# model static =
+    :< testing
+
+:! source = i32
+
+:== span = { source : source; from : i32; until : i32 }
+
+:~ span_of (source : source) (a : i32) (b : i32) : span =
+    ? a <= b ?> { source = source; from = a; until = b } |: { source = source; from = b; until = a }
+
+///> rust
+///> gleam
+:# a_span_never_ends_before_it_starts =
+    := ~a = 7i32
+    := s = span_of (source 1i32) a 3i32
+    (s::from, s::until) |> _assert_eq (3i32, 7i32)
+
+:! compiler_folder = ()
+:! library_folder = ()
+:! workspace_folder = ()
+
+:! folder role = string
+
+:~ folder_path \* role. ((folder path) : folder role) : string = path
+
+:! join_point = ()
+:! union_type = ()
+:! code_unit = ()
+
+:! id what = i32
+
+:~ same_id \* what. ((id a) : id what) ((id b) : id what) : bool = a = b
+
+///> rust
+///> gleam
+:# two_ids_of_one_kind_compare =
+    := ~n = 4i32
+    (same_id (id n : id join_point) (id 4i32), same_id (id n : id union_type) (id 5i32)) |> _assert_eq (!+, !-)
+
+///> rust
+:# a_join_point_id_never_compares_with_a_union_id fails "Unification" =
+    same_id (id 1i32 : id join_point) (id 1i32 : id union_type) |> _assert_eq !+
+
+:! validation = ()
+:! residual = ()
+
+:! tag space = i32
+
+:~ next_tag \* space. ((tag n) : tag space) : tag space = tag (n + 1i32)
+
+:~ residual_name ((tag n) : tag residual) : string = "v" ++# sm'::show n
+
+///> rust
+///> gleam
+:# a_residual_tag_names_an_output_variable =
+    := ~n = 41i32
+    residual_name (next_tag (tag n)) |> _assert_eq "v42"
+
+///> rust
+:# a_validation_tag_cannot_name_an_output_variable fails "Unification" =
+    residual_name (next_tag (tag 41i32 : tag validation)) |> _assert_eq "v42"
+
+:| ^ type_error t =
+    | KindError : string * string
+    | KindErrorInConstraint : string * string
+    | ExpectedSymbolAsRecordKey : t
+    | ExpectedSymbolAsModuleKey : t
+    | UnboundVariable : string
+    | UnboundModule
+    | ModuleIndexFailedInOpen
+    | ModuleIndexWouldShadowLocalVars : list string
+    | TermError : t * t
+    | TypeVarScopeError : string * t * t
+    | RecursiveMetavarsNotAllowed : t * t
+    | RecursiveTypevarsNotAllowed : t * t
+    | ForallVarConstraintError : string * list string * list string
+    | MetavarsNotAllowedInRecordWith
+    | ExpectedRecord : t
+    | ExpectedExistentialInTerm : t
+    | ExpectedExistentialInPattern : t
+    | UnexpectedNumberOfArgumentsInExistsPattern : i32 * i32
+    | UnexpectedNumberOfArgumentsInExistsBody : i32 * i32
+    | ExistsShouldntHaveMetavars : list t
+    | ExpectedRecordInsideALayout : t
+    | UnionsCannotBeApplied
+    | ExpectedNominalInApply : t
+    | MalformedNominal
+    | LayoutSetMustBeAnnotated
+    | ExpectedMutableLayout : t
+    | ExpectedLayout : t
+    | ExpectedRecordAsResultOfIndex : t
+    | RecordIndexFailed : string
+    | RecordUpdateRetypesField : string * t * t
+    | ModuleIndexFailed : string
+    | ModuleIndexAmbiguous : string * string
+    | ExpectedModule : t
+    | ExpectedSymbol' : t
+    | ExpectedSymbolInRecordWith : t
+    | RealFunctionInTopDown
+    | UnionCaseAmbiguous : string
+    | ModuleMustBeImmediatelyApplied
+    | MissingRecordFieldsInPattern : t * list string
+    | CasePatternNotFoundForType : string * string
+    | CasePatternNotFound : string
+    | CannotInferCasePatternFromTermInEnv : t
+    | NominalInPatternUnbox : string
+    | EmptyMatchReachableCase : string * string
+    | EmptyMatchNeedsKnownUnion : t
+    | TypeInEnvIsNotNominal : t
+    | UnionInPatternNominal : string
+    | ConstraintError : string * t
+    | PrototypeConstraintCannotPropagateToMetavar : string * t
+    | PrototypeConstraintCannotPropagateToVar : string * t
+    | ExpectedAnnotation
+    | ExpectedSinglePattern
+    | RecursiveAnnotationHasMetavars : t
+    | ValueRestriction : t
+    | DuplicateRecInlName
+    | DuplicateKeyInRecUnion
+    | ExpectedConstraintInsteadOfModule
+    | InstanceNotFound : string * string
+    | ExpectedPrototypeConstraint : string
+    | ExpectedPrototypeInsteadOfModule
+    | ExpectedHigherOrder : t
+    | InstanceArityError : i32 * i32
+    | InstanceCoreVarsShouldMatchTheArityDifference : i32 * i32
+    | InstanceKindError : string * string
+    | KindNotAllowedInInstanceForall
+    | InstanceVarShouldNotMatchAnyOfPrototypes
+    | MissingBody
+    | MacroIsMissingAnnotation
+    | MacroSplicedFieldAccess
+    | ArrayIsMissingAnnotation
+    | ExistsIsMissingAnnotation
+    | ShadowedForall
+    | ShadowedExists
+    | UnionTypesMustHaveTheSameLayout
+    | OrphanInstance
+    | ShadowedInstance
+    | UnusedTypeVariable : list string
+    | GadtImplicitExistential : string * list string
+    | CompilerError : string
+    | IncorrectGADTConstructorType
+    | IncorrectRecursiveNominal
+
+:~ type_error_name \* t. (e : type_error t) : string =
+    ?= e ?|
+    | KindError _ => "KindError"
+    | KindErrorInConstraint _ => "KindErrorInConstraint"
+    | ExpectedSymbolAsRecordKey _ => "ExpectedSymbolAsRecordKey"
+    | ExpectedSymbolAsModuleKey _ => "ExpectedSymbolAsModuleKey"
+    | UnboundVariable _ => "UnboundVariable"
+    | UnboundModule => "UnboundModule"
+    | ModuleIndexFailedInOpen => "ModuleIndexFailedInOpen"
+    | ModuleIndexWouldShadowLocalVars _ => "ModuleIndexWouldShadowLocalVars"
+    | TermError _ => "TermError"
+    | TypeVarScopeError _ => "TypeVarScopeError"
+    | RecursiveMetavarsNotAllowed _ => "RecursiveMetavarsNotAllowed"
+    | RecursiveTypevarsNotAllowed _ => "RecursiveTypevarsNotAllowed"
+    | ForallVarConstraintError _ => "ForallVarConstraintError"
+    | MetavarsNotAllowedInRecordWith => "MetavarsNotAllowedInRecordWith"
+    | ExpectedRecord _ => "ExpectedRecord"
+    | ExpectedExistentialInTerm _ => "ExpectedExistentialInTerm"
+    | ExpectedExistentialInPattern _ => "ExpectedExistentialInPattern"
+    | UnexpectedNumberOfArgumentsInExistsPattern _ => "UnexpectedNumberOfArgumentsInExistsPattern"
+    | UnexpectedNumberOfArgumentsInExistsBody _ => "UnexpectedNumberOfArgumentsInExistsBody"
+    | ExistsShouldntHaveMetavars _ => "ExistsShouldntHaveMetavars"
+    | ExpectedRecordInsideALayout _ => "ExpectedRecordInsideALayout"
+    | UnionsCannotBeApplied => "UnionsCannotBeApplied"
+    | ExpectedNominalInApply _ => "ExpectedNominalInApply"
+    | MalformedNominal => "MalformedNominal"
+    | LayoutSetMustBeAnnotated => "LayoutSetMustBeAnnotated"
+    | ExpectedMutableLayout _ => "ExpectedMutableLayout"
+    | ExpectedLayout _ => "ExpectedLayout"
+    | ExpectedRecordAsResultOfIndex _ => "ExpectedRecordAsResultOfIndex"
+    | RecordIndexFailed _ => "RecordIndexFailed"
+    | RecordUpdateRetypesField _ => "RecordUpdateRetypesField"
+    | ModuleIndexFailed _ => "ModuleIndexFailed"
+    | ModuleIndexAmbiguous _ => "ModuleIndexAmbiguous"
+    | ExpectedModule _ => "ExpectedModule"
+    | ExpectedSymbol' _ => "ExpectedSymbol'"
+    | ExpectedSymbolInRecordWith _ => "ExpectedSymbolInRecordWith"
+    | RealFunctionInTopDown => "RealFunctionInTopDown"
+    | UnionCaseAmbiguous _ => "UnionCaseAmbiguous"
+    | ModuleMustBeImmediatelyApplied => "ModuleMustBeImmediatelyApplied"
+    | MissingRecordFieldsInPattern _ => "MissingRecordFieldsInPattern"
+    | CasePatternNotFoundForType _ => "CasePatternNotFoundForType"
+    | CasePatternNotFound _ => "CasePatternNotFound"
+    | CannotInferCasePatternFromTermInEnv _ => "CannotInferCasePatternFromTermInEnv"
+    | NominalInPatternUnbox _ => "NominalInPatternUnbox"
+    | EmptyMatchReachableCase _ => "EmptyMatchReachableCase"
+    | EmptyMatchNeedsKnownUnion _ => "EmptyMatchNeedsKnownUnion"
+    | TypeInEnvIsNotNominal _ => "TypeInEnvIsNotNominal"
+    | UnionInPatternNominal _ => "UnionInPatternNominal"
+    | ConstraintError _ => "ConstraintError"
+    | PrototypeConstraintCannotPropagateToMetavar _ => "PrototypeConstraintCannotPropagateToMetavar"
+    | PrototypeConstraintCannotPropagateToVar _ => "PrototypeConstraintCannotPropagateToVar"
+    | ExpectedAnnotation => "ExpectedAnnotation"
+    | ExpectedSinglePattern => "ExpectedSinglePattern"
+    | RecursiveAnnotationHasMetavars _ => "RecursiveAnnotationHasMetavars"
+    | ValueRestriction _ => "ValueRestriction"
+    | DuplicateRecInlName => "DuplicateRecInlName"
+    | DuplicateKeyInRecUnion => "DuplicateKeyInRecUnion"
+    | ExpectedConstraintInsteadOfModule => "ExpectedConstraintInsteadOfModule"
+    | InstanceNotFound _ => "InstanceNotFound"
+    | ExpectedPrototypeConstraint _ => "ExpectedPrototypeConstraint"
+    | ExpectedPrototypeInsteadOfModule => "ExpectedPrototypeInsteadOfModule"
+    | ExpectedHigherOrder _ => "ExpectedHigherOrder"
+    | InstanceArityError _ => "InstanceArityError"
+    | InstanceCoreVarsShouldMatchTheArityDifference _ => "InstanceCoreVarsShouldMatchTheArityDifference"
+    | InstanceKindError _ => "InstanceKindError"
+    | KindNotAllowedInInstanceForall => "KindNotAllowedInInstanceForall"
+    | InstanceVarShouldNotMatchAnyOfPrototypes => "InstanceVarShouldNotMatchAnyOfPrototypes"
+    | MissingBody => "MissingBody"
+    | MacroIsMissingAnnotation => "MacroIsMissingAnnotation"
+    | MacroSplicedFieldAccess => "MacroSplicedFieldAccess"
+    | ArrayIsMissingAnnotation => "ArrayIsMissingAnnotation"
+    | ExistsIsMissingAnnotation => "ExistsIsMissingAnnotation"
+    | ShadowedForall => "ShadowedForall"
+    | ShadowedExists => "ShadowedExists"
+    | UnionTypesMustHaveTheSameLayout => "UnionTypesMustHaveTheSameLayout"
+    | OrphanInstance => "OrphanInstance"
+    | ShadowedInstance => "ShadowedInstance"
+    | UnusedTypeVariable _ => "UnusedTypeVariable"
+    | GadtImplicitExistential _ => "GadtImplicitExistential"
+    | CompilerError _ => "CompilerError"
+    | IncorrectGADTConstructorType => "IncorrectGADTConstructorType"
+    | IncorrectRecursiveNominal => "IncorrectRecursiveNominal"
+
+:== diagnostic t = { span : span; error : type_error t }
+
+:~ code \* t. (d : diagnostic t) : string = "ETY-" ++# type_error_name d::error
+
+///> rust
+///> gleam
+:# a_diagnostic_reads_its_code_from_its_error =
+    := ~n = 2i32
+    := at = span_of (source 0i32) n 5i32
+    (
+        code ({ span = at; error = UnboundVariable "x" } : diagnostic string),
+        code ({ span = at; error = TermError ("i32", "string") } : diagnostic string)
+    )
+    |> _assert_eq ("ETY-UnboundVariable", "ETY-TermError")
+
+///> rust
+:# a_diagnostic_without_a_code_does_not_exist fails "Unification" =
+    code ({ span = span_of (source 0i32) 0i32 1i32; error = "something went wrong" } : diagnostic string)
+    |> _assert_eq ""

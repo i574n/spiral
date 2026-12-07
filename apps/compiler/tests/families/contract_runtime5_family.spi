@@ -1,0 +1,246 @@
+///- --package .
+:# contract_runtime5_family static =
+    :< testing
+
+:< sm'_operators
+
+///> zig
+:# contract_hello =
+    := program () : string =
+        "Hello, world!"
+    program () |> _assert_eq "Hello, world!"
+
+:= contract_identity_identity x = x
+
+///> zig
+:# contract_identity =
+    := program () : string =
+        contract_identity_identity "sample-derived"
+    program () |> _assert_eq "sample-derived"
+
+:! contract_keyed_fanout_fanin_issuer = ()
+:! contract_keyed_fanout_fanin_total = ()
+:! contract_keyed_fanout_fanin_status = ()
+
+:| contract_keyed_fanout_fanin_shard key result =
+    | ContractKeyedFanoutFaninIssuerShard :: contract_keyed_fanout_fanin_shard contract_keyed_fanout_fanin_issuer string
+    | ContractKeyedFanoutFaninTotalShard :: contract_keyed_fanout_fanin_shard contract_keyed_fanout_fanin_total i32
+    | ContractKeyedFanoutFaninStatusShard :: contract_keyed_fanout_fanin_shard contract_keyed_fanout_fanin_status bool
+
+:| contract_keyed_fanout_fanin_completed key result =
+    | ContractKeyedFanoutFaninCompleted :: \* key result. result -> contract_keyed_fanout_fanin_completed key result
+
+:| ^ contract_keyed_fanout_fanin_fanout result =
+    | ContractKeyedFanoutFaninLeaf :: \* key result.
+        contract_keyed_fanout_fanin_shard key result ->
+        contract_keyed_fanout_fanin_fanout (contract_keyed_fanout_fanin_completed key result)
+    | ContractKeyedFanoutFaninZip :: \* a b.
+        contract_keyed_fanout_fanin_fanout a * contract_keyed_fanout_fanin_fanout b ->
+        contract_keyed_fanout_fanin_fanout (a * b)
+    | ContractKeyedFanoutFaninMap :: \* result.
+        (\? input. (input -> result) * contract_keyed_fanout_fanin_fanout input) ->
+        contract_keyed_fanout_fanin_fanout result
+
+:= contract_keyed_fanout_fanin_run_shard \* key result.
+    (contract_keyed_fanout_fanin_shard : contract_keyed_fanout_fanin_shard key result)
+    : contract_keyed_fanout_fanin_completed key result =
+    ?= contract_keyed_fanout_fanin_shard ?|
+    | ContractKeyedFanoutFaninIssuerShard => ContractKeyedFanoutFaninCompleted "ACME"
+    | ContractKeyedFanoutFaninTotalShard => ContractKeyedFanoutFaninCompleted 4200
+    | ContractKeyedFanoutFaninStatusShard => ContractKeyedFanoutFaninCompleted !+
+
+:= ^ contract_keyed_fanout_fanin_run \* result. (program : contract_keyed_fanout_fanin_fanout result) : result =
+    ?= program ?|
+    | ContractKeyedFanoutFaninLeaf contract_keyed_fanout_fanin_shard =>
+        contract_keyed_fanout_fanin_run_shard contract_keyed_fanout_fanin_shard
+    | ContractKeyedFanoutFaninZip (left, right) =>
+        contract_keyed_fanout_fanin_run left, contract_keyed_fanout_fanin_run right
+    | ContractKeyedFanoutFaninMap packed =>
+        := \? input. mapping, source = packed
+        mapping (contract_keyed_fanout_fanin_run source)
+
+:= contract_keyed_fanout_fanin_reduce
+    (data :
+        (
+            contract_keyed_fanout_fanin_completed contract_keyed_fanout_fanin_issuer string *
+            contract_keyed_fanout_fanin_completed contract_keyed_fanout_fanin_total i32
+        ) *
+        contract_keyed_fanout_fanin_completed contract_keyed_fanout_fanin_status bool)
+    : string
+    =
+    ?= data ?|
+    | (ContractKeyedFanoutFaninCompleted _, ContractKeyedFanoutFaninCompleted _), ContractKeyedFanoutFaninCompleted _ =>
+        "keyed-fanout-fanin"
+
+:= contract_keyed_fanout_fanin_plan () : contract_keyed_fanout_fanin_fanout string =
+    ContractKeyedFanoutFaninMap (
+        \? (
+            contract_keyed_fanout_fanin_reduce,
+            ContractKeyedFanoutFaninZip (
+                ContractKeyedFanoutFaninZip (
+                    ContractKeyedFanoutFaninLeaf ContractKeyedFanoutFaninIssuerShard,
+                    ContractKeyedFanoutFaninLeaf ContractKeyedFanoutFaninTotalShard
+                ),
+                ContractKeyedFanoutFaninLeaf ContractKeyedFanoutFaninStatusShard
+            )
+        )
+    )
+
+///> zig
+:# contract_keyed_fanout_fanin =
+    := program () : string =
+        contract_keyed_fanout_fanin_run (contract_keyed_fanout_fanin_plan ())
+    program () |> _assert_eq "keyed-fanout-fanin"
+
+:! contract_promise_indexed_quantum_algorithm_constant = ()
+:! contract_promise_indexed_quantum_algorithm_balanced = ()
+
+:| contract_promise_indexed_quantum_algorithm_oracle promise =
+    | ContractPromiseIndexedQuantumAlgorithmConstantOracle ::
+        contract_promise_indexed_quantum_algorithm_oracle contract_promise_indexed_quantum_algorithm_constant
+    | ContractPromiseIndexedQuantumAlgorithmBalancedOracle ::
+        contract_promise_indexed_quantum_algorithm_oracle contract_promise_indexed_quantum_algorithm_balanced
+
+:| contract_promise_indexed_quantum_algorithm_algorithm_result promise =
+    | ContractPromiseIndexedQuantumAlgorithmConstantWitness ::
+        contract_promise_indexed_quantum_algorithm_algorithm_result contract_promise_indexed_quantum_algorithm_constant
+    | ContractPromiseIndexedQuantumAlgorithmBalancedWitness ::
+        contract_promise_indexed_quantum_algorithm_algorithm_result contract_promise_indexed_quantum_algorithm_balanced
+
+:= contract_promise_indexed_quantum_algorithm_classify \* promise.
+    (contract_promise_indexed_quantum_algorithm_oracle : contract_promise_indexed_quantum_algorithm_oracle promise)
+    : contract_promise_indexed_quantum_algorithm_algorithm_result promise
+    =
+    ?= contract_promise_indexed_quantum_algorithm_oracle ?|
+    | ContractPromiseIndexedQuantumAlgorithmConstantOracle => ContractPromiseIndexedQuantumAlgorithmConstantWitness
+    | ContractPromiseIndexedQuantumAlgorithmBalancedOracle => ContractPromiseIndexedQuantumAlgorithmBalancedWitness
+
+:= contract_promise_indexed_quantum_algorithm_accept_constant
+    (result :
+        contract_promise_indexed_quantum_algorithm_algorithm_result contract_promise_indexed_quantum_algorithm_constant)
+    : string
+    =
+    ?= result ?|
+    | ContractPromiseIndexedQuantumAlgorithmConstantWitness => "deutsch-jozsa-constant"
+
+///> zig
+:# contract_promise_indexed_quantum_algorithm =
+    := program () : string =
+        contract_promise_indexed_quantum_algorithm_accept_constant (
+            contract_promise_indexed_quantum_algorithm_classify ContractPromiseIndexedQuantumAlgorithmConstantOracle
+        )
+    program () |> _assert_eq "deutsch-jozsa-constant"
+
+:! contract_rank2_scoped_qubit_region_a = ()
+:! contract_rank2_scoped_qubit_coherent = ()
+
+:| contract_rank2_scoped_qubit_qubit region phase =
+    | ContractRank2ScopedQubitQubitA ::
+        string ->
+        contract_rank2_scoped_qubit_qubit contract_rank2_scoped_qubit_region_a contract_rank2_scoped_qubit_coherent
+
+:| contract_rank2_scoped_qubit_packed_qubit =
+    | ContractRank2ScopedQubitPackedQubit ::
+        (\? region. contract_rank2_scoped_qubit_qubit region contract_rank2_scoped_qubit_coherent) ->
+        contract_rank2_scoped_qubit_packed_qubit
+
+:= contract_rank2_scoped_qubit_measure \* region.
+    (contract_rank2_scoped_qubit_qubit : contract_rank2_scoped_qubit_qubit region contract_rank2_scoped_qubit_coherent)
+    : string
+    =
+    ?= contract_rank2_scoped_qubit_qubit ?|
+    | ContractRank2ScopedQubitQubitA _ => "rank2-qubit-consumed"
+
+:= contract_rank2_scoped_qubit_with_qubit \* result.
+    (visitor : \* region. contract_rank2_scoped_qubit_qubit region contract_rank2_scoped_qubit_coherent -> result)
+    : result =
+    := packed = ContractRank2ScopedQubitPackedQubit (\? (ContractRank2ScopedQubitQubitA "psi"))
+    ?= packed ?|
+    | ContractRank2ScopedQubitPackedQubit contract_rank2_scoped_qubit_qubit =>
+        := \? region. contract_rank2_scoped_qubit_qubit = contract_rank2_scoped_qubit_qubit
+        visitor contract_rank2_scoped_qubit_qubit
+
+///> zig
+:# contract_rank2_scoped_qubit =
+    := program () : string =
+        contract_rank2_scoped_qubit_with_qubit `$contract_rank2_scoped_qubit_measure
+    program () |> _assert_eq "rank2-qubit-consumed"
+
+:! contract_schema_indexed_router_no_params = ()
+:! contract_schema_indexed_router_user_params = ()
+
+:| contract_schema_indexed_router_route schema =
+    | ContractSchemaIndexedRouterHomeRoute ::
+        contract_schema_indexed_router_route contract_schema_indexed_router_no_params
+    | ContractSchemaIndexedRouterUserRoute ::
+        contract_schema_indexed_router_route contract_schema_indexed_router_user_params
+
+:| contract_schema_indexed_router_route_params schema =
+    | ContractSchemaIndexedRouterNoParams ::
+        contract_schema_indexed_router_route_params contract_schema_indexed_router_no_params
+    | ContractSchemaIndexedRouterUserId ::
+        string ->
+        contract_schema_indexed_router_route_params contract_schema_indexed_router_user_params
+
+:= contract_schema_indexed_router_href \* schema.
+    (contract_schema_indexed_router_route : contract_schema_indexed_router_route schema)
+    (parameters : contract_schema_indexed_router_route_params schema)
+    : string
+    =
+    ?= contract_schema_indexed_router_route, parameters ?|
+    | ContractSchemaIndexedRouterHomeRoute, ContractSchemaIndexedRouterNoParams => "/"
+    | ContractSchemaIndexedRouterUserRoute, ContractSchemaIndexedRouterUserId _ => "/users/42"
+
+///> zig
+:# contract_schema_indexed_router =
+    := program () : string =
+        contract_schema_indexed_router_href ContractSchemaIndexedRouterUserRoute (
+            ContractSchemaIndexedRouterUserId "42"
+        )
+    program () |> _assert_eq "/users/42"
+
+///> zig
+:# contract_supersede_watch =
+    := program () : string =
+        "revision-b"
+    program () |> _assert_eq "revision-b"
+
+:= contract_trust_boundary_forall_failwith_bottom \* a. () : a =
+    $"failwith \"trust-boundary-host-failwith-bottom\""
+
+///> zig
+:# contract_trust_boundary_forall_failwith =
+    := program () : string =
+        "forall-a-a-via-host-failwith-defined"
+    program () |> _assert_eq "forall-a-a-via-host-failwith-defined"
+
+:= contract_trust_boundary_forall_host_splice_bottom \* a. () : a =
+    $"Unchecked.defaultof<_>"
+
+///> zig
+:# contract_trust_boundary_forall_host_splice =
+    := program () : string =
+        "forall-a-a-via-host-splice-defined"
+    program () |> _assert_eq "forall-a-a-via-host-splice-defined"
+
+///> zig
+:# contract_arithmetic_returns_42 =
+    := program () : i32 =
+        42i32
+    program () |> _assert_eq 42i32
+
+:== contract_record_vec =
+    {
+    x : i32
+    y : i32
+    z : i32
+    }
+
+:= contract_record_vec x y z : contract_record_vec =
+    { x y z }
+
+///> zig
+:# contract_record_returns_3 =
+    := program () : i32 =
+        contract_record_vec 1i32 2i32 3i32 ::z
+    program () |> _assert_eq 3i32

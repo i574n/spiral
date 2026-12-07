@@ -243,7 +243,10 @@
 
 := fixed_name \* t. (registered : string) : name t =
     erlang_process_imports ()
-    global "@external(erlang, \"erlang\", \"binary_to_atom\") fn erlang_process_fixed_name(name: String) -> process.Name(a)"
+    global (
+        "@external(erlang, \"erlang\", \"binary_to_atom\") fn erlang_process_fixed_name(name: String) -> "
+        ^^ "process.Name(a)"
+    )
     $'erlang_process_fixed_name(!registered)'
 
 ///> gleam
@@ -285,7 +288,10 @@
     := watch = monitor worker
     := choices : selector monitor = new_selector () |> select_monitors down_monitor
     send (receive_forever ready) ()
-    selector_receive_within choices 2000i32 |> receipt_value |> optionm::map (same_monitor watch) |> _assert_eq (Some !+)
+    selector_receive_within choices 2000i32
+    |> receipt_value
+    |> optionm::map (same_monitor watch)
+    |> _assert_eq (Some !+)
 
 ///> gleam
 :# monitor_sees_normal_exit =
@@ -482,11 +488,14 @@
     := before = dictionary_get key
     (erlang_term::is_atom "undefined" before, stored_after key 3i32) |> _assert_eq (!+, 3i32)
 
-:= flag_key (key : string) : erlang_term::term = erlang_term::tuple [ erlang_term::atom "spiral_flag"; erlang_term::atom key ]
+:= flag_key (key : string) : erlang_term::term =
+    erlang_term::tuple [ erlang_term::atom "spiral_flag"; erlang_term::atom key ]
 
-:= persistent_flag (key : string) : bool = erlang_term::is_atom "true" (erlang_term::apply "persistent_term" "get" [ flag_key key; erlang_term::atom "false" ])
+:= persistent_flag (key : string) : bool =
+    erlang_term::is_atom "true" (erlang_term::apply "persistent_term" "get" [ flag_key key; erlang_term::atom "false" ])
 
-:= set_persistent_flag (key : string) : () = erlang_term::apply "persistent_term" "put" [ flag_key key; erlang_term::atom "true" ] |> ignore
+:= set_persistent_flag (key : string) : () =
+    erlang_term::apply "persistent_term" "put" [ flag_key key; erlang_term::atom "true" ] |> ignore
 
 := lock_id (key : string) : erlang_term::term = erlang_term::tuple [ erlang_term::atom key; erlang_term::of (self ()) ]
 
@@ -495,13 +504,20 @@
     erlang_term::apply "global" "set_lock" [ id ] |> ignore
     := r = erlang_term::try_term (\ () => erlang_term::of (work ()))
     erlang_term::apply "global" "del_lock" [ id ] |> ignore
-    ? erlang_term::has_tag "ok" r ?> erlang_term::cast (erlang_term::element_at 2i32 r) |: erlang_term::cast (erlang_term::apply "erlang" "error" [ erlang_term::element_at 2i32 r ])
+    ? erlang_term::has_tag "ok" r
+    ?> erlang_term::cast (erlang_term::element_at 2i32 r)
+    |: erlang_term::cast (erlang_term::apply "erlang" "error" [ erlang_term::element_at 2i32 r ])
 
 := flag_probe_key (suffix : string) : string = "spiral_flag_probe_" ^^ suffix
 
 ///> gleam
 :# a_persistent_flag_starts_unset_then_reads_set =
-    := key = flag_probe_key (erlang_term::inspect (erlang_term::apply "erlang" "unique_integer" [ erlang_term::list_term [ erlang_term::atom "positive" ] ]))
+    := key =
+        flag_probe_key (
+            erlang_term::inspect (
+                erlang_term::apply "erlang" "unique_integer" [ erlang_term::list_term [ erlang_term::atom "positive" ] ]
+            )
+        )
     := before = persistent_flag key
     set_persistent_flag key
     (before, persistent_flag key) |> _assert_eq (!-, !+)
@@ -512,12 +528,20 @@
 
 := lock_free_elsewhere (key : string) : bool =
     := reply = new_subject ()
-    := try_lock = \ () => erlang_term::apply "global" "set_lock" [ lock_id key; erlang_term::list_term [ erlang_term::apply "erlang" "node" [] ]; erlang_term::of 0i32 ]
+    := try_lock =
+        \ () =>
+            erlang_term::apply "global" "set_lock" [
+                lock_id key
+                erlang_term::list_term [ erlang_term::apply "erlang" "node" [] ]
+                erlang_term::of 0i32
+            ]
     spawn_unlinked (\ () => send reply (erlang_term::is_atom "true" (try_lock ()))) |> ignore
     ?= receipt_value (receive_within reply 5000i32) ?| Some got => got | None => !-
 
 ///> gleam -d exception=">= 2.0.0 and < 3.0.0"
 :# a_held_lock_blocks_other_processes_and_a_raising_holder_still_releases_it =
     := held = global_locked "spiral_lock_raise_probe" (\ () => lock_free_elsewhere "spiral_lock_raise_probe")
-    := failed = erlang_term::try_term (\ () => erlang_term::of (global_locked "spiral_lock_raise_probe" (\ () => failwith "boom" : i32)))
-    (held, erlang_term::has_tag "error" failed, lock_free_elsewhere "spiral_lock_raise_probe") |> _assert_eq (!-, !+, !+)
+    := failed = erlang_term::try_term \ () =>
+        erlang_term::of (global_locked "spiral_lock_raise_probe" (\ () => failwith "boom" : i32))
+    (held, erlang_term::has_tag "error" failed, lock_free_elsewhere "spiral_lock_raise_probe")
+    |> _assert_eq (!-, !+, !+)

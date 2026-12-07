@@ -1,0 +1,89 @@
+///- --package .
+:# cell_pool static =
+    :< testing
+
+:| pool_event u =
+    | Settled : i32 * u
+    | Lost : i32
+
+:= running_choices \* u.
+    (inbox : erlang_process::subject (i32 * u)) (running : list (i32 * erlang_process::monitor))
+    : erlang_process::selector (pool_event u)
+    =
+    listm::fold
+        \ choices (index, watch) => erlang_process::select_specific_monitor watch (\ _ => Lost index) choices
+        (erlang_process::new_selector () |> erlang_process::select_map inbox Settled)
+        running
+
+:~ forget (index : i32) (running : list (i32 * erlang_process::monitor)) : list (i32 * erlang_process::monitor) =
+    listm::fold
+        \ (kept : list (i32 * erlang_process::monitor)) (entry : i32 * erlang_process::monitor) =>
+            ?= entry ?|
+            | (at, watch) =>
+                ? at = index ?>
+                    erlang_process::demonitor watch
+                    kept
+                |: entry :: kept
+        []
+        running
+
+:= ordered \* t u. (limit : i32) (work : t -> u) (lost : t -> u) (items : list t) : list u =
+    := inbox : erlang_process::subject (i32 * u) = erlang_process::new_subject ()
+    := count : i32 = listm::length items
+    := start (index : i32) (item : t) : i32 * erlang_process::monitor =
+        := worker = erlang_process::spawn_unlinked \ () => erlang_process::send inbox (index, work item)
+        index, erlang_process::monitor worker
+    :~ ^ item_at (index : i32) (rest : list t) : t =
+        ?= rest ?|
+        | item :: more => ? index = 0i32 ?> item |: item_at (index - 1i32) more
+        | [] => failwith "cell_pool: no item at this index"
+    :~ ^ value_at (index : i32) (done : list (i32 * u)) : u =
+        ?= done ?|
+        | (at, value) :: more => ? at = index ?> value |: value_at index more
+        | [] => failwith "cell_pool: no value at this index"
+    :~ ^ go
+        (next : i32) (todo : list t) (running : list (i32 * erlang_process::monitor)) (done : list (i32 * u))
+        : list u
+        =
+        := busy : i32 = listm::length running
+        ?= todo ?|
+        | item :: more ?& busy < limit => go (next + 1i32) more (start next item :: running) done
+        | _ =>
+            ? busy = 0i32
+            ?> listm::init count (\ index => value_at index done)
+            |:
+                ?= erlang_process::selector_receive_forever (running_choices inbox running) ?|
+                | Settled (index, value) => go next todo (forget index running) ((index, value) :: done)
+                | Lost index => go next todo (forget index running) ((index, lost (item_at index items)) :: done)
+    go 0i32 items [] []
+
+:= in_order \* t u. (work : t -> u) (items : list t) : list u =
+    listm::fold (\ (done : list u) (item : t) => work item :: done) [] items |> listm::rev
+
+:~ slept (ms : i32) : i32 =
+    erlang_process::pause ms
+    ms
+
+:~ now () : i64 = erlang_process::monotonic_ms ()
+
+///> gleam
+:# results_keep_the_order_of_the_items_however_long_each_takes =
+    ordered 3i32 slept (\ _ => -1i32) [ 60i32; 5i32; 30i32; 1i32 ] |> _assert_eq [ 60i32; 5i32; 30i32; 1i32 ]
+
+:~ pooled_ms (limit : i32) : i64 =
+    := began = now ()
+    ordered limit slept (\ _ => -1i32) [ 200i32; 200i32; 200i32; 200i32 ] |> ignore
+    now () - began
+
+///> gleam
+:# cells_overlap_up_to_the_limit_and_never_past_it =
+    := together = pooled_ms 4i32
+    := one_by_one = pooled_ms 1i32
+    (together * 2i64 < one_by_one, one_by_one >= 800i64) |> _assert_eq (!+, !+)
+
+:~ dies_on_two (n : i32) : i32 =
+    ? n = 2i32 ?> erlang_term::apply "erlang" "exit" [ erlang_term::atom "kill_me" ] |> erlang_term::cast |: n
+
+///> gleam
+:# a_cell_whose_worker_dies_gets_the_lost_result_and_the_others_finish =
+    ordered 2i32 dies_on_two (\ n => n * 100i32) [ 1i32; 2i32; 3i32 ] |> _assert_eq [ 1i32; 200i32; 3i32 ]

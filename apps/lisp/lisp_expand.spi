@@ -62,10 +62,10 @@
     := out = expand_with swap_bang intro call
     := introduced = scopes_of_all "tmp" out
     listm::length introduced |> _assert_eq 4i32
-    introduced |> listm::map (\ (sc : list scope) => has sc intro) |> _assert_eq [ true; false; false; true ]
+    introduced |> listm::map (\ (sc : list scope) => has sc intro) |> _assert_eq [ !+; !-; !-; !+ ]
 
 ///> gleam
 :# user_written_names_come_back_without_it =
     := intro = scope 7
     := out = expand_with swap_bang intro (Seq ([ id "swap!"; id "x"; id "y" ], no_span ()))
-    scopes_of_all "x" out |> listm::map (\ (sc : list scope) => has sc intro) |> _assert_eq [ false; false ]
+    scopes_of_all "x" out |> listm::map (\ (sc : list scope) => has sc intro) |> _assert_eq [ !-; !- ]

@@ -13,4 +13,6 @@
 := main () : i32 =
     := ~start = { count = 0i32; total = 0i32; done = !- }
     := c = carried start step
-    ? c::count >= 1i32 && c::total =. (c::count *. (c::count +. 1i32)) /. 2i32 && c::done =. (c::count >= 3i32) ?> 0i32 |: 1i32
+    ? c::count >= 1i32 && c::total =. (c::count *. (c::count +. 1i32)) /. 2i32 && c::done =. (c::count >= 3i32)
+    ?> 0i32
+    |: 1i32

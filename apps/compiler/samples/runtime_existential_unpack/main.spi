@@ -2,7 +2,8 @@
     | Packed : (\? t. t * (t -> i32))
 
 := make (flag : bool) : packed =
-    ? flag ?> Packed (\? (1i32, \ (x : i32) => x))
+    ? flag
+    ?> Packed (\? (1i32, \ (x : i32) => x))
     |: Packed (\? (2i32, \ (x : i32) => !!!!Sub(x, 2i32)))
 
 := main () : i32 =

@@ -1,0 +1,7 @@
+packageDir: packages
+packages:
+    |core-
+    ../../../../../lib/spiral-
+    shared
+modules:
+    native_source_package_prototype_union_callback_managed_single_owner

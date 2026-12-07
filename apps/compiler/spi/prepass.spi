@@ -1,0 +1,1052 @@
+///- --package .
+:< sm'_operators
+
+:# prepass static =
+    :< testing
+
+:! term_variable = ()
+:! type_variable = ()
+
+:| ^ expr =
+    | EFun : prepass_read::term * (model::tag term_variable) * expr * (option ty)
+    | EFun' : prepass_read::term * prepass_read::term * (model::tag term_variable) * expr * (option ty)
+    | EForall : prepass_read::term * (model::tag type_variable) * expr
+    | EForall' : prepass_read::term * prepass_read::term * (model::tag type_variable) * expr
+    | ERecursiveFun' : prepass_read::term * prepass_read::term * (model::tag term_variable) * expr * (option ty)
+    | ERecursiveForall' : prepass_read::term * prepass_read::term * (model::tag type_variable) * expr
+    | ERecursive : expr
+    | EPatternRef : expr
+    | EJoinPoint : prepass_read::term * expr * (option ty) * (option (prepass_read::term * string)) * (option string)
+    | EJoinPoint' :
+        prepass_read::term *
+        prepass_read::term *
+        expr *
+        (option ty) *
+        (option (prepass_read::term * string)) *
+        (option string)
+    | EB : prepass_read::term
+    | EV : model::tag term_variable
+    | ELit : prepass_read::term * prepass_read::term
+    | EDefaultLit : prepass_read::term * string * ty
+    | ESymbol : prepass_read::term * string
+    | EType : prepass_read::term * ty
+    | EApply : prepass_read::term * expr * expr
+    | EArray : prepass_read::term * (list expr) * ty
+    | ETypeApply : prepass_read::term * expr * ty
+    | ERecBlock : prepass_read::term * (list ((model::tag term_variable) * expr)) * expr
+    | ERecordWith : prepass_read::term * (list (prepass_read::term * expr)) * (list record_with) * (list record_without)
+    | EModule : list (prepass_read::term * expr)
+    | EOp : prepass_read::term * prepass_read::term * (list expr)
+    | EPatternMiss : expr
+    | ETypePatternMiss : ty
+    | EAnnot : prepass_read::term * expr * ty
+    | EIfThenElse : prepass_read::term * expr * expr * expr
+    | EIfThen : prepass_read::term * expr * expr
+    | EPair : prepass_read::term * expr * expr
+    | ESeq : prepass_read::term * expr * expr
+    | EMutableSet : prepass_read::term * expr * (list (prepass_read::term * expr)) * expr
+    | EReal : prepass_read::term * expr
+    | EExists : prepass_read::term * (list ty) * expr
+    | EMacro : prepass_read::term * (list macro_part) * ty
+    | EPrototypeApply : prepass_read::term * prepass_read::term * ty
+    | EPatternMemo : expr
+    | ENominal : prepass_read::term * expr * ty
+    | ELet : prepass_read::term * (model::tag term_variable) * expr * expr
+    | EUnbox : prepass_read::term * string * (model::tag term_variable) * expr * expr * expr
+    | EExistsTest :
+        prepass_read::term *
+        (model::tag term_variable) *
+        (list (model::tag type_variable)) *
+        (model::tag term_variable) *
+        expr *
+        expr
+    | EPairTest :
+        prepass_read::term *
+        (model::tag term_variable) *
+        (model::tag term_variable) *
+        (model::tag term_variable) *
+        expr *
+        expr
+    | ESymbolTest : prepass_read::term * string * (model::tag term_variable) * expr * expr
+    | ERecordTest : prepass_read::term * (list record_member) * (model::tag term_variable) * expr * expr
+    | EAnnotTest : prepass_read::term * ty * (model::tag term_variable) * expr * expr
+    | EUnitTest : prepass_read::term * (model::tag term_variable) * expr * expr
+    | ENominalTest : prepass_read::term * ty * (model::tag term_variable) * (model::tag term_variable) * expr * expr
+    | ELitTest : prepass_read::term * prepass_read::term * (model::tag term_variable) * expr * expr
+    | EDefaultLitTest : prepass_read::term * string * ty * (model::tag term_variable) * expr * expr
+    | ETypecase : prepass_read::term * ty * (list (ty * expr))
+    | EBack : string
+
+:& :| macro_part =
+    | MText : string
+    | MTerm : expr * prepass_read::term
+    | MType : ty
+    | MLitType : ty
+
+:& :| type_macro =
+    | TMText : string
+    | TMType : ty
+    | TMLitType : ty
+
+:& :| record_with =
+    | RSymbol : (prepass_read::term * string) * expr
+    | RSymbolModify : (prepass_read::term * string) * expr
+    | RVar : (prepass_read::term * expr) * expr
+    | RVarModify : (prepass_read::term * expr) * expr
+
+:& :| record_without =
+    | WSymbol : prepass_read::term * string
+    | WVar : prepass_read::term * expr
+
+:& :| record_member =
+    | Symbol : (prepass_read::term * string) * (model::tag term_variable)
+    | Var : (prepass_read::term * expr) * (model::tag term_variable)
+
+:& :| ty =
+    | TForall' : prepass_read::term * prepass_read::term * (model::tag type_variable) * ty
+    | TForall : prepass_read::term * (model::tag type_variable) * ty
+    | TArrow' : prepass_read::term * (model::tag type_variable) * ty
+    | TArrow : (model::tag type_variable) * ty
+    | TExists
+    | TJoinPoint' : prepass_read::term * prepass_read::term * ty
+    | TJoinPoint : prepass_read::term * ty
+    | TPatternRef : ty
+    | TB : prepass_read::term
+    | TLit : prepass_read::term * prepass_read::term
+    | TV : model::tag type_variable
+    | TPair : prepass_read::term * ty * ty
+    | TFun : ty * ty * prepass_read::term
+    | TRecord : prepass_read::term * (list ((i32 * string) * ty))
+    | TModule : list (prepass_read::term * ty)
+    | TUnion : prepass_read::term * ((list ((i32 * string) * (ty * (option ty)))) * prepass_read::term)
+    | TSymbol : prepass_read::term * string
+    | TApply : prepass_read::term * ty * ty
+    | TPrim : prepass_read::term
+    | TTerm : prepass_read::term * expr
+    | TMacro : prepass_read::term * (list type_macro)
+    | TNominal : prepass_read::term
+    | TArray : ty
+    | TLayout : ty * prepass_read::term
+    | TMetaV : model::tag type_variable
+    | TTypecase : prepass_read::term * ty * (list (ty * ty))
+
+:== memo =
+    {
+        exprs : ordered_map::tree string expr
+        types : ordered_map::tree string ty
+        raw : ordered_map::tree string prepass_read::term
+    }
+
+:~ ^ shared_in (acc : ordered_map::tree string prepass_read::term) (t : prepass_read::term)
+    : ordered_map::tree string prepass_read::term
+    =
+    ?= t ?|
+    | prepass_read::Case (_, xs) => listm::fold shared_in acc xs
+    | prepass_read::Group (_, _, _, xs) => listm::fold shared_in acc xs
+    | prepass_read::Fields xs =>
+        listm::fold
+            \ (acc : ordered_map::tree string prepass_read::term) ((_, x) : string * prepass_read::term) =>
+                shared_in acc x
+            acc
+            xs
+    | prepass_read::Pair (a, b) => shared_in (shared_in acc a) b
+    | prepass_read::Shared (k, x) => ordered_map::insert ordered_map::compare_string k x (shared_in acc x)
+    | _ => acc
+
+:~ fresh (t : prepass_read::term) : memo =
+    {
+        exprs = ordered_map::empty ()
+        types = ordered_map::empty ()
+        raw = shared_in (ordered_map::empty ()) t
+    }
+
+:~ ^ bare (m : memo) (t : prepass_read::term) : prepass_read::term =
+    ?= t ?|
+    | prepass_read::Shared (_, x) => bare m x
+    | prepass_read::Ref k =>
+        ?= ordered_map::find ordered_map::compare_string k m::raw ?|
+        | Some x => bare m x
+        | None => t
+    | _ => t
+
+:~ i32_of (m : memo) (t : prepass_read::term) : option i32 * memo =
+    ?= bare m t ?|
+    | prepass_read::Atom text => peval_lower::digits_value text 0i32 (sm'::length text) 0i32, m
+    | _ => None, m
+
+:~ tag_of \* space. (m : memo) (t : prepass_read::term) : option (model::tag space) * memo =
+    := n, m = i32_of m t
+    (?= n ?| | Some n => Some (model::tag n) | None => None), m
+
+:~ text_of (m : memo) (t : prepass_read::term) : option string * memo =
+    ?= bare m t ?|
+    | prepass_read::Text text => Some text, m
+    | _ => None, m
+
+:~ any_of (m : memo) (t : prepass_read::term) : option prepass_read::term * memo = Some t, m
+
+:~ option_of \* a. (item : memo -> prepass_read::term -> option a * memo) (m : memo) (t : prepass_read::term)
+    : option (option a) * memo
+    =
+    ?= bare m t ?|
+    | prepass_read::Atom _ => Some None, m
+    | prepass_read::Case (_, [ x ]) =>
+        := v, m = item m x
+        (?= v ?| | Some v => Some (Some v) | None => None), m
+    | _ => None, m
+
+:~ items_of \* a. (item : memo -> prepass_read::term -> option a * memo) (m : memo) (t : prepass_read::term)
+    : option (list a) * memo
+    =
+    ?= bare m t ?|
+    | prepass_read::Group (_, _, _, items) =>
+        := out, m = listm::fold (\ ((acc, m) : option (list a) * memo) (x : prepass_read::term) =>
+            := v, m = item m x
+            (?= acc, v ?| | (Some xs), (Some v) => Some (v :: xs) | _ => None), m) (Some [], m) items
+        (?= out ?| | Some xs => Some (listm::rev xs) | None => None), m
+    | _ => None, m
+
+:~ ^ pair_of \* a b.
+    (first : memo -> prepass_read::term -> option a * memo) (second : memo -> prepass_read::term -> option b * memo)
+    (m : memo) (t : prepass_read::term)
+    : option (a * b) * memo
+    =
+    := both (m : memo) (x : prepass_read::term) (y : prepass_read::term) : option (a * b) * memo =
+        := p, m = first m x
+        := q, m = second m y
+        (?= p, q ?| | (Some p), (Some q) => Some (p, q) | _ => None), m
+    ?= bare m t ?|
+    | prepass_read::Pair (x, y) => both m x y
+    | prepass_read::Group (_, _, _, [ x; y ]) => both m x y
+    | prepass_read::Group (_, _, _, [ x ]) => pair_of first second m x
+    | _ => None, m
+
+:~ ^ expr_of (m : memo) (t : prepass_read::term) : option expr * memo =
+    ?= t ?|
+    | prepass_read::Shared (k, x) =>
+        ?= ordered_map::find ordered_map::compare_string k m::exprs ?|
+        | Some e => Some e, m
+        | None => expr_shared m k x
+    | prepass_read::Ref k =>
+        ?= ordered_map::find ordered_map::compare_string k m::exprs ?|
+        | Some e => Some e, m
+        | None =>
+            ?= ordered_map::find ordered_map::compare_string k m::raw ?|
+            | Some x => expr_shared m k x
+            | None => None, m
+    | prepass_read::Case (name, args) => expr_case m name args
+    | prepass_read::Fields [ (_, x) ] => expr_of m x
+    | prepass_read::Atom text => (? sm'::starts_with "^" text ?> Some (EBack text) |: None), m
+    | _ => None, m
+
+:& :~ expr_shared (m : memo) (k : string) (x : prepass_read::term) : option expr * memo =
+    := e, m = expr_of m x
+    ?= e ?|
+    | Some v => e, { m ?| exprs = ordered_map::insert ordered_map::compare_string k v m::exprs }
+    | None => None, m
+
+:& :~ ty_of (m : memo) (t : prepass_read::term) : option ty * memo =
+    ?= t ?|
+    | prepass_read::Shared (k, x) =>
+        ?= ordered_map::find ordered_map::compare_string k m::types ?|
+        | Some v => Some v, m
+        | None => ty_shared m k x
+    | prepass_read::Ref k =>
+        ?= ordered_map::find ordered_map::compare_string k m::types ?|
+        | Some v => Some v, m
+        | None =>
+            ?= ordered_map::find ordered_map::compare_string k m::raw ?|
+            | Some x => ty_shared m k x
+            | None => None, m
+    | prepass_read::Case (name, args) => ty_case m name args
+    | prepass_read::Atom name => ty_case m name []
+    | _ => None, m
+
+:& :~ ty_shared (m : memo) (k : string) (x : prepass_read::term) : option ty * memo =
+    := t, m = ty_of m x
+    ?= t ?|
+    | Some v => t, { m ?| types = ordered_map::insert ordered_map::compare_string k v m::types }
+    | None => None, m
+
+
+:& :~ expr_case (m : memo) (name : string) (args : list prepass_read::term) : option expr * memo =
+    ?= name ?|
+    | "EFun" =>
+        ?= args ?|
+        | [ a0; a1; a2; a3 ] =>
+            := v0, m = any_of m a0
+            := v1, m = tag_of m a1
+            := v2, m = expr_of m a2
+            := v3, m = option_of ty_of m a3
+            (?= v0, v1, v2, v3 ?| | (Some w0), (Some w1), (Some w2), (Some w3) => Some (EFun (w0, w1, w2, w3)) | _ => None), m
+        | _ => None, m
+    | "EFun'" =>
+        ?= args ?|
+        | [ a0; a1; a2; a3; a4 ] =>
+            := v0, m = any_of m a0
+            := v1, m = any_of m a1
+            := v2, m = tag_of m a2
+            := v3, m = expr_of m a3
+            := v4, m = option_of ty_of m a4
+            (?= v0, v1, v2, v3, v4 ?| | (Some w0), (Some w1), (Some w2), (Some w3), (Some w4) => Some (EFun' (w0, w1, w2, w3, w4)) | _ => None), m
+        | _ => None, m
+    | "EForall" =>
+        ?= args ?|
+        | [ a0; a1; a2 ] =>
+            := v0, m = any_of m a0
+            := v1, m = tag_of m a1
+            := v2, m = expr_of m a2
+            (?= v0, v1, v2 ?| | (Some w0), (Some w1), (Some w2) => Some (EForall (w0, w1, w2)) | _ => None), m
+        | _ => None, m
+    | "EForall'" =>
+        ?= args ?|
+        | [ a0; a1; a2; a3 ] =>
+            := v0, m = any_of m a0
+            := v1, m = any_of m a1
+            := v2, m = tag_of m a2
+            := v3, m = expr_of m a3
+            (?= v0, v1, v2, v3 ?| | (Some w0), (Some w1), (Some w2), (Some w3) => Some (EForall' (w0, w1, w2, w3)) | _ => None), m
+        | _ => None, m
+    | "ERecursiveFun'" =>
+        ?= args ?|
+        | [ a0; a1; a2; a3; a4 ] =>
+            := v0, m = any_of m a0
+            := v1, m = any_of m a1
+            := v2, m = tag_of m a2
+            := v3, m = expr_of m a3
+            := v4, m = option_of ty_of m a4
+            (?= v0, v1, v2, v3, v4 ?| | (Some w0), (Some w1), (Some w2), (Some w3), (Some w4) => Some (ERecursiveFun' (w0, w1, w2, w3, w4)) | _ => None), m
+        | _ => None, m
+    | "ERecursiveForall'" =>
+        ?= args ?|
+        | [ a0; a1; a2; a3 ] =>
+            := v0, m = any_of m a0
+            := v1, m = any_of m a1
+            := v2, m = tag_of m a2
+            := v3, m = expr_of m a3
+            (?= v0, v1, v2, v3 ?| | (Some w0), (Some w1), (Some w2), (Some w3) => Some (ERecursiveForall' (w0, w1, w2, w3)) | _ => None), m
+        | _ => None, m
+    | "ERecursive" =>
+        ?= args ?|
+        | [ a0 ] =>
+            := v0, m = expr_of m a0
+            (?= v0 ?| | Some w0 => Some (ERecursive w0) | _ => None), m
+        | _ => None, m
+    | "EPatternRef" =>
+        ?= args ?|
+        | [ a0 ] =>
+            := v0, m = expr_of m a0
+            (?= v0 ?| | Some w0 => Some (EPatternRef w0) | _ => None), m
+        | _ => None, m
+    | "EJoinPoint" =>
+        ?= args ?|
+        | [ a0; a1; a2; a3; a4 ] =>
+            := v0, m = any_of m a0
+            := v1, m = expr_of m a1
+            := v2, m = option_of ty_of m a2
+            := v3, m = option_of (pair_of any_of text_of) m a3
+            := v4, m = option_of text_of m a4
+            (?= v0, v1, v2, v3, v4 ?| | (Some w0), (Some w1), (Some w2), (Some w3), (Some w4) => Some (EJoinPoint (w0, w1, w2, w3, w4)) | _ => None), m
+        | _ => None, m
+    | "EJoinPoint'" =>
+        ?= args ?|
+        | [ a0; a1; a2; a3; a4; a5 ] =>
+            := v0, m = any_of m a0
+            := v1, m = any_of m a1
+            := v2, m = expr_of m a2
+            := v3, m = option_of ty_of m a3
+            := v4, m = option_of (pair_of any_of text_of) m a4
+            := v5, m = option_of text_of m a5
+            (?= v0, v1, v2, v3, v4, v5 ?| | (Some w0), (Some w1), (Some w2), (Some w3), (Some w4), (Some w5) => Some (EJoinPoint' (w0, w1, w2, w3, w4, w5)) | _ => None), m
+        | _ => None, m
+    | "EB" =>
+        ?= args ?|
+        | [ a0 ] =>
+            := v0, m = any_of m a0
+            (?= v0 ?| | Some w0 => Some (EB w0) | _ => None), m
+        | _ => None, m
+    | "EV" =>
+        ?= args ?|
+        | [ a0 ] =>
+            := v0, m = tag_of m a0
+            (?= v0 ?| | Some w0 => Some (EV w0) | _ => None), m
+        | _ => None, m
+    | "ELit" =>
+        ?= args ?|
+        | [ a0; a1 ] =>
+            := v0, m = any_of m a0
+            := v1, m = any_of m a1
+            (?= v0, v1 ?| | (Some w0), (Some w1) => Some (ELit (w0, w1)) | _ => None), m
+        | _ => None, m
+    | "EDefaultLit" =>
+        ?= args ?|
+        | [ a0; a1; a2 ] =>
+            := v0, m = any_of m a0
+            := v1, m = text_of m a1
+            := v2, m = ty_of m a2
+            (?= v0, v1, v2 ?| | (Some w0), (Some w1), (Some w2) => Some (EDefaultLit (w0, w1, w2)) | _ => None), m
+        | _ => None, m
+    | "ESymbol" =>
+        ?= args ?|
+        | [ a0; a1 ] =>
+            := v0, m = any_of m a0
+            := v1, m = text_of m a1
+            (?= v0, v1 ?| | (Some w0), (Some w1) => Some (ESymbol (w0, w1)) | _ => None), m
+        | _ => None, m
+    | "EType" =>
+        ?= args ?|
+        | [ a0; a1 ] =>
+            := v0, m = any_of m a0
+            := v1, m = ty_of m a1
+            (?= v0, v1 ?| | (Some w0), (Some w1) => Some (EType (w0, w1)) | _ => None), m
+        | _ => None, m
+    | "EApply" =>
+        ?= args ?|
+        | [ a0; a1; a2 ] =>
+            := v0, m = any_of m a0
+            := v1, m = expr_of m a1
+            := v2, m = expr_of m a2
+            (?= v0, v1, v2 ?| | (Some w0), (Some w1), (Some w2) => Some (EApply (w0, w1, w2)) | _ => None), m
+        | _ => None, m
+    | "EArray" =>
+        ?= args ?|
+        | [ a0; a1; a2 ] =>
+            := v0, m = any_of m a0
+            := v1, m = items_of expr_of m a1
+            := v2, m = ty_of m a2
+            (?= v0, v1, v2 ?| | (Some w0), (Some w1), (Some w2) => Some (EArray (w0, w1, w2)) | _ => None), m
+        | _ => None, m
+    | "ETypeApply" =>
+        ?= args ?|
+        | [ a0; a1; a2 ] =>
+            := v0, m = any_of m a0
+            := v1, m = expr_of m a1
+            := v2, m = ty_of m a2
+            (?= v0, v1, v2 ?| | (Some w0), (Some w1), (Some w2) => Some (ETypeApply (w0, w1, w2)) | _ => None), m
+        | _ => None, m
+    | "ERecBlock" =>
+        ?= args ?|
+        | [ a0; a1; a2 ] =>
+            := v0, m = any_of m a0
+            := v1, m = items_of (pair_of tag_of expr_of) m a1
+            := v2, m = expr_of m a2
+            (?= v0, v1, v2 ?| | (Some w0), (Some w1), (Some w2) => Some (ERecBlock (w0, w1, w2)) | _ => None), m
+        | _ => None, m
+    | "ERecordWith" =>
+        ?= args ?|
+        | [ a0; a1; a2; a3 ] =>
+            := v0, m = any_of m a0
+            := v1, m = items_of (pair_of any_of expr_of) m a1
+            := v2, m = items_of record_with_of m a2
+            := v3, m = items_of record_without_of m a3
+            (?= v0, v1, v2, v3 ?| | (Some w0), (Some w1), (Some w2), (Some w3) => Some (ERecordWith (w0, w1, w2, w3)) | _ => None), m
+        | _ => None, m
+    | "EModule" =>
+        ?= args ?|
+        | [ a0 ] =>
+            := v0, m = items_of (pair_of any_of expr_of) m a0
+            (?= v0 ?| | Some w0 => Some (EModule w0) | _ => None), m
+        | _ => None, m
+    | "EOp" =>
+        ?= args ?|
+        | [ a0; a1; a2 ] =>
+            := v0, m = any_of m a0
+            := v1, m = any_of m a1
+            := v2, m = items_of expr_of m a2
+            (?= v0, v1, v2 ?| | (Some w0), (Some w1), (Some w2) => Some (EOp (w0, w1, w2)) | _ => None), m
+        | _ => None, m
+    | "EPatternMiss" =>
+        ?= args ?|
+        | [ a0 ] =>
+            := v0, m = expr_of m a0
+            (?= v0 ?| | Some w0 => Some (EPatternMiss w0) | _ => None), m
+        | _ => None, m
+    | "ETypePatternMiss" =>
+        ?= args ?|
+        | [ a0 ] =>
+            := v0, m = ty_of m a0
+            (?= v0 ?| | Some w0 => Some (ETypePatternMiss w0) | _ => None), m
+        | _ => None, m
+    | "EAnnot" =>
+        ?= args ?|
+        | [ a0; a1; a2 ] =>
+            := v0, m = any_of m a0
+            := v1, m = expr_of m a1
+            := v2, m = ty_of m a2
+            (?= v0, v1, v2 ?| | (Some w0), (Some w1), (Some w2) => Some (EAnnot (w0, w1, w2)) | _ => None), m
+        | _ => None, m
+    | "EIfThenElse" =>
+        ?= args ?|
+        | [ a0; a1; a2; a3 ] =>
+            := v0, m = any_of m a0
+            := v1, m = expr_of m a1
+            := v2, m = expr_of m a2
+            := v3, m = expr_of m a3
+            (?= v0, v1, v2, v3 ?| | (Some w0), (Some w1), (Some w2), (Some w3) => Some (EIfThenElse (w0, w1, w2, w3)) | _ => None), m
+        | _ => None, m
+    | "EIfThen" =>
+        ?= args ?|
+        | [ a0; a1; a2 ] =>
+            := v0, m = any_of m a0
+            := v1, m = expr_of m a1
+            := v2, m = expr_of m a2
+            (?= v0, v1, v2 ?| | (Some w0), (Some w1), (Some w2) => Some (EIfThen (w0, w1, w2)) | _ => None), m
+        | _ => None, m
+    | "EPair" =>
+        ?= args ?|
+        | [ a0; a1; a2 ] =>
+            := v0, m = any_of m a0
+            := v1, m = expr_of m a1
+            := v2, m = expr_of m a2
+            (?= v0, v1, v2 ?| | (Some w0), (Some w1), (Some w2) => Some (EPair (w0, w1, w2)) | _ => None), m
+        | _ => None, m
+    | "ESeq" =>
+        ?= args ?|
+        | [ a0; a1; a2 ] =>
+            := v0, m = any_of m a0
+            := v1, m = expr_of m a1
+            := v2, m = expr_of m a2
+            (?= v0, v1, v2 ?| | (Some w0), (Some w1), (Some w2) => Some (ESeq (w0, w1, w2)) | _ => None), m
+        | _ => None, m
+    | "EMutableSet" =>
+        ?= args ?|
+        | [ a0; a1; a2; a3 ] =>
+            := v0, m = any_of m a0
+            := v1, m = expr_of m a1
+            := v2, m = items_of (pair_of any_of expr_of) m a2
+            := v3, m = expr_of m a3
+            (?= v0, v1, v2, v3 ?| | (Some w0), (Some w1), (Some w2), (Some w3) => Some (EMutableSet (w0, w1, w2, w3)) | _ => None), m
+        | _ => None, m
+    | "EReal" =>
+        ?= args ?|
+        | [ a0; a1 ] =>
+            := v0, m = any_of m a0
+            := v1, m = expr_of m a1
+            (?= v0, v1 ?| | (Some w0), (Some w1) => Some (EReal (w0, w1)) | _ => None), m
+        | _ => None, m
+    | "EExists" =>
+        ?= args ?|
+        | [ a0; a1; a2 ] =>
+            := v0, m = any_of m a0
+            := v1, m = items_of ty_of m a1
+            := v2, m = expr_of m a2
+            (?= v0, v1, v2 ?| | (Some w0), (Some w1), (Some w2) => Some (EExists (w0, w1, w2)) | _ => None), m
+        | _ => None, m
+    | "EMacro" =>
+        ?= args ?|
+        | [ a0; a1; a2 ] =>
+            := v0, m = any_of m a0
+            := v1, m = items_of macro_part_of m a1
+            := v2, m = ty_of m a2
+            (?= v0, v1, v2 ?| | (Some w0), (Some w1), (Some w2) => Some (EMacro (w0, w1, w2)) | _ => None), m
+        | _ => None, m
+    | "EPrototypeApply" =>
+        ?= args ?|
+        | [ a0; a1; a2 ] =>
+            := v0, m = any_of m a0
+            := v1, m = any_of m a1
+            := v2, m = ty_of m a2
+            (?= v0, v1, v2 ?| | (Some w0), (Some w1), (Some w2) => Some (EPrototypeApply (w0, w1, w2)) | _ => None), m
+        | _ => None, m
+    | "EPatternMemo" =>
+        ?= args ?|
+        | [ a0 ] =>
+            := v0, m = expr_of m a0
+            (?= v0 ?| | Some w0 => Some (EPatternMemo w0) | _ => None), m
+        | _ => None, m
+    | "ENominal" =>
+        ?= args ?|
+        | [ a0; a1; a2 ] =>
+            := v0, m = any_of m a0
+            := v1, m = expr_of m a1
+            := v2, m = ty_of m a2
+            (?= v0, v1, v2 ?| | (Some w0), (Some w1), (Some w2) => Some (ENominal (w0, w1, w2)) | _ => None), m
+        | _ => None, m
+    | "ELet" =>
+        ?= args ?|
+        | [ a0; a1; a2; a3 ] =>
+            := v0, m = any_of m a0
+            := v1, m = tag_of m a1
+            := v2, m = expr_of m a2
+            := v3, m = expr_of m a3
+            (?= v0, v1, v2, v3 ?| | (Some w0), (Some w1), (Some w2), (Some w3) => Some (ELet (w0, w1, w2, w3)) | _ => None), m
+        | _ => None, m
+    | "EUnbox" =>
+        ?= args ?|
+        | [ a0; a1; a2; a3; a4; a5 ] =>
+            := v0, m = any_of m a0
+            := v1, m = text_of m a1
+            := v2, m = tag_of m a2
+            := v3, m = expr_of m a3
+            := v4, m = expr_of m a4
+            := v5, m = expr_of m a5
+            (?= v0, v1, v2, v3, v4, v5 ?| | (Some w0), (Some w1), (Some w2), (Some w3), (Some w4), (Some w5) => Some (EUnbox (w0, w1, w2, w3, w4, w5)) | _ => None), m
+        | _ => None, m
+    | "EExistsTest" =>
+        ?= args ?|
+        | [ a0; a1; a2; a3; a4; a5 ] =>
+            := v0, m = any_of m a0
+            := v1, m = tag_of m a1
+            := v2, m = items_of tag_of m a2
+            := v3, m = tag_of m a3
+            := v4, m = expr_of m a4
+            := v5, m = expr_of m a5
+            (?= v0, v1, v2, v3, v4, v5 ?| | (Some w0), (Some w1), (Some w2), (Some w3), (Some w4), (Some w5) => Some (EExistsTest (w0, w1, w2, w3, w4, w5)) | _ => None), m
+        | _ => None, m
+    | "EPairTest" =>
+        ?= args ?|
+        | [ a0; a1; a2; a3; a4; a5 ] =>
+            := v0, m = any_of m a0
+            := v1, m = tag_of m a1
+            := v2, m = tag_of m a2
+            := v3, m = tag_of m a3
+            := v4, m = expr_of m a4
+            := v5, m = expr_of m a5
+            (?= v0, v1, v2, v3, v4, v5 ?| | (Some w0), (Some w1), (Some w2), (Some w3), (Some w4), (Some w5) => Some (EPairTest (w0, w1, w2, w3, w4, w5)) | _ => None), m
+        | _ => None, m
+    | "ESymbolTest" =>
+        ?= args ?|
+        | [ a0; a1; a2; a3; a4 ] =>
+            := v0, m = any_of m a0
+            := v1, m = text_of m a1
+            := v2, m = tag_of m a2
+            := v3, m = expr_of m a3
+            := v4, m = expr_of m a4
+            (?= v0, v1, v2, v3, v4 ?| | (Some w0), (Some w1), (Some w2), (Some w3), (Some w4) => Some (ESymbolTest (w0, w1, w2, w3, w4)) | _ => None), m
+        | _ => None, m
+    | "ERecordTest" =>
+        ?= args ?|
+        | [ a0; a1; a2; a3; a4 ] =>
+            := v0, m = any_of m a0
+            := v1, m = items_of record_member_of m a1
+            := v2, m = tag_of m a2
+            := v3, m = expr_of m a3
+            := v4, m = expr_of m a4
+            (?= v0, v1, v2, v3, v4 ?| | (Some w0), (Some w1), (Some w2), (Some w3), (Some w4) => Some (ERecordTest (w0, w1, w2, w3, w4)) | _ => None), m
+        | _ => None, m
+    | "EAnnotTest" =>
+        ?= args ?|
+        | [ a0; a1; a2; a3; a4 ] =>
+            := v0, m = any_of m a0
+            := v1, m = ty_of m a1
+            := v2, m = tag_of m a2
+            := v3, m = expr_of m a3
+            := v4, m = expr_of m a4
+            (?= v0, v1, v2, v3, v4 ?| | (Some w0), (Some w1), (Some w2), (Some w3), (Some w4) => Some (EAnnotTest (w0, w1, w2, w3, w4)) | _ => None), m
+        | _ => None, m
+    | "EUnitTest" =>
+        ?= args ?|
+        | [ a0; a1; a2; a3 ] =>
+            := v0, m = any_of m a0
+            := v1, m = tag_of m a1
+            := v2, m = expr_of m a2
+            := v3, m = expr_of m a3
+            (?= v0, v1, v2, v3 ?| | (Some w0), (Some w1), (Some w2), (Some w3) => Some (EUnitTest (w0, w1, w2, w3)) | _ => None), m
+        | _ => None, m
+    | "ENominalTest" =>
+        ?= args ?|
+        | [ a0; a1; a2; a3; a4; a5 ] =>
+            := v0, m = any_of m a0
+            := v1, m = ty_of m a1
+            := v2, m = tag_of m a2
+            := v3, m = tag_of m a3
+            := v4, m = expr_of m a4
+            := v5, m = expr_of m a5
+            (?= v0, v1, v2, v3, v4, v5 ?| | (Some w0), (Some w1), (Some w2), (Some w3), (Some w4), (Some w5) => Some (ENominalTest (w0, w1, w2, w3, w4, w5)) | _ => None), m
+        | _ => None, m
+    | "ELitTest" =>
+        ?= args ?|
+        | [ a0; a1; a2; a3; a4 ] =>
+            := v0, m = any_of m a0
+            := v1, m = any_of m a1
+            := v2, m = tag_of m a2
+            := v3, m = expr_of m a3
+            := v4, m = expr_of m a4
+            (?= v0, v1, v2, v3, v4 ?| | (Some w0), (Some w1), (Some w2), (Some w3), (Some w4) => Some (ELitTest (w0, w1, w2, w3, w4)) | _ => None), m
+        | _ => None, m
+    | "EDefaultLitTest" =>
+        ?= args ?|
+        | [ a0; a1; a2; a3; a4; a5 ] =>
+            := v0, m = any_of m a0
+            := v1, m = text_of m a1
+            := v2, m = ty_of m a2
+            := v3, m = tag_of m a3
+            := v4, m = expr_of m a4
+            := v5, m = expr_of m a5
+            (?= v0, v1, v2, v3, v4, v5 ?| | (Some w0), (Some w1), (Some w2), (Some w3), (Some w4), (Some w5) => Some (EDefaultLitTest (w0, w1, w2, w3, w4, w5)) | _ => None), m
+        | _ => None, m
+    | "ETypecase" =>
+        ?= args ?|
+        | [ a0; a1; a2 ] =>
+            := v0, m = any_of m a0
+            := v1, m = ty_of m a1
+            := v2, m = items_of (pair_of ty_of expr_of) m a2
+            (?= v0, v1, v2 ?| | (Some w0), (Some w1), (Some w2) => Some (ETypecase (w0, w1, w2)) | _ => None), m
+        | _ => None, m
+    | _ => None, m
+
+:& :~ macro_part_of (m : memo) (t : prepass_read::term) : option macro_part * memo =
+    ?= bare m t ?|
+    | prepass_read::Case (name, args) => macro_part_case m name args
+    | _ => None, m
+
+:& :~ macro_part_case (m : memo) (name : string) (args : list prepass_read::term) : option macro_part * memo =
+    ?= name ?|
+    | "MText" =>
+        ?= args ?|
+        | [ a0 ] =>
+            := v0, m = text_of m a0
+            (?= v0 ?| | Some w0 => Some (MText w0) | _ => None), m
+        | _ => None, m
+    | "MTerm" =>
+        ?= args ?|
+        | [ a0; a1 ] =>
+            := v0, m = expr_of m a0
+            := v1, m = any_of m a1
+            (?= v0, v1 ?| | (Some w0), (Some w1) => Some (MTerm (w0, w1)) | _ => None), m
+        | _ => None, m
+    | "MType" =>
+        ?= args ?|
+        | [ a0 ] =>
+            := v0, m = ty_of m a0
+            (?= v0 ?| | Some w0 => Some (MType w0) | _ => None), m
+        | _ => None, m
+    | "MLitType" =>
+        ?= args ?|
+        | [ a0 ] =>
+            := v0, m = ty_of m a0
+            (?= v0 ?| | Some w0 => Some (MLitType w0) | _ => None), m
+        | _ => None, m
+    | _ => None, m
+
+:& :~ type_macro_of (m : memo) (t : prepass_read::term) : option type_macro * memo =
+    ?= bare m t ?|
+    | prepass_read::Case (name, args) => type_macro_case m name args
+    | _ => None, m
+
+:& :~ type_macro_case (m : memo) (name : string) (args : list prepass_read::term) : option type_macro * memo =
+    ?= name ?|
+    | "TMText" =>
+        ?= args ?|
+        | [ a0 ] =>
+            := v0, m = text_of m a0
+            (?= v0 ?| | Some w0 => Some (TMText w0) | _ => None), m
+        | _ => None, m
+    | "TMType" =>
+        ?= args ?|
+        | [ a0 ] =>
+            := v0, m = ty_of m a0
+            (?= v0 ?| | Some w0 => Some (TMType w0) | _ => None), m
+        | _ => None, m
+    | "TMLitType" =>
+        ?= args ?|
+        | [ a0 ] =>
+            := v0, m = ty_of m a0
+            (?= v0 ?| | Some w0 => Some (TMLitType w0) | _ => None), m
+        | _ => None, m
+    | _ => None, m
+
+:& :~ record_with_of (m : memo) (t : prepass_read::term) : option record_with * memo =
+    ?= bare m t ?|
+    | prepass_read::Case (name, args) => record_with_case m name args
+    | _ => None, m
+
+:& :~ record_with_case (m : memo) (name : string) (args : list prepass_read::term) : option record_with * memo =
+    ?= name ?|
+    | "RSymbol" =>
+        ?= args ?|
+        | [ a0; a1 ] =>
+            := v0, m = pair_of any_of text_of m a0
+            := v1, m = expr_of m a1
+            (?= v0, v1 ?| | (Some w0), (Some w1) => Some (RSymbol (w0, w1)) | _ => None), m
+        | _ => None, m
+    | "RSymbolModify" =>
+        ?= args ?|
+        | [ a0; a1 ] =>
+            := v0, m = pair_of any_of text_of m a0
+            := v1, m = expr_of m a1
+            (?= v0, v1 ?| | (Some w0), (Some w1) => Some (RSymbolModify (w0, w1)) | _ => None), m
+        | _ => None, m
+    | "RVar" =>
+        ?= args ?|
+        | [ a0; a1 ] =>
+            := v0, m = pair_of any_of expr_of m a0
+            := v1, m = expr_of m a1
+            (?= v0, v1 ?| | (Some w0), (Some w1) => Some (RVar (w0, w1)) | _ => None), m
+        | _ => None, m
+    | "RVarModify" =>
+        ?= args ?|
+        | [ a0; a1 ] =>
+            := v0, m = pair_of any_of expr_of m a0
+            := v1, m = expr_of m a1
+            (?= v0, v1 ?| | (Some w0), (Some w1) => Some (RVarModify (w0, w1)) | _ => None), m
+        | _ => None, m
+    | _ => None, m
+
+:& :~ record_without_of (m : memo) (t : prepass_read::term) : option record_without * memo =
+    ?= bare m t ?|
+    | prepass_read::Case (name, args) => record_without_case m name args
+    | _ => None, m
+
+:& :~ record_without_case (m : memo) (name : string) (args : list prepass_read::term) : option record_without * memo =
+    ?= name ?|
+    | "WSymbol" =>
+        ?= args ?|
+        | [ a0; a1 ] =>
+            := v0, m = any_of m a0
+            := v1, m = text_of m a1
+            (?= v0, v1 ?| | (Some w0), (Some w1) => Some (WSymbol (w0, w1)) | _ => None), m
+        | _ => None, m
+    | "WVar" =>
+        ?= args ?|
+        | [ a0; a1 ] =>
+            := v0, m = any_of m a0
+            := v1, m = expr_of m a1
+            (?= v0, v1 ?| | (Some w0), (Some w1) => Some (WVar (w0, w1)) | _ => None), m
+        | _ => None, m
+    | _ => None, m
+
+:& :~ record_member_of (m : memo) (t : prepass_read::term) : option record_member * memo =
+    ?= bare m t ?|
+    | prepass_read::Case (name, args) => record_member_case m name args
+    | _ => None, m
+
+:& :~ record_member_case (m : memo) (name : string) (args : list prepass_read::term) : option record_member * memo =
+    ?= name ?|
+    | "Symbol" =>
+        ?= args ?|
+        | [ a0; a1 ] =>
+            := v0, m = pair_of any_of text_of m a0
+            := v1, m = tag_of m a1
+            (?= v0, v1 ?| | (Some w0), (Some w1) => Some (Symbol (w0, w1)) | _ => None), m
+        | _ => None, m
+    | "Var" =>
+        ?= args ?|
+        | [ a0; a1 ] =>
+            := v0, m = pair_of any_of expr_of m a0
+            := v1, m = tag_of m a1
+            (?= v0, v1 ?| | (Some w0), (Some w1) => Some (Var (w0, w1)) | _ => None), m
+        | _ => None, m
+    | _ => None, m
+
+:& :~ ty_case (m : memo) (name : string) (args : list prepass_read::term) : option ty * memo =
+    ?= name ?|
+    | "TForall'" =>
+        ?= args ?|
+        | [ a0; a1; a2; a3 ] =>
+            := v0, m = any_of m a0
+            := v1, m = any_of m a1
+            := v2, m = tag_of m a2
+            := v3, m = ty_of m a3
+            (?= v0, v1, v2, v3 ?| | (Some w0), (Some w1), (Some w2), (Some w3) => Some (TForall' (w0, w1, w2, w3)) | _ => None), m
+        | _ => None, m
+    | "TForall" =>
+        ?= args ?|
+        | [ a0; a1; a2 ] =>
+            := v0, m = any_of m a0
+            := v1, m = tag_of m a1
+            := v2, m = ty_of m a2
+            (?= v0, v1, v2 ?| | (Some w0), (Some w1), (Some w2) => Some (TForall (w0, w1, w2)) | _ => None), m
+        | _ => None, m
+    | "TArrow'" =>
+        ?= args ?|
+        | [ a0; a1; a2 ] =>
+            := v0, m = any_of m a0
+            := v1, m = tag_of m a1
+            := v2, m = ty_of m a2
+            (?= v0, v1, v2 ?| | (Some w0), (Some w1), (Some w2) => Some (TArrow' (w0, w1, w2)) | _ => None), m
+        | _ => None, m
+    | "TArrow" =>
+        ?= args ?|
+        | [ a0; a1 ] =>
+            := v0, m = tag_of m a0
+            := v1, m = ty_of m a1
+            (?= v0, v1 ?| | (Some w0), (Some w1) => Some (TArrow (w0, w1)) | _ => None), m
+        | _ => None, m
+    | "TExists" => Some TExists, m
+    | "TJoinPoint'" =>
+        ?= args ?|
+        | [ a0; a1; a2 ] =>
+            := v0, m = any_of m a0
+            := v1, m = any_of m a1
+            := v2, m = ty_of m a2
+            (?= v0, v1, v2 ?| | (Some w0), (Some w1), (Some w2) => Some (TJoinPoint' (w0, w1, w2)) | _ => None), m
+        | _ => None, m
+    | "TJoinPoint" =>
+        ?= args ?|
+        | [ a0; a1 ] =>
+            := v0, m = any_of m a0
+            := v1, m = ty_of m a1
+            (?= v0, v1 ?| | (Some w0), (Some w1) => Some (TJoinPoint (w0, w1)) | _ => None), m
+        | _ => None, m
+    | "TPatternRef" =>
+        ?= args ?|
+        | [ a0 ] =>
+            := v0, m = ty_of m a0
+            (?= v0 ?| | Some w0 => Some (TPatternRef w0) | _ => None), m
+        | _ => None, m
+    | "TB" =>
+        ?= args ?|
+        | [ a0 ] =>
+            := v0, m = any_of m a0
+            (?= v0 ?| | Some w0 => Some (TB w0) | _ => None), m
+        | _ => None, m
+    | "TLit" =>
+        ?= args ?|
+        | [ a0; a1 ] =>
+            := v0, m = any_of m a0
+            := v1, m = any_of m a1
+            (?= v0, v1 ?| | (Some w0), (Some w1) => Some (TLit (w0, w1)) | _ => None), m
+        | _ => None, m
+    | "TV" =>
+        ?= args ?|
+        | [ a0 ] =>
+            := v0, m = tag_of m a0
+            (?= v0 ?| | Some w0 => Some (TV w0) | _ => None), m
+        | _ => None, m
+    | "TPair" =>
+        ?= args ?|
+        | [ a0; a1; a2 ] =>
+            := v0, m = any_of m a0
+            := v1, m = ty_of m a1
+            := v2, m = ty_of m a2
+            (?= v0, v1, v2 ?| | (Some w0), (Some w1), (Some w2) => Some (TPair (w0, w1, w2)) | _ => None), m
+        | _ => None, m
+    | "TFun" =>
+        ?= args ?|
+        | [ a0; a1; a2 ] =>
+            := v0, m = ty_of m a0
+            := v1, m = ty_of m a1
+            := v2, m = any_of m a2
+            (?= v0, v1, v2 ?| | (Some w0), (Some w1), (Some w2) => Some (TFun (w0, w1, w2)) | _ => None), m
+        | _ => None, m
+    | "TRecord" =>
+        ?= args ?|
+        | [ a0; a1 ] =>
+            := v0, m = any_of m a0
+            := v1, m = items_of (pair_of (pair_of i32_of text_of) ty_of) m a1
+            (?= v0, v1 ?| | (Some w0), (Some w1) => Some (TRecord (w0, w1)) | _ => None), m
+        | _ => None, m
+    | "TModule" =>
+        ?= args ?|
+        | [ a0 ] =>
+            := v0, m = items_of (pair_of any_of ty_of) m a0
+            (?= v0 ?| | Some w0 => Some (TModule w0) | _ => None), m
+        | _ => None, m
+    | "TUnion" =>
+        ?= args ?|
+        | [ a0; a1 ] =>
+            := v0, m = any_of m a0
+            := v1, m =
+                pair_of (items_of (pair_of (pair_of i32_of text_of) (pair_of ty_of (option_of ty_of)))) any_of m a1
+            (?= v0, v1 ?| | (Some w0), (Some w1) => Some (TUnion (w0, w1)) | _ => None), m
+        | _ => None, m
+    | "TSymbol" =>
+        ?= args ?|
+        | [ a0; a1 ] =>
+            := v0, m = any_of m a0
+            := v1, m = text_of m a1
+            (?= v0, v1 ?| | (Some w0), (Some w1) => Some (TSymbol (w0, w1)) | _ => None), m
+        | _ => None, m
+    | "TApply" =>
+        ?= args ?|
+        | [ a0; a1; a2 ] =>
+            := v0, m = any_of m a0
+            := v1, m = ty_of m a1
+            := v2, m = ty_of m a2
+            (?= v0, v1, v2 ?| | (Some w0), (Some w1), (Some w2) => Some (TApply (w0, w1, w2)) | _ => None), m
+        | _ => None, m
+    | "TPrim" =>
+        ?= args ?|
+        | [ a0 ] =>
+            := v0, m = any_of m a0
+            (?= v0 ?| | Some w0 => Some (TPrim w0) | _ => None), m
+        | _ => None, m
+    | "TTerm" =>
+        ?= args ?|
+        | [ a0; a1 ] =>
+            := v0, m = any_of m a0
+            := v1, m = expr_of m a1
+            (?= v0, v1 ?| | (Some w0), (Some w1) => Some (TTerm (w0, w1)) | _ => None), m
+        | _ => None, m
+    | "TMacro" =>
+        ?= args ?|
+        | [ a0; a1 ] =>
+            := v0, m = any_of m a0
+            := v1, m = items_of type_macro_of m a1
+            (?= v0, v1 ?| | (Some w0), (Some w1) => Some (TMacro (w0, w1)) | _ => None), m
+        | _ => None, m
+    | "TNominal" =>
+        ?= args ?|
+        | [ a0 ] =>
+            := v0, m = any_of m a0
+            (?= v0 ?| | Some w0 => Some (TNominal w0) | _ => None), m
+        | _ => None, m
+    | "TArray" =>
+        ?= args ?|
+        | [ a0 ] =>
+            := v0, m = ty_of m a0
+            (?= v0 ?| | Some w0 => Some (TArray w0) | _ => None), m
+        | _ => None, m
+    | "TLayout" =>
+        ?= args ?|
+        | [ a0; a1 ] =>
+            := v0, m = ty_of m a0
+            := v1, m = any_of m a1
+            (?= v0, v1 ?| | (Some w0), (Some w1) => Some (TLayout (w0, w1)) | _ => None), m
+        | _ => None, m
+    | "TMetaV" =>
+        ?= args ?|
+        | [ a0 ] =>
+            := v0, m = tag_of m a0
+            (?= v0 ?| | Some w0 => Some (TMetaV w0) | _ => None), m
+        | _ => None, m
+    | "TTypecase" =>
+        ?= args ?|
+        | [ a0; a1; a2 ] =>
+            := v0, m = any_of m a0
+            := v1, m = ty_of m a1
+            := v2, m = items_of (pair_of ty_of ty_of) m a2
+            (?= v0, v1, v2 ?| | (Some w0), (Some w1), (Some w2) => Some (TTypecase (w0, w1, w2)) | _ => None), m
+        | _ => None, m
+    | _ => None, m
+
+:~ decode (text : string) : option expr =
+    := t = prepass_read::read text
+    fst (expr_of (fresh t) t)
+
+///> rust
+///> gleam
+:# a_row_decodes_into_typed_expressions =
+    := text = "EIfThen ({ line = 3 }, EV (1), EPair ({ line = 4 }, ELit ({ line = 5 }, LitInt32 (2)), #7=EV (3)))"
+    ?= decode text ?|
+    | Some (EIfThen (_, (EV (model::tag a)), (EPair (_, _, (EV (model::tag b)))))) => a, b
+    | _ => -1i32, -1i32
+    |> _assert_eq (1i32, 3i32)
+
+///> rust
+///> gleam
+:# a_shared_expression_is_the_same_value_where_it_is_referenced =
+    ?= decode "EPair ({ line = 1 }, #1=EV (4), #1)" ?|
+    | Some (EPair (_, (EV (model::tag a)), (EV (model::tag b)))) => a, b
+    | _ => -1i32, -1i32
+    |> _assert_eq (4i32, 4i32)
+
+///> rust
+///> gleam
+:# a_module_holds_typed_expressions =
+    := text = "EModule (map [TermNameId (\"main\") -> EV (5)])"
+    (?= decode text ?| | Some (EModule [ (_, (EV (model::tag a))) ]) => a | _ => -1i32) |> _assert_eq 5i32
+
+///> rust
+///> gleam
+:# a_constructor_with_the_wrong_number_of_parts_is_refused =
+    (?= decode "EPair ({ line = 1 }, EV (4))" ?| | None => !+ | Some _ => !-) |> _assert_eq !+
+
+///> rust
+:# a_type_cannot_stand_where_an_expression_belongs fails "Unification" =
+    EIfThen ((prepass_read::Atom "r"), EV (model::tag 1i32), TB (prepass_read::Atom "r")) |> ignore
+
+///> rust
+:# a_type_variable_cannot_name_a_term_variable fails "Unification" =
+    EV (model::tag 1i32 : model::tag type_variable) |> ignore

@@ -31,37 +31,37 @@ fn score_0(mut v0: US1) -> i32 {
         US1::US1_Absent => {
             1i32
         }
-        US1::US1_Box(v1) => {
-            let v1: Rc<Heap3> = v1;
-            let v2: US0 = v1.l0.clone();
-            match v2 {
-                US0::US0_Held(v3) => {
-                    let v3: Rc<Heap2> = v3;
-                    let (mut v4, mut v5): (Rc<Heap1>, i32) = (v3.l0.clone(), v3.l1);
-                    let (mut v6, mut v7): (Rc<Heap0>, Rc<Heap0>) = (v4.l0.clone(), v4.l1.clone());
-                    let (mut v8, mut v9): (i32, Rc<str>) = (v6.l0, v6.l1.clone());
-                    let (mut v10, mut v11): (i32, Rc<str>) = (v7.l0, v7.l1.clone());
-                    let v12: bool = v8 == 7i32;
+        US1::US1_Box(box_v1) => {
+            let box_v1: Rc<Heap3> = box_v1;
+            let mut opened: US0 = box_v1.l0.clone();
+            match opened {
+                US0::US0_Held(inner) => {
+                    let mut inner: Rc<Heap2> = inner;
+                    let (mut inner_opened_v4, mut inner_opened_v5): (Rc<Heap1>, i32) = (inner.l0.clone(), inner.l1);
+                    let (mut deep_opened_v6, mut deep_opened_v7): (Rc<Heap0>, Rc<Heap0>) = (inner_opened_v4.l0.clone(), inner_opened_v4.l1.clone());
+                    let (mut left_opened_v8, mut left_opened_v9): (i32, Rc<str>) = (deep_opened_v6.l0, deep_opened_v6.l1.clone());
+                    let (mut right_opened_v10, mut right_opened_v11): (i32, Rc<str>) = (deep_opened_v7.l0, deep_opened_v7.l1.clone());
+                    let v12: bool = left_opened_v8 == 7i32;
                     let v14: bool = if v12 {
-                        let v13: bool = &*v9 == "hi";
+                        let v13: bool = &*left_opened_v9 == "hi";
                         v13
                     } else {
                         false
                     };
                     let v16: bool = if v14 {
-                        let v15: bool = v10 == 4i32;
+                        let v15: bool = right_opened_v10 == 4i32;
                         v15
                     } else {
                         false
                     };
                     let v18: bool = if v16 {
-                        let v17: bool = &*v11 == "yo";
+                        let v17: bool = &*right_opened_v11 == "yo";
                         v17
                     } else {
                         false
                     };
                     let v20: bool = if v18 {
-                        let v19: bool = v5 == 2i32;
+                        let v19: bool = inner_opened_v5 == 2i32;
                         v19
                     } else {
                         false
@@ -84,37 +84,37 @@ fn score_b_1(mut v0: US1) -> i32 {
         US1::US1_Absent => {
             1i32
         }
-        US1::US1_Box(v1) => {
-            let v1: Rc<Heap3> = v1;
-            let v2: US0 = v1.l0.clone();
-            match v2 {
-                US0::US0_Held(v3) => {
-                    let v3: Rc<Heap2> = v3;
-                    let (mut v4, mut v5): (Rc<Heap1>, i32) = (v3.l0.clone(), v3.l1);
-                    let (mut v6, mut v7): (Rc<Heap0>, Rc<Heap0>) = (v4.l0.clone(), v4.l1.clone());
-                    let (mut v8, mut v9): (i32, Rc<str>) = (v6.l0, v6.l1.clone());
-                    let (mut v10, mut v11): (i32, Rc<str>) = (v7.l0, v7.l1.clone());
-                    let v12: bool = v8 == 8i32;
+        US1::US1_Box(box_v1) => {
+            let box_v1: Rc<Heap3> = box_v1;
+            let mut opened: US0 = box_v1.l0.clone();
+            match opened {
+                US0::US0_Held(inner) => {
+                    let mut inner: Rc<Heap2> = inner;
+                    let (mut inner_opened_v4, mut inner_opened_v5): (Rc<Heap1>, i32) = (inner.l0.clone(), inner.l1);
+                    let (mut deep_opened_v6, mut deep_opened_v7): (Rc<Heap0>, Rc<Heap0>) = (inner_opened_v4.l0.clone(), inner_opened_v4.l1.clone());
+                    let (mut left_opened_v8, mut left_opened_v9): (i32, Rc<str>) = (deep_opened_v6.l0, deep_opened_v6.l1.clone());
+                    let (mut right_opened_v10, mut right_opened_v11): (i32, Rc<str>) = (deep_opened_v7.l0, deep_opened_v7.l1.clone());
+                    let v12: bool = left_opened_v8 == 8i32;
                     let v14: bool = if v12 {
-                        let v13: bool = &*v9 == "ok";
+                        let v13: bool = &*left_opened_v9 == "ok";
                         v13
                     } else {
                         false
                     };
                     let v16: bool = if v14 {
-                        let v15: bool = v10 == 5i32;
+                        let v15: bool = right_opened_v10 == 5i32;
                         v15
                     } else {
                         false
                     };
                     let v18: bool = if v16 {
-                        let v17: bool = &*v11 == "no";
+                        let v17: bool = &*right_opened_v11 == "no";
                         v17
                     } else {
                         false
                     };
                     let v20: bool = if v18 {
-                        let v19: bool = v5 == 9i32;
+                        let v19: bool = inner_opened_v5 == 9i32;
                         v19
                     } else {
                         false
@@ -133,44 +133,44 @@ fn score_b_1(mut v0: US1) -> i32 {
     }
 }
 fn spiral_main() -> i32 {
-    let v0: i32 = 7i32;
-    let v1: Rc<str> = { thread_local!{ static LIT: Rc<str> = Rc::<str>::from("hi"); } LIT.with(|lit| lit.clone()) };
-    let v2: Rc<Heap0> = Rc::new(Heap0 { l0: v0, l1: v1 });
-    let v3: i32 = 4i32;
-    let v4: Rc<str> = { thread_local!{ static LIT: Rc<str> = Rc::<str>::from("yo"); } LIT.with(|lit| lit.clone()) };
-    let v5: Rc<Heap0> = Rc::new(Heap0 { l0: v3, l1: v4 });
-    let v6: Rc<Heap1> = Rc::new(Heap1 { l0: v2, l1: v5 });
-    let v7: i32 = 2i32;
-    let v8: Rc<Heap2> = Rc::new(Heap2 { l0: v6, l1: v7 });
-    let v9: US0 = US0::US0_Held(v8);
-    let v10: Rc<Heap3> = Rc::new(Heap3 { l0: v9 });
-    let v11: US1 = US1::US1_Box(v10);
-    let v12: Rc<Heap4> = Rc::new(Heap4 { l0: v11 });
-    let v13: i32 = 8i32;
-    let v14: Rc<str> = { thread_local!{ static LIT: Rc<str> = Rc::<str>::from("ok"); } LIT.with(|lit| lit.clone()) };
-    let v15: Rc<Heap0> = Rc::new(Heap0 { l0: v13, l1: v14 });
-    let v16: i32 = 5i32;
-    let v17: Rc<str> = { thread_local!{ static LIT: Rc<str> = Rc::<str>::from("no"); } LIT.with(|lit| lit.clone()) };
-    let v18: Rc<Heap0> = Rc::new(Heap0 { l0: v16, l1: v17 });
-    let v19: Rc<Heap1> = Rc::new(Heap1 { l0: v15, l1: v18 });
-    let v20: i32 = 9i32;
-    let v21: Rc<Heap2> = Rc::new(Heap2 { l0: v19, l1: v20 });
-    let v22: US0 = US0::US0_Held(v21);
-    let v23: Rc<Heap3> = Rc::new(Heap3 { l0: v22 });
-    let v24: US1 = US1::US1_Box(v23);
-    let v25: Rc<Heap4> = Rc::new(Heap4 { l0: v24 });
-    let mut v26: Rc<RefCell<Vec<Rc<Heap4>>>> = Rc::new(RefCell::new(vec![<Rc<Heap4>>::default(); 2i32 as usize]));
-    v26.borrow_mut()[0i32 as usize] = v12;
-    v26.borrow_mut()[1i32 as usize] = v25;
-    let v27: Rc<Heap4> = v26.borrow()[0i32 as usize].clone();
-    let v28: Rc<Heap4> = v26.borrow()[1i32 as usize].clone();
-    let v29: US1 = v27.l0.clone();
-    let v30: US1 = v28.l0.clone();
-    let v31: i32 = score_0(v29);
-    let v32: i32 = score_b_1(v30);
-    let v33: bool = v31 == 0i32;
+    let mut a0: i32 = 7i32;
+    let mut b0: Rc<str> = { thread_local!{ static LIT: Rc<str> = Rc::<str>::from("hi"); } LIT.with(|lit| lit.clone()) };
+    let mut left_heap: Rc<Heap0> = Rc::new(Heap0 { l0: a0, l1: b0 });
+    let mut c0: i32 = 4i32;
+    let mut d0: Rc<str> = { thread_local!{ static LIT: Rc<str> = Rc::<str>::from("yo"); } LIT.with(|lit| lit.clone()) };
+    let mut right_heap: Rc<Heap0> = Rc::new(Heap0 { l0: c0, l1: d0 });
+    let mut inner: Rc<Heap1> = Rc::new(Heap1 { l0: left_heap, l1: right_heap });
+    let mut e0: i32 = 2i32;
+    let mut outer: Rc<Heap2> = Rc::new(Heap2 { l0: inner, l1: e0 });
+    let v9: US0 = US0::US0_Held(outer);
+    let box_v10: Rc<Heap3> = Rc::new(Heap3 { l0: v9 });
+    let v11: US1 = US1::US1_Box(box_v10);
+    let mut first: Rc<Heap4> = Rc::new(Heap4 { l0: v11 });
+    let mut a1: i32 = 8i32;
+    let mut b1: Rc<str> = { thread_local!{ static LIT: Rc<str> = Rc::<str>::from("ok"); } LIT.with(|lit| lit.clone()) };
+    let mut left_heap_b: Rc<Heap0> = Rc::new(Heap0 { l0: a1, l1: b1 });
+    let mut c1: i32 = 5i32;
+    let mut d1: Rc<str> = { thread_local!{ static LIT: Rc<str> = Rc::<str>::from("no"); } LIT.with(|lit| lit.clone()) };
+    let mut right_heap_b: Rc<Heap0> = Rc::new(Heap0 { l0: c1, l1: d1 });
+    let mut inner_b: Rc<Heap1> = Rc::new(Heap1 { l0: left_heap_b, l1: right_heap_b });
+    let mut e1: i32 = 9i32;
+    let mut outer_b: Rc<Heap2> = Rc::new(Heap2 { l0: inner_b, l1: e1 });
+    let v22: US0 = US0::US0_Held(outer_b);
+    let mut box_b: Rc<Heap3> = Rc::new(Heap3 { l0: v22 });
+    let v24: US1 = US1::US1_Box(box_b);
+    let mut second: Rc<Heap4> = Rc::new(Heap4 { l0: v24 });
+    let mut values: Rc<RefCell<Vec<Rc<Heap4>>>> = Rc::new(RefCell::new(vec![<Rc<Heap4>>::default(); 2i32 as usize]));
+    values.borrow_mut()[0i32 as usize] = first;
+    values.borrow_mut()[1i32 as usize] = second;
+    let mut loaded0: Rc<Heap4> = values.borrow()[0i32 as usize].clone();
+    let mut loaded1: Rc<Heap4> = values.borrow()[1i32 as usize].clone();
+    let mut opened0: US1 = loaded0.l0.clone();
+    let mut opened1: US1 = loaded1.l0.clone();
+    let mut s0: i32 = score_0(opened0);
+    let mut s1: i32 = score_b_1(opened1);
+    let v33: bool = s0 == 0i32;
     let v35: bool = if v33 {
-        let v34: bool = v32 == 0i32;
+        let v34: bool = s1 == 0i32;
         v34
     } else {
         false

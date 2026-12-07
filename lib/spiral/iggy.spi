@@ -73,7 +73,8 @@
 :~ wire_version () : u8 = 1u8
 
 :~ encode (e : event) : array u8 =
-    cat ;[ wire_version () ] (cat (put_u64 e::seq) (cat (put_str e::machine) (cat ;[ body_tag e::body ] (body_bytes e::body))))
+    cat ;[ wire_version () ] (cat (put_u64 e::seq) (cat (put_str e::machine) (cat ;[ body_tag e::body ] (
+        body_bytes e::body))))
 
 :~ ^ hex_upper (a : array u8) (i : i32) (acc : string) : string =
     ? i < 0i32
@@ -217,12 +218,18 @@
 :~ empty_slots () : slots = { t0 = ""; t1 = ""; t2 = ""; t3 = ""; n0 = 0i32; n1 = 0i32; n2 = 0i32 }
 
 :~ kinds_of (tag : i32) : string =
-    ? tag = 0i32 || tag = 3i32 || tag = 4i32 || tag = 5i32 ?> "tt"
-    |? tag = 1i32 ?> "ttnt"
-    |? tag = 2i32 ?> "tn"
-    |? tag = 6i32 || tag = 7i32 ?> "nt"
-    |? tag = 8i32 ?> "nnn"
-    |? tag = 9i32 ?> "tttt"
+    ? tag = 0i32 || tag = 3i32 || tag = 4i32 || tag = 5i32
+    ?> "tt"
+    |? tag = 1i32
+    ?> "ttnt"
+    |? tag = 2i32
+    ?> "tn"
+    |? tag = 6i32 || tag = 7i32
+    ?> "nt"
+    |? tag = 8i32
+    ?> "nnn"
+    |? tag = 9i32
+    ?> "tttt"
     |: ""
 
 :~ with_text (r : slots) (k : i32) (s : string) : slots =
@@ -235,29 +242,44 @@
     ? p >= sm'::length kinds ?> RD (r, i) |:
         ? sm'::index p kinds = 't' ?> fill_text a kinds p i len r tk nk |: fill_number a kinds p i len r tk nk
 
-:& :~ fill_text (a : array u8) (kinds : string) (p : i32) (i : i32) (len : i32) (r : slots) (tk : i32) (nk : i32) : rd slots =
+:& :~ fill_text
+    (a : array u8) (kinds : string) (p : i32) (i : i32) (len : i32) (r : slots) (tk : i32) (nk : i32)
+    : rd slots
+    =
     ?= rd_str a i len ?|
     | RD (s, j) => fill a kinds (p + 1i32) j len (with_text r tk s) (tk + 1i32) nk
     | RTrunc => RTrunc
     | RUtf8 => RUtf8
 
-:& :~ fill_number (a : array u8) (kinds : string) (p : i32) (i : i32) (len : i32) (r : slots) (tk : i32) (nk : i32) : rd slots =
+:& :~ fill_number
+    (a : array u8) (kinds : string) (p : i32) (i : i32) (len : i32) (r : slots) (tk : i32) (nk : i32)
+    : rd slots
+    =
     ?= rd_i32 a i len ?|
     | RD (n, j) => fill a kinds (p + 1i32) j len (with_number r nk n) tk (nk + 1i32)
     | RTrunc => RTrunc
     | RUtf8 => RUtf8
 
 :~ body_of (tag : i32) (r : slots) : event_body =
-    ? tag = 0i32 ?> JobStarted { job = r.t0; label = r.t1 }
-    |? tag = 1i32 ?> JobStep { job = r.t0; step = r.t1; exit = r.n0; detail = r.t2 }
-    |? tag = 2i32 ?> JobDone { job = r.t0; exit = r.n0 }
-    |? tag = 3i32 ?> JobStop { job = r.t0; reason = r.t1 }
-    |? tag = 4i32 ?> LeaseAcquired { tree = r.t0; owner = r.t1 }
-    |? tag = 5i32 ?> LeaseReleased { tree = r.t0; owner = r.t1 }
-    |? tag = 6i32 ?> SlotAdmitted { slot = r.n0; owner = r.t0 }
-    |? tag = 7i32 ?> SlotReleased { slot = r.n0; owner = r.t0 }
-    |? tag = 8i32 ?> Health { cpu = r.n0; free_mem_mb = r.n1; free_disk_gb = r.n2 }
-    |: Toolchain { tool = r.t0; version = r.t1; path = r.t2; mtime = r.t3 }
+    ? tag = 0i32
+    ?> JobStarted { job = r::t0; label = r::t1 }
+    |? tag = 1i32
+    ?> JobStep { job = r::t0; step = r::t1; exit = r::n0; detail = r::t2 }
+    |? tag = 2i32
+    ?> JobDone { job = r::t0; exit = r::n0 }
+    |? tag = 3i32
+    ?> JobStop { job = r::t0; reason = r::t1 }
+    |? tag = 4i32
+    ?> LeaseAcquired { tree = r::t0; owner = r::t1 }
+    |? tag = 5i32
+    ?> LeaseReleased { tree = r::t0; owner = r::t1 }
+    |? tag = 6i32
+    ?> SlotAdmitted { slot = r::n0; owner = r::t0 }
+    |? tag = 7i32
+    ?> SlotReleased { slot = r::n0; owner = r::t0 }
+    |? tag = 8i32
+    ?> Health { cpu = r::n0; free_mem_mb = r::n1; free_disk_gb = r::n2 }
+    |: Toolchain { tool = r::t0; version = r::t1; path = r::t2; mtime = r::t3 }
 
 :~ body_read (tag : i32) (r : rd slots) : rd event_body =
     ?= r ?|
@@ -408,7 +430,8 @@
 ///> rust
 ///> gleam
 :# a_string_that_is_not_utf8_is_refused =
-    := ~bad : array u8 = ;[ 1u8; 0u8; 0u8; 0u8; 0u8; 0u8; 0u8; 0u8; 1u8; 0u8; 0u8; 0u8; 1u8; 255u8; 2u8; 0u8; 0u8; 0u8; 0u8 ]
+    := ~bad : array u8 =
+        ;[ 1u8; 0u8; 0u8; 0u8; 0u8; 0u8; 0u8; 0u8; 1u8; 0u8; 0u8; 0u8; 1u8; 255u8; 2u8; 0u8; 0u8; 0u8; 0u8 ]
     _assert_eq NotUtf8 (decode bad)
 
 ///> rust

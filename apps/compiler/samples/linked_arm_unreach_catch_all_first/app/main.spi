@@ -1,0 +1,12 @@
+:| choice =
+    | Nothing
+    | Something : i32
+
+:= pick (x : choice) : i32 =
+    ?= x ?|
+    | _ => 5i32
+    | Something y => y
+
+:= main () : i32 =
+    := x = ? $"true" : bool ?> Something 5i32 |: Nothing
+    pick x

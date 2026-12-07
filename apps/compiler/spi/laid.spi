@@ -1,0 +1,529 @@
+///- --package .
+:< sm'_operators
+:< layout_nodes
+
+:# laid static =
+    :< testing
+
+:== nodes = list node
+
+:== lines = list literals::laid_line
+
+:== ctx =
+    {
+        tables : width::tables
+        at : marks::mark_positions
+        source : aswritten::mark_index
+        has_table : bool
+        relay : option (list i32)
+        relaid : mut (list (i32 * i32))
+    }
+
+:~ line (i : i32) (text : string) : literals::laid_line = { indent = i; text = text }
+
+:~ len \* a. (xs : list a) : i32 = listm::length xs
+
+:~ ^ take \* a. (n : i32) (xs : list a) : list a =
+    ?= xs ?|
+    | x :: rest ?& n > 0i32 => x :: take (n - 1i32) rest
+    | _ => []
+
+:~ ^ skip \* a. (n : i32) (xs : list a) : list a =
+    ?= xs ?|
+    | _ :: rest ?& n > 0i32 => skip (n - 1i32) rest
+    | _ => xs
+
+:~ ^ any \* a. (p : a -> bool) (xs : list a) : bool =
+    ?= xs ?|
+    | x :: rest => p x || any p rest
+    | [] => !-
+
+:~ ^ every \* a. (p : a -> bool) (xs : list a) : bool =
+    ?= xs ?|
+    | x :: rest => p x && every p rest
+    | [] => !+
+
+:~ ^ index_from (p : node -> bool) (i : i32) (ns : nodes) : option i32 =
+    ?= ns ?|
+    | n :: rest => ? p n ?> Some i |: index_from p (i + 1i32) rest
+    | [] => None
+
+:~ index_of (p : node -> bool) (ns : nodes) : option i32 = index_from p 0i32 ns
+
+:~ ^ last_index_from (p : node -> bool) (i : i32) (found : option i32) (ns : nodes) : option i32 =
+    ?= ns ?|
+    | n :: rest => last_index_from p (i + 1i32) (? p n ?> Some i |: found) rest
+    | [] => found
+
+:~ last_index_of (p : node -> bool) (ns : nodes) : option i32 = last_index_from p 0i32 None ns
+
+:~ ^ with_ends \* a. (first : bool) (xs : list a) : list (bool * a * bool) =
+    ?= xs ?|
+    | [] => []
+    | [ x ] => [ (first, x, !+) ]
+    | x :: rest => (first, x, !-) :: with_ends !- rest
+
+:~ ^ split_last_from \* a. (before : list a) (xs : list a) : option (list a * a) =
+    ?= xs ?|
+    | [] => None
+    | [ x ] => Some (listm::rev before, x)
+    | x :: rest => split_last_from (x :: before) rest
+
+:~ split_last \* a. (xs : list a) : option (list a * a) = split_last_from [] xs
+
+:~ last_is (p : node -> bool) (ns : nodes) : bool =
+    ?= split_last ns ?|
+    | Some (_, n) => p n
+    | None => !-
+
+:~ first_is (p : node -> bool) (ns : nodes) : bool =
+    ?= ns ?|
+    | n :: _ => p n
+    | [] => !-
+
+:~ key (k : tokens::token_keyword) (n : node) : bool = fit::is_keyword k n
+
+:~ op (name : string) (n : node) : bool = fit::is_operator name n
+
+:~ next_is (p : node -> bool) (at : i32) (ns : nodes) : bool = first_is p (skip (at + 1i32) ns)
+
+:~ opens_with (p : tokens::parenthesis) (l : lexed::lexeme) : bool =
+    ?= l::token ?|
+    | tokens::TokParenthesis (q, tokens::Open) => q = p
+    | _ => !-
+
+:~ is_round (l : lexed::lexeme) : bool = opens_with tokens::Round l
+
+:~ is_curly (l : lexed::lexeme) : bool = opens_with tokens::Curly l
+
+:~ is_square (l : lexed::lexeme) : bool = opens_with tokens::Square l
+
+:~ sole_group (ns : nodes) : option (lexed::lexeme * nodes * lexed::lexeme) =
+    ?= ns ?|
+    | [ n ] => (?= n ?| | Group (o, inner, c) => Some (o, inner, c) | Leaf _ => None)
+    | _ => None
+
+:~ token_of (n : node) : option tokens::spiral_token =
+    ?= n ?|
+    | Leaf l => ? l::inside_macro ?> None |: Some l::token
+    | Group _ => None
+
+:~ is_name (n : node) : bool =
+    ?= token_of n ?|
+    | Some (tokens::TokVar _) => !+
+    | Some (tokens::TokSymbol _) => !+
+    | _ => !-
+
+:~ is_variable (n : node) : bool =
+    ?= token_of n ?|
+    | Some (tokens::TokVar _) => !+
+    | _ => !-
+
+:~ is_value (n : node) : bool =
+    ?= token_of n ?|
+    | Some (tokens::TokValue _) => !+
+    | _ => !-
+
+:~ is_suffixed (n : node) : bool =
+    ?= token_of n ?|
+    | Some (tokens::TokValueSuffix) => !+
+    | Some (tokens::TokDefaultValue _) => !+
+    | _ => !-
+
+:~ is_unary (n : node) : bool =
+    ?= token_of n ?|
+    | Some (tokens::TokUnaryOperator _) => !+
+    | _ => !-
+
+:~ is_group (n : node) : bool =
+    ?= n ?|
+    | Group _ => !+
+    | Leaf _ => !-
+
+:~ is_macro_leaf (n : node) : bool =
+    ?= n ?|
+    | Leaf l => l::inside_macro
+    | Group _ => !-
+
+:== building = { parts : list string; empty : bool }
+
+:~ add_text (st : building) (s : string) : building = ? s = "" ?> st |: { parts = s :: st::parts; empty = !- }
+
+:~ add_lexeme (c : ctx) (st : building) (l : lexed::lexeme) : building =
+    := breaking = not st::empty && ordered_map::has ordered_map::compare_i32 l::from c::at::breaks
+    := st = ? breaking ?> add_text st (sm'::char_text 1u8) |: st
+    := synthetic = ordered_map::has ordered_map::compare_i32 l::from c::at::synthetic
+    add_text (? synthetic ?> add_text st (sm'::char_text 2u8) |: st) l::text
+
+:~ ^ add_nodes (c : ctx) (first : bool) (st : building) (ns : nodes) : building =
+    ?= ns ?|
+    | [] => st
+    | n :: rest =>
+        := st = ? first ?> st |: add_text st (gap_before (first_lexeme n))
+        := st =
+            ?= n ?|
+            | Leaf l => add_lexeme c st l
+            | Group (o, inner, cl) =>
+                := space = ? marks::padded o inner ?> " " |: ""
+                := st = add_text (add_lexeme c st o) space
+                add_lexeme c (add_text (add_nodes c !+ st inner) space) cl
+        add_nodes c !- st rest
+
+:~ text_of (c : ctx) (ns : nodes) : string =
+    (add_nodes c !+ { parts = []; empty = !+ } (simplify ns))::parts |> listm::rev |> sm'::concat_list ""
+:~ complete_text (c : ctx) (ns : nodes) : string = text_of c (fit::bare_trailing_lambda (simplify ns))
+
+:~ marked (c : ctx) (l : lexed::lexeme) : string =
+    ? ordered_map::has ordered_map::compare_i32 l::from c::at::synthetic ?> sm'::char_text 2u8 ++# l::text |: l::text
+
+:~ strip_marks (text : string) : string =
+    text |> sm'::replace (sm'::char_text 1u8) "" |> sm'::replace (sm'::char_text 2u8) ""
+
+:~ fits (c : ctx) (i : i32) (text : string) : bool = fit::fits_with c::tables i text
+
+:~ breaks_before (c : ctx) (l : lexed::lexeme) : bool = ordered_map::has ordered_map::compare_i32 l::from c::at::breaks
+
+:~ fields_of (separator : string) (ns : nodes) : list nodes = fit::split_on (op separator) ns |> listm'::filter nonempty
+
+:~ is_text (s : string) : bool = s <> ""
+
+:~ gap_comments (l : lexed::lexeme) : list string =
+    ?= l::before ?|
+    | lexed::Embedded gap => fit::comments_in gap
+    | lexed::Whitespace _ => []
+
+:~ real_comments (l : lexed::lexeme) : list string = listm'::filter is_text (gap_comments l)
+
+:~ comment_line (i : i32) (comment : string) : literals::laid_line = ? comment = "" ?> line 0i32 "" |: line i comment
+
+:~ comment_lines (i : i32) (comments : list string) : lines = listm::map (comment_line i) comments
+
+:~ ^ carries_comment (ns : nodes) : bool =
+    ?= ns ?|
+    | [] => !-
+    | n :: rest =>
+        := here =
+            ?= n ?|
+            | Leaf l => any is_text (gap_comments l)
+            | Group (o, inner, cl) =>
+                any is_text (gap_comments o) || any is_text (gap_comments cl) || carries_comment inner
+        here || carries_comment rest
+
+:~ lead_text (c : ctx) (before : nodes) : string = ? nonempty before ?> text_of c before ++# " " |: ""
+
+:~ shifted (by : i32) (l : literals::laid_line) : literals::laid_line =
+    ? l::text = "" ?> l |: { l ?| indent = l::indent - by }
+
+:~ on_last (f : literals::laid_line -> literals::laid_line) (ls : lines) : lines =
+    ?= split_last ls ?|
+    | Some (before, last) => listm::append before [ f last ]
+    | None => []
+
+:~ suffixed (suffix : string) (ls : lines) : lines =
+    on_last (\ (l : literals::laid_line) => { l ?| text = l::text ++# suffix }) ls
+
+:~ prefixed (prefix : string) (ls : lines) : lines =
+    ?= ls ?|
+    | first :: rest => { first ?| text = prefix ++# first::text } :: rest
+    | [] => []
+
+:== packing = { done : lines; current : nodes; at : i32; prefix : string }
+
+:~ pack_step (c : ctx) (i : i32) (suffix : string) (st : packing) (word : nodes) : packing =
+    := candidate = st::prefix ++# text_of c (listm::append st::current word)
+    ? nonempty st::current && not (fits c st::at (candidate ++# suffix)) ?>
+        {
+            done = line st::at (st::prefix ++# text_of c st::current) :: st::done
+            current = word
+            at = i + 4i32
+            prefix = ""
+        }
+    |: { st ?| current = listm::append st::current word }
+
+:~ pack_nodes (c : ctx) (i : i32) (prefix : string) (suffix : string) (ns : nodes) : lines =
+    := st =
+        listm::fold
+            (pack_step c i suffix)
+            { done = []; current = []; at = i; prefix = prefix }
+            (literals::glued_words ns)
+    := last = ? nonempty st::current ?> [ line st::at (st::prefix ++# text_of c st::current ++# suffix) ] |: []
+    listm::append (listm::rev st::done) last
+
+:~ one_or_packed (c : ctx) (i : i32) (ns : nodes) : lines =
+    := text = text_of c ns
+    ? fits c i text ?> [ line i text ] |: pack_nodes c i "" "" ns
+
+:~ quantifier_prefix (ns : nodes) : option (nodes * nodes) =
+    ? first_is (key tokens::SpecExists) ns || first_is (key tokens::SpecForall) ns ?>
+        ?= index_of (op ".") ns ?|
+        | Some dot ?& dot + 1i32 < len ns => Some (take (dot + 1i32) ns, skip (dot + 1i32) ns)
+        | _ => None
+    |: None
+
+:~ plain_word (word : nodes) : bool =
+    every (\ (n : node) => not (is_group n) && not (is_macro_leaf n)) word
+
+:~ record_fields (c : ctx) (i : i32) (inner : nodes) : lines =
+    fields_of ";" inner |> listm::map (\ (field : nodes) => line i (text_of c field))
+
+:== word_run = { done : lines; run : nodes }
+
+:~ flush_run (c : ctx) (at : i32) (suffix : string) (st : word_run) : word_run =
+    ? nonempty st::run ?> { done = line at (text_of c st::run ++# suffix) :: st::done; run = [] } |: st
+
+:~ ^ layout_type (c : ctx) (at : i32) (suffix : string) (ns : nodes) : lines =
+    := whole = text_of c ns
+    ? fits c at (whole ++# suffix)
+    ?> [ line at (whole ++# suffix) ]
+    |:
+        ?= quantifier_prefix ns ?|
+        | Some (prefix, body) => listm::append (one_or_packed c at prefix) (layout_type c (at + 4i32) suffix body)
+        | None =>
+            := arrows = fields_of "->" ns
+            := stars = fields_of "*" ns
+            ? len arrows > 1i32
+            ?> type_parts c at suffix "->" arrows
+            |? len stars > 1i32
+            ?> type_parts c at suffix "*" stars
+            |: type_atom c at suffix whole ns
+
+:& :~ type_parts (c : ctx) (at : i32) (suffix : string) (separator : string) (parts : list nodes) : lines =
+    with_ends !+ parts
+    |> listm'::collect \ ((_, part, last) : bool * nodes * bool) =>
+        layout_type c at (? last ?> suffix |: " " ++# separator) part
+
+:& :~ type_atom (c : ctx) (at : i32) (suffix : string) (whole : string) (ns : nodes) : lines =
+    ?= sole_group ns ?|
+    | Some (o, inner, cl) ?& is_round o && not o::inside_macro && nonempty inner => type_round c at suffix o inner cl
+    | Some (o, inner, cl) ?& is_curly o && not o::inside_macro && nonempty inner =>
+        := body = listm'::collect (type_field c at) (fields_of ";" inner)
+        line at (marked c o) :: listm::append body [ line at (marked c cl ++# suffix) ]
+    | _ => type_words c at suffix whole ns
+
+:& :~ type_round (c : ctx) (at : i32) (suffix : string) (o : lexed::lexeme) (inner : nodes) (cl : lexed::lexeme) : lines =
+    := plain () : lines =
+        line at (marked c o) :: listm::append (layout_type c (at + 4i32) "" inner) [ line at (marked c cl ++# suffix) ]
+    ?= quantifier_prefix inner ?|
+    | Some (prefix, body) =>
+        := head = marked c o ++# text_of c prefix
+        ? fits c at head ?> line at head :: layout_type c (at + 4i32) (marked c cl ++# suffix) body |: plain ()
+    | None => plain ()
+
+:& :~ type_field (c : ctx) (at : i32) (field : nodes) : lines =
+    := text = text_of c field
+    ?= fit::index_of_top (op ":") field ?|
+    | Some colon ?& colon > 0i32 && not (fits c (at + 4i32) text) =>
+        line (at + 4i32) (text_of c (take (colon + 1i32) field))
+        :: layout_type c (at + 8i32) "" (skip (colon + 1i32) field)
+    | _ => [ line (at + 4i32) text ]
+
+:& :~ type_words (c : ctx) (at : i32) (suffix : string) (whole : string) (ns : nodes) : lines =
+    ?= literals::glued_words ns ?|
+    | callee :: arguments ?& len arguments > 0i32 && fits c at (text_of c callee) =>
+        := st =
+            listm::fold
+                (type_word c at suffix)
+                { done = [ line at (text_of c callee) ]; run = [] }
+                (with_ends !+ arguments)
+        listm::rev st::done
+    | _ => [ line at (whole ++# suffix) ]
+
+:& :~ type_word (c : ctx) (at : i32) (suffix : string) (st : word_run) ((_, word, last) : bool * nodes * bool) : word_run =
+    ? plain_word word ?>
+        := full = nonempty st::run && not (fits c (at + 4i32) (text_of c (listm::append st::run word) ++# suffix))
+        := st = ? full ?> flush_run c (at + 4i32) "" st |: st
+        := st = { st ?| run = listm::append st::run word }
+        ? last ?> flush_run c (at + 4i32) suffix st |: st
+    |:
+        := st = flush_run c (at + 4i32) "" st
+        := laid = layout_type c (at + 4i32) (? last ?> suffix |: "") word
+        { st ?| done = listm::append (listm::rev laid) st::done }
+
+:~ after_forall (ns : nodes) : i32 =
+    ?= index_of (key tokens::SpecForall) ns ?|
+    | Some at =>
+        ?= index_of (op ".") (skip at ns) ?|
+        | Some dot => at + dot + 1i32
+        | None => 0i32
+    | None => 0i32
+
+:~ case_head_end (case : nodes) : i32 =
+    := quantified = after_forall case
+    ? quantified > 0i32
+    ?> quantified
+    |:
+        ?= fit::index_of_top (op "::") case ?|
+        | Some at => at + 1i32
+        | None => (?= fit::index_of_top (op ":") case ?| | Some at => at + 1i32 | None => 0i32)
+
+:~ case_segment (c : ctx) (i : i32) (arrow : string) (segment : nodes) : lines =
+    := text = text_of c segment ++# arrow
+    ? fits c i text
+    ?> [ line i text ]
+    |:
+        ?= sole_group segment ?|
+        | Some (o, inner, cl) ?& is_curly o && not o::inside_macro && nonempty inner =>
+            line i (marked c o) :: listm::append (record_fields c (i + 4i32) inner) [ line i (marked c cl ++# arrow) ]
+        | _ => layout_type c i arrow segment
+
+:~ layout_union_case (c : ctx) (i : i32) (case : nodes) : lines =
+    := whole = "| " ++# text_of c case
+    := head_end = case_head_end case
+    ? fits c i whole
+    ?> [ line i whole ]
+    |? head_end = 0i32
+    ?> pack_nodes c i "| " "" case
+    |:
+        := body =
+            with_ends !+ (fields_of "->" (skip head_end case))
+            |> listm'::collect \ ((_, segment, last) : bool * nodes * bool) =>
+                case_segment c (i + 4i32) (? last ?> "" |: " ->") segment
+        listm::append (pack_nodes c i "| " "" (take head_end case)) body
+
+:~ tuple_parameter
+    (c : ctx) (i : i32) (o : lexed::lexeme) (before : nodes) (inner_open : lexed::lexeme) (inner : nodes)
+    (inner_close : lexed::lexeme) (cl : lexed::lexeme)
+    : lines
+    =
+    := items =
+        with_ends !+ (fields_of "," inner)
+        |> listm::map \ ((_, item, last) : bool * nodes * bool) =>
+            line (i + 4i32) (text_of c item ++# (? last ?> "" |: ","))
+    line i (marked c o ++# lead_text c before ++# marked c inner_open)
+    :: listm::append items [ line i (marked c inner_close ++# marked c cl) ]
+
+:~ names_parameter (c : ctx) (i : i32) (o : lexed::lexeme) (inner : nodes) (cl : lexed::lexeme) : option lines =
+    ?= inner ?|
+    | first :: annotation =>
+        ?= first ?|
+        | Group (ro, names, rc) ?& is_curly ro && nonempty names && every is_variable names =>
+            := closing = marked c rc ++# (? nonempty annotation ?> " " ++# text_of c annotation |: "") ++# marked c cl
+            ? fits c i closing ?>
+                := rows = listm::map (\ (n : node) => line (i + 4i32) (text_of c [ n ])) names
+                Some (line i (marked c o ++# marked c ro) :: listm::append rows [ line i closing ])
+            |: None
+        | _ => None
+    | [] => None
+
+:~ typed_parameter (c : ctx) (i : i32) (o : lexed::lexeme) (inner : nodes) (cl : lexed::lexeme) : option lines =
+    ?= fit::index_of_top (op ":") inner ?|
+    | Some colon ?& colon > 0i32 && colon < len inner - 1i32 =>
+        := head = marked c o ++# text_of c (take (colon + 1i32) inner)
+        ? fits c i head
+        ?> Some (line i head :: layout_type c (i + 4i32) (marked c cl) (skip (colon + 1i32) inner))
+        |: names_parameter c i o inner cl
+    | _ => names_parameter c i o inner cl
+
+:~ wide_group (c : ctx) (i : i32) (o : lexed::lexeme) (inner : nodes) (cl : lexed::lexeme) : option lines =
+    ?= split_last inner ?|
+    | Some (before, last) =>
+        ?= last ?|
+        | Group (io, items, ic) ?& is_round io && fit::has_top_comma items =>
+            Some (tuple_parameter c i o before io items ic cl)
+        | _ => typed_parameter c i o inner cl
+    | None => typed_parameter c i o inner cl
+
+:~ wide_parameter (c : ctx) (i : i32) (parameter : node) : option lines =
+    ?= parameter ?|
+    | Group (o, inner, cl) ?& is_round o && not (fits c i (text_of c [ parameter ])) => wide_group c i o inner cl
+    | _ => None
+
+:~ head_parameter (c : ctx) (i : i32) (st : word_run) (parameter : node) : word_run =
+    ?= wide_parameter c i parameter ?|
+    | Some ls =>
+        := st = flush_run c i "" st
+        { st ?| done = listm::append (listm::rev ls) st::done }
+    | None =>
+        := joined = listm::append st::run [ parameter ]
+        := st = ? nonempty st::run && not (fits c i (text_of c joined)) ?> flush_run c i "" st |: st
+        { st ?| run = listm::append st::run [ parameter ] }
+
+:~ ^ annotation_rows (c : ctx) (at : i32) (ns : nodes) : lines =
+    := packed = pack_nodes c at "" "" ns
+    ?= split_last ns ?|
+    | Some (before, last) =>
+        ?= last ?|
+        | Group (o, inner, cl) ?&
+            any (\ (l : literals::laid_line) => not (fits c l::indent l::text)) packed
+            && is_round o
+            && nonempty inner
+            && fits c at (lead_text c before ++# marked c o)
+            =>
+            line at (lead_text c before ++# marked c o)
+            :: listm::append (annotation_rows c (at + 4i32) inner) [ line at (marked c cl) ]
+        | _ => packed
+    | None => packed
+
+:~ aligned_annotation (c : ctx) (i : i32) (packed : lines) (colon : string) (type_nodes : nodes) : lines =
+    := width = sm'::length colon
+    ?= layout_type c (i + width) "" type_nodes ?|
+    | first :: rest =>
+        := moved =
+            rest
+            |> listm::map \ (l : literals::laid_line) =>
+                { l ?| indent = (? l::indent - width > i ?> l::indent - width |: i) }
+        line i (colon ++# first::text) :: moved
+    | [] => packed
+
+:~ layout_annotation (c : ctx) (i : i32) (annotation : nodes) : lines =
+    ?= annotation ?|
+    | [] => []
+    | colon :: type_nodes =>
+        := text = text_of c annotation
+        ? fits c i text
+        ?> [ line i text ]
+        |:
+            := packed = annotation_rows c i annotation
+            := branching = len (fields_of "->" type_nodes) > 1i32 || len (fields_of "*" type_nodes) > 1i32
+            := packed_fits = every (\ (l : literals::laid_line) => fits c l::indent l::text) packed
+            ? packed_fits && (len packed = 1i32 || not branching)
+            ?> packed
+            |: aligned_annotation c i packed (text_of c [ colon ] ++# " ") type_nodes
+
+:~ ^ binder_words (ns : nodes) (n : i32) : i32 =
+    ?= ns ?|
+    | first :: rest ?& key tokens::SpecInl first || key tokens::SpecLet first || key tokens::SpecRec first =>
+        binder_words rest (n + 1i32)
+    | _ => n
+
+:~ layout_head (c : ctx) (i : i32) (head : nodes) : lines =
+    := quantified = after_forall head
+    := name_end = ? quantified > 0i32 ?> quantified |: binder_words head 0i32 + 1i32
+    := rest = skip name_end head
+    := parameters, annotation =
+        ?= fit::index_of_top (op ":") rest ?|
+        | Some at => take at rest, skip at rest
+        | None => rest, []
+    := st = flush_run c (i + 4i32) "" (listm::fold (head_parameter c (i + 4i32)) { done = []; run = [] } parameters)
+    listm::append (one_or_packed c i (take name_end head)) (
+        listm::append (listm::rev st::done) (layout_annotation c (i + 4i32) annotation)
+    )
+
+:~ item_lines (first : string) (items : lines) (last : string) (i : i32) : lines =
+    line i first :: listm::append items [ line i last ]
+
+:~ ^ layout_pattern_item (c : ctx) (at : i32) (suffix : string) (item : nodes) : lines =
+    := text = text_of c item ++# suffix
+    ? fits c at text
+    ?> [ line at text ]
+    |:
+        ?= split_last item ?|
+        | Some (before, last) =>
+            ?= last ?|
+            | Group (o, inner, cl) ?&
+                is_round o && not o::inside_macro && nonempty inner && not (carries_comment inner)
+                =>
+                := head = lead_text c before ++# marked c o
+                := tail = marked c cl ++# suffix
+                ? any (op ",") inner
+                ?> item_lines head (pattern_items c (at + 4i32) inner) tail at
+                |? fits c at head
+                ?> item_lines head (layout_pattern_item c (at + 4i32) "" inner) tail at
+                |: [ line at text ]
+            | _ => [ line at text ]
+        | None => [ line at text ]
+
+:& :~ pattern_items (c : ctx) (at : i32) (inner : nodes) : lines =
+    with_ends !+ (fields_of "," inner)
+    |> listm'::collect \ ((_, part, last) : bool * nodes * bool) =>
+        layout_pattern_item c at (? last ?> "" |: ",") part

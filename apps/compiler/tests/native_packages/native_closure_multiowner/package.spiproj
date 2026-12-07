@@ -1,0 +1,8 @@
+packageDir: ../../../../../lib
+packages:
+    |core-
+    spiral-
+modules:
+    transport
+    offset
+    native_closure_multiowner

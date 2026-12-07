@@ -1,0 +1,220 @@
+///- --package .
+:< sm'_operators
+
+:# signature static =
+    :< testing
+
+:== words = list string
+
+:== scope = list (string * infer_core::kind)
+
+:== env = ordered_map::tree string infer_core::ty
+
+:~ is_word_char (c : char) : bool =
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c = '_' || c = '\''
+
+:~ char_at (at : i32) (s : string) : char = ? at < sm'::length s ?> sm'::index at s |: ' '
+
+:~ ^ word_end (at : i32) (s : string) : i32 = ? is_word_char (char_at at s) ?> word_end (at + 1i32) s |: at
+
+:~ ^ words_from (at : i32) (s : string) (acc : words) : words =
+    := cut (until : i32) : string = sm'::substring at (until - at) s
+    := c = char_at at s
+    ? at >= sm'::length s
+    ?> listm::rev acc
+    |? c = ' '
+    ?> words_from (at + 1i32) s acc
+    |? c = '-' && char_at (at + 1i32) s = '>'
+    ?> words_from (at + 2i32) s ("->" :: acc)
+    |:
+        := start = ? c = '.' ?> at + 1i32 |: at
+        := until = word_end start s
+        := until = ? until > start ?> until |: at + 1i32
+        words_from until s (cut until :: acc)
+
+:~ words_of (s : string) : words = words_from 0i32 s []
+
+:~ starts_atom (w : string) : bool =
+    w = "(" || w = "{" || is_word_char (char_at 0i32 w) || (sm'::starts_with "." w && sm'::length w > 1i32)
+
+:~ ^ rules_from (ws : words) (rules : list infer_core::constraint) : list infer_core::constraint * words =
+    ?= ws ?|
+    | w :: rest =>
+        ? w = "}"
+        ?> rules, rest
+        |? w = ";"
+        ?> rules_from rest rules
+        |:
+            ?= infer_core::constraint_named w ?|
+            | Some c => rules_from rest (infer_core::with_rule c rules)
+            | None => rules_from rest rules
+    | [] => rules, []
+
+:~ named_kind (ws : words) : option (string * i32 * words) =
+    ?= ws ?|
+    | name :: rest ?& is_word_char (char_at 0i32 name) => Some (name, 0i32, rest)
+    | w :: name :: _ :: _ :: _ :: _ :: _ :: rest ?& w = "(" => Some (name, 1i32, rest)
+    | _ => None
+
+:~ ^ quantified (ws : words) (acc : scope) : option (scope * words) =
+    ?= ws ?|
+    | w :: rest ?& w = "." => Some (listm::rev acc, rest)
+    | _ =>
+        ?= named_kind ws ?|
+        | Some (name, arity, rest) =>
+            := rules, rest =
+                ?= rest ?|
+                | w :: more ?& w = "{" => rules_from more []
+                | _ => [], rest
+            quantified rest ((name, { rules = rules; arity = arity }) :: acc)
+        | None => None
+
+:~ ^ scoped (name : string) (vars : scope) : option infer_core::kind =
+    ?= vars ?|
+    | (n, k) :: rest => ? n = name ?> Some k |: scoped name rest
+    | [] => None
+
+:~ named (name : string) (vars : scope) : infer_core::ty =
+    ?= scoped name vars ?|
+    | Some k => infer_core::TVar (name, k)
+    | None =>
+        ?= infer_core::prim_of_name name ?|
+        | Some p => infer_core::TPrim p
+        | None => infer_core::TNom name
+
+:~ ^ type_of (vars : scope) (ws : words) : option (infer_core::ty * words) =
+    ?= ws ?|
+    | w :: rest ?& w = "forall" =>
+        ?= quantified rest [] ?|
+        | Some (more, rest) =>
+            ?= type_of (listm::append more vars) rest ?|
+            | Some (body, rest) =>
+                := close =
+                    \ (v : string * infer_core::kind) (b : infer_core::ty) =>
+                        := n, k = v
+                        infer_core::TForall (n, k, b)
+                Some (listm::foldBack close more body, rest)
+            | None => None
+        | None => None
+    | _ => function_of vars ws
+
+:& :~ function_of (vars : scope) (ws : words) : option (infer_core::ty * words) =
+    ?= pair_of vars ws ?|
+    | Some (a, (w :: rest)) ?& w = "->" =>
+        ?= function_of vars rest ?|
+        | Some (b, rest) => Some (infer_core::TFun (a, b), rest)
+        | None => None
+    | found => found
+
+:& :~ pair_of (vars : scope) (ws : words) : option (infer_core::ty * words) =
+    ?= applied_of vars ws ?|
+    | Some (a, (w :: rest)) ?& w = "*" =>
+        ?= pair_of vars rest ?|
+        | Some (b, rest) => Some (infer_core::TPair (a, b), rest)
+        | None => None
+    | found => found
+
+:& :~ applied_of (vars : scope) (ws : words) : option (infer_core::ty * words) =
+    ?= atom_of vars ws ?|
+    | Some (head, rest) => arguments_of vars head rest
+    | None => None
+
+:& :~ arguments_of (vars : scope) (head : infer_core::ty) (ws : words) : option (infer_core::ty * words) =
+    ?= ws ?|
+    | w :: _ ?& starts_atom w =>
+        ?= atom_of vars ws ?|
+        | Some (a, rest) => arguments_of vars (infer_core::TApply (head, a)) rest
+        | None => None
+    | _ => Some (head, ws)
+
+:& :~ atom_of (vars : scope) (ws : words) : option (infer_core::ty * words) =
+    ?= ws ?|
+    | w :: more :: rest ?& w = "(" && more = ")" => Some (infer_core::TB, rest)
+    | w :: rest ?& w = "(" =>
+        ?= type_of vars rest ?|
+        | Some (t, (closing :: rest)) ?& closing = ")" => Some (t, rest)
+        | _ => None
+    | w :: rest ?& w = "{" => fields_of vars rest []
+    | w :: rest ?& sm'::starts_with "." w && sm'::length w > 1i32 =>
+        Some (infer_core::TSym (sm'::substring 1i32 (sm'::length w - 1i32) w), rest)
+    | w :: rest ?& is_word_char (char_at 0i32 w) => Some (named w vars, rest)
+    | _ => None
+
+:& :~ fields_of
+    (vars : scope) (ws : words) (acc : list (string * infer_core::ty))
+    : option (infer_core::ty * words)
+    =
+    ?= ws ?|
+    | w :: rest ?& w = "}" => Some (infer_core::TRecord (listm::rev acc), rest)
+    | w :: rest ?& w = ";" => fields_of vars rest acc
+    | name :: colon :: rest ?& colon = ":" =>
+        ?= type_of vars rest ?|
+        | Some (t, rest) => fields_of vars rest ((name, t) :: acc)
+        | None => None
+    | _ => None
+
+:~ read (text : string) : option infer_core::ty =
+    ? sm'::contains "$" text || sm'::contains "exists " text
+    ?> None
+    |:
+        ?= type_of [] (words_of text) ?|
+        | Some (t, []) => Some t
+        | _ => None
+
+:~ ^ nominals_in (t : infer_core::ty) (acc : list string) : list string =
+    ?= t ?|
+    | infer_core::TNom n => ? infer_core::any_of (\ (x : string) => x = n) acc ?> acc |: n :: acc
+    | infer_core::TFun (a, b) => nominals_in b (nominals_in a acc)
+    | infer_core::TPair (a, b) => nominals_in b (nominals_in a acc)
+    | infer_core::TApply (a, b) => nominals_in b (nominals_in a acc)
+    | infer_core::TForall (_, _, b) => nominals_in b acc
+    | infer_core::TRecord fs =>
+        listm::fold (\ (acc : list string) ((_, u) : string * infer_core::ty) => nominals_in u acc) acc fs
+    | _ => acc
+
+:~ last_part (path : string) : string =
+    ?= listm::rev (sm'::split_list "." path) ?|
+    | last :: _ => last
+    | [] => path
+
+:~ is_case (name : string) : bool = char_at 0i32 name >= 'A' && char_at 0i32 name <= 'Z'
+
+:~ with_row (st : env * list string) (row : string) : env * list string =
+    := m, nominals = st
+    ?= listm::rev (sm'::split_list "\t" row) ?|
+    | text :: field :: _ ?& sm'::starts_with "term." field =>
+        := path = sm'::substring 5i32 (sm'::length field - 5i32) field
+        ?= read text ?|
+        | Some t =>
+            := m = ordered_map::insert ordered_map::compare_string path t m
+            := last = last_part path
+            := m = ? is_case last ?> ordered_map::insert ordered_map::compare_string ("#case " ++# last) t m |: m
+            m, nominals_in t nominals
+        | None => st
+    | _ => st
+
+:~ imported (base : env) (rows : list string) : env =
+    := m, nominals = listm::fold with_row (base, []) rows
+    := types = listm::map (\ (n : string) => n, infer_core::TNom n) nominals
+    ordered_map::insert ordered_map::compare_string "#types" (infer_core::TRecord types) m
+
+:~ shown (text : string) : string =
+    ?= read text ?|
+    | Some t => infer_core::show t (infer_core::fresh_state ())
+    | None => "not read"
+
+///> rust
+///> gleam
+:# a_printed_type_reads_back_the_same =
+    [
+        "forall 't {int}. string -> 't -> char"
+        "forall ('a : * -> *) {index; length} 'b. 'a 'b -> i32 -> 'b"
+        "(i32 -> i32) -> {from : i32; nearTo : i32} -> ()"
+        "forall 'a. option 'a -> list ('a * string)"
+    ]
+    |> listm::iter \ (text : string) => shown text |> _assert_eq text
+
+///> rust
+///> gleam
+:# an_existential_type_is_not_read_yet =
+    shown "exists 'a. 'a -> i32" |> _assert_eq "not read"

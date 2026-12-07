@@ -118,9 +118,9 @@
 
 :== page_shape = { charset : string; lines : bool; main : bool }
 
-:~ compact_shape () : page_shape = { charset = "utf-8"; lines = false; main = false }
+:~ compact_shape () : page_shape = { charset = "utf-8"; lines = !-; main = !- }
 
-:~ lines_shape () : page_shape = { charset = "UTF-8"; lines = true; main = true }
+:~ lines_shape () : page_shape = { charset = "UTF-8"; lines = !+; main = !+ }
 
 :~ separator (s : page_shape) : string = ? s::lines ?> "\n" |: ""
 
@@ -172,4 +172,4 @@
     := parts = markup_text (page_open (compact_shape ()) p) ++# "b" ++# markup_text (page_close (compact_shape ()))
     := want = "<!DOCTYPE html>\n<html lang=\"pt\"><head><meta charset=\"utf-8\">"
     := view = "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>t</title>"
-    (whole = parts, whole) |> _assert_eq (true, want ++# view ++# "<link></head><body>b</body></html>\n")
+    (whole = parts, whole) |> _assert_eq (!+, want ++# view ++# "<link></head><body>b</body></html>\n")

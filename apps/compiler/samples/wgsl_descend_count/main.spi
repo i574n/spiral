@@ -1,0 +1,13 @@
+:| step = Done | More : i32
+
+:= open_step (n : i32) : step =
+    ? !!!!EQ(n, 0i32) ?> Done |: More !!!!Sub(n, 1i32)
+
+:~ ^ count (n : i32) : i32 =
+    ?= open_step n ?|
+    | Done => 0i32
+    | More m => !!!!Add(count m, 2i32)
+
+:= main () : i32 =
+    := ~n = 20i32
+    !!!!Add(count n, 2i32)

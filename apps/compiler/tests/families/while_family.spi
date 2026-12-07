@@ -1,0 +1,80 @@
+///- --package .
+:# while_family static =
+    :< testing
+
+:< sm'_operators
+
+:= while_control_while' (cond : () -> bool) (body : () -> ()) : () =
+    !!!!While((~~ cond ()), (body ()))
+
+:= while_control_set' \* t. (a : t) ~(b : t) : () =
+    !!!!BackendSwitch({
+        Fsharp = \ () => $"!a <- !b" : ()
+        C = \ () => $"!a = !b" : ()
+        Zig = \ () => $"!a = !b" : ()
+        Lean = \ () => $"!a := !b" : ()
+        Rust = \ () => $"!a = !b" : ()
+        Pascal = \ () => $"!a := !b" : ()
+        Wgsl = \ () => $"!a = !b" : ()
+        Kotlin = \ () => $"!a = !b" : ()
+        Swift = \ () => $"!a = !b" : ()
+        OpenQasm = \ () => $"!a = !b" : ()
+        Ebpf = \ () => $"!a = !b" : ()
+    })
+
+:= while_control_break' () : () = $"break"
+:= while_control_continue' () : () = $"continue"
+
+///> pascal
+///> lean
+///> rust
+///> c
+///> zig
+:# while_control_returns_zero =
+    := program () : i32 =
+        := ~i = 0i32
+        := ~acc = 0i32
+        while_control_while' (\ () => !+) \ () =>
+            while_control_set' i (i +. 1i32)
+            ? i < 3i32 ?>
+                while_control_continue' ()
+            |? i >= 6i32 ?>
+                while_control_break' ()
+            |:
+                while_control_set' acc (acc +. i)
+        acc -. 12i32
+    program () |> _assert_eq 0i32
+
+:= while_loop_while' (cond : () -> bool) (body : () -> ()) : () =
+    !!!!While((~~ cond ()), (body ()))
+
+:= while_loop_set' \* t. (a : t) ~(b : t) : () =
+    !!!!BackendSwitch({
+        Fsharp = \ () => $"!a <- !b" : ()
+        C = \ () => $"!a = !b" : ()
+        Zig = \ () => $"!a = !b" : ()
+        Lean = \ () => $"!a := !b" : ()
+        Rust = \ () => $"!a = !b" : ()
+        Pascal = \ () => $"!a := !b" : ()
+        Wgsl = \ () => $"!a = !b" : ()
+        Kotlin = \ () => $"!a = !b" : ()
+        Swift = \ () => $"!a = !b" : ()
+        OpenQasm = \ () => $"!a = !b" : ()
+        Ebpf = \ () => $"!a = !b" : ()
+    })
+
+///> pascal
+///> fsharp
+///> lean
+///> rust
+///> c
+///> zig
+:# while_loop_returns_zero =
+    := program () : i32 =
+        := ~i = 0i32
+        := ~acc = 0i32
+        while_loop_while' (\ () => i < 10i32) \ () =>
+            while_loop_set' acc (acc +. i)
+            while_loop_set' i (i +. 1i32)
+        acc -. 45i32
+    program () |> _assert_eq 0i32

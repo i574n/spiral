@@ -7,3 +7,7 @@ publish = false
 [dependencies]
 pollster = "0.4"
 wgpu = "30"
+
+[[bin]]
+name = "spiral-wgsl"
+path = "wgsl_run.rs"

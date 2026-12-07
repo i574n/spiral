@@ -134,11 +134,14 @@
     :~ ^ word_end (j : i32) : i32 = ? j < n && (is_alpha (at j) || is_digit (at j)) ?> word_end (j + 1i32) |: j
     :~ ^ digits_end (j : i32) : i32 = ? j < n && is_digit (at j) ?> digits_end (j + 1i32) |: j
     :~ ^ go (i : i32) (line : i32) (acc : list located) : result (list located) lex_error =
-        ? i >= n ?> Ok (listm::rev (at_line Eof line :: acc))
+        ? i >= n
+        ?> Ok (listm::rev (at_line Eof line :: acc))
         |:
             := c = at i
-            ? c = ' ' || c = '\t' || c = '\r' ?> go (i + 1i32) line acc
-            |? c = '\n' ?> go (i + 1i32) (line + 1i32) acc
+            ? c = ' ' || c = '\t' || c = '\r'
+            ?> go (i + 1i32) line acc
+            |? c = '\n'
+            ?> go (i + 1i32) (line + 1i32) acc
             |? c = '/' && i + 1i32 < n && at (i + 1i32) = '/' ?>
                 :~ ^ skip (j : i32) : i32 = ? j < n && at j <> '\n' ?> skip (j + 1i32) |: j
                 go (skip (i + 2i32)) line acc
@@ -151,7 +154,10 @@
                 := j = digits_end (i + 1i32)
                 := fraction = j < n && at j = '.' && j + 1i32 < n && is_digit (at (j + 1i32))
                 := j = ? fraction ?> digits_end (j + 1i32) |: j
-                := exponent_at = ? j < n && (at j = 'e' || at j = 'E') ?> (? j + 1i32 < n && (at (j + 1i32) = '+' || at (j + 1i32) = '-') ?> j + 2i32 |: j + 1i32) |: n + 1i32
+                := exponent_at =
+                    ? j < n && (at j = 'e' || at j = 'E')
+                    ?> ? j + 1i32 < n && (at (j + 1i32) = '+' || at (j + 1i32) = '-') ?> j + 2i32 |: j + 1i32
+                    |: n + 1i32
                 := exponent = exponent_at < n && is_digit (at exponent_at)
                 := j = ? exponent ?> digits_end exponent_at |: j
                 := raw = part i j
@@ -176,15 +182,41 @@
 :# lex_reads_a_function_header =
     "def f(int[32] p0) -> int[32] { return p0 << 2; }"
     |> tokens_of
-    |> _assert_eq [ Keyword KwDef; Ident "f"; Punct LParen; Keyword KwInt; Punct LBracket; Number "32"; Punct RBracket; Ident "p0"; Punct RParen; Punct Arrow; Keyword KwInt; Punct LBracket; Number "32"; Punct RBracket; Punct LBrace; Keyword KwReturn; Ident "p0"; Punct Shl; Number "2"; Punct Semi; Punct RBrace; Eof ]
+    |> _assert_eq [
+        Keyword KwDef
+        Ident "f"
+        Punct LParen
+        Keyword KwInt
+        Punct LBracket
+        Number "32"
+        Punct RBracket
+        Ident "p0"
+        Punct RParen
+        Punct Arrow
+        Keyword KwInt
+        Punct LBracket
+        Number "32"
+        Punct RBracket
+        Punct LBrace
+        Keyword KwReturn
+        Ident "p0"
+        Punct Shl
+        Number "2"
+        Punct Semi
+        Punct RBrace
+        Eof
+    ]
 
 ///> rust
 ///> gleam
 :# lex_reads_reals_comments_and_lines =
     ?= lex "x = 1.5e3; // note\ny = 2e-1;" ?|
-    | Ok l => (l |> listm::map (\ (x : located) => x::token), l |> listm::map (\ (x : located) => x::line))
-    | Error _ => ([], [])
-    |> _assert_eq ([ Ident "x"; Punct Assign; Real "1.5e3"; Punct Semi; Ident "y"; Punct Assign; Real "2e-1"; Punct Semi; Eof ], [ 1i32; 1i32; 1i32; 1i32; 2i32; 2i32; 2i32; 2i32; 2i32 ])
+    | Ok l => l |> listm::map (\ (x : located) => x::token), l |> listm::map \ (x : located) => x::line
+    | Error _ => [], []
+    |> _assert_eq (
+        [ Ident "x"; Punct Assign; Real "1.5e3"; Punct Semi; Ident "y"; Punct Assign; Real "2e-1"; Punct Semi; Eof ],
+        [ 1i32; 1i32; 1i32; 1i32; 2i32; 2i32; 2i32; 2i32; 2i32 ]
+    )
 
 ///> rust
 ///> gleam

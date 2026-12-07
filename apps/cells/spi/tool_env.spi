@@ -1,67 +1,58 @@
 ///- --package .
-:< erlang_term
 :# tool_env static =
     :< testing
 
-:= (++) (left : string) (right : string) : string = left ^^ right
+:== variable = string * string
 
-:~ str (s : string) : term = erlang_term::of s
+:~ ^ replaced (env : list variable) (k : string) (v : string) : option (list variable) =
+    ?= env ?|
+    | [] => None
+    | entry :: rest =>
+        ? fst entry = k
+        ?> Some ((k, v) :: rest)
+        |: (?= replaced rest k v ?| Some more => Some (entry :: more) | None => None)
 
-:~ pair (k : string) (v : string) : term = erlang_term::tuple [ str k; str v ]
+:~ with_variable (env : list variable) (entry : variable) : list variable =
+    := k, v = entry
+    ?= replaced env k v ?| Some done => done | None => listm::append env [ entry ]
 
-:~ key_of (entry : term) : string = erlang_file::text_of (erlang_term::element_at 1i32 entry)
+:~ value_in (env : list variable) (k : string) : string =
+    listm::fold (\ (found : string) (entry : variable) => ? found = "" && fst entry = k ?> snd entry |: found) "" env
 
-:~ value_of (entry : term) : term = erlang_term::element_at 2i32 entry
+:~ with_test_name (env : list variable) (name : string) : list variable =
+    ? name = "" ?> env |: with_variable env ("SPIRAL_CELLS_TEST", name)
 
-:== stored = { items : list term; hit : bool }
+:~ without_cupy (env : list variable) : list variable =
+    with_variable env ("PYTHONWARNINGS", targets::python_warnings (value_in env "PYTHONWARNINGS"))
 
-:~ store_step (k : string) (fresh : term) (st : stored) (e : term) : stored =
-    ? not st::hit && key_of e = k ?> { items = fresh :: st::items; hit = !+ } |: { items = e :: st::items; hit = st::hit }
+:~ spiral_env (env : list variable) : list variable =
+    listm::fold with_variable env [ ("SPIRAL_JSON", "1"); ("TRACE_LEVEL", "Info") ]
 
-:~ keystore (env : list term) (k : string) (v : string) : list term =
-    := st = listm::fold (store_step k (pair k v)) { items = []; hit = !- } env
-    ? st::hit ?> listm::rev st::items |: listm::rev (pair k v :: st::items)
+:~ named_variable (entry : variable) : bool = fst entry <> "" && not (text::starts_with (fst entry) "=")
 
-:~ sample_env () : list term = [ pair "A" "1"; pair "B" "2"; pair "B" "3" ]
-
-:~ shown (xs : list term) : string = erlang_term::inspect (erlang_term::list_term xs)
-
-///> gleam
-:# keystore_replaces_only_the_first_match_in_place =
-    shown (keystore (sample_env ()) "B" "x") |> _assert_eq (shown [ pair "A" "1"; pair "B" "x"; pair "B" "3" ])
-
-///> gleam
-:# keystore_appends_a_missing_key =
-    shown (keystore (sample_env ()) "C" "y") |> _assert_eq (shown [ pair "A" "1"; pair "B" "2"; pair "B" "3"; pair "C" "y" ])
-
-:~ with_test_name (env : list term) (name : string) : list term = ? name = "" ?> env |: keystore env "SPIRAL_CELLS_TEST" name
-
-:~ existing_warnings (env : list term) : string =
-    := hits = memo::keep (\ (e : term) => key_of e = "PYTHONWARNINGS" && erlang_term::is_binary (value_of e)) env
-    ?= hits ?| e :: _ => erlang_file::text_of (value_of e) | [] => ""
-
-:~ without_cupy (env : list term) : list term = keystore env "PYTHONWARNINGS" (targets::python_warnings (existing_warnings env))
-
-:~ entry_of (line : string) : term =
-    := at = text::find_char line 0i32 '='
-    ? at < 0i32 ?> pair line "" |: pair (text::take line at) (text::drop line (at + 1i32))
-
-:~ os_env () : list term = listm::map (\ (c : term) => entry_of (erlang_file::text_of c)) (erlang_term::items_of (erlang_term::apply "os" "getenv" []))
-
-:~ spiral_env (env : list term) : list term = keystore (keystore env "SPIRAL_JSON" "1") "TRACE_LEVEL" "Info"
-
-:~ tool_env (name : string) (is_spiral : bool) : list term =
-    := named = with_test_name (os_env ()) name
+:~ tool_env (name : string) (is_spiral : bool) (caller : list variable) : list variable =
+    := called = listm::fold with_variable (listm'::filter named_variable (erlang_file::environment_pairs ())) caller
+    := named = with_test_name called name
     without_cupy (? is_spiral ?> spiral_env named |: named)
 
-:~ env_term (env : term) (f : list term -> list term) : term = erlang_term::list_term (f (erlang_term::items_of env))
+///> gleam
+:# a_variable_replaces_only_its_first_match_and_a_missing_one_is_added =
+    := env = [ ("A", "1"); ("B", "2"); ("B", "3") ]
+    (with_variable env ("B", "x"), with_variable env ("C", "y"))
+    |> _assert_eq (
+        [ ("A", "1"); ("B", "x"); ("B", "3") ],
+        [ ("A", "1"); ("B", "2"); ("B", "3"); ("C", "y") ]
+    )
 
 ///> gleam
-:# a_test_name_is_appended_or_replaces_the_old_one =
-    := env_shown = \ (env : list term) => erlang_term::inspect (erlang_term::list_term env)
-    (env_shown (with_test_name [ pair "PATH" "p" ] "golden_seed"), env_shown (with_test_name [ pair "SPIRAL_CELLS_TEST" "old" ] "new"))
-    |> _assert_eq (env_shown [ pair "PATH" "p"; pair "SPIRAL_CELLS_TEST" "golden_seed" ], env_shown [ pair "SPIRAL_CELLS_TEST" "new" ])
-
-///> gleam
-:# an_empty_test_name_leaves_the_env_alone =
-    erlang_term::inspect (erlang_term::list_term (with_test_name [ pair "P" "p" ] "")) |> _assert_eq (erlang_term::inspect (erlang_term::list_term [ pair "P" "p" ]))
+:# a_test_name_is_added_or_replaces_the_old_one =
+    (
+        with_test_name [ ("PATH", "p") ] "golden_seed",
+        with_test_name [ ("SPIRAL_CELLS_TEST", "old") ] "new",
+        with_test_name [ ("P", "p") ] ""
+    )
+    |> _assert_eq (
+        [ ("PATH", "p"); ("SPIRAL_CELLS_TEST", "golden_seed") ],
+        [ ("SPIRAL_CELLS_TEST", "new") ],
+        [ ("P", "p") ]
+    )

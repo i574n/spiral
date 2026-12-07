@@ -40,7 +40,8 @@
     | TypeDefinition => "type"
     | Application => "application"
 
-:~ units (s : string) : i32 = listm::fold (\ (n : i32) (c : i32) => n + (? c >= 65536 ?> 2 |: 1)) 0 (unicode::code_points s)
+:~ units (s : string) : i32 =
+    listm::fold (\ (n : i32) (c : i32) => n + (? c >= 65536 ?> 2 |: 1)) 0 (unicode::code_points s)
 
 :~ gap_units (g : lexed::gap) : i32 =
     ?= g ?|
@@ -53,7 +54,9 @@
     | x :: rest =>
         := from = at + gap_units x::before
         := near_to = from + units x::text
-        place_from rest near_to ({ token = x::token; inside_macro = x::inside_macro; from = from; near_to = near_to } :: acc)
+        place_from rest near_to (
+            { token = x::token; inside_macro = x::inside_macro; from = from; near_to = near_to } :: acc
+        )
 
 :~ ^ wide_literal (room : i32) (xs : list placed) (opened : option (literal_kind * i32)) : option (literal_kind * i32) =
     ?= xs ?|
@@ -62,13 +65,28 @@
         ?= x::token, opened ?|
         | tokens::TokMacroOpen, None => wide_literal room rest (Some (Macro, x::from))
         | tokens::TokStringOpen, None => wide_literal room rest (Some (PlainString, x::from))
-        | tokens::TokMacroClose, Some (Macro, from) => ? x::near_to - from > room ?> Some (Macro, x::near_to - from) |: wide_literal room rest None
-        | tokens::TokStringClose, Some (PlainString, from) => ? x::near_to - from > room ?> Some (PlainString, x::near_to - from) |: wide_literal room rest None
-        | tokens::TokValue (tokens::LitString _), None => ? x::near_to - x::from > room ?> Some (RawString, x::near_to - x::from) |: wide_literal room rest None
-        | tokens::TokValue (tokens::LitChar _), None => ? x::near_to - x::from > room ?> Some (Character, x::near_to - x::from) |: wide_literal room rest None
+        | tokens::TokMacroClose, Some (Macro, from) =>
+            ? x::near_to - from > room
+            ?> Some (Macro, x::near_to - from)
+            |: wide_literal room rest None
+        | tokens::TokStringClose, Some (PlainString, from) =>
+            ? x::near_to - from > room
+            ?> Some (PlainString, x::near_to - from)
+            |: wide_literal room rest None
+        | tokens::TokValue (tokens::LitString _), None =>
+            ? x::near_to - x::from > room
+            ?> Some (RawString, x::near_to - x::from)
+            |: wide_literal room rest None
+        | tokens::TokValue (tokens::LitChar _), None =>
+            ? x::near_to - x::from > room
+            ?> Some (Character, x::near_to - x::from)
+            |: wide_literal room rest None
         | _ => wide_literal room rest opened
 
-:~ ^ top_level (xs : list placed) (depth : i32) (names : list (string * i32)) (has_if : bool) : list (string * i32) * bool =
+:~ ^ top_level
+    (xs : list placed) (depth : i32) (names : list (string * i32)) (has_if : bool)
+    : list (string * i32) * bool
+    =
     ?= xs ?|
     | [] => listm::rev names, has_if
     | x :: rest ?& x::inside_macro => top_level rest depth names has_if
@@ -80,7 +98,8 @@
         | tokens::TokKeyword (tokens::SpecIf) ?& depth = 0 => top_level rest depth names !+
         | _ => top_level rest depth names has_if
 
-:~ has (name : string) (names : list (string * i32)) : bool = listm::fold (\ (found : bool) ((n, _) : string * i32) => found || n = name) !- names
+:~ has (name : string) (names : list (string * i32)) : bool =
+    listm::fold (\ (found : bool) ((n, _) : string * i32) => found || n = name) !- names
 
 :~ ^ first_named (name : string) (names : list (string * i32)) : option i32 =
     ?= names ?|
@@ -99,14 +118,26 @@
 
 :~ by_first (first : tokens::spiral_token) (names : list (string * i32)) (has_if : bool) (code_end : i32) : construct =
     ?= first ?|
-    | tokens::TokKeyword (tokens::SpecInl) | tokens::TokKeyword (tokens::SpecLet) | tokens::TokKeyword (tokens::SpecAnd) => binding_or_head names code_end
-    | tokens::TokKeyword (tokens::SpecType) | tokens::TokKeyword (tokens::SpecNominal) | tokens::TokKeyword (tokens::SpecUnion) | tokens::TokKeyword (tokens::SpecPrototype) | tokens::TokKeyword (tokens::SpecInstance) => TypeDefinition
+    | tokens::TokKeyword (tokens::SpecInl)
+    | tokens::TokKeyword (tokens::SpecLet)
+    | tokens::TokKeyword (tokens::SpecAnd) => binding_or_head names code_end
+    | tokens::TokKeyword (tokens::SpecType)
+    | tokens::TokKeyword (tokens::SpecNominal)
+    | tokens::TokKeyword (tokens::SpecUnion)
+    | tokens::TokKeyword (tokens::SpecPrototype)
+    | tokens::TokKeyword (tokens::SpecInstance) => TypeDefinition
     | tokens::TokOperator ("|", _) => ? has "=>" names ?> MatchArm |: UnionCase
-    | tokens::TokKeyword (tokens::SpecIf) | tokens::TokKeyword (tokens::SpecElif) | tokens::TokKeyword (tokens::SpecThen) | tokens::TokKeyword (tokens::SpecElse) => IfThenElse
+    | tokens::TokKeyword (tokens::SpecIf)
+    | tokens::TokKeyword (tokens::SpecElif)
+    | tokens::TokKeyword (tokens::SpecThen)
+    | tokens::TokKeyword (tokens::SpecElse) => IfThenElse
     | t =>
-        ? has_if ?> IfThenElse
-        |? has "|>" names || has "||>" names || has "|||>" names ?> Pipeline
-        |? is_curly_open t ?> Record
+        ? has_if
+        ?> IfThenElse
+        |? has "|>" names || has "||>" names || has "|||>" names
+        ?> Pipeline
+        |? is_curly_open t
+        ?> Record
         |: Application
 
 :~ ^ last_near (xs : list placed) (acc : i32) : i32 =
@@ -148,6 +179,10 @@
 
 ///> rust
 :# a_long_call_and_a_long_remark_classify_like_the_reference =
-    [ overflow_text ("f " ++# sm'::replicate 130 "a"); overflow_text ("// " ++# sm'::replicate 130 "x"); overflow_text "inl x = 1" ]
+    [
+        overflow_text ("f " ++# sm'::replicate 130 "a")
+        overflow_text ("// " ++# sm'::replicate 130 "x")
+        overflow_text "inl x = 1"
+    ]
     |> sm'::concat_list ","
     |> _assert_eq "132:application,133:comment,-"

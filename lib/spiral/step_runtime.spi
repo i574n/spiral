@@ -59,8 +59,7 @@
     := gave_up = target::gave_up
     ? restarts target::policy reason |> not
     ?> state <- None
-    |? *budget > 0i32
-    ?>
+    |? *budget > 0i32 ?>
         budget <- *budget - 1i32
         state <- Some (target::init ())
     |:

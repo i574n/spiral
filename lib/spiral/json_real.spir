@@ -86,7 +86,8 @@
     | ~a * ~b => decode_at `a s (json_scan::item_start s at 0i32), decode_items `b s at 1i32
     | option ~inner => ? json_scan::absent s at ?> None `inner |: Some `inner (decode_at `inner s at)
     | list ~el =>
-        json_scan::list_of_items `el (json_scan::item_count s at) \ i => decode_at `el s (json_scan::item_start s at i)
+        := starts = json_scan::item_positions s at
+        json_scan::list_of_items `el (json_scan::position_count starts) \ i => decode_at `el s (json_scan::item_at s starts i)
     | _ => ? union_type_is `value ?> decode_union `value s at |: error_type "unsupported field type"
 
 :& := decode_array \* el. (s : string) (at : i32) : array_base el =
@@ -94,8 +95,9 @@
     | i32 => json_scan::parse_i32_array s at
     | string => json_scan::parse_string_array s at
     | {} =>
-        json_scan::fill_array `el (json_scan::item_count s at) \ i =>
-            decode (json_scan::object_at s (json_scan::item_start s at i)) `el
+        := starts = json_scan::item_positions s at
+        json_scan::fill_array `el (json_scan::position_count starts) \ i =>
+            decode (json_scan::object_at s (json_scan::item_at s starts i)) `el
 
 :& := union_case \* value payload. (s : string) (payload_at : i32) key : value =
     ?: payload ?|

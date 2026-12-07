@@ -111,6 +111,28 @@
     (find k d, find "c" d, count d, count (remove k d), has "b" (remove k d))
     |> _assert_eq (Some 3i32, None, 2i32, 1i32, !+)
 
+///> rust
+///> gleam
+///> typescript
+:# an_old_version_survives_a_remove =
+    := ~k = "a"
+    := before = empty () |> insert k 1i32 |> insert "b" 2i32
+    := after = before |> remove k
+    (find k before, find k after, count before, count after) |> _assert_eq (Some 1i32, None, 2i32, 1i32)
+
+///> rust
+///> gleam
+///> typescript
+:# removing_a_missing_key_changes_nothing =
+    := ~k = "missing"
+    := d = empty () |> insert "a" 1i32
+    := after = d |> remove k
+    (count after, find "a" after, has k after) |> _assert_eq (1i32, Some 1i32, !-)
+
+///> rust
+///> gleam
+///> typescript
+
 := updated \* k v. (key : k) (fallback : v) (g : v -> v) (d : dict k v) : dict k v =
     insert key (g (?= find key d ?| Some x => x | None => fallback)) d
 
@@ -203,26 +225,6 @@
     := s = set_empty () |> set_add k |> set_add k |> set_add "y"
     (set_count s, set_has k s, set_has k (set_drop k s), (listm::length (set_items s) : i32))
     |> _assert_eq (2i32, !+, !-, 2i32)
-
-///> rust
-///> gleam
-///> typescript
-:# an_old_version_survives_a_remove =
-    := ~k = "a"
-    := before = empty () |> insert k 1i32 |> insert "b" 2i32
-    := after = before |> remove k
-    (find k before, find k after, count before, count after) |> _assert_eq (Some 1i32, None, 2i32, 1i32)
-///> rust
-///> gleam
-///> typescript
-:# removing_a_missing_key_changes_nothing =
-    := ~k = "missing"
-    := d = empty () |> insert "a" 1i32
-    := after = d |> remove k
-    (count after, find "a" after, has k after) |> _assert_eq (1i32, Some 1i32, !-)
-///> rust
-///> gleam
-///> typescript
 
 := dictm_first (l : list string) : string =
     ?= l ?|

@@ -24,27 +24,52 @@
 :~ ^ controls_from (c : i32) (t : string) : string =
     ? c >= 32i32 ?> t |: controls_from (c + 1i32) (sm'::replace (unicode::char_of c) (control_escape c) t)
 
-:= rust_quote_global () : () =
-    global """
-        pub fn spiral_json_quote(s: &str) -> std::rc::Rc<str> {
-            let (q, b) = (char::from(34u8), char::from(92u8));
-            let mut out = String::from(q);
-            for c in s.chars() {
-                match c as u32 {
-                    34 | 92 => { out.push(b); out.push(c); }
-                    n @ (8 | 9 | 10 | 12 | 13) => { out.push(b); out.push(char::from(b"btn_fr"[(n - 8) as usize])); }
-                    n if n < 32 => out.push_str(&format!("{b}u{n:04x}")),
-                    _ => out.push(c),
-                }
-            }
-            out.push(q);
-            std::rc::Rc::<str>::from(out.as_str())
-        }
-        """
+:~ escape_width (b : u8) : i32 =
+    ? b = 34u8 || b = 92u8
+    ?> 2i32
+    |? b = 8u8 || b = 9u8 || b = 10u8 || b = 12u8 || b = 13u8
+    ?> 2i32
+    |? b < 32u8
+    ?> 6i32
+    |: 1i32
+
+:~ short_letter (b : u8) : u8 =
+    ? b = 8u8 ?> 98u8 |? b = 9u8 ?> 116u8 |? b = 10u8 ?> 110u8 |? b = 12u8 ?> 102u8 |? b = 13u8 ?> 114u8 |: b
+
+:= hex_byte (d : u8) : u8 = ? d < 10u8 ?> 48u8 + d |: 87u8 + d
+
+:= utf8_text (bytes : array u8) : string =
+    $'std::rc::Rc::<str>::from(std::str::from_utf8(&(!bytes).borrow()).unwrap())' : string
+
+:~ write_escape (out : array u8) (at : i32) (b : u8) : () =
+    ?= escape_width b ?|
+    | 1i32 => set out at b
+    | 2i32 =>
+        set out at 92u8
+        set out (at + 1i32) (? b = 34u8 || b = 92u8 ?> b |: short_letter b)
+    | _ =>
+        set out at 92u8
+        set out (at + 1i32) 117u8
+        set out (at + 2i32) 48u8
+        set out (at + 3i32) 48u8
+        set out (at + 4i32) (hex_byte (b / 16u8))
+        set out (at + 5i32) (hex_byte (b % 16u8))
 
 := rust_quote (s : string) : string =
-    rust_quote_global ()
-    $'spiral_json_quote(&*!s)' : string
+    := bytes = sm'::utf8_get_bytes s
+    := n = length bytes
+    := w = mut { i = 0i32; total = 2i32 }
+    loop::while' (\ () => w::i < n) \ () =>
+        w <- { i = w::i + 1i32; total = w::total + escape_width (index bytes w::i) }
+    := out : array u8 = create w::total
+    set out 0i32 34u8
+    set out (w::total - 1i32) 34u8
+    := c = mut { i = 0i32; at = 1i32 }
+    loop::while' (\ () => c::i < n) \ () =>
+        := b = index bytes c::i
+        write_escape out c::at b
+        c <- { i = c::i + 1i32; at = c::at + escape_width b }
+    utf8_text out
 
 := gleam_quote_imports () : () =
     global "import gleam/string"
@@ -80,9 +105,20 @@
           }
         }
 
+        pub fn spiral_json_plain(b: BitArray) -> Bool {
+          case b {
+            <<>> -> True
+            <<c, rest:bytes>> if c >= 32 && c != 34 && c != 92 -> spiral_json_plain(rest)
+            _ -> False
+          }
+        }
+
         pub fn spiral_json_quote(s: String) -> String {
           let q = spiral_json_cp(34)
-          q <> string.concat(list.map(string.to_utf_codepoints(s), spiral_json_escape)) <> q
+          case spiral_json_plain(<<s:utf8>>) {
+            True -> q <> s <> q
+            False -> q <> string.concat(list.map(string.to_utf_codepoints(s), spiral_json_escape)) <> q
+          }
         }
         """
 
@@ -97,7 +133,9 @@
 
 := quote (s : string) : string =
     run_target \|
-        | Rust => \ () => rust_quote s
+        | Rust => \ () =>
+            := quote_once = dyn rust_quote
+            quote_once s
         | Gleam => \ () => gleam_quote s
         | _ => \ () => portable_quote s
 
@@ -121,6 +159,12 @@
 ///> gleam
 :# quote_escapes_every_other_control_as_u00xx =
     quote (sm'::concat_list "" [ unicode::char_of 1i32; unicode::char_of 31i32 ]) |> _assert_eq "\"\\u0001\\u001f\""
+
+///> rust
+///> gleam
+:# quote_keeps_multibyte_text_and_the_delete_character =
+    := text = sm'::concat_list "" [ "é 한 a"; unicode::char_of 127i32; "😀" ]
+    quote text |> _assert_eq (sm'::concat_list "" [ "\""; text; "\"" ])
 
 ///> rust
 :# quote_wraps_plain_text =
@@ -209,7 +253,8 @@
 
 := signup_fields (e : signup_envelope) : string * string * string = e::user::username, e::user::email, e::user::password
 
-:= pretty_signup_reply () : string = "{\n  \"user\": {\n\t\"username\" : \"cmp1\",\r\n    \"email\":\t\"a@b.c\",\n    \"password\": \"pw\"\n  }\n}\n"
+:= pretty_signup_reply () : string =
+    "{\n  \"user\": {\n\t\"username\" : \"cmp1\",\r\n    \"email\":\t\"a@b.c\",\n    \"password\": \"pw\"\n  }\n}\n"
 
 ///> c
 ///> rust

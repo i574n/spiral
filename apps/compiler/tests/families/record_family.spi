@@ -1,0 +1,64 @@
+///- --package .
+:# record_family static =
+    :< testing
+
+:< sm'_operators
+
+///> pascal
+///> fsharp
+///> rust
+///> c
+:# record_field_operator_continuation_returns_zero =
+    := program () : i32 =
+        := r =
+            {
+                items = (
+                    40i32
+                ) +. 1i32
+                bonus = 1i32
+            }
+        (r::items +. r::bonus) -. 42i32
+    program () |> _assert_eq 0i32
+
+:= record_value_make ~x = { left = x; right = x +. 2i32; active = x > 0i32 }
+
+:= record_value_score ~{ left right active } : i32 =
+    ? active ?> left +. right -. 4i32 |: 1i32
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# record_value_returns_zero =
+    := program () : i32 =
+        := ~x = 1i32
+        := state = ~~ record_value_make x
+        ~~ record_value_score state
+    program () |> _assert_eq 0i32
+
+:== record_with_expected_base_point = { x : i32; y : i32 }
+
+:! record_with_expected_base_tagged = { x : i32; y : i32 }
+
+:= record_with_expected_base_moved r : record_with_expected_base_point = { r ?| x = 3i32 }
+
+:= record_with_expected_base_tagged_moved r : record_with_expected_base_tagged = { r ?| x = 3i32 }
+
+///> pascal
+///> fsharp
+///> rust
+///> c
+:# record_with_expected_base_returns_zero =
+    := program () : i32 =
+        := p = record_with_expected_base_moved { x = 0i32; y = 4i32 }
+        := q = record_with_expected_base_tagged_moved (record_with_expected_base_tagged { x = 0i32; y = 4i32 })
+        ?= q ?|
+        | record_with_expected_base_tagged { x y } => p::x +. p::y +. x +. y -. 14i32
+    program () |> _assert_eq 0i32

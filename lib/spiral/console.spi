@@ -216,6 +216,14 @@
     write "a"
     write_line "b"
 
+///> rust
+///> wasm
+:# a_text_and_a_number_print_the_same_on_rust_and_wasm =
+    write "n="
+    write_line 42i32
+    write_line -7i64
+    write_line "done"
+
 := write_ln l : () =
     write l
     backend_switch {
@@ -267,6 +275,12 @@
         | Cpp => \ () => $'"\\x1b[91m"' : string
         | Pascal => \ () => $'Chr(27)+\'[91m\'' : string
         | _ => \ () => $'"\\u001b[91m"'
+
+///> c
+///> pascal
+///> rust
+:# color_codes_are_the_escape_character_and_a_bracketed_code =
+    (sm'::length (color_reset ()), sm'::length (color_bright_red ())) |> _assert_eq (4i32, 5i32)
 
 := color_bright_green () =
     run_target \|
@@ -345,9 +359,3 @@
         | Cpp => \ () => $'"\\x1b[97m"' : string
         | Pascal => \ () => $'Chr(27)+\'[97m\'' : string
         | _ => \ () => $'"\\u001b[97m"'
-
-///> c
-///> pascal
-///> rust
-:# color_codes_are_the_escape_character_and_a_bracketed_code =
-    (sm'::length (color_reset ()), sm'::length (color_bright_red ())) |> _assert_eq (4i32, 5i32)

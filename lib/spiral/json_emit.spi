@@ -27,14 +27,16 @@
 ///> rust
 ///> gleam
 :# an_absent_value_is_null =
-    (nullable sm'::obj_to_string (None : option i32), nullable sm'::obj_to_string (Some 7i32)) |> _assert_eq ("null", "7")
+    (nullable sm'::obj_to_string (None : option i32), nullable sm'::obj_to_string (Some 7i32))
+    |> _assert_eq ("null", "7")
 
 := list_text \* a. (f : a -> string) (xs : list a) : string = xs |> listm::map f |> sm'::concat_list "," |> bracketed
 
 ///> rust
 ///> gleam
 :# lists_are_bracketed_and_comma_joined =
-    (list_text sm'::obj_to_string [ 1i32; 2i32; 3i32 ], list_text sm'::obj_to_string ([] : list i32)) |> _assert_eq ("[1,2,3]", "[]")
+    (list_text sm'::obj_to_string [ 1i32; 2i32; 3i32 ], list_text sm'::obj_to_string ([] : list i32))
+    |> _assert_eq ("[1,2,3]", "[]")
 
 := array_text \* a. (f : a -> string) (xs : array_base a) : string =
     xs |> am'::map_base f |> array |> sm'::concat_array "," |> bracketed

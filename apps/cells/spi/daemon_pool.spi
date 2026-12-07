@@ -98,33 +98,57 @@
 
 ///> gleam
 :# slot_limits_read_their_env_or_fall_back =
-    (slots_limit "" 3i32, slots_limit "6" 3i32, slots_limit " 2 " 3i32, slots_limit "0" 3i32, slots_limit "x" 3i32, slots_limit "  " 3i32)
+    (
+        slots_limit "" 3i32,
+        slots_limit "6" 3i32,
+        slots_limit " 2 " 3i32,
+        slots_limit "0" 3i32,
+        slots_limit "x" 3i32,
+        slots_limit "  " 3i32
+    )
     |> _assert_eq (3i32, 6i32, 2i32, -1i32, -1i32, -1i32)
 
 ///> gleam
 :# default_slots_scale_with_schedulers =
-    (default_slots 1i32, default_slots 2i32, default_slots 6i32, default_slots 16i32) |> _assert_eq (1i32, 1i32, 3i32, 4i32)
+    (default_slots 1i32, default_slots 2i32, default_slots 6i32, default_slots 16i32)
+    |> _assert_eq (1i32, 1i32, 3i32, 4i32)
 
 ///> gleam
 :# pool_workers_follow_the_setting =
-    (pool_max_workers "", pool_max_workers "off", pool_max_workers "auto", pool_max_workers "2", pool_max_workers "0", pool_max_workers "x")
+    (
+        pool_max_workers "",
+        pool_max_workers "off",
+        pool_max_workers "auto",
+        pool_max_workers "2",
+        pool_max_workers "0",
+        pool_max_workers "x"
+    )
     |> _assert_eq (1i32, 1i32, 3i32, 2i32, 1i32, 1i32)
 
 ///> gleam
 :# room_waits_for_a_reading_then_compares_free_memory =
-    (room_verdict !- 9000i32 2500i32, room_verdict !+ (-1i32) 2500i32, room_verdict !+ 2500i32 2500i32, room_verdict !+ 2499i32 2500i32)
+    (
+        room_verdict !- 9000i32 2500i32,
+        room_verdict !+ (-1i32) 2500i32,
+        room_verdict !+ 2500i32 2500i32,
+        room_verdict !+ 2499i32 2500i32
+    )
     |> _assert_eq ("waiting", "room", "room", "no_room")
 
 ///> gleam
 :# memory_guard_limit_is_exact_bytes =
-    (guard_limit_bytes "0" 100i64, guard_limit_bytes "512" 100i64, guard_limit_bytes "" (-1i64), guard_limit_bytes "x" 1000i64)
+    (
+        guard_limit_bytes "0" 100i64,
+        guard_limit_bytes "512" 100i64,
+        guard_limit_bytes "" (-1i64),
+        guard_limit_bytes "x" 1000i64
+    )
     |> _assert_eq (0i64, 536870912i64, 2147483648i64, 2147483648i64)
 
 ///> gleam
 :# memory_guard_takes_three_quarters_and_zero_disables_it =
     (guard_limit_bytes "" 4000001i64, over_limit 10i64 0i64, over_limit 10i64 9i64, over_limit 9i64 9i64)
     |> _assert_eq (3072000768i64, !-, !+, !-)
-
 
 :~ ^ drained (queue : fair_queue string) : list string =
     ?= fair_pop queue ?|

@@ -1,0 +1,47 @@
+:< sm'_operators
+:< sample_fold
+
+:~ ^ after_flag (flag : string) (xs : list string) : list string =
+    ?= xs ?|
+    | x :: rest ?& x = flag => rest
+    | _ :: rest => after_flag flag rest
+    | [] => []
+
+:= usage () : string =
+    sm'::concat_list "" [
+        "sample_fold --fold <EXPECTED.tsv> <samples dir> <family .spi> <sample>...: "
+        "appends one test block per sample (names prefixed, main wrapped, ///> targets from the baseline) "
+        "and prints FOLDED or SKIPPED per sample"
+    ]
+
+:= fold_one (tsv : string) (dir : string) ((text, folded) : string * i32) (sample : string) : string * i32 =
+    := source = file_system::read_text_or_empty (dir ++# "/" ++# sample ++# "/main.spi")
+    := targets, exit = baseline_of tsv sample
+    ?= exit ?|
+    | None =>
+        console::write_line ("SKIPPED " ++# sample ++# ": no baseline row that compiled and ran")
+        text, folded
+    | Some e =>
+        ?= fold_sample sample (block_targets targets) e source ?|
+        | Ok block =>
+            console::write_line ("FOLDED " ++# sample ++# " targets=" ++# sm'::concat_list "," (block_targets targets))
+            text ++# "\n" ++# block ++# "\n", folded + 1i32
+        | Error why =>
+            console::write_line ("SKIPPED " ++# sample ++# ": " ++# why)
+            text, folded
+
+:= main () : i32 =
+    ?= after_flag "--fold" (env::command_line_arguments ()) ?|
+    | tsv_path :: dir :: family :: samples =>
+        := tsv = file_system::read_text_or_empty tsv_path
+        := existing = file_system::read_text_or_empty family
+        := start = ? existing = "" ?> family_header (family_name_of family) |: existing
+        := text, folded = samples |> listm::fold (fold_one tsv dir) (start, 0i32)
+        ? folded > 0i32 ?> file_system::write_all_text family text |: ()
+        console::write_line (
+            "TOTAL folded=" ++# sm'::show folded ++# " of " ++# sm'::show (listm::length samples : i32)
+        )
+        ? folded > 0i32 ?> 0i32 |: 1i32
+    | _ =>
+        console::write_line (usage ())
+        2i32

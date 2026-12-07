@@ -1,0 +1,72 @@
+///- --package .
+:< sm'_operators
+
+:# stages static =
+    :< testing
+
+:== outcome out = { output : option out; findings : list (model::diagnostic string) }
+
+:~ done \* out. (value : out) : outcome out = { output = Some value; findings = [] }
+
+:~ refused \* out. (what : model::diagnostic string) : outcome out = { output = None; findings = [ what ] }
+
+:~ then_run \* a b. (before : outcome a) (next : a -> outcome b) : outcome b =
+    ?= before::output ?|
+    | Some value =>
+        := after = next value
+        { output = after::output; findings = listm::append before::findings after::findings }
+    | None => { output = None; findings = before::findings }
+
+:== pipeline source parsed typed residual =
+    {
+        parse : source -> outcome parsed
+        infer : parsed -> outcome typed
+        evaluate : typed -> outcome residual
+        emit : residual -> outcome string
+    }
+
+:~ compile \* source parsed typed residual.
+    (p : pipeline source parsed typed residual) (source : source)
+    : outcome string
+    =
+    then_run (then_run (then_run (p::parse source) p::infer) p::evaluate) p::emit
+
+:~ example_pipeline () : pipeline string (list string) i32 i32 =
+    {
+        parse = \ (text : string) =>
+            ? text = "" ?>
+                refused (
+                    { span = model::span_of (model::source 0i32) 0i32 0i32; error = model::UnboundModule }
+                    : model::diagnostic string
+                )
+            |: done (sm'::split_list " " text)
+        infer = \ (words : list string) => done (listm::length words : i32)
+        evaluate = \ (n : i32) => done (n * 2i32)
+        emit = \ (n : i32) => done ("words twice: " ++# sm'::format n)
+    }
+
+///> rust
+///> gleam
+:# a_pipeline_runs_every_stage_in_order =
+    := out = compile (example_pipeline ()) "a b c"
+    (out::output, (listm::length out::findings : i32)) |> _assert_eq (Some "words twice: 6", 0i32)
+
+///> rust
+///> gleam
+:# a_refused_stage_stops_the_pipeline_and_keeps_its_finding =
+    := out = compile (example_pipeline ()) ""
+    (
+        out::output,
+        (listm::length out::findings : i32),
+        listm::map (\ (d : model::diagnostic string) => model::code d) out::findings
+    )
+    |> _assert_eq (None, 1i32, [ "ETY-UnboundModule" ])
+
+///> rust
+:# a_stage_that_does_not_accept_the_previous_result_does_not_compile fails "Unification" =
+    := p = example_pipeline ()
+    := broken : pipeline string (list string) i32 i32 =
+        { p ?|
+            evaluate = \ (words : list string) => done (listm::length words : i32)
+        }
+    compile broken "a" |> ignore

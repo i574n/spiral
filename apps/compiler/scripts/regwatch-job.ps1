@@ -46,5 +46,28 @@ $tables.B | Group-Object backend | Sort-Object Name | ForEach-Object {
 }
 "=== behaviour changes (first 15):"
 $rows | Where-Object change -eq 'behaviour' | Select-Object -First 15 | ForEach-Object { "    $($_.backend) $($_.id): $($_.detail)" }
+. "$c/scripts/env.ps1"
+. "$c/scripts/corpus.ps1"
+Set-StrictMode -Off
+$env:SPIRAL_WORKSPACE_ROOT = $c
+if (-not $env:SPIRAL_COMPILER_PACKAGE_DIR) { $env:SPIRAL_COMPILER_PACKAGE_DIR = Get-SpiralPackageDir }
+$dotnet = Resolve-SpiralDotnet
+$arms = [ordered]@{ A = Get-SpiralCompilerDll 'single-flight'; B = $(if (Test-Path $candidate -PathType Container) { "$candidate/SpiralCompiler.dll" } else { $candidate }) }
+$families = @(New-FamilyPrograms $c "$st/families")
+$same = 0; $refused = 0; $changed = @()
+foreach ($f in $families) {
+    foreach ($backend in 'Rust', 'C', 'Zig', 'Gleam', 'TypeScript', 'Python', 'Lua', 'Wasm') {
+        $hash = @{}
+        foreach ($arm in $arms.Keys) {
+            $file = "$($f.Directory)/$arm-$backend.txt"
+            Push-Location $f.Directory
+            $null = & $dotnet $arms[$arm] --backend $backend main.spi $file 2>&1
+            Pop-Location
+            $hash[$arm] = if (Test-Path $file) { (Get-FileHash $file).Hash } else { 'refused' }
+        }
+        if ($hash.A -ne $hash.B) { $changed += "$(Split-Path $f.Directory -Leaf)/$backend" } elseif ($hash.A -eq 'refused') { $refused++ } else { $same++ }
+    }
+}
+"=== test families: $($families.Count) programs with $(($families.Cases | Measure-Object -Sum).Sum) cases; generated code identical $same, refused by both $refused, changed $($changed.Count) $(($changed | Select-Object -First 12) -join ' ')"
 Remove-Item -Recurse -Force "$cacheRoot/spiral-bin-candidates/regwatch" -ErrorAction Ignore
 "=== REGWATCH-DONE"

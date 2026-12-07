@@ -6,14 +6,16 @@
 :~ runtime_byte (str : string) (i : i32) : char = index str i
 
 := is_continuation_byte (lower : char) (upper : char) (value : char) : bool =
-    ? !!!!LT(value, lower) ?> !-
+    ? !!!!LT(value, lower)
+    ?> !-
     |: !!!!LT(value, upper)
 
 :~ ^ codepoint_length_loop
     (str : string) (lower : char) (upper : char) (byte_index : i32) (count : i32) (byte_length : i32)
     : i32
     =
-    ? (=.) byte_index byte_length ?> count
+    ? (=.) byte_index byte_length
+    ?> count
     |:
         := value = index str byte_index
         := count = ? is_continuation_byte lower upper value ?> count |: (+.) count 1i32
@@ -54,7 +56,8 @@
     slice str { from; to = (-.) near_to 1i32 }
 
 := codepoint_slice (str : string) { from = (from_codepoint : i32) to = (to_codepoint : i32) } : string =
-    ? !!!!LT(to_codepoint, from_codepoint) ?> ""
+    ? !!!!LT(to_codepoint, from_codepoint)
+    ?> ""
     |:
         := from = codepoint_byte_offset str from_codepoint
         := near_to = codepoint_byte_offset str ((+.) to_codepoint 1i32)
@@ -80,28 +83,35 @@
     })
 
 := valid_continuation_i32 (value : i32) : bool =
-    ? value < 128i32 ?> !-
+    ? value < 128i32
+    ?> !-
     |: value < 192i32
 
 := utf8_fail \* t. (message : string) : t = !!!!FailWith(`t, message)
 
 :~ utf8_scalar_at_byte_offset (str : string) (byte_offset : i32) : i32 =
     := byte_length = length str : i32
-    ? byte_offset < 0i32 ?> utf8_fail "UTF-8 byte offset is negative."
-    |? byte_offset >= byte_length ?> utf8_fail "UTF-8 byte offset is outside the string."
+    ? byte_offset < 0i32
+    ?> utf8_fail "UTF-8 byte offset is negative."
+    |? byte_offset >= byte_length
+    ?> utf8_fail "UTF-8 byte offset is outside the string."
     |:
         := b0 = byte_to_i32 (runtime_byte str byte_offset)
-        ? b0 < 128i32 ?> b0
-        |? b0 < 194i32 ?> utf8_fail "UTF-8 scalar starts with an invalid lead byte."
+        ? b0 < 128i32
+        ?> b0
+        |? b0 < 194i32
+        ?> utf8_fail "UTF-8 scalar starts with an invalid lead byte."
         |? b0 < 224i32 ?>
-            ? ((+.) byte_offset 1i32) >= byte_length ?> utf8_fail "UTF-8 sequence is truncated."
+            ? ((+.) byte_offset 1i32) >= byte_length
+            ?> utf8_fail "UTF-8 sequence is truncated."
             |:
                 := b1 = byte_to_i32 (runtime_byte str ((+.) byte_offset 1i32))
                 ? valid_continuation_i32 b1 ?>
                     (+.) ((*.) ((-.) b0 192i32) 64i32) ((-.) b1 128i32)
                 |: utf8_fail "UTF-8 sequence has an invalid continuation byte."
         |? b0 < 240i32 ?>
-            ? ((+.) byte_offset 2i32) >= byte_length ?> utf8_fail "UTF-8 sequence is truncated."
+            ? ((+.) byte_offset 2i32) >= byte_length
+            ?> utf8_fail "UTF-8 sequence is truncated."
             |:
                 := b1 = byte_to_i32 (runtime_byte str ((+.) byte_offset 1i32))
                 := b2 = byte_to_i32 (runtime_byte str ((+.) byte_offset 2i32))
@@ -111,15 +121,18 @@
                             (+.)
                                 ((+.) ((*.) ((-.) b0 224i32) 4096i32) ((*.) ((-.) b1 128i32) 64i32))
                                 ((-.) b2 128i32)
-                        ? scalar < 2048i32 ?> utf8_fail "UTF-8 sequence is overlong."
+                        ? scalar < 2048i32
+                        ?> utf8_fail "UTF-8 sequence is overlong."
                         |? scalar >= 55296i32 ?>
-                            ? scalar <= 57343i32 ?> utf8_fail "UTF-8 sequence encodes a surrogate."
+                            ? scalar <= 57343i32
+                            ?> utf8_fail "UTF-8 sequence encodes a surrogate."
                             |: scalar
                         |: scalar
                     |: utf8_fail "UTF-8 sequence has an invalid continuation byte."
                 |: utf8_fail "UTF-8 sequence has an invalid continuation byte."
         |? b0 < 245i32 ?>
-            ? ((+.) byte_offset 3i32) >= byte_length ?> utf8_fail "UTF-8 sequence is truncated."
+            ? ((+.) byte_offset 3i32) >= byte_length
+            ?> utf8_fail "UTF-8 sequence is truncated."
             |:
                 := b1 = byte_to_i32 (runtime_byte str ((+.) byte_offset 1i32))
                 := b2 = byte_to_i32 (runtime_byte str ((+.) byte_offset 2i32))
@@ -133,8 +146,10 @@
                                         ((+.) ((*.) ((-.) b0 240i32) 262144i32) ((*.) ((-.) b1 128i32) 4096i32))
                                         ((*.) ((-.) b2 128i32) 64i32))
                                     ((-.) b3 128i32)
-                            ? scalar < 65536i32 ?> utf8_fail "UTF-8 sequence is overlong."
-                            |? scalar > 1114111i32 ?> utf8_fail "UTF-8 scalar is above U+10FFFF."
+                            ? scalar < 65536i32
+                            ?> utf8_fail "UTF-8 sequence is overlong."
+                            |? scalar > 1114111i32
+                            ?> utf8_fail "UTF-8 scalar is above U+10FFFF."
                             |: scalar
                         |: utf8_fail "UTF-8 sequence has an invalid continuation byte."
                     |: utf8_fail "UTF-8 sequence has an invalid continuation byte."
@@ -142,14 +157,19 @@
         |: utf8_fail "UTF-8 scalar starts with an invalid lead byte."
 
 := utf8_scalar_width (scalar : i32) : i32 =
-    ? scalar < 128i32 ?> 1i32
-    |? scalar < 2048i32 ?> 2i32
-    |? scalar < 65536i32 ?> 3i32
+    ? scalar < 128i32
+    ?> 1i32
+    |? scalar < 2048i32
+    ?> 2i32
+    |? scalar < 65536i32
+    ?> 3i32
     |: 4i32
 
 :~ ^ utf8_validate_loop (str : string) (byte_offset : i32) (scalar_count : i32) (byte_length : i32) : i32 =
-    ? (=.) byte_offset byte_length ?> scalar_count
-    |? byte_offset > byte_length ?> utf8_fail "UTF-8 scalar width exceeds the string."
+    ? (=.) byte_offset byte_length
+    ?> scalar_count
+    |? byte_offset > byte_length
+    ?> utf8_fail "UTF-8 scalar width exceeds the string."
     |:
         := scalar = utf8_scalar_at_byte_offset str byte_offset
         := width = utf8_scalar_width scalar
@@ -164,8 +184,10 @@
 := utf8_fold_from_byte_offset \* s. folder (state : s) (str : string) (byte_offset : i32) : s =
     := byte_length = length str : i32
     :~ ^ loop (byte_offset : i32) (state : s) : s =
-        ? (=.) byte_offset byte_length ?> state
-        |? byte_offset > byte_length ?> utf8_fail "UTF-8 scalar width exceeds the string."
+        ? (=.) byte_offset byte_length
+        ?> state
+        |? byte_offset > byte_length
+        ?> utf8_fail "UTF-8 scalar width exceeds the string."
         |:
             := scalar = utf8_scalar_at_byte_offset str byte_offset
             := width = utf8_scalar_width scalar
@@ -192,32 +214,25 @@
 := emoji_modifiers_end () = 127999i32
 := supplementary_variation_selectors_end () = 917999i32
 := utf8_is_grapheme_extend_bounded (scalar : i32) : bool =
-    ? scalar >= combining_diacritical_marks_start ()
-    ?>
+    ? scalar >= combining_diacritical_marks_start () ?>
         ? scalar <= combining_diacritical_marks_end ()
         ?> !+
-        |? scalar >= combining_diacritical_marks_extended_start ()
-        ?>
+        |? scalar >= combining_diacritical_marks_extended_start () ?>
             ? scalar <= combining_diacritical_marks_extended_end ()
             ?> !+
-            |? scalar >= combining_diacritical_marks_supplement_start ()
-            ?>
+            |? scalar >= combining_diacritical_marks_supplement_start () ?>
                 ? scalar <= combining_diacritical_marks_supplement_end ()
                 ?> !+
-                |? scalar >= combining_diacritical_marks_for_symbols_start ()
-                ?>
+                |? scalar >= combining_diacritical_marks_for_symbols_start () ?>
                     ? scalar <= combining_diacritical_marks_for_symbols_end ()
                     ?> !+
-                    |? scalar >= variation_selectors_start ()
-                    ?>
+                    |? scalar >= variation_selectors_start () ?>
                         ? scalar <= variation_selectors_end ()
                         ?> !+
-                        |? scalar >= combining_half_marks_start ()
-                        ?>
+                        |? scalar >= combining_half_marks_start () ?>
                             ? scalar <= combining_half_marks_end ()
                             ?> !+
-                            |? scalar >= emoji_modifiers_start ()
-                            ?>
+                            |? scalar >= emoji_modifiers_start () ?>
                                 ? scalar <= emoji_modifiers_end ()
                                 ?> !+
                                 |? scalar >= supplementary_variation_selectors_start ()
@@ -235,8 +250,10 @@
     (str : string) (byte_offset : i32) (cluster_count : i32) (byte_length : i32)
     : i32
     =
-    ? (=.) byte_offset byte_length ?> cluster_count
-    |? byte_offset > byte_length ?> utf8_fail "UTF-8 scalar width exceeds the string."
+    ? (=.) byte_offset byte_length
+    ?> cluster_count
+    |? byte_offset > byte_length
+    ?> utf8_fail "UTF-8 scalar width exceeds the string."
     |:
         := scalar = utf8_scalar_at_byte_offset str byte_offset
         := width = utf8_scalar_width scalar
@@ -248,9 +265,12 @@
 
 := utf8_grapheme_count_bounded_from_byte_offset (str : string) (byte_offset : i32) : i32 =
     := byte_length = length str : i32
-    ? byte_offset < 0i32 ?> utf8_fail "UTF-8 grapheme byte offset is negative."
-    |? byte_offset > byte_length ?> utf8_fail "UTF-8 grapheme byte offset is outside the string."
-    |? (=.) byte_offset byte_length ?> 0i32
+    ? byte_offset < 0i32
+    ?> utf8_fail "UTF-8 grapheme byte offset is negative."
+    |? byte_offset > byte_length
+    ?> utf8_fail "UTF-8 grapheme byte offset is outside the string."
+    |? (=.) byte_offset byte_length
+    ?> 0i32
     |? byte_offset > 0i32 ?>
         := first_scalar = utf8_scalar_at_byte_offset str byte_offset
         ? utf8_is_grapheme_extend_bounded first_scalar ?>
@@ -275,48 +295,80 @@
 := latin_e_lower () = 101i32
 := latin_o_lower () = 111i32
 := utf8_decompose_canonical_bounded (scalar : i32) : i32 * i32 =
-    ? (=.) scalar 192i32 ?> latin_a_upper (), combining_grave ()
-    |? (=.) scalar 193i32 ?> latin_a_upper (), combining_acute ()
-    |? (=.) scalar 195i32 ?> latin_a_upper (), combining_tilde ()
-    |? (=.) scalar 196i32 ?> latin_a_upper (), combining_diaeresis ()
-    |? (=.) scalar 199i32 ?> latin_c_upper (), combining_cedilla ()
-    |? (=.) scalar 201i32 ?> latin_e_upper (), combining_acute ()
-    |? (=.) scalar 211i32 ?> latin_o_upper (), combining_acute ()
-    |? (=.) scalar 213i32 ?> latin_o_upper (), combining_tilde ()
-    |? (=.) scalar 224i32 ?> latin_a_lower (), combining_grave ()
-    |? (=.) scalar 225i32 ?> latin_a_lower (), combining_acute ()
-    |? (=.) scalar 227i32 ?> latin_a_lower (), combining_tilde ()
-    |? (=.) scalar 228i32 ?> latin_a_lower (), combining_diaeresis ()
-    |? (=.) scalar 231i32 ?> latin_c_lower (), combining_cedilla ()
-    |? (=.) scalar 233i32 ?> latin_e_lower (), combining_acute ()
-    |? (=.) scalar 243i32 ?> latin_o_lower (), combining_acute ()
-    |? (=.) scalar 245i32 ?> latin_o_lower (), combining_tilde ()
+    ? (=.) scalar 192i32
+    ?> latin_a_upper (), combining_grave ()
+    |? (=.) scalar 193i32
+    ?> latin_a_upper (), combining_acute ()
+    |? (=.) scalar 195i32
+    ?> latin_a_upper (), combining_tilde ()
+    |? (=.) scalar 196i32
+    ?> latin_a_upper (), combining_diaeresis ()
+    |? (=.) scalar 199i32
+    ?> latin_c_upper (), combining_cedilla ()
+    |? (=.) scalar 201i32
+    ?> latin_e_upper (), combining_acute ()
+    |? (=.) scalar 211i32
+    ?> latin_o_upper (), combining_acute ()
+    |? (=.) scalar 213i32
+    ?> latin_o_upper (), combining_tilde ()
+    |? (=.) scalar 224i32
+    ?> latin_a_lower (), combining_grave ()
+    |? (=.) scalar 225i32
+    ?> latin_a_lower (), combining_acute ()
+    |? (=.) scalar 227i32
+    ?> latin_a_lower (), combining_tilde ()
+    |? (=.) scalar 228i32
+    ?> latin_a_lower (), combining_diaeresis ()
+    |? (=.) scalar 231i32
+    ?> latin_c_lower (), combining_cedilla ()
+    |? (=.) scalar 233i32
+    ?> latin_e_lower (), combining_acute ()
+    |? (=.) scalar 243i32
+    ?> latin_o_lower (), combining_acute ()
+    |? (=.) scalar 245i32
+    ?> latin_o_lower (), combining_tilde ()
     |: scalar, -1i32
 
 := utf8_compose_canonical_bounded (starter : i32) (extend : i32) : i32 =
     ? (=.) starter (latin_a_upper ()) ?>
-        ? (=.) extend (combining_grave ()) ?> 192i32
-        |? (=.) extend (combining_acute ()) ?> 193i32
-        |? (=.) extend (combining_tilde ()) ?> 195i32
-        |? (=.) extend (combining_diaeresis ()) ?> 196i32
+        ? (=.) extend (combining_grave ())
+        ?> 192i32
+        |? (=.) extend (combining_acute ())
+        ?> 193i32
+        |? (=.) extend (combining_tilde ())
+        ?> 195i32
+        |? (=.) extend (combining_diaeresis ())
+        ?> 196i32
         |: -1i32
-    |? (=.) starter (latin_c_upper ()) ?> ? (=.) extend (combining_cedilla ()) ?> 199i32 |: -1i32
-    |? (=.) starter (latin_e_upper ()) ?> ? (=.) extend (combining_acute ()) ?> 201i32 |: -1i32
+    |? (=.) starter (latin_c_upper ())
+    ?> ? (=.) extend (combining_cedilla ()) ?> 199i32 |: -1i32
+    |? (=.) starter (latin_e_upper ())
+    ?> ? (=.) extend (combining_acute ()) ?> 201i32 |: -1i32
     |? (=.) starter (latin_o_upper ()) ?>
-        ? (=.) extend (combining_acute ()) ?> 211i32
-        |? (=.) extend (combining_tilde ()) ?> 213i32
+        ? (=.) extend (combining_acute ())
+        ?> 211i32
+        |? (=.) extend (combining_tilde ())
+        ?> 213i32
         |: -1i32
     |? (=.) starter (latin_a_lower ()) ?>
-        ? (=.) extend (combining_grave ()) ?> 224i32
-        |? (=.) extend (combining_acute ()) ?> 225i32
-        |? (=.) extend (combining_tilde ()) ?> 227i32
-        |? (=.) extend (combining_diaeresis ()) ?> 228i32
+        ? (=.) extend (combining_grave ())
+        ?> 224i32
+        |? (=.) extend (combining_acute ())
+        ?> 225i32
+        |? (=.) extend (combining_tilde ())
+        ?> 227i32
+        |? (=.) extend (combining_diaeresis ())
+        ?> 228i32
         |: -1i32
-    |? (=.) starter (latin_c_lower ()) ?> ? (=.) extend (combining_cedilla ()) ?> 231i32 |: -1i32
-    |? (=.) starter (latin_e_lower ()) ?> ? (=.) extend (combining_acute ()) ?> 233i32 |: -1i32
+    |? (=.) starter (latin_c_lower ())
+    ?> ? (=.) extend (combining_cedilla ()) ?> 231i32 |: -1i32
+    |? (=.) starter (latin_e_lower ())
+    ?> ? (=.) extend (combining_acute ()) ?> 233i32 |: -1i32
     |? (=.) starter (latin_o_lower ()) ?>
-        ? (=.) extend (combining_acute ()) ?> 243i32
-        |? (=.) extend (combining_tilde ()) ?> 245i32
+        ? (=.) extend (combining_acute ())
+        ?> 243i32
+        |? (=.) extend (combining_tilde ())
+        ?> 245i32
         |: -1i32
     |: -1i32
 
@@ -328,9 +380,12 @@
     ? composed < 0i32 ?> starter, extend |: composed, -1i32
 
 := utf8_nfd_next_bounded (str : string) (byte_offset : i32) (pending : i32) (byte_length : i32) : i32 * i32 * i32 =
-    ? pending >= 0i32 ?> pending, byte_offset, -1i32
-    |? (=.) byte_offset byte_length ?> -1i32, byte_offset, -1i32
-    |? byte_offset > byte_length ?> utf8_fail "UTF-8 canonical stream offset exceeds the string."
+    ? pending >= 0i32
+    ?> pending, byte_offset, -1i32
+    |? (=.) byte_offset byte_length
+    ?> -1i32, byte_offset, -1i32
+    |? byte_offset > byte_length
+    ?> utf8_fail "UTF-8 canonical stream offset exceeds the string."
     |:
         := scalar = utf8_scalar_at_byte_offset str byte_offset
         := width = utf8_scalar_width scalar
@@ -352,8 +407,10 @@
         utf8_nfd_next_bounded left left_offset left_pending left_length
     := right_scalar, right_offset, right_pending =
         utf8_nfd_next_bounded right right_offset right_pending right_length
-    ? left_scalar < 0i32 ?> (=.) right_scalar -1i32
-    |? right_scalar < 0i32 ?> !-
+    ? left_scalar < 0i32
+    ?> (=.) right_scalar -1i32
+    |? right_scalar < 0i32
+    ?> !-
     |? (=.) left_scalar right_scalar ?>
         utf8_canonical_equal_bounded_loop
             left right

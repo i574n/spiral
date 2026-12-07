@@ -1,5 +1,6 @@
 := ^ sum_down ~n ~acc =
-    ? n =. 0i32 ?> acc
+    ? n =. 0i32
+    ?> acc
     |: ~~ sum_down (n -. 1i32) (acc +. n)
 
 := main () : i32 =

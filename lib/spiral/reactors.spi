@@ -192,7 +192,8 @@
 ///> c
 ///> rust
 :# both_fans_out_and_joins =
-    := _, total = run_ticks (chain (chain (chain (timer 3i64) (four_scales ())) (merge_four ())) (sink ())) (\ _ => ()) 12i64
+    := _, total =
+        run_ticks (chain (chain (chain (timer 3i64) (four_scales ())) (merge_four ())) (sink ())) (\ _ => ()) 12i64
     total |> _assert_eq (100i64, 4i64)
 
 := burst_start (period : i64) (burst : i32) (now : tag) : i32 * signal i32 =
@@ -370,7 +371,8 @@
     | Absent => trace
 
 := rebuilt \* s a o.
-    (now : tag) (state : s) (out : signal o) (requests : list (i64 * a)) (queue : list (pending a)) (run : action_run s a o)
+    (now : tag) (state : s) (out : signal o) (requests : list (i64 * a)) (queue : list (pending a))
+    (run : action_run s a o)
     : action_run s a o
     =
     := queue, seq = schedule_all now requests run::seq queue
@@ -469,10 +471,13 @@
     : option (list string)
     =
     reactions
-    |> listm::fold (\ (found : option (list string)) (next : declared_reaction) => reach_next reactions path current found next) None
+    |> listm::fold \ (found : option (list string)) (next : declared_reaction) =>
+            reach_next reactions path current found next
+        None
 
 :& :~ reach_next
-    (reactions : list declared_reaction) (path : list string) (current : declared_reaction) (found : option (list string))
+    (reactions : list declared_reaction) (path : list string) (current : declared_reaction)
+    (found : option (list string))
     (next : declared_reaction)
     : option (list string)
     =

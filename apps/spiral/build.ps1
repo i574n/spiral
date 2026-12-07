@@ -54,23 +54,9 @@ try {
         $livemds = Get-ChildItem "$repoRoot/lib", "$repoRoot/apps" -Recurse -Filter *.livemd -ErrorAction Ignore `
             | Where-Object { $_.FullName -notmatch '[\\/](target|node_modules|deps|bin|obj|_build|\.git)[\\/]' }
         $rendered = "$checkDir/livemd"
-        $sep = [IO.Path]::PathSeparator
-        $homeDir = $env:USERPROFILE ?? $env:HOME
-        $mixPath = (@("scoop/apps/erlang/current/bin", "scoop/apps/elixir/current/bin") | ForEach-Object { Join-Path $homeDir $_ } | Where-Object { Test-Path $_ }) -join $sep
-        $env:PATH, $pathBefore = "$mixPath$sep$env:PATH", $env:PATH
-        Push-Location (GetFullPath "../cells")
         [IO.File]::WriteAllText("$checkDir/livemd.txt", (($livemds.FullName -join "`n") + "`n"))
-        try {
-            if (-not (Test-Path "deps/kino/mix.exs")) {
-                foreach ($task in "local.hex", "local.rebar", "deps.get") {
-                    $taskArgs = $task -like "local.*" ? @("--force", "--if-missing") : @()
-                    mix $task @taskArgs 2>&1 | Select-Object -Last 1
-                }
-            }
-            $renderOutput = mix spiral.render_cells --out-dir $rendered --list "$checkDir/livemd.txt" 2>&1 | ForEach-Object { "$_" }; $renderExit = $LASTEXITCODE
-        }
-        finally { Pop-Location; $env:PATH = $pathBefore }
-        if ($renderExit -ne 0) { $failures += "mix spiral.render_cells exit ${renderExit}: $($renderOutput -join ' / ')" }
+        $renderOutput = pwsh -NoProfile -NonInteractive -File (@('../../../rig/apps/cells/cells.ps1', '../../../rig/apps/cells/spi/cells.ps1', '../cells/spi/cells.ps1' | ForEach-Object { GetFullPath $_ } | Where-Object { Test-Path $_ } | Select-Object -First 1 -OutVariable cellsRunner))[0] render_cells --out-dir $rendered --list "$checkDir/livemd.txt" 2>&1 | ForEach-Object { "$_" }; $renderExit = $LASTEXITCODE
+        if ($renderExit -ne 0) { $failures += "cells.ps1 render_cells exit ${renderExit}: $($renderOutput -join ' / ')" }
         $notebooks = Get-ChildItem $rendered -Recurse -Filter *.cells -ErrorAction Ignore
         $i = 0
         foreach ($notebook in $notebooks) {

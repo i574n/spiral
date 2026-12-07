@@ -2,7 +2,7 @@ param(
     [Parameter(Mandatory)] [string] $Copy,
     [Parameter(Mandatory)] [string[]] $File,
     [Parameter(Mandatory)] [string[]] $TreeHash,
-    [string] $Tree = (Join-Path $PSScriptRoot '../../../lib/spiral'),
+    [string] $Tree = (Join-Path (& { . (Join-Path $PSScriptRoot 'spiral_root.ps1'); Get-SpiralRoot }) 'lib/spiral'),
     [switch] $Apply
 )
 $ErrorActionPreference = 'Stop'

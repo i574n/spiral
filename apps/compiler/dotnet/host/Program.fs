@@ -919,7 +919,7 @@ module Program =
                                     | Nil -> ()
                                 items (fst slot).result
                 let inScope (d : PrepassDedup.Definition) = d.path.StartsWith (packageDir + "/", StringComparison.Ordinal) || d.path.StartsWith (packageDir + "\\", StringComparison.Ordinal)
-                let rows = PrepassDedup.report inScope (List.ofSeq definitions)
+                let rows = if Environment.GetEnvironmentVariable "SPIRAL_DEDUP_SUBTREES" = "1" then PrepassDedup.subtrees inScope (List.ofSeq definitions) else PrepassDedup.report inScope (List.ofSeq definitions)
                 for row in rows do printfn "%s" row
                 eprintfn "dedup %s: %d definitions, %d in scope, %d rows" packageDir definitions.Count (definitions |> Seq.filter inScope |> Seq.length) rows.Length
                 0
@@ -1750,6 +1750,15 @@ module Program =
                 if header.Success && not targets.Value.IsEmpty then yield header.Groups.[1].Value, index + 1, targets.Value
                 if line.Trim() <> "" then targets.Value <- [] ]
 
+    let private prunedPackageDirs = set [ "target"; "deps"; ".git"; "node_modules" ]
+
+    let rec private packageSources (directory : string) : string seq =
+        seq {
+            yield! Directory.EnumerateFiles(directory, "*.spi")
+            for sub in Directory.EnumerateDirectories directory do
+                if not (prunedPackageDirs.Contains(Path.GetFileName sub)) && not (File.Exists(Path.Combine(sub, ".spiignore"))) then
+                    yield! packageSources sub
+        }
     let private runPevalCells (backends : string list) (inputPath : string) =
         let inputPath = inputPath |> Path.GetFullPath |> SpiralFileSystem.standardize_path
         let rec owner (directory : DirectoryInfo) =
@@ -1772,7 +1781,7 @@ module Program =
             | Ok () ->
                 Environment.SetEnvironmentVariable("SPIRAL_SHARED_TEST_ENTRIES", null)
                 let files =
-                    Directory.EnumerateFiles(packageDir, "*.spi", SearchOption.AllDirectories)
+                    packageSources packageDir
                     |> Seq.map (Path.GetFullPath >> SpiralFileSystem.standardize_path)
                     |> Seq.filter (fun file -> owner (Directory.GetParent file) = Some packageDir)
                     |> Seq.sort
@@ -1867,7 +1876,9 @@ module Program =
                 2
             | Some manifest ->
                 let readPackage (pdir : string) (pmanifest : string) =
-                    let lines = File.ReadAllLines pmanifest
+                    let raw = File.ReadAllText pmanifest
+                    let resolved = match withDerivedModules pdir raw with Ok text -> text | Error _ -> raw
+                    let lines = (if isTomlManifest resolved then tomlManifestText resolved else resolved).Replace("\r\n", "\n").Split '\n'
                     let section (key : string) =
                         match lines |> Array.tryFindIndex (fun line -> line.TrimStart().StartsWith key) with
                         | None -> []
@@ -1917,7 +1928,7 @@ module Program =
                 let depIncluded, depImports, depLoaded =
                     deps
                     |> List.fold (fun (included : Map<string, BindingTable.Bound> list, imports : Map<string, Map<string, BindingTable.Bound>>, loaded) (ddir, isInclude) ->
-                        let dmanifest = Path.Combine (ddir, "package.spiproj")
+                        let dmanifest = spiproj_suffix ddir
                         if isInclude && File.Exists dmanifest then
                             let _, dfiles, _, _ = readPackage ddir dmanifest
                             let inc, imp = BindingTable.packageScope edition (dfiles |> List.map snd)
@@ -1926,7 +1937,7 @@ module Program =
                 let results = BindingTable.rowsOfPackageSeeded depIncluded depImports edition (files |> List.map snd)
                 let body = results |> List.collect (fun (p, rows) -> BindingTable.tsv p rows |> List.tail)
                 let header = BindingTable.tsv "" [] |> List.head
-                let all = header :: body
+                let all = "binding_row v1" :: header :: body
                 if argv.[2] = "-" then all |> List.iter (printfn "%s") else File.WriteAllLines(argv.[2], all)
                 eprintfn "binding-table ok package=%s modules=%d files=%d includes=%d spir_skipped=%d packages=%d packages_loaded=%d rows=%d" (SpiralFileSystem.normalize_path dir) modules.Length files.Length includes spir deps.Length depLoaded body.Length
                 0
@@ -1940,10 +1951,44 @@ module Program =
                 let edition = FormatterCli.editionOf path
                 let unit = (FormatterLexed.lexText path edition text).FileUnit
                 let shown = SpiralFileSystem.normalize_path path
-                let lines = BindingTable.tsv shown (BindingTable.rowsOf edition unit shown text)
+                let lines = "binding_row v1" :: BindingTable.tsv shown (BindingTable.rowsOf edition unit shown text)
                 if argv.[2] = "-" then lines |> List.iter (printfn "%s") else File.WriteAllLines(argv.[2], lines)
-                eprintfn "binding-table ok file=%s rows=%d" shown (lines.Length - 1)
+                eprintfn "binding-table ok file=%s rows=%d" shown (lines.Length - 2)
                 0
+        elif (argv.Length = 2 || argv.Length = 3) && argv.[0] = "--cell-placement" then
+            let path = Path.GetFullPath argv.[1]
+            let limit = if argv.Length = 3 then (match Int32.TryParse argv.[2] with | true, n when n >= 0 -> n | _ -> 10) else 10
+            if not (File.Exists path) then
+                eprintfn "cell-placement: no such file %s" path
+                2
+            else
+                let text = File.ReadAllText path
+                let edition = FormatterCli.editionOf path
+                let unit = (FormatterLexed.lexText path edition text).FileUnit
+                let shown = SpiralFileSystem.normalize_path path
+                let declared = ExpectedFails.cellsOf path |> List.map (fun c -> c.first) |> Set.ofList
+                let lines = text.Replace("\r\n", "\n").Split '\n'
+                let failing line = declared.Contains line || lines.[line - 1].Contains " fails \""
+                let far = BindingTable.cellPlacements shown text (BindingTable.rowsOf edition unit shown text) |> List.filter (fun c -> c.Between > limit && not (failing c.CellLine))
+                for c in far do
+                    printfn "%s:%i: WTY-CellPlacement: test %s sits %i top-level definitions after the latest one it uses (line %i); move it next to that definition" shown c.CellLine c.Cell c.Between c.DefinedAt
+                eprintfn "cell-placement %s file=%s limit=%i far=%i" (if far.IsEmpty then "ok" else "found") shown limit far.Length
+                if far.IsEmpty then 0 else 1
+        elif argv.Length = 2 && argv.[0] = "--duplicate-definitions" then
+            let path = Path.GetFullPath argv.[1]
+            if not (File.Exists path) then
+                eprintfn "duplicate-definitions: no such file %s" path
+                2
+            else
+                let text = File.ReadAllText path
+                let edition = FormatterCli.editionOf path
+                let unit = (FormatterLexed.lexText path edition text).FileUnit
+                let shown = SpiralFileSystem.normalize_path path
+                let found = BindingTable.duplicateDefinitions text (BindingTable.rowsOf edition unit shown text)
+                for d in found do
+                    printfn "%s:%i: WTY-DuplicateDefinition: %s %s repeats line %i word for word; delete one of them" shown d.Second d.Kind d.Name d.First
+                eprintfn "duplicate-definitions %s file=%s found=%i" (if found.IsEmpty then "ok" else "found") shown found.Length
+                if found.IsEmpty then 0 else 1
         elif argv.Length = 2 && argv.[0] = "--resolve-manifest" then
             let dir = Path.GetFullPath argv.[1]
             let manifest = spiproj_suffix dir
@@ -2009,6 +2054,18 @@ module Program =
             Spiral.spiral_compiler.TokensCli.run (List.ofArray argv.[1..])
         elif argv.Length >= 1 && argv.[0] = "blocks" then
             Spiral.spiral_compiler.BlocksCli.run (List.ofArray argv.[1..])
+        elif argv.Length >= 1 && argv.[0] = "feature-parity" then
+            let cases (t : Type) = Microsoft.FSharp.Reflection.FSharpType.GetUnionCases t |> Array.map (fun c -> Microsoft.FSharp.Reflection.FSharpValue.MakeUnion (c, [||]))
+            let names = [ "Gleam"; "Lua"; "Fsharp"; "Rust"; "Pascal"; "Zig"; "Wasm"; "Wgsl"; "Calyx"; "Kotlin"; "Swift"; "OpenQasm"; "Ebpf"; "Lean"; "Bend"; "TypeScript"; "C"; "Python + Cuda"; "Cpp + Cuda" ]
+            let nameOf (backend : Spiral.spiral_compiler.Backend) =
+                match names |> List.tryFind (fun name -> Spiral.spiral_compiler.Backend.parse name = Some backend) with
+                | Some name -> name
+                | None -> sprintf "%A" backend
+            printfn "feature\tbackend\tsupport"
+            for feature in cases typeof<Spiral.spiral_compiler.FeatureParity.Feature> |> Array.map unbox<Spiral.spiral_compiler.FeatureParity.Feature> do
+                for backend in cases typeof<Spiral.spiral_compiler.Backend> |> Array.map unbox<Spiral.spiral_compiler.Backend> do
+                    printfn "%s\t%s\t%A" (Spiral.spiral_compiler.FeatureParity.featureName feature) (nameOf backend) (Spiral.spiral_compiler.FeatureParity.support feature backend)
+            0
         elif argv.Length >= 1 && argv.[0] = "dedup" then
             runDedup (List.ofArray argv.[1..])
         elif argv.Length >= 1 && argv.[0] = "split-units" then
@@ -2026,6 +2083,7 @@ module Program =
                 if argv.Length = 4 then argv.[1], argv.[2], argv.[3]
                 else backendOfOutput argv.[1], argv.[0], argv.[1]
             let backend = match backend with "Cpp" -> "Cpp + Cuda" | "Python" -> "Python + Cuda" | b -> b
+            source_lean <- Environment.GetEnvironmentVariable "SPIRAL_SOURCE_LEAN" <> "0"
             match applyPackageDefaults input with
             | Error message -> eprintfn "%s" message; exit 2
             | Ok () -> ()

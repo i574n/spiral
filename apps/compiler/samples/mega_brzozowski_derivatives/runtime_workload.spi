@@ -45,11 +45,13 @@
             | InputEmpty => !-
             | InputCons (symbol, tail) => ? symbol_equal expected symbol ?> backtrack_stack rest tail |: !-
         | RegexAlt (left, right) =>
-            ? backtrack_stack (RegexListCons (left, rest)) input ?> !+
+            ? backtrack_stack (RegexListCons (left, rest)) input
+            ?> !+
             |: backtrack_stack (RegexListCons (right, rest)) input
         | RegexCat (left, right) => backtrack_stack (RegexListCons (left, RegexListCons (right, rest))) input
         | RegexStar inner =>
-            ? backtrack_stack (RegexListCons (inner, stack)) input ?> !+
+            ? backtrack_stack (RegexListCons (inner, stack)) input
+            ?> !+
             |: backtrack_stack rest input
 
 := backtrack_accepts \* alphabet {symbol_compare}.

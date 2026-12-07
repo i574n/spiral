@@ -4,10 +4,6 @@
 :# cells_boot static =
     :< testing
 
-:~ b (s : string) : term = erlang_term::of s
-
-:~ apc (m : string) (f : string) (args : list term) : term = apply ("Elixir.Spiral.Cells." ^^ m) f args
-
 :~ env_is (name : string) (val : string) : bool = toolchain::beam_env name = val
 
 :~ has_output (argv : list string) : bool = memo::has_text argv "--output-dir" || memo::has_text argv "--output-path"
@@ -19,16 +15,12 @@
     := base = listm::append (without_gate argv) [ "--no-memo"; "--no-html" ]
     ? has_output base ?> base |: listm::append base [ "--output-dir"; dir ]
 
-:~ pin_args_when (process : bool) : term =
+:~ pin_args_when (process : bool) : list string =
     ? process
-    ?> list_term []
-    |:
-        := pin = apc "CompilerDaemon" "gate_pin" [ tool_lookup::tool "compiler_dll" (list_term []) ]
-        ? is_binary pin ?> list_term [ b "--compiler-pin"; pin ] |: list_term []
+    ?> []
+    |: (?= daemon_actor::gate_pin_now () ?| Some pin => [ "--compiler-pin"; pin ] | None => [])
 
-:~ pin_args () : term = pin_args_when (env_is "SPIRAL_CELLS_COMPILER" "process")
-
-:~ strings_of (t : term) : list string = listm::map erlang_term::cast (erlang_term::items_of t)
+:~ pin_args () : list string = pin_args_when (env_is "SPIRAL_CELLS_COMPILER" "process")
 
 :~ gate_strings (argv : list string) : list string = gate_list argv "scratch"
 
@@ -41,42 +33,25 @@
     gate_strings [ "--path"; "a.spi"; "--output-path"; "a.ipynb"; "--gate" ]
     |> _assert_eq [ "--path"; "a.spi"; "--output-path"; "a.ipynb"; "--no-memo"; "--no-html" ]
 
-///> gleam
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
 :# a_process_mode_gate_passes_no_pin_since_it_compiles_with_its_own_process =
-    strings_of (pin_args_when !+) |> _assert_eq []
-
-:~ uniq () : string =
-    erlang_term::cast (
-        apply "erlang" "integer_to_binary" [
-            apply "erlang" "unique_integer" [ list_term [ erlang_term::atom "positive" ] ]
-        ]
-    )
-    : string
+    pin_args_when !+ |> _assert_eq []
 
 :~ unique_dir () : string =
-    := tmp = erlang_term::cast (apply "Elixir.System" "tmp_dir!" []) : string
-    tmp ^^ "/spiral-cells-gate-" ^^ uniq ()
+    daemon_actor::temp_dir () ^^ "/spiral-cells-gate-" ^^ unique_name::fresh ()
 
-:~ expand (argv : term) (gate : bool) (dir : string) : term =
-    ? gate
-    ?> list_term (listm::append (listm::map b (gate_list (strings_of argv) dir)) (erlang_term::items_of (pin_args ())))
-    |: argv
+:~ expand (argv : list string) (gate : bool) (dir : string) : list string =
+    ? gate ?> listm::append (gate_list argv dir) (pin_args ()) |: argv
 
-:~ executed (args : list string) : served =
-    := t = apc "NotebookCli" "execute" [ list_term (listm::map b args) ]
-    Served (reply_of_bytes (external_bytes t))
+:~ executed (args : list string) : served = Served (notebook_cli::execute args None)
 
-:~ run (argv : term) : term =
-    := args = strings_of argv
+:~ run (args : list string) : cells_reply =
     := s = try_served args (\ () => erlang_file::app_code_digest "spiral_cells")
-    := got = ?= s ?| Served _ => s | Unavailable => executed args
-    ?= got ?|
-    | Served reply => of_external (reply_bytes_of reply)
-    | Unavailable => of_external (reply_bytes_of (failed_reply "cells: no reply"))
+    ?= (?= s ?| Served _ => s | Unavailable => executed args) ?|
+    | Served reply => reply
+    | Unavailable => failed_reply "cells: no reply"
 
-:~ put_line (line : term) : () = erlang_file::put_text (erlang_term::binary_text line ^^ "\n")
-
-:~ print_lines (lines : term) : () = listm::iter put_line (erlang_term::items_of lines)
+:~ put_line (line : string) : () = erlang_file::put_text (line ^^ "\n")
 
 :~ warm () : bool = not (env_is "SPIRAL_CELLS_WARM" "0") && not (env_is "SPIRAL_CELLS_COMPILER" "process")
 
@@ -84,62 +59,58 @@
 
 :~ cold () : bool = env_is "SPIRAL_CELLS_WARM" "0" && not (env_is "SPIRAL_CELLS_COMPILER" "process")
 
-:~ retire () : () = apc "CompilerClient" "shutdown" [] |> ignore
+:~ retire () : () = compiler_ops::shutdown ()
 
 :~ cleanup (gate : bool) (dir : string) : () =
     ? gate ?>
-        := _r = apply "file" "del_dir_r" [ b dir ]
+        erlang_file::delete_tree dir |> ignore
         retire ()
     |? in_job () || cold ()
     ?> retire ()
     |? warm ()
-    ?> (apc "CompilerClient" "prestart" [] |> ignore)
+    ?> compiler_ops::prestart ()
     |: ()
 
-:~ said (status : term) (code : i32) : i32 =
-    put_line (element_at 2i32 status)
+:~ said (message : string) (code : i32) : i32 =
+    put_line message
     code
 
-:~ exit_code (status : term) : i32 =
-    ? is_atom "ok" status
-    ?> 0i32
-    |? is_tuple status && is_atom "void" (element_at 1i32 status)
-    ?> said status 3i32
-    |: said status 1i32
+:~ exit_code (status : cells_status) : i32 =
+    ?= status ?|
+    | Passed => 0i32
+    | VoidRun message => said message 3i32
+    | FailedWith message => said message 1i32
 
 :~ guards () : () =
-    := _g = apc "Domain" "guard_start" []
-    := _t = apc "Domain" "temp_sweep" []
-    apc "Domain" "ensure!" [] |> ignore
+    memory_guard::guard_start () |> ignore
+    temp_sweep::run () |> ignore
 
 :~ env_text (name : string) : string = toolchain::beam_env name
 
-:~ texts_of (lines : term) : list string = listm::map erlang_term::binary_text (erlang_term::items_of lines)
-
-:~ blocked_now (gate : bool) (lines : term) (code : i32) : list string =
+:~ blocked_now (gate : bool) (lines : list string) (code : i32) : list string =
     := optional = env_text "SPIRAL_CELLS_OPTIONAL_TARGETS"
-    ? gate && code = 0i32 ?> run_result::gate_blocked optional (texts_of lines) |: []
+    ? gate && code = 0i32 ?> run_result::gate_blocked optional lines |: []
 
 :~ unsupported_hint () : string =
     "cells gate: an unsupported target fails the gate; list the targets this host lacks in "
     ^^ "SPIRAL_CELLS_OPTIONAL_TARGETS"
 
 :~ refused (blocked : list string) : i32 =
-    listm::iter (\ l => put_line (b l)) blocked
-    put_line (b (unsupported_hint ()))
+    listm::iter put_line blocked
+    put_line (unsupported_hint ())
     1i32
 
-:~ gated (gate : bool) (lines : term) (code : i32) : i32 =
+:~ gated (gate : bool) (lines : list string) (code : i32) : i32 =
     := blocked = blocked_now gate lines code
     ? blocked = [] ?> code |: refused blocked
 
-:~ finish (gate : bool) (dir : string) (result : term) : i32 =
-    := _p = print_lines (element_at 2i32 result)
-    := _c = cleanup gate dir
-    gated gate (element_at 2i32 result) (exit_code (element_at 1i32 result))
+:~ finish (gate : bool) (dir : string) (reply : cells_reply) : i32 =
+    listm::iter put_line reply::lines
+    cleanup gate dir
+    gated gate reply::lines (exit_code reply::status)
 
-:~ main (argv : term) : i32 =
-    := _x = guards ()
-    := gate = memo::has_text (strings_of argv) "--gate"
+:~ main (argv : list string) : i32 =
+    guards ()
+    := gate = memo::has_text argv "--gate"
     := dir = ? gate ?> unique_dir () |: ""
     finish gate dir (run (expand argv gate dir))

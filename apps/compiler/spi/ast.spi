@@ -53,7 +53,7 @@
     | ExpectedUnescapedChar
     | ExpectedAnyOperator
     | ExpectedOperator : string
-    | ExpectedAnyUnaryOperator
+    | ExpectedUnaryOperator'
     | ExpectedUnaryOperator : string
     | ExpectedUnit
     | ExpectedVar
@@ -332,15 +332,22 @@
     | ParsedNamed : named
 
 :~ parsed_of (r : range) (x : string) : parsed_operator =
-    ? x = "." ?> ParsedSequence
-    |? x = "&&" ?> ParsedAnd r
-    |? x = "||" ?> ParsedOr r
-    |? x = "," ?> ParsedPair
-    |? x = "<-" ?> ParsedHeapMutableSet
-    |? x = "^^" ?> ParsedStringConcat
+    ? x = "."
+    ?> ParsedSequence
+    |? x = "&&"
+    ?> ParsedAnd r
+    |? x = "||"
+    ?> ParsedOr r
+    |? x = ","
+    ?> ParsedPair
+    |? x = "<-"
+    ?> ParsedHeapMutableSet
+    |? x = "^^"
+    ?> ParsedStringConcat
     |: ParsedNamed (r, x)
 
-:~ at (line : i32) (from : i32) (near_to : i32) : range = { line = line; character = from }, { line = line; character = near_to }
+:~ at (line : i32) (from : i32) (near_to : i32) : range =
+    { line = line; character = from }, { line = line; character = near_to }
 
 :| ^ top_statement =
     | TopAnd : range * top_statement
@@ -358,14 +365,20 @@
 ///> fsharp
 ///> gleam
 :# a_record_member_range_spans_its_symbol_and_pattern =
-    range_of_pat_record_member (PatRecordMembersSymbol ((at 0 2 5, "a"), PatVar (at 0 8 9, "x"))) |> _assert_eq (at 0 2 9)
+    range_of_pat_record_member (PatRecordMembersSymbol ((at 0 2 5, "a"), PatVar (at 0 8 9, "x")))
+    |> _assert_eq (at 0 2 9)
 
 ///> rust
 ///> fsharp
 ///> gleam
 :# a_gadt_constructor_range_skips_foralls_to_the_result_and_the_body_to_the_domain =
     := hv = (at 0 0 1, ("a", RawKindStar)), []
-    := t = RawTForall (at 0 0 20, hv, RawTFun (at 0 4 20, RawTVar (at 0 4 7, "int"), RawTVar (at 0 11 20, "result"), FtVanilla))
+    := t =
+        RawTForall (
+            at 0 0 20,
+            hv,
+            RawTFun (at 0 4 20, RawTVar (at 0 4 7, "int"), RawTVar (at 0 11 20, "result"), FtVanilla)
+        )
     (range_of_texpr_gadt_constructor t, range_of_texpr_gadt_body t) |> _assert_eq (at 0 11 20, at 0 4 7)
 
 ///> rust
@@ -373,11 +386,18 @@
 ///> gleam
 :# every_expression_and_type_carries_its_own_range =
     := r = at 1 0 3
-    [ range_of_expr (RawB r); range_of_expr (RawSeq (r, RawB (at 2 0 1), RawB (at 3 0 1))); range_of_expr (rawv (r, "x")); range_of_texpr (RawTPrim (r, Int32T)) ] |> _assert_eq [ r; r; r; r ]
+    [
+        range_of_expr (RawB r)
+        range_of_expr (RawSeq (r, RawB (at 2 0 1), RawB (at 3 0 1)))
+        range_of_expr (rawv (r, "x"))
+        range_of_texpr (RawTPrim (r, Int32T))
+    ]
+    |> _assert_eq [ r; r; r; r ]
 
 ///> rust
 ///> fsharp
 ///> gleam
 :# separators_parse_to_their_own_operators_and_the_rest_keep_their_name =
     := r = at 0 1 3
-    [ parsed_of r "."; parsed_of r "&&"; parsed_of r "^^"; parsed_of r "|>" ] |> _assert_eq [ ParsedSequence; ParsedAnd r; ParsedStringConcat; ParsedNamed (r, "|>") ]
+    [ parsed_of r "."; parsed_of r "&&"; parsed_of r "^^"; parsed_of r "|>" ]
+    |> _assert_eq [ ParsedSequence; ParsedAnd r; ParsedStringConcat; ParsedNamed (r, "|>") ]

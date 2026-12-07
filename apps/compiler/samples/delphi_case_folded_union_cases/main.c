@@ -7,37 +7,37 @@ typedef struct {
     int tag;
     union {
     };
-} US0;
-static inline void USIncrefBody0(US0 * x){
+} US_shout;
+static inline void US_shout_incref_body(US_shout * x){
     switch (x->tag) {
     }
 }
-static inline void USDecrefBody0(US0 * x){
+static inline void US_shout_decref_body(US_shout * x){
     switch (x->tag) {
     }
 }
-void USIncref0(US0 * x){ USIncrefBody0(x); }
-void USDecref0(US0 * x){ USDecrefBody0(x); }
-US0 US0_Foo() { // Foo
-    US0 x;
+void US_shout_incref(US_shout * x){ US_shout_incref_body(x); }
+void US_shout_decref(US_shout * x){ US_shout_decref_body(x); }
+US_shout US_shout_Foo() { // Foo
+    US_shout x;
     x.tag = 0;
     return x;
 }
-US0 US0_FOO() { // FOO
-    US0 x;
+US_shout US_shout_FOO() { // FOO
+    US_shout x;
     x.tag = 1;
     return x;
 }
-US0 US0_Bar() { // Bar
-    US0 x;
+US_shout US_shout_Bar() { // Bar
+    US_shout x;
     x.tag = 2;
     return x;
 }
-int32_t main(){
-    US0 v0 = US0_Foo();
-    US0 v1 = US0_FOO();
+static int32_t spiral_int_main(void){
+    US_shout a_v0 = US_shout_Foo();
+    US_shout b_v1 = US_shout_FOO();
     int32_t v4;
-    switch (v0.tag) {
+    switch (a_v0.tag) {
         case 2: { // Bar
             v4 = 100l;
             break;
@@ -52,7 +52,7 @@ int32_t main(){
         }
     }
     int32_t v7;
-    switch (v1.tag) {
+    switch (b_v1.tag) {
         case 2: { // Bar
             v7 = 100l;
             break;
@@ -68,4 +68,9 @@ int32_t main(){
     }
     int32_t v8 = v4 + v7;
     return v8;
+}
+int32_t main(){
+    int32_t spiral_result = spiral_int_main();
+    if (fflush(stdout) != 0 || ferror(stdout)) { return 1; }
+    return spiral_result;
 }

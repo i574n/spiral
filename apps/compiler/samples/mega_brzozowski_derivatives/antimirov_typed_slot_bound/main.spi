@@ -5,7 +5,8 @@
     (values : regex_list alphabet)
     : regex_list alphabet =
     := normalized = normalize value
-    ? regex_list_contains normalized values ?> values
+    ? regex_list_contains normalized values
+    ?> values
     |: RegexListCons (normalized, values)
 
 :~ ^ antimirov_union \* alphabet {symbol_compare}.
@@ -197,7 +198,8 @@
         OriginSlotMissing
     | antimirov_slot_equal_capability equal, antimirov_slot_cat_capability cat, PositionTreeChar _ =>
         := candidate = cat RegexEpsilon context
-        ? equal target candidate ?> OriginSlotFound OriginSlotChar
+        ? equal target candidate
+        ?> OriginSlotFound OriginSlotChar
         |: OriginSlotMissing
     | antimirov_slot_equal_capability equal, antimirov_slot_cat_capability cat, PositionTreeAlt (left, right) =>
         ?= antimirov_origin_slot_find_with_context cat_capability equal_capability target left context ?|
@@ -250,7 +252,8 @@
     : antimirov_support_slot_lookup shape =
     ?= equal_capability ?|
     | antimirov_slot_equal_capability equal =>
-        ? equal root target ?> SupportSlotFound SupportSlotRoot
+        ? equal root target
+        ?> SupportSlotFound SupportSlotRoot
         |:
             ?= antimirov_origin_slot_find cat_capability equal_capability target tree ?|
             | OriginSlotFound slot => SupportSlotFound (SupportSlotOrigin slot)

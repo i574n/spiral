@@ -1,0 +1,374 @@
+///- --package .
+:# notebook_entry static =
+    :< testing
+
+:< strings
+
+:== trm = erlang_term::term
+
+:== site = string * test_report::accept_end
+
+:== run_end = { failed : option string; report : option json_tree::json; reports : list test_report::test_report }
+
+:~ root_name (path : string) : string =
+    erlang_term::binary_text (erlang_term::apply "filename" "rootname" [ erlang_term::of path ])
+
+:~ output_entry (index : i32) (v : cells_model::verdict) (s : cell_entry::shown) : trm =
+    erlang_term::tuple [ erlang_term::of index; cell_entry::output_term v s ]
+
+:~ shown_output (s : cell_entry::shown) : ipynb::cell_output =
+    ?= s::output ?|
+    | cell_entry::NoOutput => ipynb::NothingShown
+    | cell_entry::Said text => ipynb::Streamed ("stdout", text)
+    | cell_entry::Ran r => ipynb::Produced { stdout = r::stdout; value = r::value; displays = r::displays }
+
+:~ output_of (v : cells_model::verdict) (s : cell_entry::shown) : ipynb::cell_output =
+    ?= v ?|
+    | cells_model::PassedRun _ => shown_output s
+    | cells_model::AcceptedRun _ => shown_output s
+    | cells_model::BuiltRun => ipynb::Streamed ("stdout", verdict_text::built_text ())
+    | cells_model::FailedRun why => ipynb::Broke why
+    | cells_model::NotRunYet why => ipynb::Broke why
+    | cells_model::UnsupportedRun why => ipynb::Streamed ("stderr", why)
+    | cells_model::TimedOutRun why => ipynb::Streamed ("stderr", why)
+
+:~ duration_entry (index : i32) (ms : i32) (phases : phase_clock::phases) : trm =
+    := times = erlang_term::tuple [ erlang_term::of ms; phase_clock::phases_map phases ]
+    erlang_term::tuple [ erlang_term::of index; times ]
+
+:~ first_code (cells : notebook_document::cells) : i32 =
+    := _, found =
+        listm::fold
+            \ (state : i32 * i32) (cell : cells_model::cell_kind * string) =>
+                := (at, found), (kind, _) = state, cell
+                at + 1i32, (? found < 0i32 && kind <> cells_model::Markdown ?> at |: found)
+            (0i32, -1i32)
+            cells
+    ? found < 0i32 ?> 0i32 |: found
+
+:~ output_entries (e : notebook_run::evaluation) : list trm =
+    := cells =
+        listm::map (\ (p : i32 * pipeline::step_end) => ?= p ?| (i, x) => output_entry i x::verdict x::shown) e::ends
+    := scripts = listm::map (\ (h : host_cells::host_end) => output_entry h::index h::verdict h::shown) e::hosts
+    listm::append cells scripts
+
+:~ outputs_of (n : notebook_load::loaded) (e : notebook_run::evaluation) : list (i32 * ipynb::cell_output) =
+    := cells =
+        listm::map (\ (p : i32 * pipeline::step_end) => ?= p ?| (i, x) => i, output_of x::verdict x::shown) e::ends
+    := scripts = listm::map (\ (h : host_cells::host_end) => h::index, output_of h::verdict h::shown) e::hosts
+    ?= listm::append cells scripts, e::failed ?|
+    | [], (Some why) => [ first_code (notebook_document::load n::encoded), ipynb::Broke why ]
+    | rows, _ => rows
+
+:~ times_of (e : notebook_run::evaluation) : list (i32 * ipynb::cell_time) =
+    := cells =
+        listm::map
+            \ (p : i32 * pipeline::step_end) =>
+                := i, x = p
+                := time : ipynb::cell_time = { ms = x::ms; phases = x::phases }
+                i, time
+            e::ends
+    := scripts =
+        listm::map
+            \ (h : host_cells::host_end) =>
+                := time : ipynb::cell_time = { ms = h::ms; phases = [] }
+                h::index, time
+            e::hosts
+    listm::append cells scripts
+
+:~ durations_of (e : notebook_run::evaluation) : trm =
+    := cells =
+        listm::map (\ (p : i32 * pipeline::step_end) => ?= p ?| (i, x) => duration_entry i x::ms x::phases) e::ends
+    := scripts = listm::map (\ (h : host_cells::host_end) => duration_entry h::index h::ms []) e::hosts
+    erlang_term::map_of (listm::append cells scripts)
+
+:~ pool_now () : option daemon::pool_reply =
+    := port = cell_runner::base_port (model_wire::cr_hooks ()) (cell_runner::facts ())
+    client::pool_summary port (cell_runner::pool_size (cell_runner::env_value "SPIRAL_CELLS_COMPILERS"))
+
+:~ pool_used (before : option daemon::pool_reply) (after : option daemon::pool_reply) : option json_tree::json =
+    ?= before, after ?|
+    | (Some a), (Some b) =>
+        := free = ?= b::free_mb ?| Some mb => json_value::int_json mb | None => json_tree::JNull
+        Some (
+            json_tree::JObj [
+                ("served", json_value::int_json (b::served - a::served))
+                ("refused_growth", json_value::int_json (b::refused - a::refused))
+                ("peak_workers", json_value::int_json b::peak)
+                ("last_free_mb", free)
+            ]
+        )
+    | _ => None
+
+:~ ipynb_written
+    (opts : run_options::notebook_options) (n : notebook_load::loaded) (e : notebook_run::evaluation)
+    (report : json_tree::json) (pool : option json_tree::json)
+    : ()
+    =
+    := out = opts::exports
+    := path = ?= out::output_path ?| Some p => p | None => n::path ++ ".ipynb"
+    erlang_file::make_dir_all (erlang_file::dir_name path) |> ignore
+    := finished : ipynb::finished_run = { outputs = outputs_of n e; times = times_of e; report = report; pool = pool }
+    cell_runner::must_write path (ipynb::ipynb_text (notebook_document::load n::raw) finished)
+    ? out::html
+    ?> html::write path (root_name path ++ ".html") (cell_runner::dotnet_tool ()) (cell_runner::dll_tool ()) |> ignore
+    |: ()
+
+:~ phase_line (p : string * i64) : string = ipynb::ipy_phase_key (fst p) ++ "=" ++ sm'::show (snd p)
+
+:~ host_line () : string =
+    := named = toolchain::beam_env "SPIRAL_CELLS_HOST"
+    := machine =
+        erlang_term::apply "inet" "gethostname" [] |> erlang_term::element_at 2i32 |> erlang_term::charlist_text
+    "host_ms=" ++ (? named = "" ?> machine |: named)
+
+:~ phase_row_written (path : string) (source : string) (phases : phase_clock::phases) : () =
+    := lines = host_line () :: listm::map phase_line phases
+    := row = notebook::phase_row (not (erlang_file::regular_file path)) source (sm'::concat_list "\n" lines)
+    erlang_file::file_appended path (row ++ "\n") |> ignore
+
+:~ titled_source (n : notebook_load::loaded) (index : i32) : string =
+    := source = pipeline::source_from (notebook_document::load n::encoded) index
+    := named = pipeline::test_name_at n::tests index
+    ?= named ?| Some name => (":# " ++ name ++ " =\n" ++ source) | None => source
+
+:~ phase_rows_kept (n : notebook_load::loaded) (e : notebook_run::evaluation) : () =
+    := path = toolchain::beam_env "SPIRAL_CELLS_PHASE_ROWS"
+    ? path = ""
+    ?> ()
+    |:
+        listm::iter
+            \ (p : i32 * pipeline::step_end) =>
+                ?= p ?|
+                | (index, x) =>
+                    ? x::phases <> [] ?> phase_row_written path (titled_source n index) x::phases |: ()
+            e::ends
+
+:~ fs_written (opts : run_options::notebook_options) (n : notebook_load::loaded) (path : string) : () =
+    := cells = erlang_file::joined_path (cell_runner::tmp_dir ()) (erlang_file::base_name (root_name path) ++ ".cells")
+    := exe = ?= cell_runner::tool "spiral" opts::run ?| Some found => found | None => "spiral"
+    cell_runner::must_write cells (notebook_document::cell_text n::raw)
+    := spec = cell_runner::spec_of exe [ "export"; cells; "fs" ] [] None -1i32
+    ?= runner::ran_of (runner::run spec) ?|
+    | runner::RanExit (0i32, _) => cell_runner::copied (root_name cells ++ ".fs") path
+    | runner::RanExit (status, output) =>
+        failwith ("spiral export fs failed (exit " ++ text::show_i32 status ++ "): " ++ output)
+    | _ => failwith "spiral export fs did not run"
+
+:~ exports_written (opts : run_options::notebook_options) (n : notebook_load::loaded) : () =
+    := out = opts::exports
+    := tested = out::with_tests
+    := spi = ? tested ?> notebook_document::to_spi_tested n::raw |: notebook_document::to_spi n::raw
+    := spir = ? tested ?> notebook_document::to_spir_tested n::raw |: notebook_document::to_spir n::raw
+    := spi_path = ?= out::spi_path ?| Some p => p | None => root_name n::path ++ ".spi"
+    ? out::spi ?> cell_runner::must_write spi_path spi |: ()
+    ?= out::spir_path ?| Some p => cell_runner::must_write p spir | None => ()
+    ?= out::fs_path ?| Some p => fs_written opts n p | None => ()
+
+:~ failures (e : notebook_run::evaluation) : list (string * string) =
+    listm::map
+        \ (r : test_report::test_report) =>
+            := t = r::test
+            ?= r::status, r::verdict ?|
+            | (cells_model::FailedVerdict), (Some (cells_model::FailedRun why)) => [ t::name, why ]
+            | _ => []
+        e::reports
+    |> listm::fold listm::append []
+
+:~ site_of (s : accept::site) : site =
+    ?= s ?|
+    | (name, Ok (before, after)) => name, test_report::TookActual (before, after)
+    | (name, Error why) => name, test_report::Refused why
+
+:~ sites_written (path : string) (failed : list (string * string)) : list site =
+    listm::map site_of (accept::accept_sites path failed)
+
+:~ took (s : site) : list string = ?= s ?| name, (test_report::TookActual _) => [ name ] | _ => []
+
+:~ gave_up (name : string) : site = name, test_report::Refused "still failing after 25 accept rounds"
+
+:~ ^ accept_rounds
+    (opts : run_options::notebook_options) (path : string) (failed : list (string * string)) (round : i32)
+    (seen : list site)
+    : list site
+    =
+    := now = sites_written path failed
+    := taken = listm::fold listm::append [] (listm::map took now)
+    := all_seen = listm::append now seen
+    ?= taken ?|
+    | [] => all_seen
+    | _ ?& round >= 25i32 => listm::append (listm::map gave_up taken) all_seen
+    | _ =>
+        := asked = { opts with tests = taken }
+        ?= notebook_load::load opts::run path ?|
+        | Error _ => all_seen
+        | Ok n =>
+            ?= failures (notebook_run::evaluate asked n) ?|
+            | [] => all_seen
+            | again => accept_rounds opts path again (round + 1i32) all_seen
+
+:~ site_for (sites : list site) (name : string) : option test_report::accept_end =
+    listm::fold
+        \ (found : option test_report::accept_end) (s : site) =>
+            ?= found, s ?|
+            | None, (at, outcome) => ? at = name ?> Some outcome |: None
+            | _ => found
+        None
+        sites
+
+:~ marked (sites : list site) (r : test_report::test_report) : test_report::test_report =
+    := t = r::test
+    ?= site_for sites t::name ?| Some outcome => test_report::settled outcome r | None => r
+
+:~ accepted_at (r : test_report::test_report) : list i32 =
+    := t = r::test
+    ? r::status = cells_model::AcceptedVerdict ?> [ t::at ] |: []
+
+:~ after_accept (sites : list site) (e : notebook_run::evaluation) : notebook_run::evaluation =
+    := reports = listm::map (marked sites) e::reports
+    := accepted = listm::fold listm::append [] (listm::map accepted_at reports)
+    := open_ends =
+        listm'::filter
+            \ (p : i32 * pipeline::step_end) =>
+                ?= p ?|
+                | (i, _) => not (notebook_run::holds i accepted)
+            e::ends
+    := still = notebook_run::first_failure open_ends e::hosts
+    := failed = ?= accepted ?| [] => e::failed | _ => still
+    { e with reports = reports; failed = failed }
+
+:~ accepted
+    (opts : run_options::notebook_options) (n : notebook_load::loaded) (e : notebook_run::evaluation)
+    : notebook_run::evaluation
+    =
+    := out = opts::exports
+    ? not out::accept || not (cell_runner::ends_with n::path ".spi")
+    ?> e
+    |:
+        ?= failures e ?|
+        | [] => e
+        | failed => after_accept (accept_rounds opts n::path failed 1i32 []) e
+
+:~ spi_defaults (opts : run_options::notebook_options) (path : string) : run_options::notebook_options =
+    ? not (cell_runner::ends_with path ".spi")
+    ?> opts
+    |:
+        := out = opts::exports
+        := scope = ?= opts::scope ?| None => Some notebook::TestsOnly | given => given
+        { opts with scope = scope; exports = { out with spi = out::spi && out::spi_path <> None } }
+
+:~ ran (opts : run_options::notebook_options) (n : notebook_load::loaded) : run_end =
+    := before = pool_now ()
+    := e = accepted opts n (notebook_run::evaluate opts n)
+    := pool = pool_used before (pool_now ())
+    := report = notebook_run::report_json opts e
+    phase_rows_kept n e
+    ipynb_written opts n e report pool
+    := whole = ?= opts::tests ?| [] => !+ | _ => !-
+    ? e::failed = None && whole ?> exports_written opts n |: ()
+    { failed = e::failed; report = Some report; reports = e::reports }
+
+:~ opened (opts : run_options::notebook_options) (n : notebook_load::loaded) : run_end =
+    := out = opts::exports
+    ?= out::livemd_path ?|
+    | Some p => cell_runner::must_write p (notebook_document::to_livemd n::raw)
+    | None => ()
+    ? out::export_only ?>
+        exports_written opts n
+        { failed = None; report = None; reports = [] }
+    |: ran opts n
+
+:~ run_report (asked : string) (given : run_options::notebook_options) : run_end =
+    := path = mount_text::expanded asked (mount_text::cwd ())
+    := opts = spi_defaults { given with run = run_options::at_path path given::run } path
+    ?= notebook_load::load opts::run path ?|
+    | Ok n => opened opts n
+    | Error why => erlang_term::cast (builder_calls::raised why)
+
+:~ verdict_term (v : cells_model::verdict) : trm =
+    := said = \ (tag : string) (why : string) => cell_runner::tagged tag (erlang_term::of why)
+    ?= v ?|
+    | cells_model::PassedRun _ => erlang_term::atom "passed"
+    | cells_model::AcceptedRun _ => erlang_term::atom "passed"
+    | cells_model::BuiltRun => erlang_term::atom "built"
+    | cells_model::FailedRun why => said "failed" why
+    | cells_model::NotRunYet why => said "failed" why
+    | cells_model::UnsupportedRun why => said "unsupported" why
+    | cells_model::TimedOutRun why => said "timed_out" why
+
+:~ verdicts_of (e : notebook_run::evaluation) : trm =
+    := one = \ (i : i32) (v : cells_model::verdict) => erlang_term::tuple [ erlang_term::of i; verdict_term v ]
+    := cells = listm::map (\ (p : i32 * pipeline::step_end) => ?= p ?| (i, x) => one i x::verdict) e::ends
+    := scripts = listm::map (\ (h : host_cells::host_end) => one h::index h::verdict) e::hosts
+    erlang_term::map_of (listm::append cells scripts)
+
+:~ document (doc : trm) (opts : run_options::notebook_options) : notebook_load::loaded =
+    := raw = notebook_document::encode_cells (notebook_document::doc_cells doc)
+    := p = run_options::places_of opts::run
+    := beside = ?= p::path ?| Some path => erlang_file::dir_name path | None => mount_text::cwd ()
+    := root = cell_runner::option_or p::root beside
+    {
+        path = cell_runner::option_or p::path "the notebook"
+        root = root
+        raw = raw
+        encoded = notebook_load::canonical_cells root (cell_runner::workspace_root opts::run) raw
+        tests = notebook_document::typed_tests raw
+    }
+
+:~ status_term (e : notebook_run::evaluation) : trm =
+    ?= e::failed ?|
+    | Some why => cell_runner::tagged "error" (erlang_term::of why)
+    | None => erlang_term::atom "ok"
+
+:~ evaluate_document (doc : trm) (given : trm) : trm =
+    := opts = run_options::for_notebook given
+    := e = notebook_run::evaluate opts (document doc opts)
+    erlang_term::map_of [
+        erlang_term::pair "status" (status_term e)
+        erlang_term::pair "outputs" (erlang_term::map_of (output_entries e))
+        erlang_term::pair "verdicts" (verdicts_of e)
+        erlang_term::pair "durations" (durations_of e)
+        erlang_term::pair "report" (json_value::term_of (notebook_run::report_json opts e))
+    ]
+
+///> gleam
+:# a_failure_shows_its_text_and_the_first_code_cell_is_found =
+    := nothing = cell_entry::nothing_shown ()
+    (
+        output_of (cells_model::FailedRun "boom") nothing,
+        first_code [ cells_model::Markdown, "a"; cells_model::SpiralCode, "b" ],
+        first_code []
+    )
+    |> _assert_eq (ipynb::Broke "boom", 1i32, 0i32)
+
+:~ sample_sites () : list site =
+    [
+        "a", test_report::Refused "late"
+        "a", test_report::TookActual ("1", "2")
+        "b", test_report::TookActual ("3", "4")
+    ]
+
+///> gleam
+:# the_latest_round_decides_a_test =
+    (site_for (sample_sites ()) "a", site_for (sample_sites ()) "b", site_for (sample_sites ()) "c")
+    |> _assert_eq (Some (test_report::Refused "late"), Some (test_report::TookActual ("3", "4")), None)
+
+///> gleam
+:# a_spi_notebook_plans_its_tests_and_writes_no_spi_unless_asked =
+    := options = \ (rows : list trm) => run_options::for_notebook (erlang_term::list_term rows)
+    := plain = spi_defaults (options []) "/a/b.spi"
+    := asked = spi_defaults (options [ erlang_term::pair "spi_path" (erlang_term::of "x.spi") ]) "/a/b.spi"
+    := other = spi_defaults (options []) "/a/b.dib"
+    := plain_out = plain::exports
+    := asked_out = asked::exports
+    (plain_out::spi, plain::scope, asked_out::spi, other::scope)
+    |> _assert_eq (!-, Some notebook::TestsOnly, !+, None)
+
+:~ pool_at (served : i32) (refused : i32) : option daemon::pool_reply =
+    Some { served = served; refused = refused; peak = 3i32; free_mb = Some 900i32 }
+
+///> gleam
+:# the_notebook_records_what_the_compiler_pool_did_during_the_run =
+    := shown = \ (used : option json_tree::json) => ?= used ?| Some v => json_value::printed v | None => "none"
+    (shown (pool_used (pool_at 2i32 1i32) (pool_at 7i32 2i32)), shown (pool_used None (pool_at 7i32 2i32)))
+    |> _assert_eq ("{\"last_free_mb\":900,\"peak_workers\":3,\"refused_growth\":1,\"served\":5}", "none")

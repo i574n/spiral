@@ -1,0 +1,452 @@
+///- --package .
+:# stubbed_notebook static =
+    :< testing
+
+:< strings
+
+:== trm = erlang_term::term
+
+:~ demo_spi () : string =
+    "/// # demo\n///> rust\ninl one () = 1i32\n\n///> rust\ntest one =\n    one () |> _assert_eq 1i32\n\n"
+    ++ "///> rust\ntest broken =\n    one () |> _assert_eq 3i32\n\ntest later ignore =\n    never_compiled ()\n\n"
+    ++ "/// ## two\ninl two () = 2i32\n\n///> rust\ntest two =\n    two () |> _assert_eq 2i32\n"
+
+:~ program_result (status : i32) (output : string) : run_options::stub_end = stubbed_run::exits status output
+
+:~ asked (s : run_options::stubs) (rows : list trm) : run_options::notebook_options =
+    := o = run_options::for_notebook (erlang_term::list_term rows)
+    { o with run = run_options::with_stubs s o::run }
+
+:~ built_source (c : stubbed_run::call) : string =
+    erlang_file::file_text (erlang_file::joined_path (erlang_file::dir_name c::exe_path) "main.spi")
+
+:~ exits_when (marker : string) (status : i32) : stubbed_run::executor =
+    \ c => ? text::contains (built_source c) marker ?> program_result status "assert\n" |: program_result 0i32 "ok\n"
+
+:~ appended (path : string) (line : string) : () =
+    erlang_file::file_appended path line |> ignore
+
+:~ recording_compile (log : string) : stubbed_run::compiler =
+    \ c =>
+        appended log ("<<" ++ c::source ++ ">>\n")
+        Ok ("// " ++ text::replace c::source "\n" " " ++ "\nfn main() {}\n")
+
+:~ log_text (log : string) : string = ? erlang_file::regular_file log ?> erlang_file::file_text log |: ""
+
+:~ compiled_count (log : string) : i32 = listm::length (sm'::split_list "<<" (log_text log)) - 1i32
+
+:~ notebook_file (name : string) (source : string) : string =
+    := dir = mount_checks::fresh_dir "stubbed-notebook"
+    mount_checks::put_file dir name source
+    erlang_file::joined_path dir name
+
+:~ ran (path : string) (log : string) (execute : stubbed_run::executor) (extra : list trm) : notebook_entry::run_end =
+    notebook_entry::run_report path (asked (stubbed_run::host_stubs (recording_compile log) execute) extra)
+
+:== json = json_tree::json
+
+:~ report_of (reply : notebook_entry::run_end) : json =
+    ?= reply::report ?|
+    | Some report => report
+    | None => json_tree::JNull
+
+:~ count (key : string) (report : json) : i32 = text::parse_i32 (json_tree::field_text key report "0")
+
+:~ rows (report : json) : list json = json_tree::field_array "tests" report
+
+:~ row_text (key : string) (row : json) : string = json_tree::field_string key row
+
+:~ shown_rows (report : json) : list string =
+    listm::map (\ (row : json) => row_text "name" row ++ " " ++ row_text "status" row) (rows report)
+
+:~ log_path () : string = erlang_file::test_cache_file ("compiled-" ++ unique_name::fresh () ++ ".log")
+
+:~ demo_run () : list string * list i32 * i32 =
+    := log = log_path ()
+    := path = notebook_file "demo.spi" (demo_spi ())
+    := report = report_of (ran path log (exits_when "_assert_eq 3i32" 1i32) [])
+    := counts = [ "discovered"; "executed"; "passed"; "failed"; "skipped" ]
+    shown_rows report, listm::map (\ (key : string) => count key report) counts, compiled_count log
+
+:~ written_ipynb () : bool * bool =
+    := path = notebook_file "demo.spi" (demo_spi ())
+    ran path (log_path ()) (exits_when "_assert_eq 3i32" 1i32) [] |> ignore
+    := ipynb = erlang_file::file_text (path ++ ".ipynb")
+    text::contains ipynb "\"spiral_tests\"", text::contains ipynb "SpiralError"
+
+:~ chosen_run (names : list string) : list string * i32 =
+    := log = log_path ()
+    := path = notebook_file "demo.spi" (demo_spi ())
+    := picked = [ erlang_term::pair "tests" (erlang_term::list_term (listm::map erlang_term::of names)) ]
+    := report = report_of (ran path log (exits_when "never" 0i32) picked)
+    shown_rows report, count "filtered" report
+
+:~ runs_ok () : stubbed_run::executor = \ _ => program_result 0i32 "ok\n"
+
+:~ rejecting (marker : string) (why : string) : stubbed_run::compiler =
+    stubbed_run::compile_by \ (source : string) => ? text::contains source marker ?> Error why |: Ok "fn main() {}\n"
+
+:~ ran_rejecting (path : string) (marker : string) (why : string) (names : list string) : json =
+    := picked =
+        ? names = []
+        ?> []
+        |: [ erlang_term::pair "tests" (erlang_term::list_term (listm::map erlang_term::of names)) ]
+    := hooks = stubbed_run::host_stubs (rejecting marker why) (runs_ok ())
+    report_of (notebook_entry::run_report path (asked hooks picked))
+
+:~ fails_spi (code : string) : string =
+    "///> rust\ninl one () = 1i32\n\n///> rust\ntest rejects_mixed fails "
+    ++ code
+    ++ " \"Unification failure\" =\n    one () + 1f64\n\n"
+    ++ "///> rust\ntest rejects_any fails \"Unification failure\" =\n    one () + 2f64\n\n"
+    ++ "///> rust\ntest wrong_message fails "
+    ++ code
+    ++ " \"Unbound variable\" =\n    one () + 3f64\n\n"
+    ++ "///> rust\ntest compiles_anyway fails "
+    ++ code
+    ++ " \"Unification failure\" =\n    one ()\n"
+
+:~ fails_rows () : list string =
+    := path = notebook_file "fails.spi" (fails_spi "EJP0040")
+    ran_rejecting path "f64" "EJP0040 main.spi:4:5: Unification failure. Got: f64 Expected: i32" [] |> shown_rows
+
+:~ not_filtered (report : json) : list string =
+    listm'::filter (\ (row : string) => not (text::contains row " filtered")) (shown_rows report)
+
+:~ codeless_rows () : list string * bool =
+    := path = notebook_file "fails.spi" (fails_spi "EJP0040")
+    := report = ran_rejecting path "f64" "main.spi:4:5: Unification failure." [ "rejects_mixed"; "rejects_any" ]
+    := said = listm::map (row_text "message") (rows report) |> sm'::concat_list " "
+    not_filtered report, text::contains said "carries no error code"
+
+:~ named_code_rows (code : string) : list string =
+    := path = notebook_file "fails.spi" (fails_spi code)
+    ran_rejecting path "f64" "main.spi:4:5: ETY-TermError: Unification failure. Got: f64 Expected: i32" [
+        "rejects_mixed"
+    ]
+    |> not_filtered
+
+:~ outside_spi () : string =
+    "inl broken () : i32 = 1f64\n\n///> rust\ntest uses_broken fails \"Unification failure\" =\n    broken ()\n"
+
+:~ error_at (place : string) : list string * string =
+    := path = notebook_file "outside.spi" (outside_spi ())
+    := report = ran_rejecting path "broken ()" ("main.spi:" ++ place ++ ": ETY-TermError: Unification failure.") []
+    shown_rows report, listm::map (row_text "message") (rows report) |> sm'::concat_list " "
+
+:~ build_only_spi () : string =
+    "///> rust\ninl one () = 1i32\n\n///> rust\ntest host_ui build_only =\n    one ()\n\n"
+    ++ "///> rust\ntest broken_ui build_only =\n    does_not_compile ()\n\n///> rust\ntest plain =\n    one ()\n"
+
+:~ never_runs_ui () : stubbed_run::executor =
+    \ c => ? text::contains (built_source c) "_ui" ?> failwith "a build_only test ran" |: program_result 0i32 ""
+
+:~ build_only_run () : list string * list i32 =
+    := path = notebook_file "build_only.spi" (build_only_spi ())
+    := hooks =
+        stubbed_run::host_stubs
+            (rejecting "does_not_compile" "main.spi:1:1: Unbound variable: does_not_compile.")
+            (never_runs_ui ())
+    := report = report_of (notebook_entry::run_report path (asked hooks []))
+    shown_rows report, listm::map (\ (key : string) => count key report) [ "built"; "passed"; "failed" ]
+
+:~ sources_in (log : string) : list string =
+    sm'::split_list "<<" (log_text log)
+    |> listm'::filter (\ (part : string) => part <> "")
+    |> listm::map (\ (part : string) => text::replace part ">>\n" "")
+
+:~ ignored_dib () : string =
+    "#!spiral\n\n///- --ignore\n\ninl hidden () = 1i32\n\n#!spiral\n\n///> rust\n\ninl shown () = 2i32\n"
+
+:~ ignored_cells () : list i32 * bool =
+    := log = log_path ()
+    := path = notebook_file "ignored.dib" (ignored_dib ())
+    := report = report_of (ran path log (runs_ok ()) [ erlang_term::pair "spi" (erlang_term::atom "false") ])
+    := shown = sources_in log |> sm'::concat_list " "
+    [ count "skipped" report; count "discovered" report ],
+    text::contains shown "inl shown () = 2i32" && not (text::contains shown "hidden")
+
+:~ tool_name_in (c : stubbed_run::call) : string =
+    := b = c::builder
+    builders::tool_name b::tool
+
+:~ without_gleam () : stubbed_run::executor =
+    \ c =>
+        ? tool_name_in c = "gleam"
+        ?> run_options::StubError (cell_runner::tool_missing "`gleam` was not found")
+        |: program_result 0i32 "1\n"
+
+:~ target_stubs (log : string) (target : stubbed_run::executor) : run_options::stubs =
+    stubbed_run::host_stubs (recording_compile log) (runs_ok ()) |> stubbed_run::with_target target
+
+:~ targets_spi () : string =
+    "///> rust\ninl one () = 1i32\n\n///> lua\n///> gleam\ntest both =\n    one ()\n\n///> gleam\ntest gleam_only =\n    one ()\n"
+
+:~ missing_tools () : list string * list i32 =
+    := path = notebook_file "targets.spi" (targets_spi ())
+    := report = report_of (notebook_entry::run_report path (asked (target_stubs (log_path ()) (without_gleam ())) []))
+    shown_rows report, [ count "executed" report; count "unsupported" report; count "failed" report ]
+
+:~ chosen_sources (name : string) : string =
+    := log = log_path ()
+    := path = notebook_file "demo.spi" (demo_spi ())
+    := picked = [ erlang_term::pair "tests" (erlang_term::list_term [ erlang_term::of name ]) ]
+    ran path log (runs_ok ()) picked |> ignore
+    sources_in log |> sm'::concat_list "\n"
+
+:~ endings_spi () : string =
+    "///> rust\ntest unit_end =\n    if 1i32 <> 1i32 then failwith \"never\"\n\n///> rust\ntest value_end =\n    1i32 + 1i32\n"
+
+:~ ended_sources () : list bool =
+    := log = log_path ()
+    ran (notebook_file "endings.spi" (endings_spi ())) log (runs_ok ()) [] |> ignore
+    listm::map
+        \ (source : string) => text::contains source "inl main () : i32 =\n    inl _ = spiral_cells_test ()\n    0i32\n"
+        (sources_in log)
+
+:~ located_spi () : string =
+    "///> rust\ninl one () = 1i32\n\n///> rust\ntest broken =\n    inl a = one ()\n    a + missing_name |> _assert_eq 1i32\n"
+
+:~ ^ line_with (lines : list string) (part : string) (at : i32) : string * i32 =
+    ?= lines ?|
+    | line :: rest => ? text::contains line part ?> line, at |: line_with rest part (at + 1i32)
+    | [] => "", 0i32
+
+:~ unbound_at (source : string) : string =
+    := line, number = line_with (sm'::split_list "\n" source) "missing_name" 1i32
+    := column = text::find_from line "missing_name" 0i32 + 1i32
+    sm'::concat_list "" [
+        "main.spi:"
+        text::show_i32 number
+        ":"
+        text::show_i32 column
+        ": ETY-UnboundVariable: Unbound variable: missing_name."
+    ]
+
+:~ located_error () : string =
+    := path = notebook_file "located.spi" (located_spi ())
+    := hooks =
+        stubbed_run::host_stubs
+            (stubbed_run::compile_by (\ (source : string) => Error (unbound_at source)))
+            (runs_ok ())
+    := report = report_of (notebook_entry::run_report path (asked hooks []))
+    listm::map (row_text "message") (rows report) |> sm'::concat_list " "
+
+:~ agree_spi () : string =
+    "inl one () = 1i32\n\n///> lua\n///> gleam\ntest same =\n    one ()\n\n///> lua\n///> gleam\ntest differ =\n    one () + 0i32\n\n"
+    ++ "///> lua\n///> gleam\ntest differ_allowed no_agree \"gleam prints floats\" =\n    one () + 0i32\n"
+
+:~ printed_by (c : stubbed_run::call) : run_options::stub_end =
+    := differs = text::contains c::source "differ"
+    program_result 0i32 (? differs && tool_name_in c = "gleam" ?> "2\n" |: "1\n")
+
+:~ agreement_rows () : list string * bool =
+    := path = notebook_file "agree.spi" (agree_spi ())
+    := hooks =
+        stubbed_run::host_stubs
+            (
+                stubbed_run::compile_by \ (source : string) =>
+                    Ok (? text::contains source "+ 0i32" ?> "differ\n" |: "same\n")
+            )
+            (runs_ok ())
+        |> stubbed_run::with_target printed_by
+    := report = report_of (notebook_entry::run_report path (asked hooks []))
+    := said = listm::map (row_text "message") (rows report) |> sm'::concat_list " "
+    shown_rows report, text::contains said "targets disagree: lua printed"
+
+:~ displaying_spi () : string = "#!spiral\n\n///- --test\n///> rust\n\n1i32\n"
+
+:~ display_output () : string =
+    "SPIRAL_CELLS_DISPLAY_BEGIN\nimage/svg+xml\n" ++ stubbed_run::svg () ++ "\nSPIRAL_CELLS_DISPLAY_END\n"
+
+:~ ipynb_has_display () : bool =
+    := path = notebook_file "plots.dib" (displaying_spi ())
+    := execute : stubbed_run::executor = \ _ => program_result 0i32 (display_output ())
+    ran path (log_path ()) execute [ erlang_term::pair "spi" (erlang_term::atom "false") ] |> ignore
+    text::contains (erlang_file::file_text (path ++ ".ipynb")) "image/svg+xml"
+
+:~ memo_hooks (dir : string) : list trm =
+    [ erlang_term::pair "memo" (erlang_term::of !+); erlang_term::pair "memo_dir" (erlang_term::of dir) ]
+
+:~ memo_rows (report : json) : list string =
+    listm::map
+        \ (row : json) => sm'::concat_list " " [ row_text "name" row; row_text "status" row; row_text "memo" row ]
+        (rows report)
+
+:~ recalled_run (path : string) (dir : string) (marker : string) : list string * i32 =
+    := log = log_path ()
+    := report = report_of (ran path log (exits_when marker 1i32) (memo_hooks dir))
+    memo_rows report, count "memo_hits" report
+
+:~ recall_rounds () : list (list string * i32) =
+    := path = notebook_file "memo.spi" (demo_spi ())
+    := dir = erlang_file::joined_path (erlang_file::dir_name path) "memo"
+    := marker = "_assert_eq 3i32"
+    := first = recalled_run path dir marker
+    := second = recalled_run path dir marker
+    erlang_file::file_written path (
+        text::replace (demo_spi ()) "two () |> _assert_eq 2i32" "two () + 0i32 |> _assert_eq 2i32"
+    )
+    |> ignore
+    := third = recalled_run path dir marker
+    [ first; second; third ]
+
+:~ padded_spi (message : string) : string =
+    "///> rust\ninl one () = 1i32\n\n///> rust\ntest padded fails EJP0040 \""
+    ++ message
+    ++ "\" =\n    one () + 1f64\n"
+
+:~ padded_round (path : string) (dir : string) : list string =
+    := why = "EJP0040 main.spi:4:5: Unification failure.\nGot:      f64\nExpected: i32"
+    := hooks = stubbed_run::host_stubs (rejecting "f64" why) (runs_ok ())
+    memo_rows (report_of (notebook_entry::run_report path (asked hooks (memo_hooks dir))))
+
+:~ padded_rounds () : list (list string) =
+    := path = notebook_file "padded.spi" (padded_spi "Got: f64")
+    := dir = erlang_file::joined_path (erlang_file::dir_name path) "memo"
+    := first = padded_round path dir
+    := second = padded_round path dir
+    erlang_file::file_written path (padded_spi "Got: i64") |> ignore
+    [ first; second; padded_round path dir ]
+
+:~ stopped_run () : list string * bool =
+    := path = notebook_file "stopped.spi" "///> rust\ninl one () = 1i32\n\n///> rust\ntest one =\n    one ()\n"
+    erlang_file::put_environment "SPIRAL_CELLS_CELLS" "serial"
+    := hooks = stubbed_run::host_stubs (rejecting "inl main () : i32 = 0i32" "main.spi:1:1: broken prefix") (runs_ok ())
+    := scope = [ erlang_term::pair "plan" (erlang_term::atom "cells") ]
+    := report = report_of (notebook_entry::run_report path (asked hooks scope))
+    erlang_file::drop_environment "SPIRAL_CELLS_CELLS"
+    := why = listm::map (row_text "reason") (rows report) |> sm'::concat_list " "
+    shown_rows report, text::contains why "the run stopped before this test: " && text::contains why "broken prefix"
+
+:~ scoped_spi () : string =
+    "///> rust\n/// # scoped\ntest scoped static =\n    open testing\n\n///> rust\ntest spread =\n"
+    ++ "    type pair_i32 = i32 * i32\n    inl a, b = (1i32, 2i32 : pair_i32)\n    inl seed = 3i32\n"
+    ++ "    let rec go (n : i32) : i32 = if n <= 0i32 then seed else go (n - 1i32)\n    a + b + go 2i32 |> _assert_eq 6i32\n"
+
+:~ scoped_sources () : string * i32 =
+    := log = log_path ()
+    := picked = [ erlang_term::pair "tests" (erlang_term::list_term [ erlang_term::of "spread" ]) ]
+    := report = report_of (ran (notebook_file "scoped.spi" (scoped_spi ())) log (runs_ok ()) picked)
+    sm'::concat_list "\n" (sources_in log), count "passed" report
+
+:~ status_spi () : string =
+    "///> wgsl\ntest on_gpu =\n    inl ~x = 1i32\n    if x = 2i32 then 0i32 else 1i32\n\n///> c\ntest on_c =\n    1i32 + 1i32\n"
+
+:~ status_sources () : bool * bool =
+    := log = log_path ()
+    := empty : stubbed_run::executor = \ _ => program_result 0i32 ""
+    := hooks = target_stubs log empty
+    notebook_entry::run_report (notebook_file "status.spi" (status_spi ())) (asked hooks []) |> ignore
+    := joined = sm'::concat_list "\n" (sources_in log)
+    text::contains joined "inl main () : i32 =\n    spiral_cells_test ()\n",
+    text::contains joined "inl main () : i32 =\n    inl _ = spiral_cells_test ()\n    0i32\n"
+
+:~ prefix_named_package () : bool * i32 =
+    := dir = mount_checks::fresh_dir "stubbed-notebook"
+    mount_checks::put_file dir "package.spiproj" "packages: |core-\nmodules:\n    pack\n"
+    mount_checks::put_file dir "pack.spi" "inl answer () = 42i32\n"
+    := spi =
+        "///> rust\n///- --package .\ntest pack_sim static =\n    open testing\n\n"
+        ++ "///> rust\ntest uses_pack =\n    open pack\n    answer () |> _assert_eq 42i32\n"
+    mount_checks::put_file dir "pack_sim.spi" spi
+    := log = log_path ()
+    := report = report_of (ran (erlang_file::joined_path dir "pack_sim.spi") log (runs_ok ()) [])
+    text::contains (sm'::concat_list "\n" (sources_in log)) "\nopen pack\n", count "passed" report
+
+:~ budget_spi (header : string) : string =
+    "///> rust\n" ++ header ++ "inl one () = 1i32\n\n///> rust\ntest one =\n    one () |> _assert_eq 1i32\n"
+
+:~ left_at_compile (log : string) : stubbed_run::compiler =
+    \ _ =>
+        := deadline = ?= phase_clock::deadline () ?| Some at => at | None => 0i64
+        appended log (erlang_term::integer_text (erlang_term::of (deadline - erlang_process::monotonic_ms ())) ++ "\n")
+        Ok "fn main() {}\n"
+
+:~ ^ budgets_in (lines : list string) : list i32 =
+    ?= lines ?|
+    | [] => []
+    | line :: rest => ? line = "" ?> budgets_in rest |: daemon::file_number line :: budgets_in rest
+
+:~ budget_for (header : string) : list i32 =
+    := log = log_path ()
+    := hooks = stubbed_run::host_stubs (left_at_compile log) (runs_ok ())
+    notebook_entry::run_report (notebook_file "slow.spi" (budget_spi header)) (asked hooks []) |> ignore
+    budgets_in (sm'::split_list "\n" (erlang_file::file_text log))
+
+:~ all_within (low : i32) (high : i32) (found : list i32) : bool =
+    found <> [] && listm::fold (\ (ok : bool) (n : i32) => ok && n > low && n <= high) !+ found
+
+:~ budgets () : bool * bool =
+    all_within 300000i32 1800000i32 (budget_for "///- --timeout 1800000\n"), all_within 0i32 300000i32 (budget_for "")
+
+:~ reference_spi () : string =
+    "/// # reference\ninl one () = 1i32\n\n///> lua\n///> gleam\ntest differ reference gleam =\n    one () + 0i32\n"
+
+:~ gleam_says_two (c : stubbed_run::call) : run_options::stub_end =
+    program_result 0i32 (? tool_name_in c = "gleam" ?> "2\n" |: "1\n")
+
+:~ reference_message () : string =
+    := hooks =
+        stubbed_run::host_stubs (stubbed_run::compile_by (\ (_ : string) => Ok "differ\n")) (runs_ok ())
+        |> stubbed_run::with_target gleam_says_two
+    := report =
+        report_of (notebook_entry::run_report (notebook_file "reference.spi" (reference_spi ())) (asked hooks []))
+    listm::map (row_text "message") (rows report) |> sm'::concat_list " "
+
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
+:# every_stubbed_notebook_case_holds =
+    erlang_file::drop_environment "SPIRAL_CELLS_TIMEOUT_SCALE"
+    demo_run ()
+    |> _assert_eq (
+        [ "one passed"; "broken failed"; "later skipped"; "two passed" ],
+        [ 4i32; 3i32; 2i32; 1i32; 1i32 ],
+        3i32
+    )
+    written_ipynb () |> _assert_eq (!+, !+)
+    chosen_run [ "two" ] |> _assert_eq ([ "one filtered"; "broken filtered"; "later skipped"; "two passed" ], 2i32)
+    fails_rows ()
+    |> _assert_eq [ "rejects_mixed passed"; "rejects_any passed"; "wrong_message failed"; "compiles_anyway failed" ]
+    codeless_rows () |> _assert_eq ([ "rejects_mixed failed"; "rejects_any passed" ], !+)
+    (named_code_rows "ETY-TermError", named_code_rows "ETY-Term")
+    |> _assert_eq ([ "rejects_mixed passed" ], [ "rejects_mixed failed" ])
+    := outside, why = error_at "1:23"
+    := inside, _ = error_at "4:5"
+    (outside, text::contains why "before the test body", inside)
+    |> _assert_eq ([ "uses_broken failed" ], !+, [ "uses_broken passed" ])
+    build_only_run ()
+    |> _assert_eq ([ "host_ui built"; "broken_ui failed"; "plain passed" ], [ 1i32; 1i32; 1i32 ])
+    ignored_cells () |> _assert_eq ([ 1i32; 1i32 ], !+)
+    missing_tools () |> _assert_eq ([ "both passed"; "gleam_only unsupported" ], [ 1i32; 1i32; 0i32 ])
+    (
+        text::contains (chosen_sources "two") "inl one () = 1i32",
+        text::contains (chosen_sources "two") "two () |> _assert_eq 2i32",
+        text::contains (chosen_sources "two") "_assert_eq 1i32"
+    )
+    |> _assert_eq (!+, !+, !-)
+    ended_sources () |> _assert_eq [ !+; !+ ]
+    (text::contains (located_error ()) "located.spi:7:9 (main.spi:", text::contains (located_error ()) "ETY-UnboundVariable")
+    |> _assert_eq (!+, !+)
+    agreement_rows () |> _assert_eq ([ "same passed"; "differ failed"; "differ_allowed passed" ], !+)
+    ipynb_has_display () |> _assert_eq !+
+    recall_rounds ()
+    |> _assert_eq [
+        ([ "one passed miss"; "broken failed miss"; "later skipped "; "two passed miss" ], 0i32)
+        ([ "one passed hit"; "broken failed miss"; "later skipped "; "two passed hit" ], 2i32)
+        ([ "one passed hit"; "broken failed miss"; "later skipped "; "two passed miss" ], 1i32)
+    ]
+    padded_rounds () |> _assert_eq [ [ "padded passed miss" ]; [ "padded passed hit" ]; [ "padded failed miss" ] ]
+    stopped_run () |> _assert_eq ([ "one not_run" ], !+)
+    := scoped, scoped_passed = scoped_sources ()
+    (
+        text::contains scoped "\nopen testing\n",
+        text::contains scoped "inl spiral_cells_test () =\n    inl a, b = (1i32, 2i32 : pair_i32)\n    inl seed = 3i32\n",
+        text::contains scoped "inl main () : i32 =\n    spiral_cells_test ()\n    0i32\n",
+        scoped_passed
+    )
+    |> _assert_eq (!+, !+, !+, 1i32)
+    status_sources () |> _assert_eq (!+, !+)
+    prefix_named_package () |> _assert_eq (!+, 1i32)
+    budgets () |> _assert_eq (!+, !+)
+    text::contains (reference_message ()) "targets disagree with the reference gleam: gleam printed \"2.0\", lua printed \"1.0\""
+    |> _assert_eq !+

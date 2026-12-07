@@ -298,7 +298,8 @@
 
 :| union_heap_pair_heaps_slot =
     | UnionHeapPairHeapsNone
-    | UnionHeapPairHeapsHeld : (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
+    | UnionHeapPairHeapsHeld :
+        (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
 
 :~ union_heap_pair_heaps_score x : i32 =
     ?= x ?|
@@ -338,7 +339,8 @@
 
 :| union_heap_union_heap_pair_heaps_slot =
     | UnionHeapUnionHeapPairHeapsNone
-    | UnionHeapUnionHeapPairHeapsHeld : (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
+    | UnionHeapUnionHeapPairHeapsHeld :
+        (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
 
 :| union_heap_union_heap_pair_heaps_wrap =
     | UnionHeapUnionHeapPairHeapsAbsent
@@ -697,7 +699,8 @@
 
 :! union_texts_flag_text_array = array_base string
 
-:= union_texts_flag_create (n : i32) : union_texts_flag_text_array = union_texts_flag_text_array !!!!ArrayCreate(`string, n)
+:= union_texts_flag_create (n : i32) : union_texts_flag_text_array =
+    union_texts_flag_text_array !!!!ArrayCreate(`string, n)
 := union_texts_flag_get (values : union_texts_flag_text_array) (i : i32) : string =
     ?= values ?|
     | union_texts_flag_text_array raw => !!!!ArrayIndex(raw, i)
@@ -729,7 +732,8 @@
 
 :| union_triple_heaps_slot =
     | UnionTripleHeapsNone
-    | UnionTripleHeapsHeld : (heap { value : i32 * string } * heap { value : i32 * string } * heap { value : i32 * string })
+    | UnionTripleHeapsHeld :
+        (heap { value : i32 * string } * heap { value : i32 * string } * heap { value : i32 * string })
 
 :~ union_triple_heaps_score x : i32 =
     ?= x ?|
@@ -830,3 +834,15 @@
         := held = ? flag ?> UnionU32TextBoth (n, word) |: UnionU32TextNone
         union_u32_text_score held
     program () |> _assert_eq 0i32
+
+:| light =
+    | Red
+    | Amber
+    | Green
+
+///> c
+:# union_tag_nullary_returns_1 =
+    := program () : i32 =
+        := ~l = Amber
+        !!!!UnionTag(l)
+    program () |> _assert_eq 1i32

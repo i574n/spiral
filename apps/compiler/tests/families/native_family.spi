@@ -1,0 +1,725 @@
+///- --package .
+:# native_family static =
+    :< testing
+
+:< sm'_operators
+
+///> wasm
+///> pascal
+///> lua
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# native_bitwise_scalar_returns_42 =
+    := program () : i32 =
+        := ~a = 43i32
+        := ~b = 15i32
+        := ~shift = 2i32
+        := ~left_shift = 5i32
+        := and_value = !!!!BitwiseAnd(a, b)
+        := or_value = !!!!BitwiseOr(a, b)
+        := xor_value = !!!!BitwiseXor(a, b)
+        := complement_value = !!!!BitwiseComplement(a)
+        := complement_byte = !!!!BitwiseAnd(complement_value, 255i32)
+        := left_value = !!!!ShiftLeft(1i32, left_shift)
+        := right_value = !!!!ShiftRight(168i32, shift)
+        right_value
+        +. (and_value -. 11i32)
+        +. (or_value -. 47i32)
+        +. (xor_value -. 36i32)
+        +. (complement_byte -. 212i32)
+        +. (left_value -. 32i32)
+    program () |> _assert_eq 42i32
+
+///> wasm
+///> pascal
+///> lua
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# native_closure_array_capture_returns_42 =
+    := program () : i32 =
+        := ~items : array i32 = create 2i32
+        := f (z : i32) : i32 = length items +. z
+        := ~g = f
+        g 40i32
+    program () |> _assert_eq 42i32
+
+///> wasm
+///> pascal
+///> lua
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# native_closure_branch_returns_42 =
+    := program () : i32 =
+        := a = (\ z => z +. 2i32) : i32 -> i32
+        := b = (\ z => z +. 3i32) : i32 -> i32
+        := ~flag = !+
+        := ~g = ? flag ?> a |: b
+        ~~ g 40i32
+    program () |> _assert_eq 42i32
+
+:= native_closure_capture_add (a : i32) (b : i32) : i32 = a +. b
+
+///> wasm
+///> pascal
+///> lua
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# native_closure_capture_returns_42 =
+    := program () : i32 =
+        := ~x = 1i32
+        := ~y = 2i32
+        := f (z : i32) : i32 = native_closure_capture_add x y +. z
+        := ~g = f
+        g 39i32
+    program () |> _assert_eq 42i32
+
+///> wasm
+///> pascal
+///> lua
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# native_closure_captured_branch_returns_42 =
+    := program () : i32 =
+        := ~left_bias = 2i32
+        := ~right_bias = 3i32
+        := a = (\ z => z +. left_bias) : i32 -> i32
+        := b = (\ z => z +. right_bias) : i32 -> i32
+        := ~flag = !+
+        := ~g = ? flag ?> a |: b
+        ~~ g 40i32
+    program () |> _assert_eq 42i32
+
+///> wasm
+///> pascal
+///> lua
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# native_closure_managed_capture_returns_42 =
+    := program () : i32 =
+        := ~name = "abc"
+        := f (z : i32) : i32 = sm::length name +. z
+        := ~g = f
+        g 39i32
+    program () |> _assert_eq 42i32
+
+///> wasm
+///> pascal
+///> lua
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# native_closure_managed_captured_branch_returns_42 =
+    := program () : i32 =
+        := ~left_name = "abc"
+        := ~right_name = "wxyz"
+        := left = (\ z => sm::length left_name +. z) : i32 -> i32
+        := right = (\ z => sm::length right_name +. z -. 1i32) : i32 -> i32
+        := ~flag = !+
+        := ~selected_closure_42_either_way = ? flag ?> left |: right
+        ~~ selected_closure_42_either_way 39i32
+    program () |> _assert_eq 42i32
+
+///> wasm
+///> pascal
+///> lua
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# native_closure_managed_reuse_returns_42 =
+    := program () : i32 =
+        := ~name = "abc"
+        := f (z : i32) : i32 = sm::length name +. z
+        := ~g = f
+        := ~a = g 10i32
+        := ~b = g 20i32
+        := ~c = g 3i32
+        a +. b +. c
+    program () |> _assert_eq 42i32
+
+///> wasm
+///> pascal
+///> lua
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# native_closure_nested_branch_returns_42 =
+    := program () : i32 =
+        := ~left_name = "abc"
+        := ~right_name = "wxyz"
+        := ~left_bias = 2i32
+        := ~right_bias = 2i32
+        := left = (\ z => ? z > 0i32 ?> sm::length left_name +. left_bias +. z |: 0i32) : i32 -> i32
+        := right = (\ z => ? z > 0i32 ?> sm::length right_name +. right_bias +. z -. 1i32 |: -1i32) : i32 -> i32
+        := ~flag = !+
+        := ~selected = ? flag ?> left |: right
+        ~~ selected 37i32
+    program () |> _assert_eq 42i32
+
+:| ^ native_closure_recursive_capture_int_tree =
+    | NativeClosureRecursiveCaptureLeaf
+    | NativeClosureRecursiveCaptureNode :
+        i32 * native_closure_recursive_capture_int_tree * native_closure_recursive_capture_int_tree
+
+:~ ^ native_closure_recursive_capture_sum tree : i32 =
+    ?= tree ?|
+    | NativeClosureRecursiveCaptureLeaf => 0i32
+    | NativeClosureRecursiveCaptureNode (value, left, right) =>
+        value +. (native_closure_recursive_capture_sum left +. native_closure_recursive_capture_sum right)
+
+///> wasm
+///> pascal
+///> lua
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# native_closure_recursive_capture_returns_42 =
+    := program () : i32 =
+        := ~leaf = NativeClosureRecursiveCaptureLeaf
+        := ~branch = NativeClosureRecursiveCaptureNode (2i32, leaf, leaf)
+        := f (z : i32) : i32 = native_closure_recursive_capture_sum branch +. z
+        := ~g = f
+        g 19i32 +. g 19i32
+    program () |> _assert_eq 42i32
+
+///> wasm
+///> pascal
+///> lua
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# native_closure_return_returns_42 =
+    := program () : i32 =
+        := make = (\ name => (\ z => sm::length name +. z) : i32 -> i32) : string -> i32 -> i32
+        := ~maker = make
+        := ~g = maker "abc"
+        ~~ g 39i32
+    program () |> _assert_eq 42i32
+
+:= native_closure_reuse_add (a : i32) (b : i32) : i32 = a +. b
+
+///> wasm
+///> pascal
+///> lua
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# native_closure_reuse_returns_42 =
+    := program () : i32 =
+        := ~x = 1i32
+        := ~y = 2i32
+        := f (z : i32) : i32 = native_closure_reuse_add x y +. z
+        := ~g = f
+        := a = g 10i32
+        := b = g 20i32
+        := c = g 3i32
+        a +. b +. c
+    program () |> _assert_eq 42i32
+
+:= native_closure_transport_apply ~g ~x = ~~ g x
+
+///> wasm
+///> pascal
+///> lua
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# native_closure_transport_returns_42 =
+    := program () : i32 =
+        := ~name = "abc"
+        := f (z : i32) : i32 = sm::length name +. z
+        := ~g = f
+        native_closure_transport_apply g 39i32
+    program () |> _assert_eq 42i32
+
+:| ^ native_closure_union_rec_stream =
+    | NativeClosureUnionRecCons : u64 * (() -> native_closure_union_rec_stream)
+    | NativeClosureUnionRecNil
+
+:| ^ native_closure_union_rec_visitor =
+    | NativeClosureUnionRecVisit : i32 * (native_closure_union_rec_visitor -> i32)
+    | NativeClosureUnionRecStop
+
+:~ ^ native_closure_union_rec_build (n : u64) : native_closure_union_rec_stream =
+    ? n = 0 ?> NativeClosureUnionRecNil |: NativeClosureUnionRecCons (n, \ () => native_closure_union_rec_build (n - 1))
+
+:~ ^ native_closure_union_rec_sum (s : native_closure_union_rec_stream) (acc : u64) : u64 =
+    ?= s ?|
+    | NativeClosureUnionRecCons (x, next) => native_closure_union_rec_sum (next ()) (acc + x)
+    | NativeClosureUnionRecNil => acc
+
+:= native_closure_union_rec_run (v : native_closure_union_rec_visitor) : i32 =
+    ?= v ?|
+    | NativeClosureUnionRecVisit (x, f) => x + f v
+    | NativeClosureUnionRecStop => 0
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# native_closure_union_rec_returns_70 =
+    := program () : i32 =
+        := ~n = 10u64
+        := stream_sum_55 = native_closure_union_rec_sum (native_closure_union_rec_build n) 0
+        := ~k = 5i32
+        := v =
+            NativeClosureUnionRecVisit (
+                k,
+                \ self =>
+                    ?= self ?|
+                    | NativeClosureUnionRecVisit (x, _) => x * 2
+                    | NativeClosureUnionRecStop => 1
+            )
+        !!!!Conv(`i32, stream_sum_55) + native_closure_union_rec_run v
+    program () |> _assert_eq 70i32
+
+:! native_cube_direct_rotation =
+    {
+        a : f64
+        b : f64
+        c : f64
+    }
+
+:! native_cube_direct_cube =
+    {
+        cube_width : f64
+        horizontal_offset : f64
+    }
+
+:| native_cube_direct_projected =
+    | NativeCubeDirectHidden
+    | NativeCubeDirectVisible : f64 * f64 * f64
+
+:= native_cube_direct_get_width () = 160f64
+:= native_cube_direct_get_height () = 44f64
+:= native_cube_direct_get_distance_from_cam () = 100f64
+:= native_cube_direct_get_k1 () = 40f64
+
+:= native_cube_direct_sin64 (x : f64) : f64 = !!!!Sin(x)
+:= native_cube_direct_cos64 (x : f64) : f64 = !!!!Cos(x)
+
+:= native_cube_direct_calculate_x (i : f64) (j : f64) (k : f64) (native_cube_direct_rotation rot) : f64 =
+    := a, b, c = rot::a, rot::b, rot::c
+    j *. native_cube_direct_sin64 a *. native_cube_direct_sin64 b *. native_cube_direct_cos64 c
+    -. k *. native_cube_direct_cos64 a *. native_cube_direct_sin64 b *. native_cube_direct_cos64 c
+    +. j *. native_cube_direct_cos64 a *. native_cube_direct_sin64 c
+    +. k *. native_cube_direct_sin64 a *. native_cube_direct_sin64 c
+    +. i *. native_cube_direct_cos64 b *. native_cube_direct_cos64 c
+
+:= native_cube_direct_calculate_y (i : f64) (j : f64) (k : f64) (native_cube_direct_rotation rot) : f64 =
+    := a, b, c = rot::a, rot::b, rot::c
+    j *. native_cube_direct_cos64 a *. native_cube_direct_cos64 c
+    +. k *. native_cube_direct_sin64 a *. native_cube_direct_cos64 c
+    -. j *. native_cube_direct_sin64 a *. native_cube_direct_sin64 b *. native_cube_direct_sin64 c
+    +. k *. native_cube_direct_cos64 a *. native_cube_direct_sin64 b *. native_cube_direct_sin64 c
+    -. i *. native_cube_direct_cos64 b *. native_cube_direct_sin64 c
+
+:= native_cube_direct_calculate_z (i : f64) (j : f64) (k : f64) (native_cube_direct_rotation rot) : f64 =
+    := a, b = rot::a, rot::b
+    k *. native_cube_direct_cos64 a *. native_cube_direct_cos64 b
+    -. j *. native_cube_direct_sin64 a *. native_cube_direct_cos64 b
+    +. i *. native_cube_direct_sin64 b
+
+:= native_cube_direct_calculate_for_surface cube_x cube_y cube_z rot horizontal_offset =
+    := x = native_cube_direct_calculate_x cube_x cube_y cube_z rot
+    := y = native_cube_direct_calculate_y cube_x cube_y cube_z rot
+    := z = native_cube_direct_calculate_z cube_x cube_y cube_z rot +. native_cube_direct_get_distance_from_cam ()
+    := ooz = 1f64 /. z
+    := xp =
+        native_cube_direct_get_width () /. 2f64 +. horizontal_offset +. native_cube_direct_get_k1 () *. ooz *. x *. 2f64
+    := yp = native_cube_direct_get_height () /. 2f64 +. native_cube_direct_get_k1 () *. ooz *. y
+    ? xp >= 0f64 && xp < native_cube_direct_get_width () && yp >= 0f64 && yp < native_cube_direct_get_height ()
+    ?> NativeCubeDirectVisible (xp, yp, ooz)
+    |: NativeCubeDirectHidden
+
+:= native_cube_direct_score_cube rot (native_cube_direct_cube value) : i32 =
+    := cw = value::cube_width
+    ?= native_cube_direct_calculate_for_surface cw cw (0f64 -. cw) rot value::horizontal_offset ?|
+    | NativeCubeDirectVisible (xp, yp, depth) ?& xp >= 0f64 && yp >= 0f64 && depth > 0f64 => 14i32
+    | _ => 0i32
+
+///> wasm
+///> lua
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# native_cube_direct_returns_42 =
+    := program () : i32 =
+        := rot = native_cube_direct_rotation { a = 0f64; b = 0f64; c = 0f64 }
+        := score = (\ value => native_cube_direct_score_cube rot value) : native_cube_direct_cube -> i32
+        ~~ score (native_cube_direct_cube { cube_width = 20f64; horizontal_offset = 0f64 -. 40f64 }) +.
+        ~~ score (native_cube_direct_cube { cube_width = 10f64; horizontal_offset = 10f64 }) +.
+        ~~ score (native_cube_direct_cube { cube_width = 5f64; horizontal_offset = 40f64 })
+    program () |> _assert_eq 42i32
+
+:= native_float_infinity_nan_is32 (x : f32) : bool = !!!!NanIs(x)
+:= native_float_infinity_nan_is64 (x : f64) : bool = !!!!NanIs(x)
+
+///> wasm
+///> pascal
+///> lua
+///> lean
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# native_float_infinity_returns_zero =
+    := program () : i32 =
+        := ~inf32 : f32 = !!!!Infinity(`f32)
+        := ~inf64 : f64 = !!!!Infinity(`f64)
+        := ninf32 = 0f32 -. inf32
+        := ninf64 = 0f64 -. inf64
+        := ~finite32 = 1f32
+        := ~finite64 = 1f64
+        ? native_float_infinity_nan_is32 finite32 || native_float_infinity_nan_is64 finite64
+        ?> 3i32
+        |? inf32 > finite32 && inf64 > finite64 ?>
+            ? ninf32 < 0f32 && ninf64 < 0f64 ?> 0i32 |: 2i32
+        |: 1i32
+    program () |> _assert_eq 0i32
+
+:= native_float_math_family_log32 (x : f32) : f32 = !!!!Log(x)
+:= native_float_math_family_log64 (x : f64) : f64 = !!!!Log(x)
+:= native_float_math_family_exp32 (x : f32) : f32 = !!!!Exp(x)
+:= native_float_math_family_exp64 (x : f64) : f64 = !!!!Exp(x)
+:= native_float_math_family_tanh32 (x : f32) : f32 = !!!!Tanh(x)
+:= native_float_math_family_tanh64 (x : f64) : f64 = !!!!Tanh(x)
+:= native_float_math_family_sin32 (x : f32) : f32 = !!!!Sin(x)
+:= native_float_math_family_sin64 (x : f64) : f64 = !!!!Sin(x)
+:= native_float_math_family_cos32 (x : f32) : f32 = !!!!Cos(x)
+:= native_float_math_family_cos64 (x : f64) : f64 = !!!!Cos(x)
+
+///> wasm
+///> pascal
+///> lua
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# native_float_math_family_returns_zero =
+    := program () : i32 =
+        := ~zero32 = 0f32
+        := ~one32 = 1f32
+        := ~zero64 = 0f64
+        := ~one64 = 1f64
+
+        ? native_float_math_family_log32 one32 =. zero32
+            && native_float_math_family_log64 one64 =. zero64
+            && native_float_math_family_exp32 zero32 =. one32
+            && native_float_math_family_exp64 zero64 =. one64
+            && native_float_math_family_tanh32 zero32 =. zero32
+            && native_float_math_family_tanh64 zero64 =. zero64
+            && native_float_math_family_sin32 zero32 =. zero32
+            && native_float_math_family_sin64 zero64 =. zero64
+            && native_float_math_family_cos32 zero32 =. one32
+            && native_float_math_family_cos64 zero64 =. one64
+        ?> 0i32
+        |: 1i32
+    program () |> _assert_eq 0i32
+
+:= native_float_nan_is_nan_is32 (x : f32) : bool = !!!!NanIs(x)
+:= native_float_nan_is_nan_is64 (x : f64) : bool = !!!!NanIs(x)
+:= native_float_nan_is_make_nan32 () : f32 =
+    !!!!BackendSwitch({
+        Fsharp = \ () => $"nanf" : f32
+        C = \ () => $"nanf(\"\")" : f32
+        Zig = \ () => $"std.math.nan(f32)" : f32
+        Lean = \ () => $"(0.0 / 0.0 : Float32)" : f32
+        OpenQasm = \ () => $"((1e308 * 10.0) - (1e308 * 10.0))" : f32
+        Rust = \ () => $"f32::NAN" : f32
+        Pascal = \ () => $"NaN" : f32
+        })
+:= native_float_nan_is_make_nan64 () : f64 =
+    !!!!BackendSwitch({
+        Fsharp = \ () => $"nan" : f64
+        C = \ () => $"nan(\"\")" : f64
+        Zig = \ () => $"std.math.nan(f64)" : f64
+        Lean = \ () => $"(0.0 / 0.0 : Float)" : f64
+        OpenQasm = \ () => $"((1e308 * 10.0) - (1e308 * 10.0))" : f64
+        Rust = \ () => $"f64::NAN" : f64
+        Pascal = \ () => $"NaN" : f64
+        })
+
+///> pascal
+///> lean
+///> rust
+///> c
+///> zig
+:# native_float_nan_is_returns_zero =
+    := program () : i32 =
+        := nan32 = native_float_nan_is_make_nan32 ()
+        := nan64 = native_float_nan_is_make_nan64 ()
+        := ~finite32 = 1f32
+        := ~finite64 = 1f64
+        ? native_float_nan_is_nan_is32 nan32 && native_float_nan_is_nan_is64 nan64 ?>
+            ? native_float_nan_is_nan_is32 finite32 || native_float_nan_is_nan_is64 finite64 ?> 2i32 |: 0i32
+        |: 1i32
+    program () |> _assert_eq 0i32
+
+:= native_float_pow_pi_pow32 (x : f32) (y : f32) : f32 = !!!!Pow(x, y)
+:= native_float_pow_pi_pow64 (x : f64) (y : f64) : f64 = !!!!Pow(x, y)
+
+///> wasm
+///> pascal
+///> lua
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# native_float_pow_pi_returns_zero =
+    := program () : i32 =
+        := ~two32 = 2f32
+        := ~three32 = 3f32
+        := ~two64 = 2f64
+        := ~three64 = 3f64
+        := ~pi32 : f32 = !!!!Pi(`f32)
+        := ~pi64 : f64 = !!!!Pi(`f64)
+        ? native_float_pow_pi_pow32 two32 three32 =. 8f32
+            && native_float_pow_pi_pow64 two64 three64 =. 8f64
+            && pi32 > 3f32 && pi32 < 4f32
+            && pi64 > 3f64 && pi64 < 4f64
+        ?> 0i32
+        |: 1i32
+    program () |> _assert_eq 0i32
+
+:= native_float_sqrt_sqrt32 (x : f32) : f32 = !!!!Sqrt(x)
+:= native_float_sqrt_sqrt64 (x : f64) : f64 = !!!!Sqrt(x)
+
+///> wasm
+///> pascal
+///> lua
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# native_float_sqrt_returns_zero =
+    := program () : i32 =
+        := ~x32 = 144f32
+        := ~x64 = 81f64
+        := root32 = native_float_sqrt_sqrt32 x32
+        := root64 = native_float_sqrt_sqrt64 x64
+        ? root32 =. 12f32 && root64 =. 9f64 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:= ^ native_managed_array_tail_recursion_keep ~n (left : array i32) (right : array i32) : array i32 =
+    ? n =. 0i32
+    ?> left
+    |: ~~ native_managed_array_tail_recursion_keep (n -. 1i32) right left
+
+///> wasm
+///> pascal
+///> lua
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# native_managed_array_tail_recursion_returns_zero =
+    := program () : i32 =
+        := ~size = 1i32
+        := ~left : array i32 = create size
+        := ~right : array i32 = create size
+        set left 0i32 7i32
+        set right 0i32 11i32
+        := alias = left
+        := result = ~~ native_managed_array_tail_recursion_keep 1000000i32 left right
+        set result 0i32 13i32
+        ? index alias 0i32 =. 13i32 ?>
+            ? index right 0i32 =. 11i32 ?> 0i32 |: 2i32
+        |: 1i32
+    program () |> _assert_eq 0i32
+
+:| ^ native_managed_scc_tail_recursion_phase =
+    | NativeManagedSccTailRecursionEmpty
+    | NativeManagedSccTailRecursionStep : i32 * native_managed_scc_tail_recursion_phase
+
+:= ^ native_managed_scc_tail_recursion_keep ~n left right (value : string) : i32 =
+    ? n =. 0i32 ?>
+        ?= left ?|
+        | NativeManagedSccTailRecursionStep (x, _) => ? x =. 7i32 ?> (sm::length value : i32) |: 99i32
+        | NativeManagedSccTailRecursionEmpty => 98i32
+    |: ~~ native_managed_scc_tail_recursion_keep (n -. 1i32) right left value
+
+///> wasm
+///> pascal
+///> lua
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# native_managed_scc_tail_recursion_returns_zero =
+    := program () : i32 =
+        := empty = NativeManagedSccTailRecursionEmpty
+        := left = NativeManagedSccTailRecursionStep (7i32, empty)
+        := right = NativeManagedSccTailRecursionStep (11i32, empty)
+        := ~depth = 1000000i32
+        := seed = ? depth % 2i32 =. 0i32 ?> "ok" |: "go"
+        ~~ native_managed_scc_tail_recursion_keep depth left right seed -. 2i32
+    program () |> _assert_eq 0i32
+
+:= ^ native_managed_tail_recursion_keep ~n (value : string) : string =
+    ? n =. 0i32
+    ?> value
+    |:
+        := next = ? n % 2i32 =. 0i32 ?> "ok" |: "go"
+        ~~ native_managed_tail_recursion_keep (n -. 1i32) next
+
+///> wasm
+///> pascal
+///> lua
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# native_managed_tail_recursion_returns_zero =
+    := program () : i32 =
+        := value = ~~ native_managed_tail_recursion_keep 1000000i32 "seed"
+        ? (=.) (sm::length value : i32) 2i32 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:| ^ native_recursive_tail_recursion_int_box =
+    | NativeRecursiveTailRecursionEmpty
+    | NativeRecursiveTailRecursionBox : i32 * native_recursive_tail_recursion_int_box
+
+:= ^ native_recursive_tail_recursion_keep
+    ~n (left : native_recursive_tail_recursion_int_box) (right : native_recursive_tail_recursion_int_box)
+    : native_recursive_tail_recursion_int_box
+    =
+    ? n =. 0i32
+    ?> left
+    |: ~~ native_recursive_tail_recursion_keep (n -. 1i32) right left
+
+///> wasm
+///> pascal
+///> lua
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# native_recursive_tail_recursion_returns_zero =
+    := program () : i32 =
+        := empty = NativeRecursiveTailRecursionEmpty
+        := left = NativeRecursiveTailRecursionBox (7i32, empty)
+        := right = NativeRecursiveTailRecursionBox (11i32, empty)
+        := alias = left
+        := result = ~~ native_recursive_tail_recursion_keep 1000000i32 left right
+        ?= result ?|
+        | NativeRecursiveTailRecursionBox (x, _) =>
+            ?= alias ?|
+            | NativeRecursiveTailRecursionBox (y, _) =>
+                ?= right ?|
+                | NativeRecursiveTailRecursionBox (z, _) => ? x =. 7i32 && y =. 7i32 && z =. 11i32 ?> 0i32 |: 3i32
+                | NativeRecursiveTailRecursionEmpty => 4i32
+            | NativeRecursiveTailRecursionEmpty => 2i32
+        | NativeRecursiveTailRecursionEmpty => 1i32
+    program () |> _assert_eq 0i32
+
+:= ^ native_tail_recursion_countdown ~n =
+    ? n =. 0i32
+    ?> 0i32
+    |: ~~ native_tail_recursion_countdown (n -. 1i32)
+
+///> wasm
+///> pascal
+///> lua
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# native_tail_recursion_returns_zero =
+    := program () : i32 =
+        := ~n = 1000000i32
+        ~~ native_tail_recursion_countdown n
+    program () |> _assert_eq 0i32

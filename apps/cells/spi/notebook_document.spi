@@ -2,11 +2,14 @@
 :# notebook_document static =
     :< testing
 
-:= (++) (left : string) (right : string) : string = left ^^ right
+:< strings
 
 :== rows = list string
 
-:~ realm_text (r : cells_model::test_realm) : string = ?= r ?| (cells_model::SpiRealm) => "spi" | (cells_model::RealRealm) => "real"
+:~ realm_text (r : cells_model::test_realm) : string =
+    ?= r ?|
+    | (cells_model::SpiRealm) => "spi"
+    | (cells_model::RealRealm) => "real"
 
 :~ kind_text (k : cells_model::cell_kind) : string =
     ?= k ?|
@@ -42,8 +45,6 @@
 
 :== mark = option (string * string)
 
-:== tokens = list string
-
 :~ ^ rev_rows (xs : rows) (acc : rows) : rows =
     ?= xs ?|
     | [] => acc
@@ -53,11 +54,6 @@
     ?= xs ?|
     | [] => item :: []
     | s :: rest => s :: (snoc rest item)
-
-:~ ^ has_row (xs : rows) (item : string) : bool =
-    ?= xs ?|
-    | [] => !-
-    | s :: rest => ? s = item ?> !+ |: has_row rest item
 
 :~ ^ rows_joined_after (xs : rows) (acc : string) : string =
     ?= xs ?|
@@ -126,7 +122,8 @@
             ?> walk src next xs2 None ""
             |:
                 ?= kind_of name ?|
-                | (cells_model::ImportCell) => walk src next (((cells_model::ImportCell), text::trim rest) :: xs2) kind ""
+                | (cells_model::ImportCell) =>
+                    walk src next (((cells_model::ImportCell), text::trim rest) :: xs2) kind ""
                 | (cells_model::Markdown) => walk src next xs2 (Some (cells_model::Markdown)) ""
                 | (cells_model::SpiralCode) => walk src next xs2 (Some (cells_model::SpiralCode)) ""
                 | (cells_model::FsharpCode) => walk src next xs2 (Some (cells_model::FsharpCode)) ""
@@ -247,7 +244,10 @@
                 && text::starts_with s "///- "
                 && text::contains s "--package"
                 && text::contains s "\n" = !-
-            := brk = ? (kind = (cells_model::Markdown) && next <> (cells_model::Markdown)) || lone_directive ?> "" |: "\n"
+            := brk =
+                ? (kind = (cells_model::Markdown) && next <> (cells_model::Markdown)) || lone_directive
+                ?> ""
+                |: "\n"
             s ++ brk ++ "\n" ++ emit_spi rest
 
 :~ ^ read_cells (src : string) (i : i32) (n : i32) (acc : cells) : cells =
@@ -287,7 +287,8 @@
 
 :~ decode_cells (w : string) : trm = erlang_term::list_term (listm::map cell_map (load w))
 
-:~ ec_get (m : trm) (field : string) : trm = erlang_term::apply "maps" "get" [ erlang_term::atom field; m; erlang_term::atom "nil" ]
+:~ ec_get (m : trm) (field : string) : trm =
+    erlang_term::apply "maps" "get" [ erlang_term::atom field; m; erlang_term::atom "nil" ]
 
 :~ ec_kind (m : trm) : cells_model::cell_kind =
     := k = ec_get m "kind"
@@ -508,8 +509,10 @@
     | _ => body_row line :: body
 
 :~ block_step (b : block_at) (line : string) : block_at =
-    ? text::starts_with line "///-" && not (user_flag_row line) ?> { b ?| options = b::options ++ " " ++ text::trim (text::drop line 4i32) }
-    |? user_flag_row line || text::starts_with line "///>" ?> { b ?| targets = line :: b::targets }
+    ? text::starts_with line "///-" && not (user_flag_row line)
+    ?> { b ?| options = b::options ++ " " ++ text::trim (text::drop line 4i32) }
+    |? user_flag_row line || text::starts_with line "///>"
+    ?> { b ?| targets = line :: b::targets }
     |: { b ?| body = body_grown b::body line }
 
 :~ block_text (name : string) (b : block_at) : string =
@@ -521,7 +524,8 @@
     | LineDone => block_text name b
     | LineGot (line, next) => test_block_go src next (block_step b line) name
 
-:~ test_block (source : string) (name : string) : string = test_block_go source 0i32 { targets = []; options = ""; body = [] } name
+:~ test_block (source : string) (name : string) : string =
+    test_block_go source 0i32 { targets = []; options = ""; body = [] } name
 
 :~ nonempty (s : string) : option string = ? s = "" ?> None |: Some s
 
@@ -585,9 +589,6 @@
     ?> (? opens_only_body source ?> (cells_model::PreludeTest) |: (cells_model::StaticTest))
     |: (cells_model::PlainTest)
 
-:~ row_text (r : cells_model::test_row) : string =
-    sm'::concat_list "\t" [ text::show_i32 r::at; r::name; mode_text r::mode; realm_text r::realm; r::symbol; r::shown ]
-
 :~ ^ heading_marks_end (line : string) (i : i32) : i32 =
     ? i < text::length line && text::index line i = '#' ?> heading_marks_end line (i + 1i32) |: i
 
@@ -602,21 +603,36 @@
     | Some heading => { st ?| last = Some heading; title = nonempty (heading_title source) }
     | None => st
 
-:~ realm_for (real_wanted : bool) : cells_model::test_realm = ? real_wanted ?> (cells_model::RealRealm) |: (cells_model::SpiRealm)
+:~ realm_for (real_wanted : bool) : cells_model::test_realm =
+    ? real_wanted
+    ?> cells_model::RealRealm
+    |: cells_model::SpiRealm
 
 :~ test_row_at (real_wanted : bool) (st : indexing) (i : i32) (t : string) (base : string) : cells_model::test_row =
     := n = count_row st::used base
     := name = explicit_name t (? n = 0i32 ?> base |: base ++ "_" ++ text::show_i32 (n + 1i32))
-    { at = i; name = name; mode = test_mode_of t; realm = realm_for real_wanted; symbol = test_symbol name; shown = or_name name st::title }
+    {
+        at = i
+        name = name
+        mode = test_mode_of t
+        realm = realm_for real_wanted
+        symbol = test_symbol name
+        shown = or_name name st::title
+    }
 
 :~ indexed_test (real_wanted : bool) (st : indexing) (i : i32) (t : string) : indexing =
     := base = or_name "cell" st::last
     { st ?| used = base :: st::used; acc = test_row_at real_wanted st i t base :: st::acc }
 
-:~ index_step (real_wanted : bool) (st : indexing) (i : i32) (kind : cells_model::cell_kind) (source : string) : indexing =
+:~ index_step
+    (real_wanted : bool) (st : indexing) (i : i32) (kind : cells_model::cell_kind) (source : string)
+    : indexing
+    =
     := t = text::trim source
-    ? kind = (cells_model::Markdown) ?> index_heading st source
-    |? kind = (cells_model::SpiralCode) && test_cell t && spir_cell t = real_wanted ?> indexed_test real_wanted st i t
+    ? kind = (cells_model::Markdown)
+    ?> index_heading st source
+    |? kind = (cells_model::SpiralCode) && test_cell t && spir_cell t = real_wanted
+    ?> indexed_test real_wanted st i t
     |: st
 
 :~ ^ index_walk (real_wanted : bool) (xs : cells) (i : i32) (st : indexing) : indexing =
@@ -628,22 +644,13 @@
     := st = index_walk real_wanted xs 0i32 { last = None; title = None; used = []; acc = acc }
     st::acc
 
-:~ test_index (src : string) : string =
-    := xs = load src
-    := rows_found = index_tests !+ xs (index_tests !- xs [])
-    sm'::concat_list "\n" (listm::map row_text (listm::rev rows_found))
-
 :~ typed_tests (src : string) : list cells_model::test_row =
     := xs = load src
     listm::rev (index_tests !+ xs (index_tests !- xs []))
 
-:~ typed_tests_text (src : string) : string = sm'::concat_list "\n" (listm::map row_text (typed_tests src))
-
-:~ two_test_dib () : string = "#!markdown\n\n### adds (test)\n\n#!spiral\n\n///- --test\n\n1i32 + 1i32 |> _assert_eq 2i32\n\n#!markdown\n\n### skips (test)\n\n#!spiral\n\n///- --test --ignore\n\n1i32 |> _assert_eq 1i32\n"
-
-:~ typed_index_agrees () : bool = typed_tests_text (parse_dib (two_test_dib ())) = test_index (parse_dib (two_test_dib ()))
-
-:~ typed_count () : i32 = listm::length (typed_tests (parse_dib (two_test_dib ())))
+:~ two_test_dib () : string =
+    "#!markdown\n\n### adds (test)\n\n#!spiral\n\n///- --test\n\n1i32 + 1i32 |> _assert_eq 2i32\n\n#!markdown\n\n"
+    ^^ "### skips (test)\n\n#!spiral\n\n///- --test --ignore\n\n1i32 |> _assert_eq 1i32\n"
 
 :~ mode_blocks (mode : test_export_mode) (xs : cells) : cells =
     ?= mode ?|
@@ -657,7 +664,10 @@
 
 ///> gleam
 :# the_export_keeps_definitions_and_opens_and_drops_tests =
-    := dib = "#!meta\n\n{\"kernelInfo\":{\"defaultKernelName\":\"spiral\"}}\n\n#!markdown\n\n# demo\n\n#!spiral\n\n///- --test static\n\nopen testing\n\n#!spiral\n\nopen sm'_operators\n\n#!markdown\n\n## add\n\n#!spiral\n\ninl add x = x + 1\n\n#!spiral\n\n///- --test\n\nadd 1 |> _assert_eq 2\n"
+    := dib =
+        "#!meta\n\n{\"kernelInfo\":{\"defaultKernelName\":\"spiral\"}}\n\n#!markdown\n\n# demo\n\n#!spiral\n\n"
+        ^^ "///- --test static\n\nopen testing\n\n#!spiral\n\nopen sm'_operators\n\n#!markdown\n\n## add\n\n#!spiral\n"
+        ^^ "\ninl add x = x + 1\n\n#!spiral\n\n///- --test\n\nadd 1 |> _assert_eq 2\n"
     to_spi (parse_dib dib) |> _assert_eq "/// # demo\nopen sm'_operators\n\n/// ## add\ninl add x = x + 1\n"
 
 ///> gleam
@@ -667,14 +677,32 @@
 
 ///> gleam
 :# a_package_directive_stays_on_the_module =
-    := dib = "#!markdown\n\n# demo\n\n#!spiral\n\n///- --package ../dice\n\nopen rust\nopen sm'_operators\n\n#!markdown\n\n## item\n\n#!markdown\n\n### value\n\n#!spiral\n\ninl value () = 1\n\n#!spiral\n\n///- --test\n///> rust -c\n\nvalue () |> _assert_eq 1\n"
-    to_spi (parse_dib dib) |> _assert_eq "/// # demo\n///- --package ../dice\n\nopen rust\nopen sm'_operators\n\n/// ## item\n\n/// ### value\ninl value () = 1\n"
+    := dib =
+        "#!markdown\n\n# demo\n\n#!spiral\n\n///- --package ../dice\n\nopen rust\nopen sm'_operators\n\n#!markdown\n"
+        ^^ "\n## item\n\n#!markdown\n\n### value\n\n#!spiral\n\ninl value () = 1\n\n#!spiral\n\n///- --test\n"
+        ^^ "///> rust -c\n\nvalue () |> _assert_eq 1\n"
+    to_spi (parse_dib dib)
+    |> _assert_eq (
+        "/// # demo\n///- --package ../dice\n\nopen rust\nopen sm'_operators\n\n/// ## item\n\n/// ### value\n"
+        ^^ "inl value () = 1\n"
+    )
 
 ///> gleam
 :# the_export_keeps_code_directives_and_follows_the_cli_markdown_rules =
     := real_cell = "#!spiral\n\n///- -" ++ "-real\n\ninl r () = 1\n\n"
-    := dib = "#!markdown\n\n# demo (Demo)\n\n#!spiral\n\n///- --test static\n\nopen testing\n\n#!spiral\n\nopen rust\n\n#!markdown\n\n## run (test)\nindented:\n  two spaces\n\nlast line\n\n#!fsharp\n\nlet f = 1\n\n#!spiral\n\ninl main () =\n    0i32\n\n" ++ real_cell ++ "#!markdown\n\n### dropped: nothing follows\n"
-    to_spi (parse_dib dib) |> _assert_eq "/// # demo (Demo)\nopen rust\n\n/// indented:\n  /// two spaces\n/// \n/// last line\ninl main () =\n    0i32\n"
+    := dib =
+        (
+            "#!markdown\n\n# demo (Demo)\n\n#!spiral\n\n///- --test static\n\nopen testing\n\n#!spiral\n\n"
+            ^^ "open rust\n\n#!markdown\n\n## run (test)\nindented:\n  two spaces\n\nlast line\n\n#!fsharp\n\n"
+            ^^ "let f = 1\n\n#!spiral\n\ninl main () =\n    0i32\n\n"
+        )
+        ++ real_cell
+        ++ "#!markdown\n\n### dropped: nothing follows\n"
+    to_spi (parse_dib dib)
+    |> _assert_eq (
+        "/// # demo (Demo)\nopen rust\n\n/// indented:\n  /// two spaces\n/// \n/// last line\ninl main () =\n"
+        ^^ "    0i32\n"
+    )
 
 :~ to_spir (src : string) : string = export_text SpirExport DropTests src
 
@@ -682,8 +710,15 @@
 
 ///> gleam
 :# test_cells_export_as_test_blocks =
-    := dib = "#!markdown\n\n## add\n\n#!spiral\n\ninl add a b = a + b\n\n#!markdown\n\n### add (test)\n\n#!spiral\n\n///- --test\n///> c\n\nadd 1 2 |> _assert_eq 3\n\n#!spiral\n\n///- --test static --print-code\n\nadd 2 2 |> _assert_eq 4\n"
-    to_spi_tested (parse_dib dib) |> _assert_eq "/// ## add\ninl add a b = a + b\n\n///> c\ntest add =\n    add 1 2 |> _assert_eq 3\n\ntest add_2 static print_code =\n    add 2 2 |> _assert_eq 4\n"
+    := dib =
+        "#!markdown\n\n## add\n\n#!spiral\n\ninl add a b = a + b\n\n#!markdown\n\n### add (test)\n\n#!spiral\n\n"
+        ^^ "///- --test\n///> c\n\nadd 1 2 |> _assert_eq 3\n\n#!spiral\n\n///- --test static --print-code\n\n"
+        ^^ "add 2 2 |> _assert_eq 4\n"
+    to_spi_tested (parse_dib dib)
+    |> _assert_eq (
+        "/// ## add\ninl add a b = a + b\n\n///> c\ntest add =\n    add 1 2 |> _assert_eq 3\n\n"
+        ^^ "test add_2 static print_code =\n    add 2 2 |> _assert_eq 4\n"
+    )
     to_spi (parse_dib dib) |> _assert_eq "/// ## add\ninl add a b = a + b\n"
 
 :~ to_spir_tested (src : string) : string = export_text SpirExport KeepTests src
@@ -847,19 +882,37 @@
     | x :: rest ?& directive_row x => split_directives rest (x :: acc)
     | _ => rev_rows acc [], xs
 
-:~ test_opened (code : rows) (targets : rows) (real_mode : bool) (acc : cells) (name : string) (modes : string) : spi_mode * rows * cells =
+:~ test_opened
+    (code : rows) (targets : rows) (real_mode : bool) (acc : cells) (name : string) (modes : string)
+    : spi_mode * rows * cells
+    =
     := directives, rest_code = split_directives code []
-    := opened : open_test = { name = name; modes = modes; targets = append_rows targets directives; body = []; form = WellFormed; last = -1i32 }
+    := opened : open_test =
+        {
+            name = name
+            modes = modes
+            targets = append_rows targets directives
+            body = []
+            form = WellFormed
+            last = -1i32
+        }
     InTest opened, [], close_open rest_code [] real_mode acc
 
 :~ malformed_test (line : string) (targets : rows) : open_test =
     { name = malformed_name line; modes = ""; targets = targets; body = []; form = Malformed line; last = -1i32 }
 
-:~ plain_step (line : string) (code : rows) (targets : rows) (real_mode : bool) (acc : cells) : spi_mode * rows * cells =
-    ? test_like line ?> InTest (malformed_test line targets), [], close_open code [] real_mode acc
-    |? doc_comment_start line ?> InDocComment ((doc_comment_text line) :: []), [], close_open code targets real_mode acc
-    |? no_rows code && line = "" && no_rows targets ?> Between, [], acc
-    |? no_rows code ?> InCode (line :: targets), [], acc
+:~ plain_step
+    (line : string) (code : rows) (targets : rows) (real_mode : bool) (acc : cells)
+    : spi_mode * rows * cells
+    =
+    ? test_like line
+    ?> InTest (malformed_test line targets), [], close_open code [] real_mode acc
+    |? doc_comment_start line
+    ?> InDocComment ((doc_comment_text line) :: []), [], close_open code targets real_mode acc
+    |? no_rows code && line = "" && no_rows targets
+    ?> Between, [], acc
+    |? no_rows code
+    ?> InCode (line :: targets), [], acc
     |: InCode (line :: (append_rows targets code)), [], acc
 
 :~ open_step
@@ -916,9 +969,12 @@
 :~ grown (t : open_test) (kept : string) : spi_mode = InTest { t ?| body = kept :: t::body }
 
 :~ test_line (src : string) (t : open_test) (row : i32) (line : string) (next : i32) : option string =
-    ? t::last >= 0i32 ?> (? row + 1i32 <= t::last ?> Some (bounded_line line) |: None)
-    |? indented line ?> Some (unindent line)
-    |? comment_line line && resumes_test src next ?> Some line
+    ? t::last >= 0i32
+    ?> (? row + 1i32 <= t::last ?> Some (bounded_line line) |: None)
+    |? indented line
+    ?> Some (unindent line)
+    |? comment_line line && resumes_test src next
+    ?> Some line
     |: None
 
 :~ test_step (src : string) (w : walk_at) (t : open_test) (line : string) (next : i32) (real_mode : bool) : walk_at =
@@ -927,16 +983,23 @@
     | None => reread w [] (test_cell_of t real_mode w::acc)
 
 :~ doc_comment_step (w : walk_at) (lines : rows) (line : string) (next : i32) (real_mode : bool) : walk_at =
-    ? doc_comment_more line ?> moved w next (InDocComment ((doc_comment_text line) :: lines))
+    ? doc_comment_more line
+    ?> moved w next (InDocComment ((doc_comment_text line) :: lines))
     |:
         := done = doc_comment_cell lines real_mode w::acc
         ? line = "" ?> { w ?| i = next; row = w::row + 1i32; mode = Between; acc = done } |: reread w w::targets done
 
-:~ code_step (w : walk_at) (bounds : list body_bound) (code : rows) (line : string) (next : i32) (real_mode : bool) : walk_at =
+:~ code_step
+    (w : walk_at) (bounds : list body_bound) (code : rows) (line : string) (next : i32) (real_mode : bool)
+    : walk_at
+    =
     := mode2, targets2, acc2 = open_step line code w::targets real_mode w::acc
     { i = next; row = w::row + 1i32; mode = bounded mode2 bounds w::row; targets = targets2; acc = acc2 }
 
-:~ spi_step (src : string) (bounds : list body_bound) (real_mode : bool) (w : walk_at) (line : string) (next : i32) : walk_at =
+:~ spi_step
+    (src : string) (bounds : list body_bound) (real_mode : bool) (w : walk_at) (line : string) (next : i32)
+    : walk_at
+    =
     ?= w::mode ?|
     | InTest t => test_step src w t line next real_mode
     | InDocComment lines => doc_comment_step w lines line next real_mode
@@ -948,7 +1011,10 @@
     | LineDone => close_mode w::mode w::targets real_mode w::acc
     | LineGot (line, next) => spi_walk src bounds real_mode (spi_step src bounds real_mode w line next)
 
-:~ ^ target_gaps_walk (src : string) (i : i32) (row : i32) (in_force : string) (after_doc_comment : bool) (acc : rows) : rows =
+:~ ^ target_gaps_walk
+    (src : string) (i : i32) (row : i32) (in_force : string) (after_doc_comment : bool) (acc : rows)
+    : rows
+    =
     ?= text::next_line src i ?|
     | LineDone => acc
     | LineGot (line, next) =>
@@ -970,7 +1036,10 @@
     target_gaps (head ++ "///> rust\n" ++ tail) |> _assert_eq ""
     target_gaps "/// ### a\n///> rust\n\ninl a () = 0i32\n\n/// ### b\n\ninl b () = 1i32\n" |> _assert_eq ""
 
-:~ realm_of (kind : cells_model::cell_kind) : cells_model::test_realm = ?= kind ?| cells_model::NamedTest (realm, _) => realm | _ => (cells_model::SpiRealm)
+:~ realm_of (kind : cells_model::cell_kind) : cells_model::test_realm =
+    ?= kind ?|
+    | cells_model::NamedTest (realm, _) => realm
+    | _ => cells_model::SpiRealm
 
 :~ realm_rows (realm : cells_model::test_realm) (spi_used : rows) (real_used : rows) : rows =
     ?= realm ?|
@@ -989,35 +1058,61 @@
 
 :~ test_named_kind (kind : cells_model::cell_kind) : bool = ?= kind ?| cells_model::NamedTest _ => !+ | _ => !-
 
-:~ kind_test_name (kind : cells_model::cell_kind) : string = ?= kind ?| cells_model::NamedTest (_, name) => name | _ => ""
+:~ kind_test_name (kind : cells_model::cell_kind) : string =
+    ?= kind ?|
+    | cells_model::NamedTest (_, name) => name
+    | _ => ""
 
 :== naming = { last : option string; spi_used : rows; real_used : rows; acc : cells }
 
-:~ heading_or (source : string) (last : option string) : option string = ?= heading_name source ?| Some heading => Some heading | None => last
+:~ heading_or (source : string) (last : option string) : option string =
+    ?= heading_name source ?|
+    | Some heading => Some heading
+    | None => last
 
 :~ derived_name (st : naming) (realm : cells_model::test_realm) (base : string) : string =
     := n = count_row (realm_rows realm st::spi_used st::real_used) base
     ? n = 0i32 ?> base |: base ++ "_" ++ text::show_i32 (n + 1i32)
 
-:~ used_by (st : naming) (realm : cells_model::test_realm) (name : string) (last : option string) (acc : cells) : naming =
-    { last = last; spi_used = spi_row realm name st::spi_used; real_used = real_row realm name st::real_used; acc = acc }
+:~ used_by
+    (st : naming) (realm : cells_model::test_realm) (name : string) (last : option string) (acc : cells)
+    : naming
+    =
+    {
+        last = last
+        spi_used = spi_row realm name st::spi_used
+        real_used = real_row realm name st::real_used
+        acc = acc
+    }
 
-:~ shown_source (heading : string) (name : string) (source : string) : string = ? heading = name ?> source |: with_name source name
+:~ shown_source (heading : string) (name : string) (source : string) : string =
+    ? heading = name
+    ?> source
+    |: with_name source name
 
 :~ renamed_cell (st : naming) (realm : cells_model::test_realm) (name : string) (source : string) : naming =
     := heading_source = "#### " ++ name ++ " (test)"
     := heading = heading_test_name heading_source
-    used_by st realm heading (nonempty heading) (((cells_model::SpiralCode), shown_source heading name source) :: (((cells_model::Markdown), heading_source) :: st::acc))
+    used_by st realm heading
+        (nonempty heading)
+        (
+            ((cells_model::SpiralCode), shown_source heading name source)
+            :: (((cells_model::Markdown), heading_source) :: st::acc)
+        )
 
 :~ named_cell (st : naming) (kind : cells_model::cell_kind) (source : string) : naming =
     := realm = realm_of kind
     := name = kind_test_name kind
     := base = or_name "cell" st::last
-    ? derived_name st realm base = name ?> used_by st realm base st::last (((cells_model::SpiralCode), source) :: st::acc) |: renamed_cell st realm name source
+    ? derived_name st realm base = name
+    ?> used_by st realm base st::last (((cells_model::SpiralCode), source) :: st::acc)
+    |: renamed_cell st realm name source
 
 :~ named_step (st : naming) (kind : cells_model::cell_kind) (source : string) : naming =
-    ? kind = (cells_model::Markdown) ?> { st ?| last = heading_or source st::last; acc = (kind, source) :: st::acc }
-    |? test_named_kind kind ?> named_cell st kind source
+    ? kind = (cells_model::Markdown)
+    ?> { st ?| last = heading_or source st::last; acc = (kind, source) :: st::acc }
+    |? test_named_kind kind
+    ?> named_cell st kind source
     |: { st ?| acc = (kind, source) :: st::acc }
 
 :~ ^ name_walk (xs : cells) (st : naming) : naming =
@@ -1030,7 +1125,13 @@
     st::acc
 
 :~ spi_cells (src : string) (bounds : string) (real_mode : bool) (acc : cells) : cells =
-    spi_walk (text::replace src "\r\n" "\n") (bounds_of bounds) real_mode { i = 0i32; row = 0i32; mode = Between; targets = []; acc = acc }
+    spi_walk (text::replace src "\r\n" "\n") (bounds_of bounds) real_mode {
+        i = 0i32
+        row = 0i32
+        mode = Between
+        targets = []
+        acc = acc
+    }
 
 :~ ^ interleave (spi : cells) (real_cells : cells) (acc : cells) : cells =
     ?= real_cells ?|
@@ -1056,16 +1157,26 @@
 ///> gleam
 :# compiler_test_block_bounds_keep_a_column_0_string_continuation_inside_its_test =
     := bs = "\\"
-    := spi = "inl x () = 1i32\n\ntest multi =\n    inl s = \"\"\"a\nb\"\"\"\n    s |> _assert_eq \"a" ++ bs ++ "nb\"\n\ninl y () = 2i32\n"
+    := spi =
+        "inl x () = 1i32\n\ntest multi =\n    inl s = \"\"\"a\nb\"\"\"\n    s |> _assert_eq \"a"
+        ++ bs
+        ++ "nb\"\n\ninl y () = 2i32\n"
     := continued = "inl s = \"\"\"a\nb\"\"\"\ns |> _assert_eq"
     := bounded = from_spi_bounded spi "" "multi\t3\t4\t6\ttest multi =\n" ""
-    [ text::contains (from_spi_bounded spi "" "" "") continued; text::contains bounded continued; text::contains bounded "inl y () = 2i32" ] |> _assert_eq [ !-; !+; !+ ]
+    [
+        text::contains (from_spi_bounded spi "" "" "") continued
+        text::contains bounded continued
+        text::contains bounded "inl y () = 2i32"
+    ]
+    |> _assert_eq [ !-; !+; !+ ]
 
 :~ from_spi (spi : string) (spir : string) : string = from_spi_bounded spi spir "" ""
 
 ///> gleam
 :# exported_test_blocks_load_back_as_the_same_test_cells =
-    := spi = "/// ## add\ninl add a b = a + b\n\n///> c\ntest add =\n    add 1 2 |> _assert_eq 3\n\ntest add_2 static print_code =\n    add 2 2 |> _assert_eq 4\n"
+    := spi =
+        "/// ## add\ninl add a b = a + b\n\n///> c\ntest add =\n    add 1 2 |> _assert_eq 3\n\n"
+        ^^ "test add_2 static print_code =\n    add 2 2 |> _assert_eq 4\n"
     to_spi_tested (from_spi spi "") |> _assert_eq spi
     := custom = "/// ## add\ninl add a b = a + b\n\ntest one_plus_one =\n    add 1 1 |> _assert_eq 2\n"
     to_spi_tested (from_spi custom "") |> _assert_eq custom
@@ -1073,10 +1184,26 @@
 ///> gleam
 :# non_ascii_headings_name_tests_apart =
     := t = "\n\n#!spiral\n\n///- --test\n\n"
-    := dib = "#!markdown\n\n## Сложение\n\n#!spiral\n\ninl add a b = a + b" ++ t ++ "add 1 2 |> _assert_eq 3\n\n#!markdown\n\n### 加法 (test)" ++ t ++ "add 2 2 |> _assert_eq 4\n\n#!markdown\n\n### Ünïcode — mix 2 (test)" ++ t ++ "add 0 0 |> _assert_eq 0\n\n#!markdown\n\n### plain add (test)" ++ t ++ "add 0 1 |> _assert_eq 1\n"
+    := dib =
+        "#!markdown\n\n## Сложение\n\n#!spiral\n\ninl add a b = a + b"
+        ++ t
+        ++ "add 1 2 |> _assert_eq 3\n\n#!markdown\n\n### 加法 (test)"
+        ++ t
+        ++ "add 2 2 |> _assert_eq 4\n\n#!markdown\n\n### Ünïcode — mix 2 (test)"
+        ++ t
+        ++ "add 0 0 |> _assert_eq 0\n\n#!markdown\n\n### plain add (test)"
+        ++ t
+        ++ "add 0 1 |> _assert_eq 1\n"
     := spi = to_spi_tested (parse_dib dib)
-    listm::map (text::contains spi) [ "\ntest сложение =\n"; "\ntest 加法 =\n"; "\ntest ünïcode_mix_2 =\n"; "\ntest plain_add =\n" ] |> _assert_eq [ !+; !+; !+; !+ ]
-    text::contains (test_index (parse_dib dib)) "test_u52a0_u6cd5_" |> _assert_eq !+
+    listm::map (text::contains spi) [
+        "\ntest сложение =\n"
+        "\ntest 加法 =\n"
+        "\ntest ünïcode_mix_2 =\n"
+        "\ntest plain_add =\n"
+    ]
+    |> _assert_eq [ !+; !+; !+; !+ ]
+    := symbols = listm::map (\ (t : cells_model::test_row) => t::symbol) (typed_tests (parse_dib dib))
+    text::contains (sm'::concat_list " " symbols) "test_u52a0_u6cd5_" |> _assert_eq !+
     to_spi_tested (from_spi spi "") |> _assert_eq spi
 
 ///> gleam
@@ -1087,23 +1214,46 @@
     := target_first = add ++ "///> rust\n///- --timeout 900000\n" ++ body
     := flag_first = add ++ "///- --timeout 900000\n///> rust\n" ++ body
     := prelude = "///- --package . --timeout 600000\n:# prelude static =\n    :< testing\n\n:= one () : i32 = 1i32\n"
-    listm::map (\ spi => to_spi_tested (from_spi spi "") = spi) [ plain; target_first; flag_first; prelude ] |> _assert_eq [ !+; !+; !+; !+ ]
+    listm::map (\ spi => to_spi_tested (from_spi spi "") = spi) [ plain; target_first; flag_first; prelude ]
+    |> _assert_eq [ !+; !+; !+; !+ ]
 
 ///> gleam
 :# a_column_0_comment_inside_a_test_body_keeps_the_lines_after_it =
     from_spi "test a =\n    1 |> ignore\n/// note\n    2 |> ignore\n\ninl x () = 1\n" ""
-    |> _assert_eq (wire (listm::rev [ ((cells_model::Markdown), "#### a (test)"); ((cells_model::SpiralCode), "///- --test\n\n1 |> ignore\n/// note\n2 |> ignore"); ((cells_model::SpiralCode), "inl x () = 1") ]))
+    |> _assert_eq (
+        wire (
+            listm::rev [
+                ((cells_model::Markdown), "#### a (test)")
+                ((cells_model::SpiralCode), "///- --test\n\n1 |> ignore\n/// note\n2 |> ignore")
+                ((cells_model::SpiralCode), "inl x () = 1")
+            ]
+        )
+    )
 
 ///> gleam
 :# a_column_0_comment_after_a_test_body_ends_it_when_no_indented_line_follows =
     from_spi "test a =\n    1 |> ignore\n\n/// ## next\ninl x () = 1\n" ""
-    |> _assert_eq (wire (listm::rev [ ((cells_model::Markdown), "#### a (test)"); ((cells_model::SpiralCode), "///- --test\n\n1 |> ignore"); ((cells_model::Markdown), "## next"); ((cells_model::SpiralCode), "inl x () = 1") ]))
+    |> _assert_eq (
+        wire (
+            listm::rev [
+                ((cells_model::Markdown), "#### a (test)")
+                ((cells_model::SpiralCode), "///- --test\n\n1 |> ignore")
+                ((cells_model::Markdown), "## next")
+                ((cells_model::SpiralCode), "inl x () = 1")
+            ]
+        )
+    )
 
 ///> gleam
 :# a_malformed_test_header_becomes_a_failing_test_never_silent_code =
     := failing = \ header => "///- --test\n\nfailwith \"malformed test header: " ++ header ++ "\" : ()"
     := fails = \ (spi, header) => text::contains (from_spi spi "") (failing header)
-    listm::map fails [ ("test b = 1\n", "test b = 1"); ("test c\n    1 |> ignore\n", "test c"); ("test e unknown_flag =\n    1\n", "test e unknown_flag ="); ("test\td =\n    1\n", "test\td =") ]
+    listm::map fails [
+        ("test b = 1\n", "test b = 1")
+        ("test c\n    1 |> ignore\n", "test c")
+        ("test e unknown_flag =\n    1\n", "test e unknown_flag =")
+        ("test\td =\n    1\n", "test\td =")
+    ]
     |> _assert_eq [ !+; !+; !+; !+ ]
 
 :~ ends_nl (s : string) : bool = text::length s > 0i32 && text::byte_at s (text::length s - 1i32) = 10i32
@@ -1121,7 +1271,8 @@
 ///> gleam
 :# cells_render_back_to_dib_bang_sections =
     := dib = "#!markdown\n\n# demo\n\n#!spiral\n\ninl x = 1\n\n#!import a/b.spi\n\n#!python\n\nprint(1)\n"
-    cell_text (parse_dib dib) |> _assert_eq "#!markdown\n\n# demo\n\n#!spiral\n\ninl x = 1\n\n#!import a/b.spi\n\n#!python\n\nprint(1)\n"
+    cell_text (parse_dib dib)
+    |> _assert_eq "#!markdown\n\n# demo\n\n#!spiral\n\ninl x = 1\n\n#!import a/b.spi\n\n#!python\n\nprint(1)\n"
 
 :~ ^ cs_sep (n : i32) (i : i32) : string = ? i > 0i32 && (((n - i) % 3i32) = 0i32) ?> "_" |: ""
 
@@ -1185,7 +1336,10 @@
 ///> gleam
 :# cell_source_heredoc_with_both_options =
     cell_source "inl x = 1\ninl y = 2" 300000i64 !+
-    |> _assert_eq "Spiral.Cells.eval!(\n  ~S\"\"\"\n  inl x = 1\n  inl y = 2\n  \"\"\",\n  timeout: 300_000,\n  print_code: true\n)"
+    |> _assert_eq (
+        "Spiral.Cells.eval!(\n  ~S\"\"\"\n  inl x = 1\n  inl y = 2\n  \"\"\",\n  timeout: 300_000,\n"
+        ^^ "  print_code: true\n)"
+    )
 
 ///> gleam
 :# cell_source_one_option_drops_print_code =
@@ -1287,7 +1441,15 @@
     ((kind, language, source), r3)
 
 :~ lmd_simple_kind (kind : string) : cells_model::cell_kind =
-    ? kind = "import" ?> (cells_model::ImportCell) |? kind = "fsharp" ?> (cells_model::FsharpCode) |? kind = "spiral" ?> (cells_model::SpiralCode) |? kind = "markdown" ?> (cells_model::Markdown) |: cells_model::OtherKind kind
+    ? kind = "import"
+    ?> cells_model::ImportCell
+    |? kind = "fsharp"
+    ?> cells_model::FsharpCode
+    |? kind = "spiral"
+    ?> cells_model::SpiralCode
+    |? kind = "markdown"
+    ?> cells_model::Markdown
+    |: cells_model::OtherKind kind
 
 :~ ^ lmd_rows_onto (w : string) (acc : cells) : cells =
     ? w = ""
@@ -1313,30 +1475,41 @@
 
 ///> gleam
 :# parse_livemd_recovers_a_spiral_smart_cell =
-    parse_livemd ("```elixir\n" ++ cell_source "inl x = 1" 300000i64 !- ++ "\n```") |> _assert_eq (wire [ ((cells_model::SpiralCode), "inl x = 1") ])
+    parse_livemd ("```elixir\n" ++ cell_source "inl x = 1" 300000i64 !- ++ "\n```")
+    |> _assert_eq (wire [ ((cells_model::SpiralCode), "inl x = 1") ])
 
 ///> gleam
 :# parse_livemd_treats_a_plain_elixir_fence_as_markdown =
-    parse_livemd "```elixir\nIO.puts(1)\n```" |> _assert_eq (wire [ ((cells_model::Markdown), "```elixir\nIO.puts(1)\n```") ])
+    parse_livemd "```elixir\nIO.puts(1)\n```"
+    |> _assert_eq (wire [ ((cells_model::Markdown), "```elixir\nIO.puts(1)\n```") ])
 
-:~ sc_head () : string = "{\"chunks\":null,\"kind\":\"Elixir.Spiral.Cells.SmartCell\",\"attrs\":{\"timeout\":300,\"source\":"
+:~ sc_head () : string =
+    "{\"chunks\":null,\"kind\":\"Elixir.Spiral.Cells.SmartCell\",\"attrs\":{\"timeout\":300,\"source\":"
 
 :~ sc_tail (pc : string) : string = ",\"print_code\":" ++ pc ++ "},\"livebook_object\":\"smart_cell\"}"
 
 :~ rc_smartcell_json (source : string) (print_code : bool) : string =
-    sc_head () ++ json_value::elixir_quoted source ++ sc_tail (? print_code ?> "true" |: "false")
+    sc_head () ++ json_value::json_quoted source ++ sc_tail (? print_code ?> "true" |: "false")
 
 ///> gleam
-:# rc_smartcell_json_freezes_the_elixir_map_hash_order =
-    rc_smartcell_json "" !+ |> _assert_eq "{\"chunks\":null,\"kind\":\"Elixir.Spiral.Cells.SmartCell\",\"attrs\":{\"timeout\":300,\"source\":\"\",\"print_code\":true},\"livebook_object\":\"smart_cell\"}"
+:# rc_smartcell_json_keeps_livebooks_key_order =
+    rc_smartcell_json "" !+
+    |> _assert_eq (
+        "{\"chunks\":null,\"kind\":\"Elixir.Spiral.Cells.SmartCell\",\"attrs\":{\"timeout\":300,\"source\":\"\","
+        ^^ "\"print_code\":true},\"livebook_object\":\"smart_cell\"}"
+    )
 
-:~ rc_wrap (json : string) (body : string) : string = "<!-- livebook:" ++ json ++ " -->\n\n```elixir\n" ++ body ++ "\n```"
+:~ rc_wrap (json : string) (body : string) : string =
+    "<!-- livebook:" ++ json ++ " -->\n\n```elixir\n" ++ body ++ "\n```"
 
 :~ render_spiral (source : string) : string =
     := print_code = text::contains source "--print-code"
-    rc_wrap (text::replace (rc_smartcell_json source print_code) "-->" "--\\u003e") (cell_source source 300000i64 print_code)
+    rc_wrap
+        (text::replace (rc_smartcell_json source print_code) "-->" "--\\u003e")
+        (cell_source source 300000i64 print_code)
 
-:~ rc_code_block (lang : string) (source : string) : string = "<!-- livebook:{\"spiral_code\":\"" ++ lang ++ "\"} -->\n\n```" ++ lang ++ "\n" ++ source ++ "\n```"
+:~ rc_code_block (lang : string) (source : string) : string =
+    "<!-- livebook:{\"spiral_code\":\"" ++ lang ++ "\"} -->\n\n```" ++ lang ++ "\n" ++ source ++ "\n```"
 
 :~ rc_fsharp (source : string) : string = "```fsharp\n" ++ source ++ "\n```"
 
@@ -1351,7 +1524,11 @@
     | cells_model::CodeIn lang => rc_code_block lang source
     | _ => source
 
-:~ tl_is_text (k : cells_model::cell_kind) : bool = ?= k ?| (cells_model::Markdown) => !+ | (cells_model::ImportCell) => !+ | _ => !-
+:~ tl_is_text (k : cells_model::cell_kind) : bool =
+    ?= k ?|
+    | (cells_model::Markdown) => !+
+    | (cells_model::ImportCell) => !+
+    | _ => !-
 
 :~ tl_canonical (c : cells_model::cell_kind * string) : cells_model::cell_kind * string =
     := k, s = c
@@ -1362,7 +1539,10 @@
 
 :~ break_md () : string = "<!-- livebook:{\"break_markdown\":true} -->"
 
-:~ tl_piece (prev_text : bool) (k : cells_model::cell_kind) (part : string) : string = ? prev_text && tl_is_text k ?> break_md () ++ "\n\n" ++ part |: part
+:~ tl_piece (prev_text : bool) (k : cells_model::cell_kind) (part : string) : string =
+    ? prev_text && tl_is_text k
+    ?> break_md () ++ "\n\n" ++ part
+    |: part
 
 :~ ^ tl_go (xs : cells) (prev_text : bool) (acc : rows) : rows =
     ?= xs ?|
@@ -1371,7 +1551,10 @@
         := k, _ = c
         tl_go rest (tl_is_text k) (snoc acc (tl_piece prev_text k (render_cell c)))
 
-:~ tl_newline (s : string) : string = ? text::length s > 0i32 && text::byte_at s (text::length s - 1i32) = 10i32 ?> s |: s ++ "\n"
+:~ tl_newline (s : string) : string =
+    ? text::length s > 0i32 && text::byte_at s (text::length s - 1i32) = 10i32
+    ?> s
+    |: s ++ "\n"
 
 :~ to_livemd (wire_in : string) : string =
     := canon = listm::map tl_canonical (load wire_in)
@@ -1379,73 +1562,32 @@
 
 ///> gleam
 :# render_cell_emits_fsharp_and_import =
-    (render_cell ((cells_model::FsharpCode), "let x = 1"), render_cell ((cells_model::ImportCell), "a/b.spi")) |> _assert_eq ("```fsharp\nlet x = 1\n```", "`#!import a/b.spi`")
+    (render_cell ((cells_model::FsharpCode), "let x = 1"), render_cell ((cells_model::ImportCell), "a/b.spi"))
+    |> _assert_eq ("```fsharp\nlet x = 1\n```", "`#!import a/b.spi`")
 
 ///> gleam
 :# render_cell_emits_a_code_block =
-    render_cell (cells_model::CodeIn "python", "print(1)") |> _assert_eq "<!-- livebook:{\"spiral_code\":\"python\"} -->\n\n```python\nprint(1)\n```"
+    render_cell (cells_model::CodeIn "python", "print(1)")
+    |> _assert_eq "<!-- livebook:{\"spiral_code\":\"python\"} -->\n\n```python\nprint(1)\n```"
 
 ///> gleam
 :# to_livemd_round_trips_a_spiral_smart_cell =
-    parse_livemd (to_livemd (wire [ ((cells_model::SpiralCode), "inl x = 1") ])) |> _assert_eq (wire [ ((cells_model::SpiralCode), "inl x = 1") ])
+    parse_livemd (to_livemd (wire [ ((cells_model::SpiralCode), "inl x = 1") ]))
+    |> _assert_eq (wire [ ((cells_model::SpiralCode), "inl x = 1") ])
 
 ///> gleam
 :# to_livemd_separates_adjacent_text_cells_with_a_break =
-    to_livemd (wire [ ((cells_model::ImportCell), "a/b.spi"); ((cells_model::Markdown), "one") ]) |> _assert_eq ("one\n\n<!-- livebook:{\"break_markdown\":true} -->\n\n`#!import a/b.spi`\n")
+    to_livemd (wire [ ((cells_model::ImportCell), "a/b.spi"); ((cells_model::Markdown), "one") ])
+    |> _assert_eq ("one\n\n<!-- livebook:{\"break_markdown\":true} -->\n\n`#!import a/b.spi`\n")
 
 :~ doc_of (clist : trm) : trm = dc_map [ dc_akv "cells" clist ]
 
 :~ doc_cells (doc : trm) : trm = ec_get doc "cells"
 
-:~ parse_dib_doc (text : string) : trm = doc_of (decode_cells (parse_dib text))
-
 :~ parse_spi_doc (spi : string) (spir : string) : trm = doc_of (decode_cells (from_spi spi spir))
 
-:~ parse_spi_bounded_doc (spi : string) (spir : string) (spi_bounds : string) (spir_bounds : string) : trm = doc_of (decode_cells (from_spi_bounded spi spir spi_bounds spir_bounds))
-
-:~ parse_livemd_doc (text : string) : trm = doc_of (decode_cells (parse_livemd text))
-
-:~ to_livemd_doc (doc : trm) : string = to_livemd (encode_cells (doc_cells doc))
-
-:~ to_cell_text_doc (doc : trm) : string = cell_text (encode_cells (doc_cells doc))
-
-:~ to_spir_doc (doc : trm) : string = to_spir (encode_cells (doc_cells doc))
-
-:~ to_spi_doc (doc : trm) : string = to_spi (encode_cells (doc_cells doc))
-
-:~ to_spi_tested_doc (doc : trm) : string = to_spi_tested (encode_cells (doc_cells doc))
-
-:~ to_spir_tested_doc (doc : trm) : string = to_spir_tested (encode_cells (doc_cells doc))
-
-:~ td_int (s : string) : trm = erlang_term::of (text::parse_i32 s)
-
-:~ td_map (index : string) (name : string) (mode : string) (realm : string) (symbol : string) (title : string) : trm =
-    dc_map [ dc_akv "index" (td_int index); dc_sv "name" name; dc_sv "mode" mode; dc_sv "realm" realm; dc_sv "symbol" symbol; dc_sv "title" title ]
-
-:~ td_row (line : string) (acc : list trm) : list trm =
-    ?= sm'::split_list "\t" line ?|
-    | index :: name :: mode :: realm :: symbol :: rest => td_map index name mode realm symbol (sm'::concat_list "\t" rest) :: acc
-    | _ => acc
-
-:~ ^ td_go (lines : list string) (acc : list trm) : list trm =
-    ?= lines ?|
-    | [] => listm::rev acc
-    | line :: rest => td_go rest (td_row line acc)
-
-:~ tests_doc (doc : trm) : trm = erlang_term::list_term (td_go (sm'::split_list "\n" (test_index (encode_cells (doc_cells doc)))) [])
-
-:~ tg_row (line : string) (acc : list trm) : list trm =
-    ?= sm'::split_list "\t" line ?|
-    | ln :: r1 :: rrest => erlang_term::tuple [ td_int ln; erlang_term::of (sm'::concat_list "\t" (r1 :: rrest)) ] :: acc
-    | _ => acc
-
-:~ ^ tg_go (lines : list string) (acc : list trm) : list trm =
-    ?= lines ?|
-    | [] => listm::rev acc
-    | line :: rest => tg_go rest (tg_row line acc)
-
-:~ target_gaps_doc (spi : string) : trm = erlang_term::list_term (tg_go (sm'::split_list "\n" (target_gaps spi)) [])
-
 ///> gleam
-:# the_typed_test_rows_are_the_rows_the_text_index_prints =
-    (typed_index_agrees (), typed_count ()) |> _assert_eq (!+, 2i32)
+:# a_heading_names_the_test_below_it =
+    typed_tests (parse_dib (two_test_dib ()))
+    |> listm::map (\ (t : cells_model::test_row) => t::shown, mode_text t::mode)
+    |> _assert_eq [ ("adds", "test"); ("skips", "ignore") ]

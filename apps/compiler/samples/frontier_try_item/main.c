@@ -3,8 +3,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-int32_t main(){
+static int32_t spiral_int_main(void){
     int32_t v1 = 42l;
     int32_t v3 = v1 - 42l;
     return v3;
+}
+int32_t main(){
+    int32_t spiral_result = spiral_int_main();
+    if (fflush(stdout) != 0 || ferror(stdout)) { return 1; }
+    return spiral_result;
 }

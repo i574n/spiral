@@ -1,0 +1,7 @@
+packageDir: ../../../../../lib
+packages:
+    |core-
+    spiral-
+modules:
+    math
+    native_multimodule

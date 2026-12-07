@@ -2,38 +2,12 @@
 :# temp_sweep static =
     :< testing
 
-:= (++) (left : string) (right : string) : string = left ^^ right
-
-:~ is_ok (t : erlang_term::term) : bool = erlang_term::equal (erlang_term::element_at 1i32 t) (erlang_term::atom "ok")
-
-:~ posix_time_opts () : erlang_term::term =
-    erlang_term::list_term [ erlang_term::tuple [ erlang_term::atom "time"; erlang_term::atom "posix" ] ]
-
-:~ file_info (path : string) : erlang_term::term =
-    erlang_term::apply "file" "read_file_info" [ erlang_term::of path; posix_time_opts () ]
-
-:~ is_directory (info : erlang_term::term) : bool =
-    erlang_term::equal (erlang_term::element_at 3i32 info) (erlang_term::atom "directory")
-
-:~ info_mtime (info : erlang_term::term) : i64 = (erlang_term::element_at 6i32 info |> erlang_term::cast : i64)
+:< strings
 
 :~ is_old_dir (path : string) (cutoff : i64) : bool =
-    := r = file_info path
-    ? is_ok r
-    ?>
-        := info = erlang_term::element_at 2i32 r
-        is_directory info && info_mtime info < cutoff
-    |: !-
+    ?= files::facts_of path ?| Some f => f::kind = files::Folder && f::mtime < cutoff | None => !-
 
-:~ removed_dir (path : string) : bool =
-    erlang_term::equal (erlang_term::apply "file" "del_dir_r" [ erlang_term::of path ]) (erlang_term::atom "ok")
-
-:~ listed_names (r : erlang_term::term) : list string =
-    erlang_term::apply "lists" "sort" [ erlang_term::element_at 2i32 r ] |> erlang_term::items_of |> listm::map erlang_file::text_of
-
-:~ sorted_names (root : string) : list string =
-    := r = erlang_term::apply "file" "list_dir" [ erlang_term::of root ]
-    ? is_ok r ?> listed_names r |: []
+:~ removed_dir (path : string) : bool = erlang_file::delete_tree path
 
 :~ kept_acc (path : string) (acc : list string) : list string = ? removed_dir path ?> path :: acc |: acc
 
@@ -46,32 +20,69 @@
         sweep_from root cutoff rest next
 
 :~ swept (root : string) (max_age_s : i64) (now : i64) : list string =
-    sweep_from root (now - max_age_s) (sorted_names root) []
+    sweep_from root (now - max_age_s) (files::names_in root) []
 
-:~ sys_seconds () : i64 = (erlang_term::apply "os" "system_time" [ erlang_term::atom "second" ] |> erlang_term::cast : i64)
+:~ system_time_external () : () =
+    erlang_term::erlang_term_imports ()
+    global "@external(erlang, \"os\", \"system_time\") fn temp_sweep_system_time(unit: atom.Atom) -> Int"
+
+:~ local_time_external () : () =
+    erlang_term::erlang_term_imports ()
+    global (
+        "@external(erlang, \"calendar\", \"system_time_to_local_time\") "
+        ^^ "fn temp_sweep_local_time(t: Int, unit: atom.Atom) -> Dynamic"
+    )
+
+:~ clock_externals () : () =
+    system_time_external ()
+    local_time_external ()
+
+:~ make_dir_external () : () =
+    erlang_term::erlang_term_imports ()
+    global "@external(erlang, \"file\", \"make_dir\") fn temp_sweep_make_dir(path: String) -> Dynamic"
+
+:~ change_time_external () : () =
+    erlang_term::erlang_term_imports ()
+    global
+        "@external(erlang, \"file\", \"change_time\") fn temp_sweep_change_time(path: String, at: Dynamic) -> Dynamic"
+
+:~ file_externals () : () =
+    make_dir_external ()
+    change_time_external ()
+
+:~ sys_seconds () : i64 =
+    clock_externals ()
+    $'temp_sweep_system_time(atom.create("second"))'
 
 :~ sweep_root () : string =
-    := base = toolchain::first_set [ toolchain::beam_env "TMPDIR"; toolchain::beam_env "TEMP"; toolchain::beam_env "TMP"; "/tmp" ]
+    := base =
+        toolchain::first_set [
+            toolchain::beam_env "TMPDIR"
+            toolchain::beam_env "TEMP"
+            toolchain::beam_env "TMP"
+            "/tmp"
+        ]
     erlang_file::joined_path base "spiral_cells"
 
 :~ run () : string = sm'::concat_list "\n" (swept (sweep_root ()) 86400i64 (sys_seconds ()))
 
-:~ os_pid_text () : string = erlang_term::charlist_text (erlang_term::apply "os" "getpid" [])
-
-:~ unique_suffix () : string = os_pid_text () ++ "-" ++ erlang_term::integer_text (erlang_term::apply "erlang" "unique_integer" [ erlang_term::list_term [ erlang_term::atom "positive" ] ])
-
 :~ test_base (tag : string) : string =
-    erlang_file::joined_path (erlang_file::test_cache_directory ()) (tag ++ unique_suffix ())
+    erlang_file::joined_path (erlang_file::test_cache_directory ()) (tag ++ unique_name::fresh ())
 
-:~ ensure_dir_of (path : string) : () = erlang_term::apply "filelib" "ensure_dir" [ erlang_term::of path ] |> ignore
+:~ ensure_dir_of (path : string) : () = erlang_file::make_dir_all (erlang_file::dir_name path) |> ignore
 
-:~ make_dir (path : string) : () = erlang_term::apply "file" "make_dir" [ erlang_term::of path ] |> ignore
+:~ make_dir (path : string) : () =
+    file_externals ()
+    ($'temp_sweep_make_dir(!path)' : erlang_term::term) |> ignore
 
-:~ present (path : string) : bool = is_ok (erlang_term::apply "file" "read_file_info" [ erlang_term::of path ])
+:~ present (path : string) : bool = files::facts_of path <> None
 
 :~ backdate (path : string) (secs_ago : i64) : () =
-    := at = erlang_term::apply "calendar" "system_time_to_local_time" [ erlang_term::of (sys_seconds () - secs_ago); erlang_term::atom "second" ]
-    erlang_term::apply "file" "change_time" [ erlang_term::of path; at ] |> ignore
+    clock_externals ()
+    file_externals ()
+    := seconds = sys_seconds () - secs_ago
+    := at : erlang_term::term = $'temp_sweep_local_time(!seconds, atom.create("second"))'
+    ($'temp_sweep_change_time(!path, !at)' : erlang_term::term) |> ignore
 
 :~ fixture_old (base : string) : string =
     := old = erlang_file::joined_path base "1-old"

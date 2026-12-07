@@ -1,0 +1,22 @@
+///- --package .
+:# text_row static =
+    :< testing
+
+:< sm'_operators
+
+:= field (f : array string) (i : i32) : string = ? i >= 0i32 && i < (am'::length f : i32) ?> am'::index i f |: ""
+
+///> rust
+:# a_bare_number_is_not_a_row fails "Unification" =
+    field 1i32 0i32 |> ignore
+
+:= int_of (text : string) : option i32 = sm'::trim text |> convert::try_convert
+
+:= float_of (text : string) : option f64 = sm'::trim text |> convert::try_convert
+
+///> rust
+///> gleam
+:# a_missing_column_reads_empty_and_numbers_parse_after_trimming =
+    := f : array string = sm'::split "\t" "a\t 12 \t2.5" |> array
+    (field f 0i32, field f 3i32, field f (-1i32), int_of (field f 1i32), float_of (field f 2i32), int_of (field f 0i32))
+    |> _assert_eq ("a", "", "", Some 12i32, Some 2.5, None)

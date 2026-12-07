@@ -178,20 +178,35 @@
 
 :| array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_slot =
     | ArrayClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsNone
-    | ArrayClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsHeld : (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
+    | ArrayClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsHeld :
+        (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
 
 :| array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_wrap =
     | ArrayClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsAbsent
-    | ArrayClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsBox : (heap { value : array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_slot })
+    | ArrayClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsBox :
+        (heap { value : array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_slot })
     | ArrayClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsMark : i32
 
-:! array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_wrap_array = array_base array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_wrap
+:! array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_wrap_array =
+    array_base array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_wrap
 
-:= array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_create (n : i32) : array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_wrap_array = array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_wrap_array !!!!ArrayCreate(`array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_wrap, n)
-:= array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_get (values : array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_wrap_array) (i : i32) : array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_wrap =
+:= array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_create
+    (n : i32)
+    : array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_wrap_array
+    =
+    array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_wrap_array
+        !!!!ArrayCreate(`array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_wrap, n)
+:= array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_get
+    (values : array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_wrap_array) (i : i32)
+    : array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_wrap
+    =
     ?= values ?|
     | array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_wrap_array raw => !!!!ArrayIndex(raw, i)
-:= array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_set (values : array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_wrap_array) (i : i32) (value : array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_wrap) : () =
+:= array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_set
+    (values : array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_wrap_array) (i : i32)
+    (value : array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_wrap)
+    : ()
+    =
     ?= values ?|
     | array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_wrap_array raw => !!!!ArrayIndexSet(raw, i, value)
 :~ array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_score x : i32 =
@@ -231,10 +246,16 @@
         := outer_pair = inner, mark
         := outer = !!!!LayoutToHeap({ value = outer_pair })
         := ~on = !+
-        := held = ? on ?> ArrayClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsHeld outer |: ArrayClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsNone
+        := held =
+            ? on
+            ?> ArrayClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsHeld outer
+            |: ArrayClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsNone
         := box = !!!!LayoutToHeap({ value = held })
         := ~use_box = !+
-        := wrapped = ? use_box ?> ArrayClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsBox box |: ArrayClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsMark 1i32
+        := wrapped =
+            ? use_box
+            ?> ArrayClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsBox box
+            |: ArrayClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsMark 1i32
         := ~tag = 3i32
         := marked = ArrayClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsMark tag
         := absent = ArrayClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsAbsent
@@ -250,9 +271,18 @@
         array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_set values 0i32 (g 1i32)
         array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_set values 1i32 (g 2i32)
         array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_set values 2i32 (g 0i32)
-        := box_score = array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_score (array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_get values 0i32)
-        := mark_score = array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_score (array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_get values 1i32)
-        := absent_score = array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_score (array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_get values 2i32)
+        := box_score =
+            array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_score (
+                array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_get values 0i32
+            )
+        := mark_score =
+            array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_score (
+                array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_get values 1i32
+            )
+        := absent_score =
+            array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_score (
+                array_closure_union3_all_heap_union_heap_union_heap_pair_heaps_get values 2i32
+            )
         ? box_score =. 0i32 && mark_score =. 1i32 && absent_score =. 1i32 ?> 0i32 |: 1i32
     program () |> _assert_eq 0i32
 
@@ -281,22 +311,38 @@
 
 :| array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_slot =
     | ArrayHeapClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsNone
-    | ArrayHeapClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsHeld : (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
+    | ArrayHeapClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsHeld :
+        (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
 
 :| array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_wrap =
     | ArrayHeapClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsAbsent
-    | ArrayHeapClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsBox : (heap { value : array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_slot })
+    | ArrayHeapClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsBox :
+        (heap { value : array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_slot })
     | ArrayHeapClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsMark : i32
 
-:! array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_box_array = array_base (heap { value : array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_wrap })
+:! array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_box_array =
+    array_base (heap { value : array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_wrap })
 
-:= array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_create (n : i32) : array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_box_array = array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_box_array !!!!ArrayCreate(`(heap { value : array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_wrap }), n)
-:= array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_get (values : array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_box_array) (i : i32) : heap { value : array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_wrap } =
+:= array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_create
+    (n : i32)
+    : array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_box_array
+    =
+    array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_box_array
+        !!!!ArrayCreate(`(heap { value : array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_wrap }), n)
+:= array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_get
+    (values : array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_box_array) (i : i32)
+    : heap { value : array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_wrap }
+    =
     ?= values ?|
     | array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_box_array raw => !!!!ArrayIndex(raw, i)
-:= array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_set (values : array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_box_array) (i : i32) (value : heap { value : array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_wrap }) : () =
+:= array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_set
+    (values : array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_box_array) (i : i32)
+    (value : heap { value : array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_wrap })
+    : ()
+    =
     ?= values ?|
-    | array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_box_array raw => !!!!ArrayIndexSet(raw, i, value)
+    | array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_box_array raw =>
+        !!!!ArrayIndexSet(raw, i, value)
 :~ array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_score x : i32 =
     ?= x ?|
     | ArrayHeapClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsAbsent => 1i32
@@ -334,10 +380,16 @@
         := outer_pair = inner, mark
         := outer = !!!!LayoutToHeap({ value = outer_pair })
         := ~on = !+
-        := held = ? on ?> ArrayHeapClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsHeld outer |: ArrayHeapClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsNone
+        := held =
+            ? on
+            ?> ArrayHeapClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsHeld outer
+            |: ArrayHeapClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsNone
         := box = !!!!LayoutToHeap({ value = held })
         := ~use_box = !+
-        := wrapped = ? use_box ?> ArrayHeapClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsBox box |: ArrayHeapClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsMark 1i32
+        := wrapped =
+            ? use_box
+            ?> ArrayHeapClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsBox box
+            |: ArrayHeapClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsMark 1i32
         := ~tag = 3i32
         := marked = ArrayHeapClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsMark tag
         := absent = ArrayHeapClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsAbsent
@@ -356,19 +408,24 @@
         array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_set values 0i32 cover_box
         array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_set values 1i32 cover_mark
         array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_set values 2i32 cover_absent
-        := opened_box = !!!!LayoutIndex(array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_get values 0i32)
-        := opened_mark = !!!!LayoutIndex(array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_get values 1i32)
-        := opened_absent = !!!!LayoutIndex(array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_get values 2i32)
+        := opened_box =
+            !!!!LayoutIndex(array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_get values 0i32)
+        := opened_mark =
+            !!!!LayoutIndex(array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_get values 1i32)
+        := opened_absent =
+            !!!!LayoutIndex(array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_get values 2i32)
         := box_score = array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_score opened_box::value
         := mark_score = array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_score opened_mark::value
         := absent_score = array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps_score opened_absent::value
         ? box_score =. 0i32 && mark_score =. 1i32 && absent_score =. 1i32 ?> 0i32 |: 1i32
     program () |> _assert_eq 0i32
 
-:! array_heap_heap_heap_cell_array = array_base (heap { value : (heap { value : (heap { value : i32 * string }) * i32 }) * i32 })
+:! array_heap_heap_heap_cell_array =
+    array_base (heap { value : (heap { value : (heap { value : i32 * string }) * i32 }) * i32 })
 
 := array_heap_heap_heap_create (n : i32) : array_heap_heap_heap_cell_array =
-    array_heap_heap_heap_cell_array !!!!ArrayCreate(`(heap { value : (heap { value : (heap { value : i32 * string }) * i32 }) * i32 }), n)
+    array_heap_heap_heap_cell_array
+        !!!!ArrayCreate(`(heap { value : (heap { value : (heap { value : i32 * string }) * i32 }) * i32 }), n)
 := array_heap_heap_heap_get
     (array : array_heap_heap_heap_cell_array) (i : i32)
     : heap { value : (heap { value : (heap { value : i32 * string }) * i32 }) * i32 }
@@ -462,7 +519,8 @@
 
 :! array_heap_mix_cell_array = array_base (heap { value : i32 * string })
 
-:= array_heap_mix_create (n : i32) : array_heap_mix_cell_array = array_heap_mix_cell_array !!!!ArrayCreate(`(heap { value : i32 * string }), n)
+:= array_heap_mix_create (n : i32) : array_heap_mix_cell_array =
+    array_heap_mix_cell_array !!!!ArrayCreate(`(heap { value : i32 * string }), n)
 := array_heap_mix_get (array : array_heap_mix_cell_array) (i : i32) : heap { value : i32 * string } =
     ?= array ?|
     | array_heap_mix_cell_array values => !!!!ArrayIndex(values, i)
@@ -486,10 +544,12 @@
         ? left =. 7i32 && !!!!EQ(right, "hi") ?> 0i32 |: 1i32
     program () |> _assert_eq 0i32
 
-:! array_heap_pair_heaps_cell_array = array_base (heap { value : heap { value : i32 * string } * heap { value : i32 * string } })
+:! array_heap_pair_heaps_cell_array =
+    array_base (heap { value : heap { value : i32 * string } * heap { value : i32 * string } })
 
 := array_heap_pair_heaps_create (n : i32) : array_heap_pair_heaps_cell_array =
-    array_heap_pair_heaps_cell_array !!!!ArrayCreate(`(heap { value : heap { value : i32 * string } * heap { value : i32 * string } }), n)
+    array_heap_pair_heaps_cell_array
+        !!!!ArrayCreate(`(heap { value : heap { value : i32 * string } * heap { value : i32 * string } }), n)
 := array_heap_pair_heaps_get
     (array : array_heap_pair_heaps_cell_array) (i : i32)
     : heap { value : heap { value : i32 * string } * heap { value : i32 * string } }
@@ -586,15 +646,25 @@
 
 :| array_heap_union_heap_pair_heaps_slot =
     | ArrayHeapUnionHeapPairHeapsNone
-    | ArrayHeapUnionHeapPairHeapsHeld : (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
+    | ArrayHeapUnionHeapPairHeapsHeld :
+        (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
 
 :! array_heap_union_heap_pair_heaps_box_array = array_base (heap { value : array_heap_union_heap_pair_heaps_slot })
 
-:= array_heap_union_heap_pair_heaps_create (n : i32) : array_heap_union_heap_pair_heaps_box_array = array_heap_union_heap_pair_heaps_box_array !!!!ArrayCreate(`(heap { value : array_heap_union_heap_pair_heaps_slot }), n)
-:= array_heap_union_heap_pair_heaps_get (values : array_heap_union_heap_pair_heaps_box_array) (i : i32) : heap { value : array_heap_union_heap_pair_heaps_slot } =
+:= array_heap_union_heap_pair_heaps_create (n : i32) : array_heap_union_heap_pair_heaps_box_array =
+    array_heap_union_heap_pair_heaps_box_array
+        !!!!ArrayCreate(`(heap { value : array_heap_union_heap_pair_heaps_slot }), n)
+:= array_heap_union_heap_pair_heaps_get
+    (values : array_heap_union_heap_pair_heaps_box_array) (i : i32)
+    : heap { value : array_heap_union_heap_pair_heaps_slot }
+    =
     ?= values ?|
     | array_heap_union_heap_pair_heaps_box_array raw => !!!!ArrayIndex(raw, i)
-:= array_heap_union_heap_pair_heaps_set (values : array_heap_union_heap_pair_heaps_box_array) (i : i32) (value : heap { value : array_heap_union_heap_pair_heaps_slot }) : () =
+:= array_heap_union_heap_pair_heaps_set
+    (values : array_heap_union_heap_pair_heaps_box_array) (i : i32)
+    (value : heap { value : array_heap_union_heap_pair_heaps_slot })
+    : ()
+    =
     ?= values ?|
     | array_heap_union_heap_pair_heaps_box_array raw => !!!!ArrayIndexSet(raw, i, value)
 
@@ -641,19 +711,33 @@
 
 :| array_heap_union_heap_union_heap_pair_heaps_slot =
     | ArrayHeapUnionHeapUnionHeapPairHeapsNone
-    | ArrayHeapUnionHeapUnionHeapPairHeapsHeld : (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
+    | ArrayHeapUnionHeapUnionHeapPairHeapsHeld :
+        (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
 
 :| array_heap_union_heap_union_heap_pair_heaps_wrap =
     | ArrayHeapUnionHeapUnionHeapPairHeapsAbsent
     | ArrayHeapUnionHeapUnionHeapPairHeapsBox : (heap { value : array_heap_union_heap_union_heap_pair_heaps_slot })
 
-:! array_heap_union_heap_union_heap_pair_heaps_box_array = array_base (heap { value : array_heap_union_heap_union_heap_pair_heaps_wrap })
+:! array_heap_union_heap_union_heap_pair_heaps_box_array =
+    array_base (heap { value : array_heap_union_heap_union_heap_pair_heaps_wrap })
 
-:= array_heap_union_heap_union_heap_pair_heaps_create (n : i32) : array_heap_union_heap_union_heap_pair_heaps_box_array = array_heap_union_heap_union_heap_pair_heaps_box_array !!!!ArrayCreate(`(heap { value : array_heap_union_heap_union_heap_pair_heaps_wrap }), n)
-:= array_heap_union_heap_union_heap_pair_heaps_get (values : array_heap_union_heap_union_heap_pair_heaps_box_array) (i : i32) : heap { value : array_heap_union_heap_union_heap_pair_heaps_wrap } =
+:= array_heap_union_heap_union_heap_pair_heaps_create
+    (n : i32)
+    : array_heap_union_heap_union_heap_pair_heaps_box_array
+    =
+    array_heap_union_heap_union_heap_pair_heaps_box_array
+        !!!!ArrayCreate(`(heap { value : array_heap_union_heap_union_heap_pair_heaps_wrap }), n)
+:= array_heap_union_heap_union_heap_pair_heaps_get
+    (values : array_heap_union_heap_union_heap_pair_heaps_box_array) (i : i32)
+    : heap { value : array_heap_union_heap_union_heap_pair_heaps_wrap }
+    =
     ?= values ?|
     | array_heap_union_heap_union_heap_pair_heaps_box_array raw => !!!!ArrayIndex(raw, i)
-:= array_heap_union_heap_union_heap_pair_heaps_set (values : array_heap_union_heap_union_heap_pair_heaps_box_array) (i : i32) (value : heap { value : array_heap_union_heap_union_heap_pair_heaps_wrap }) : () =
+:= array_heap_union_heap_union_heap_pair_heaps_set
+    (values : array_heap_union_heap_union_heap_pair_heaps_box_array) (i : i32)
+    (value : heap { value : array_heap_union_heap_union_heap_pair_heaps_wrap })
+    : ()
+    =
     ?= values ?|
     | array_heap_union_heap_union_heap_pair_heaps_box_array raw => !!!!ArrayIndexSet(raw, i, value)
 
@@ -696,7 +780,10 @@
         := held = ? on ?> ArrayHeapUnionHeapUnionHeapPairHeapsHeld outer |: ArrayHeapUnionHeapUnionHeapPairHeapsNone
         := box = !!!!LayoutToHeap({ value = held })
         := ~use_box = !+
-        := wrapped = ? use_box ?> ArrayHeapUnionHeapUnionHeapPairHeapsBox box |: ArrayHeapUnionHeapUnionHeapPairHeapsAbsent
+        := wrapped =
+            ? use_box
+            ?> ArrayHeapUnionHeapUnionHeapPairHeapsBox box
+            |: ArrayHeapUnionHeapUnionHeapPairHeapsAbsent
         := cover = !!!!LayoutToHeap({ value = wrapped })
         := values = array_heap_union_heap_union_heap_pair_heaps_create 1i32
         array_heap_union_heap_union_heap_pair_heaps_set values 0i32 cover
@@ -841,7 +928,8 @@
 
 :! array_mut_f32_cell_array = array_base (mut { value : f32 * string })
 
-:= array_mut_f32_create (n : i32) : array_mut_f32_cell_array = array_mut_f32_cell_array !!!!ArrayCreate(`(mut { value : f32 * string }), n)
+:= array_mut_f32_create (n : i32) : array_mut_f32_cell_array =
+    array_mut_f32_cell_array !!!!ArrayCreate(`(mut { value : f32 * string }), n)
 := array_mut_f32_get (array : array_mut_f32_cell_array) (i : i32) : mut { value : f32 * string } =
     ?= array ?|
     | array_mut_f32_cell_array values => !!!!ArrayIndex(values, i)
@@ -872,12 +960,17 @@
 :! array_mut_heap_heap_cell_array = array_base (mut { value : heap { value : (heap { value : i32 * string }) * i32 } })
 
 := array_mut_heap_heap_create (n : i32) : array_mut_heap_heap_cell_array =
-    array_mut_heap_heap_cell_array !!!!ArrayCreate(`(mut { value : heap { value : (heap { value : i32 * string }) * i32 } }), n)
-:= array_mut_heap_heap_get (array : array_mut_heap_heap_cell_array) (i : i32) : mut { value : heap { value : (heap { value : i32 * string }) * i32 } } =
+    array_mut_heap_heap_cell_array
+        !!!!ArrayCreate(`(mut { value : heap { value : (heap { value : i32 * string }) * i32 } }), n)
+:= array_mut_heap_heap_get
+    (array : array_mut_heap_heap_cell_array) (i : i32)
+    : mut { value : heap { value : (heap { value : i32 * string }) * i32 } }
+    =
     ?= array ?|
     | array_mut_heap_heap_cell_array values => !!!!ArrayIndex(values, i)
 := array_mut_heap_heap_set
-    (array : array_mut_heap_heap_cell_array) (i : i32) (value : mut { value : heap { value : (heap { value : i32 * string }) * i32 } })
+    (array : array_mut_heap_heap_cell_array) (i : i32)
+    (value : mut { value : heap { value : (heap { value : i32 * string }) * i32 } })
     : ()
     =
     ?= array ?|
@@ -986,7 +1079,8 @@
                         heap
                             {
                                 value :
-                                    (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32
+                                    (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) *
+                                    i32
                             }
                 }
             =
@@ -1023,22 +1117,38 @@
 
 :| array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_slot =
     | ArrayMutHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsNone
-    | ArrayMutHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsHeld : (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
+    | ArrayMutHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsHeld :
+        (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
 
 :| array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_wrap =
     | ArrayMutHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsAbsent
-    | ArrayMutHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsBox : (heap { value : array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_slot })
+    | ArrayMutHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsBox :
+        (heap { value : array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_slot })
     | ArrayMutHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsMark : i32
 
-:! array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_cell_array = array_base (mut { value : heap { value : array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_wrap } })
+:! array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_cell_array =
+    array_base (mut { value : heap { value : array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_wrap } })
 
-:= array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_create (n : i32) : array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_cell_array = array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_cell_array !!!!ArrayCreate(`(mut { value : heap { value : array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_wrap } }), n)
-:= array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_get (array : array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_cell_array) (i : i32) : mut { value : heap { value : array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_wrap } } =
+:= array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_create
+    (n : i32)
+    : array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_cell_array
+    =
+    array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_cell_array
+        !!!!ArrayCreate(`(mut { value : heap { value : array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_wrap } }), n)
+:= array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_get
+    (array : array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_cell_array) (i : i32)
+    : mut { value : heap { value : array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_wrap } }
+    =
     ?= array ?|
     | array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_cell_array values => !!!!ArrayIndex(values, i)
-:= array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_set (array : array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_cell_array) (i : i32) (value : mut { value : heap { value : array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_wrap } }) : () =
+:= array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_set
+    (array : array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_cell_array) (i : i32)
+    (value : mut { value : heap { value : array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_wrap } })
+    : ()
+    =
     ?= array ?|
-    | array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_cell_array values => !!!!ArrayIndexSet(values, i, value)
+    | array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_cell_array values =>
+        !!!!ArrayIndexSet(values, i, value)
 :~ array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_score x : i32 =
     ?= x ?|
     | ArrayMutHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsAbsent => 1i32
@@ -1076,15 +1186,24 @@
         := outer_pair = inner, mark
         := outer = !!!!LayoutToHeap({ value = outer_pair })
         := ~on = !+
-        := held = ? on ?> ArrayMutHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsHeld outer |: ArrayMutHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsNone
+        := held =
+            ? on
+            ?> ArrayMutHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsHeld outer
+            |: ArrayMutHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsNone
         := box = !!!!LayoutToHeap({ value = held })
         := ~use_box = !+
-        := wrapped = ? use_box ?> ArrayMutHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsBox box |: ArrayMutHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsMark 1i32
+        := wrapped =
+            ? use_box
+            ?> ArrayMutHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsBox box
+            |: ArrayMutHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsMark 1i32
         := ~tag = 3i32
         := marked = ArrayMutHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsMark tag
         := cover_box = !!!!LayoutToHeap({ value = wrapped })
         := cover_mark = !!!!LayoutToHeap({ value = marked })
-        := cell : mut { value : heap { value : array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_wrap } } = !!!!LayoutToHeapMutable({ value = cover_box })
+        := cell
+            : mut { value : heap { value : array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_wrap } }
+            =
+            !!!!LayoutToHeapMutable({ value = cover_box })
         := cells = array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_create 1i32
         array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_set cells 0i32 cell
         := held = array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps_get cells 0i32
@@ -1102,15 +1221,26 @@
 
 :| array_mut_heap_union_heap_pair_heaps_slot =
     | ArrayMutHeapUnionHeapPairHeapsNone
-    | ArrayMutHeapUnionHeapPairHeapsHeld : (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
+    | ArrayMutHeapUnionHeapPairHeapsHeld :
+        (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
 
-:! array_mut_heap_union_heap_pair_heaps_cell_array = array_base (mut { value : heap { value : array_mut_heap_union_heap_pair_heaps_slot } })
+:! array_mut_heap_union_heap_pair_heaps_cell_array =
+    array_base (mut { value : heap { value : array_mut_heap_union_heap_pair_heaps_slot } })
 
-:= array_mut_heap_union_heap_pair_heaps_create (n : i32) : array_mut_heap_union_heap_pair_heaps_cell_array = array_mut_heap_union_heap_pair_heaps_cell_array !!!!ArrayCreate(`(mut { value : heap { value : array_mut_heap_union_heap_pair_heaps_slot } }), n)
-:= array_mut_heap_union_heap_pair_heaps_get (array : array_mut_heap_union_heap_pair_heaps_cell_array) (i : i32) : mut { value : heap { value : array_mut_heap_union_heap_pair_heaps_slot } } =
+:= array_mut_heap_union_heap_pair_heaps_create (n : i32) : array_mut_heap_union_heap_pair_heaps_cell_array =
+    array_mut_heap_union_heap_pair_heaps_cell_array
+        !!!!ArrayCreate(`(mut { value : heap { value : array_mut_heap_union_heap_pair_heaps_slot } }), n)
+:= array_mut_heap_union_heap_pair_heaps_get
+    (array : array_mut_heap_union_heap_pair_heaps_cell_array) (i : i32)
+    : mut { value : heap { value : array_mut_heap_union_heap_pair_heaps_slot } }
+    =
     ?= array ?|
     | array_mut_heap_union_heap_pair_heaps_cell_array values => !!!!ArrayIndex(values, i)
-:= array_mut_heap_union_heap_pair_heaps_set (array : array_mut_heap_union_heap_pair_heaps_cell_array) (i : i32) (value : mut { value : heap { value : array_mut_heap_union_heap_pair_heaps_slot } }) : () =
+:= array_mut_heap_union_heap_pair_heaps_set
+    (array : array_mut_heap_union_heap_pair_heaps_cell_array) (i : i32)
+    (value : mut { value : heap { value : array_mut_heap_union_heap_pair_heaps_slot } })
+    : ()
+    =
     ?= array ?|
     | array_mut_heap_union_heap_pair_heaps_cell_array values => !!!!ArrayIndexSet(values, i, value)
 
@@ -1148,7 +1278,8 @@
         := ~on = !+
         := held0 = ? on ?> ArrayMutHeapUnionHeapPairHeapsHeld outer |: ArrayMutHeapUnionHeapPairHeapsNone
         := box0 = !!!!LayoutToHeap({ value = held0 })
-        := cell : mut { value : heap { value : array_mut_heap_union_heap_pair_heaps_slot } } = !!!!LayoutToHeapMutable({ value = box0 })
+        := cell : mut { value : heap { value : array_mut_heap_union_heap_pair_heaps_slot } } =
+            !!!!LayoutToHeapMutable({ value = box0 })
         := a = array_mut_heap_union_heap_pair_heaps_create 1i32
         array_mut_heap_union_heap_pair_heaps_set a 0i32 cell
         := ~a0 = 7i32
@@ -1177,19 +1308,34 @@
 
 :| array_mut_heap_union_heap_union_heap_pair_heaps_slot =
     | ArrayMutHeapUnionHeapUnionHeapPairHeapsNone
-    | ArrayMutHeapUnionHeapUnionHeapPairHeapsHeld : (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
+    | ArrayMutHeapUnionHeapUnionHeapPairHeapsHeld :
+        (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
 
 :| array_mut_heap_union_heap_union_heap_pair_heaps_wrap =
     | ArrayMutHeapUnionHeapUnionHeapPairHeapsAbsent
-    | ArrayMutHeapUnionHeapUnionHeapPairHeapsBox : (heap { value : array_mut_heap_union_heap_union_heap_pair_heaps_slot })
+    | ArrayMutHeapUnionHeapUnionHeapPairHeapsBox :
+        (heap { value : array_mut_heap_union_heap_union_heap_pair_heaps_slot })
 
-:! array_mut_heap_union_heap_union_heap_pair_heaps_cell_array = array_base (mut { value : heap { value : array_mut_heap_union_heap_union_heap_pair_heaps_wrap } })
+:! array_mut_heap_union_heap_union_heap_pair_heaps_cell_array =
+    array_base (mut { value : heap { value : array_mut_heap_union_heap_union_heap_pair_heaps_wrap } })
 
-:= array_mut_heap_union_heap_union_heap_pair_heaps_create (n : i32) : array_mut_heap_union_heap_union_heap_pair_heaps_cell_array = array_mut_heap_union_heap_union_heap_pair_heaps_cell_array !!!!ArrayCreate(`(mut { value : heap { value : array_mut_heap_union_heap_union_heap_pair_heaps_wrap } }), n)
-:= array_mut_heap_union_heap_union_heap_pair_heaps_get (array : array_mut_heap_union_heap_union_heap_pair_heaps_cell_array) (i : i32) : mut { value : heap { value : array_mut_heap_union_heap_union_heap_pair_heaps_wrap } } =
+:= array_mut_heap_union_heap_union_heap_pair_heaps_create
+    (n : i32)
+    : array_mut_heap_union_heap_union_heap_pair_heaps_cell_array
+    =
+    array_mut_heap_union_heap_union_heap_pair_heaps_cell_array
+        !!!!ArrayCreate(`(mut { value : heap { value : array_mut_heap_union_heap_union_heap_pair_heaps_wrap } }), n)
+:= array_mut_heap_union_heap_union_heap_pair_heaps_get
+    (array : array_mut_heap_union_heap_union_heap_pair_heaps_cell_array) (i : i32)
+    : mut { value : heap { value : array_mut_heap_union_heap_union_heap_pair_heaps_wrap } }
+    =
     ?= array ?|
     | array_mut_heap_union_heap_union_heap_pair_heaps_cell_array values => !!!!ArrayIndex(values, i)
-:= array_mut_heap_union_heap_union_heap_pair_heaps_set (array : array_mut_heap_union_heap_union_heap_pair_heaps_cell_array) (i : i32) (value : mut { value : heap { value : array_mut_heap_union_heap_union_heap_pair_heaps_wrap } }) : () =
+:= array_mut_heap_union_heap_union_heap_pair_heaps_set
+    (array : array_mut_heap_union_heap_union_heap_pair_heaps_cell_array) (i : i32)
+    (value : mut { value : heap { value : array_mut_heap_union_heap_union_heap_pair_heaps_wrap } })
+    : ()
+    =
     ?= array ?|
     | array_mut_heap_union_heap_union_heap_pair_heaps_cell_array values => !!!!ArrayIndexSet(values, i, value)
 
@@ -1229,12 +1375,19 @@
         := outer_pair = inner, mark
         := outer = !!!!LayoutToHeap({ value = outer_pair })
         := ~on = !+
-        := held0 = ? on ?> ArrayMutHeapUnionHeapUnionHeapPairHeapsHeld outer |: ArrayMutHeapUnionHeapUnionHeapPairHeapsNone
+        := held0 =
+            ? on
+            ?> ArrayMutHeapUnionHeapUnionHeapPairHeapsHeld outer
+            |: ArrayMutHeapUnionHeapUnionHeapPairHeapsNone
         := box0 = !!!!LayoutToHeap({ value = held0 })
         := ~use0 = !+
-        := wrapped0 = ? use0 ?> ArrayMutHeapUnionHeapUnionHeapPairHeapsBox box0 |: ArrayMutHeapUnionHeapUnionHeapPairHeapsAbsent
+        := wrapped0 =
+            ? use0
+            ?> ArrayMutHeapUnionHeapUnionHeapPairHeapsBox box0
+            |: ArrayMutHeapUnionHeapUnionHeapPairHeapsAbsent
         := cover0 = !!!!LayoutToHeap({ value = wrapped0 })
-        := cell : mut { value : heap { value : array_mut_heap_union_heap_union_heap_pair_heaps_wrap } } = !!!!LayoutToHeapMutable({ value = cover0 })
+        := cell : mut { value : heap { value : array_mut_heap_union_heap_union_heap_pair_heaps_wrap } } =
+            !!!!LayoutToHeapMutable({ value = cover0 })
         := cells = array_mut_heap_union_heap_union_heap_pair_heaps_create 1i32
         array_mut_heap_union_heap_union_heap_pair_heaps_set cells 0i32 cell
         := ~a0 = 7i32
@@ -1251,10 +1404,16 @@
         := next_outer_pair = next_inner, flag
         := next_outer = !!!!LayoutToHeap({ value = next_outer_pair })
         := ~next_on = !+
-        := held1 = ? next_on ?> ArrayMutHeapUnionHeapUnionHeapPairHeapsHeld next_outer |: ArrayMutHeapUnionHeapUnionHeapPairHeapsNone
+        := held1 =
+            ? next_on
+            ?> ArrayMutHeapUnionHeapUnionHeapPairHeapsHeld next_outer
+            |: ArrayMutHeapUnionHeapUnionHeapPairHeapsNone
         := box1 = !!!!LayoutToHeap({ value = held1 })
         := ~use1 = !+
-        := wrapped1 = ? use1 ?> ArrayMutHeapUnionHeapUnionHeapPairHeapsBox box1 |: ArrayMutHeapUnionHeapUnionHeapPairHeapsAbsent
+        := wrapped1 =
+            ? use1
+            ?> ArrayMutHeapUnionHeapUnionHeapPairHeapsBox box1
+            |: ArrayMutHeapUnionHeapUnionHeapPairHeapsAbsent
         := cover1 = !!!!LayoutToHeap({ value = wrapped1 })
         := held = array_mut_heap_union_heap_union_heap_pair_heaps_get cells 0i32
         held <- { value = cover1 }
@@ -1266,7 +1425,8 @@
 
 :! array_mut_pair_cell_array = array_base (mut { value : i32 * string })
 
-:= array_mut_pair_create (n : i32) : array_mut_pair_cell_array = array_mut_pair_cell_array !!!!ArrayCreate(`(mut { value : i32 * string }), n)
+:= array_mut_pair_create (n : i32) : array_mut_pair_cell_array =
+    array_mut_pair_cell_array !!!!ArrayCreate(`(mut { value : i32 * string }), n)
 := array_mut_pair_get (array : array_mut_pair_cell_array) (i : i32) : mut { value : i32 * string } =
     ?= array ?|
     | array_mut_pair_cell_array values => !!!!ArrayIndex(values, i)
@@ -1294,11 +1454,16 @@
         ? left =. 7i32 && !!!!EQ(right, "hi") ?> 0i32 |: 1i32
     program () |> _assert_eq 0i32
 
-:! array_mut_pair_heaps_cell_array = array_base (mut { value : heap { value : i32 * string } * heap { value : i32 * string } })
+:! array_mut_pair_heaps_cell_array =
+    array_base (mut { value : heap { value : i32 * string } * heap { value : i32 * string } })
 
 := array_mut_pair_heaps_create (n : i32) : array_mut_pair_heaps_cell_array =
-    array_mut_pair_heaps_cell_array !!!!ArrayCreate(`(mut { value : heap { value : i32 * string } * heap { value : i32 * string } }), n)
-:= array_mut_pair_heaps_get (array : array_mut_pair_heaps_cell_array) (i : i32) : mut { value : heap { value : i32 * string } * heap { value : i32 * string } } =
+    array_mut_pair_heaps_cell_array
+        !!!!ArrayCreate(`(mut { value : heap { value : i32 * string } * heap { value : i32 * string } }), n)
+:= array_mut_pair_heaps_get
+    (array : array_mut_pair_heaps_cell_array) (i : i32)
+    : mut { value : heap { value : i32 * string } * heap { value : i32 * string } }
+    =
     ?= array ?|
     | array_mut_pair_heaps_cell_array values => !!!!ArrayIndex(values, i)
 := array_mut_pair_heaps_set
@@ -1384,7 +1549,11 @@
         := right_pair = k, tail
         := right_heap = !!!!LayoutToHeap({ value = right_pair })
         := cell
-            : mut { value : heap { value : i32 * string } * heap { value : i32 * string } * heap { value : i32 * string } }
+            : mut
+                {
+                    value :
+                        heap { value : i32 * string } * heap { value : i32 * string } * heap { value : i32 * string }
+                }
             =
             !!!!LayoutToHeapMutable({ value = left_heap, mid_heap, right_heap })
         := a = array_mut_triple_heaps_create 1i32
@@ -1577,20 +1746,35 @@
 
 :| array_union3_both_heap_union_heap_union_heap_pair_heaps_slot =
     | ArrayUnion3BothHeapUnionHeapUnionHeapPairHeapsNone
-    | ArrayUnion3BothHeapUnionHeapUnionHeapPairHeapsHeld : (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
+    | ArrayUnion3BothHeapUnionHeapUnionHeapPairHeapsHeld :
+        (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
 
 :| array_union3_both_heap_union_heap_union_heap_pair_heaps_wrap =
     | ArrayUnion3BothHeapUnionHeapUnionHeapPairHeapsAbsent
-    | ArrayUnion3BothHeapUnionHeapUnionHeapPairHeapsBox : (heap { value : array_union3_both_heap_union_heap_union_heap_pair_heaps_slot })
+    | ArrayUnion3BothHeapUnionHeapUnionHeapPairHeapsBox :
+        (heap { value : array_union3_both_heap_union_heap_union_heap_pair_heaps_slot })
     | ArrayUnion3BothHeapUnionHeapUnionHeapPairHeapsMark : i32
 
-:! array_union3_both_heap_union_heap_union_heap_pair_heaps_wrap_array = array_base array_union3_both_heap_union_heap_union_heap_pair_heaps_wrap
+:! array_union3_both_heap_union_heap_union_heap_pair_heaps_wrap_array =
+    array_base array_union3_both_heap_union_heap_union_heap_pair_heaps_wrap
 
-:= array_union3_both_heap_union_heap_union_heap_pair_heaps_create (n : i32) : array_union3_both_heap_union_heap_union_heap_pair_heaps_wrap_array = array_union3_both_heap_union_heap_union_heap_pair_heaps_wrap_array !!!!ArrayCreate(`array_union3_both_heap_union_heap_union_heap_pair_heaps_wrap, n)
-:= array_union3_both_heap_union_heap_union_heap_pair_heaps_get (values : array_union3_both_heap_union_heap_union_heap_pair_heaps_wrap_array) (i : i32) : array_union3_both_heap_union_heap_union_heap_pair_heaps_wrap =
+:= array_union3_both_heap_union_heap_union_heap_pair_heaps_create
+    (n : i32)
+    : array_union3_both_heap_union_heap_union_heap_pair_heaps_wrap_array
+    =
+    array_union3_both_heap_union_heap_union_heap_pair_heaps_wrap_array
+        !!!!ArrayCreate(`array_union3_both_heap_union_heap_union_heap_pair_heaps_wrap, n)
+:= array_union3_both_heap_union_heap_union_heap_pair_heaps_get
+    (values : array_union3_both_heap_union_heap_union_heap_pair_heaps_wrap_array) (i : i32)
+    : array_union3_both_heap_union_heap_union_heap_pair_heaps_wrap
+    =
     ?= values ?|
     | array_union3_both_heap_union_heap_union_heap_pair_heaps_wrap_array raw => !!!!ArrayIndex(raw, i)
-:= array_union3_both_heap_union_heap_union_heap_pair_heaps_set (values : array_union3_both_heap_union_heap_union_heap_pair_heaps_wrap_array) (i : i32) (value : array_union3_both_heap_union_heap_union_heap_pair_heaps_wrap) : () =
+:= array_union3_both_heap_union_heap_union_heap_pair_heaps_set
+    (values : array_union3_both_heap_union_heap_union_heap_pair_heaps_wrap_array) (i : i32)
+    (value : array_union3_both_heap_union_heap_union_heap_pair_heaps_wrap)
+    : ()
+    =
     ?= values ?|
     | array_union3_both_heap_union_heap_union_heap_pair_heaps_wrap_array raw => !!!!ArrayIndexSet(raw, i, value)
 :~ array_union3_both_heap_union_heap_union_heap_pair_heaps_score x : i32 =
@@ -1630,10 +1814,16 @@
         := outer_pair = inner, mark
         := outer = !!!!LayoutToHeap({ value = outer_pair })
         := ~on = !+
-        := held = ? on ?> ArrayUnion3BothHeapUnionHeapUnionHeapPairHeapsHeld outer |: ArrayUnion3BothHeapUnionHeapUnionHeapPairHeapsNone
+        := held =
+            ? on
+            ?> ArrayUnion3BothHeapUnionHeapUnionHeapPairHeapsHeld outer
+            |: ArrayUnion3BothHeapUnionHeapUnionHeapPairHeapsNone
         := box = !!!!LayoutToHeap({ value = held })
         := ~use_box = !+
-        := wrapped = ? use_box ?> ArrayUnion3BothHeapUnionHeapUnionHeapPairHeapsBox box |: ArrayUnion3BothHeapUnionHeapUnionHeapPairHeapsMark 1i32
+        := wrapped =
+            ? use_box
+            ?> ArrayUnion3BothHeapUnionHeapUnionHeapPairHeapsBox box
+            |: ArrayUnion3BothHeapUnionHeapUnionHeapPairHeapsMark 1i32
         := ~tag = 3i32
         := marked = ArrayUnion3BothHeapUnionHeapUnionHeapPairHeapsMark tag
         := values = array_union3_both_heap_union_heap_union_heap_pair_heaps_create 2i32
@@ -1652,11 +1842,15 @@
 
 :! array_union_heap_heap_slot_array = array_base array_union_heap_heap_slot
 
-:= array_union_heap_heap_create (n : i32) : array_union_heap_heap_slot_array = array_union_heap_heap_slot_array !!!!ArrayCreate(`array_union_heap_heap_slot, n)
+:= array_union_heap_heap_create (n : i32) : array_union_heap_heap_slot_array =
+    array_union_heap_heap_slot_array !!!!ArrayCreate(`array_union_heap_heap_slot, n)
 := array_union_heap_heap_get (values : array_union_heap_heap_slot_array) (i : i32) : array_union_heap_heap_slot =
     ?= values ?|
     | array_union_heap_heap_slot_array raw => !!!!ArrayIndex(raw, i)
-:= array_union_heap_heap_set (values : array_union_heap_heap_slot_array) (i : i32) (value : array_union_heap_heap_slot) : () =
+:= array_union_heap_heap_set
+    (values : array_union_heap_heap_slot_array) (i : i32) (value : array_union_heap_heap_slot)
+    : ()
+    =
     ?= values ?|
     | array_union_heap_heap_slot_array raw => !!!!ArrayIndexSet(raw, i, value)
 
@@ -1691,15 +1885,23 @@
 
 :| array_union_heap_pair_heaps_slot =
     | ArrayUnionHeapPairHeapsNone
-    | ArrayUnionHeapPairHeapsHeld : (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
+    | ArrayUnionHeapPairHeapsHeld :
+        (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
 
 :! array_union_heap_pair_heaps_slot_array = array_base array_union_heap_pair_heaps_slot
 
-:= array_union_heap_pair_heaps_create (n : i32) : array_union_heap_pair_heaps_slot_array = array_union_heap_pair_heaps_slot_array !!!!ArrayCreate(`array_union_heap_pair_heaps_slot, n)
-:= array_union_heap_pair_heaps_get (values : array_union_heap_pair_heaps_slot_array) (i : i32) : array_union_heap_pair_heaps_slot =
+:= array_union_heap_pair_heaps_create (n : i32) : array_union_heap_pair_heaps_slot_array =
+    array_union_heap_pair_heaps_slot_array !!!!ArrayCreate(`array_union_heap_pair_heaps_slot, n)
+:= array_union_heap_pair_heaps_get
+    (values : array_union_heap_pair_heaps_slot_array) (i : i32)
+    : array_union_heap_pair_heaps_slot
+    =
     ?= values ?|
     | array_union_heap_pair_heaps_slot_array raw => !!!!ArrayIndex(raw, i)
-:= array_union_heap_pair_heaps_set (values : array_union_heap_pair_heaps_slot_array) (i : i32) (value : array_union_heap_pair_heaps_slot) : () =
+:= array_union_heap_pair_heaps_set
+    (values : array_union_heap_pair_heaps_slot_array) (i : i32) (value : array_union_heap_pair_heaps_slot)
+    : ()
+    =
     ?= values ?|
     | array_union_heap_pair_heaps_slot_array raw => !!!!ArrayIndexSet(raw, i, value)
 
@@ -1744,7 +1946,8 @@
 
 :| array_union_heap_union_heap_pair_heaps_slot =
     | ArrayUnionHeapUnionHeapPairHeapsNone
-    | ArrayUnionHeapUnionHeapPairHeapsHeld : (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
+    | ArrayUnionHeapUnionHeapPairHeapsHeld :
+        (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
 
 :| array_union_heap_union_heap_pair_heaps_wrap =
     | ArrayUnionHeapUnionHeapPairHeapsAbsent
@@ -1752,11 +1955,19 @@
 
 :! array_union_heap_union_heap_pair_heaps_wrap_array = array_base array_union_heap_union_heap_pair_heaps_wrap
 
-:= array_union_heap_union_heap_pair_heaps_create (n : i32) : array_union_heap_union_heap_pair_heaps_wrap_array = array_union_heap_union_heap_pair_heaps_wrap_array !!!!ArrayCreate(`array_union_heap_union_heap_pair_heaps_wrap, n)
-:= array_union_heap_union_heap_pair_heaps_get (values : array_union_heap_union_heap_pair_heaps_wrap_array) (i : i32) : array_union_heap_union_heap_pair_heaps_wrap =
+:= array_union_heap_union_heap_pair_heaps_create (n : i32) : array_union_heap_union_heap_pair_heaps_wrap_array =
+    array_union_heap_union_heap_pair_heaps_wrap_array !!!!ArrayCreate(`array_union_heap_union_heap_pair_heaps_wrap, n)
+:= array_union_heap_union_heap_pair_heaps_get
+    (values : array_union_heap_union_heap_pair_heaps_wrap_array) (i : i32)
+    : array_union_heap_union_heap_pair_heaps_wrap
+    =
     ?= values ?|
     | array_union_heap_union_heap_pair_heaps_wrap_array raw => !!!!ArrayIndex(raw, i)
-:= array_union_heap_union_heap_pair_heaps_set (values : array_union_heap_union_heap_pair_heaps_wrap_array) (i : i32) (value : array_union_heap_union_heap_pair_heaps_wrap) : () =
+:= array_union_heap_union_heap_pair_heaps_set
+    (values : array_union_heap_union_heap_pair_heaps_wrap_array) (i : i32)
+    (value : array_union_heap_union_heap_pair_heaps_wrap)
+    : ()
+    =
     ?= values ?|
     | array_union_heap_union_heap_pair_heaps_wrap_array raw => !!!!ArrayIndexSet(raw, i, value)
 
@@ -1812,11 +2023,15 @@
 
 :! array_union_pair_heaps_slot_array = array_base array_union_pair_heaps_slot
 
-:= array_union_pair_heaps_create (n : i32) : array_union_pair_heaps_slot_array = array_union_pair_heaps_slot_array !!!!ArrayCreate(`array_union_pair_heaps_slot, n)
+:= array_union_pair_heaps_create (n : i32) : array_union_pair_heaps_slot_array =
+    array_union_pair_heaps_slot_array !!!!ArrayCreate(`array_union_pair_heaps_slot, n)
 := array_union_pair_heaps_get (values : array_union_pair_heaps_slot_array) (i : i32) : array_union_pair_heaps_slot =
     ?= values ?|
     | array_union_pair_heaps_slot_array raw => !!!!ArrayIndex(raw, i)
-:= array_union_pair_heaps_set (values : array_union_pair_heaps_slot_array) (i : i32) (value : array_union_pair_heaps_slot) : () =
+:= array_union_pair_heaps_set
+    (values : array_union_pair_heaps_slot_array) (i : i32) (value : array_union_pair_heaps_slot)
+    : ()
+    =
     ?= values ?|
     | array_union_pair_heaps_slot_array raw => !!!!ArrayIndexSet(raw, i, value)
 
@@ -1856,7 +2071,8 @@
 
 :! array_union_text_slot_array = array_base array_union_text_slot
 
-:= array_union_text_create (n : i32) : array_union_text_slot_array = array_union_text_slot_array !!!!ArrayCreate(`array_union_text_slot, n)
+:= array_union_text_create (n : i32) : array_union_text_slot_array =
+    array_union_text_slot_array !!!!ArrayCreate(`array_union_text_slot, n)
 := array_union_text_get (values : array_union_text_slot_array) (i : i32) : array_union_text_slot =
     ?= values ?|
     | array_union_text_slot_array raw => !!!!ArrayIndex(raw, i)
@@ -1886,15 +2102,23 @@
 
 :| array_union_triple_heaps_slot =
     | ArrayUnionTripleHeapsNone
-    | ArrayUnionTripleHeapsHeld : (heap { value : i32 * string } * heap { value : i32 * string } * heap { value : i32 * string })
+    | ArrayUnionTripleHeapsHeld :
+        (heap { value : i32 * string } * heap { value : i32 * string } * heap { value : i32 * string })
 
 :! array_union_triple_heaps_slot_array = array_base array_union_triple_heaps_slot
 
-:= array_union_triple_heaps_create (n : i32) : array_union_triple_heaps_slot_array = array_union_triple_heaps_slot_array !!!!ArrayCreate(`array_union_triple_heaps_slot, n)
-:= array_union_triple_heaps_get (values : array_union_triple_heaps_slot_array) (i : i32) : array_union_triple_heaps_slot =
+:= array_union_triple_heaps_create (n : i32) : array_union_triple_heaps_slot_array =
+    array_union_triple_heaps_slot_array !!!!ArrayCreate(`array_union_triple_heaps_slot, n)
+:= array_union_triple_heaps_get
+    (values : array_union_triple_heaps_slot_array) (i : i32)
+    : array_union_triple_heaps_slot
+    =
     ?= values ?|
     | array_union_triple_heaps_slot_array raw => !!!!ArrayIndex(raw, i)
-:= array_union_triple_heaps_set (values : array_union_triple_heaps_slot_array) (i : i32) (value : array_union_triple_heaps_slot) : () =
+:= array_union_triple_heaps_set
+    (values : array_union_triple_heaps_slot_array) (i : i32) (value : array_union_triple_heaps_slot)
+    : ()
+    =
     ?= values ?|
     | array_union_triple_heaps_slot_array raw => !!!!ArrayIndexSet(raw, i, value)
 
@@ -1934,4 +2158,32 @@
         array_union_triple_heaps_set values 0i32 held
         := loaded = array_union_triple_heaps_get values 0i32
         array_union_triple_heaps_score loaded
+    program () |> _assert_eq 0i32
+
+:! array_atomic_add_counters = array_base i32
+
+:= array_atomic_add_create (n : i32) : array_atomic_add_counters =
+    array_atomic_add_counters !!!!ArrayCreate(`i32, n)
+:= array_atomic_add_get (array : array_atomic_add_counters) (i : i32) : i32 =
+    ?= array ?|
+    | array_atomic_add_counters values => !!!!ArrayIndex(values, i)
+:= array_atomic_add_fetch_add (array : array_atomic_add_counters) (i : i32) (v : i32) : i32 =
+    ?= array ?|
+    | array_atomic_add_counters values => !!!!ArrayAtomicAdd(values, i, v)
+
+///> c
+///> rust
+///> zig
+///> gleam
+///> typescript
+///> lua
+///> python
+:# array_atomic_add_returns_zero =
+    := program () : i32 =
+        := ~n = 3i32
+        := a = array_atomic_add_create n
+        := first = array_atomic_add_fetch_add a 1i32 5i32
+        := second = array_atomic_add_fetch_add a 1i32 7i32
+        := other = array_atomic_add_fetch_add a 2i32 1i32
+        first +. (second -. 5i32) +. (array_atomic_add_get a 1i32 -. 12i32) +. other +. array_atomic_add_get a 0i32
     program () |> _assert_eq 0i32

@@ -1,0 +1,187 @@
+///- --package .
+:# recursive_family static =
+    :< testing
+
+:< sm'_operators
+
+:| ^ recursive_union_list_int_list =
+    | RecursiveUnionListNil
+    | RecursiveUnionListCons : i32 * recursive_union_list_int_list
+
+:~ ^ recursive_union_list_sum xs : i32 =
+    ?= xs ?|
+    | RecursiveUnionListNil => 0i32
+    | RecursiveUnionListCons (head, tail) => head +. recursive_union_list_sum tail
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# recursive_union_list_returns_zero =
+    := program () : i32 =
+        := ~a = 1i32
+        := ~b = 2i32
+        := ~c = 3i32
+        := xs =
+            RecursiveUnionListCons (a, RecursiveUnionListCons (b, RecursiveUnionListCons (c, RecursiveUnionListNil)))
+        recursive_union_list_sum xs -. 6i32
+    program () |> _assert_eq 0i32
+
+:| ^ recursive_union_managed_managed_list =
+    | RecursiveUnionManagedNil
+    | RecursiveUnionManagedCons : array i32 * recursive_union_managed_managed_list
+
+:~ ^ recursive_union_managed_sum xs : i32 =
+    ?= xs ?|
+    | RecursiveUnionManagedNil => 0i32
+    | RecursiveUnionManagedCons (values, tail) => length values +. recursive_union_managed_sum tail
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# recursive_union_managed_returns_zero =
+    := program () : i32 =
+        := ~n = 2i32
+        := ~shared : array i32 = create n
+        := xs = RecursiveUnionManagedCons (shared, RecursiveUnionManagedCons (shared, RecursiveUnionManagedNil))
+        recursive_union_managed_sum xs -. 4i32
+    program () |> _assert_eq 0i32
+
+:| ^ recursive_union_multi_case_int_tree =
+    | RecursiveUnionMultiCaseLeaf
+    | RecursiveUnionMultiCaseMarker
+    | RecursiveUnionMultiCaseNode : i32 * recursive_union_multi_case_int_tree * recursive_union_multi_case_int_tree
+
+:~ ^ recursive_union_multi_case_sum tree : i32 =
+    ?= tree ?|
+    | RecursiveUnionMultiCaseLeaf => 0i32
+    | RecursiveUnionMultiCaseMarker => 0i32
+    | RecursiveUnionMultiCaseNode (value, left, right) =>
+        value +. (recursive_union_multi_case_sum left +. recursive_union_multi_case_sum right)
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# recursive_union_multi_case_returns_zero =
+    := program () : i32 =
+        := leaf = RecursiveUnionMultiCaseLeaf
+        := marker = RecursiveUnionMultiCaseMarker
+        := branch = RecursiveUnionMultiCaseNode (2i32, leaf, marker)
+        := tree = RecursiveUnionMultiCaseNode (1i32, branch, branch)
+        recursive_union_multi_case_sum tree -. 5i32
+    program () |> _assert_eq 0i32
+
+:| ^ recursive_union_mutual_a =
+    | RecursiveUnionMutualA : b
+    | RecursiveUnionMutualStopA
+:& :| b =
+    | RecursiveUnionMutualB : recursive_union_mutual_a
+    | RecursiveUnionMutualStopB
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# recursive_union_mutual_returns_zero =
+    := program () : i32 =
+        := ~flag = !+
+        := root =
+            ? flag
+            ?> RecursiveUnionMutualA (RecursiveUnionMutualB RecursiveUnionMutualStopA)
+            |: RecursiveUnionMutualStopA
+        ?= root ?|
+        | RecursiveUnionMutualStopA => 0i32
+        | RecursiveUnionMutualA _ => 0i32
+    program () |> _assert_eq 0i32
+
+:| ^ recursive_union_terminal_ownership_int_tree =
+    | RecursiveUnionTerminalOwnershipLeaf
+    | RecursiveUnionTerminalOwnershipNode :
+        i32 * recursive_union_terminal_ownership_int_tree * recursive_union_terminal_ownership_int_tree
+
+:~ ^ recursive_union_terminal_ownership_sum tree : i32 =
+    ?= tree ?|
+    | RecursiveUnionTerminalOwnershipLeaf => 0i32
+    | RecursiveUnionTerminalOwnershipNode (value, left, right) =>
+        value +. (recursive_union_terminal_ownership_sum left +. recursive_union_terminal_ownership_sum right)
+
+:~ recursive_union_terminal_ownership_consume_pair left right : i32 =
+    recursive_union_terminal_ownership_sum left +. recursive_union_terminal_ownership_sum right
+
+///> wasm
+///> pascal
+///> lua
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# recursive_union_terminal_ownership_returns_zero =
+    := program () : i32 =
+        := leaf = RecursiveUnionTerminalOwnershipLeaf
+        := branch = RecursiveUnionTerminalOwnershipNode (2i32, leaf, leaf)
+        := root = RecursiveUnionTerminalOwnershipNode (1i32, branch, branch)
+        := alias = root
+        recursive_union_terminal_ownership_consume_pair root alias -. 10i32
+    program () |> _assert_eq 0i32
+
+:| ^ recursive_union_tree_shared_int_tree =
+    | RecursiveUnionTreeSharedLeaf
+    | RecursiveUnionTreeSharedNode : i32 * recursive_union_tree_shared_int_tree * recursive_union_tree_shared_int_tree
+
+:~ ^ recursive_union_tree_shared_sum tree : i32 =
+    ?= tree ?|
+    | RecursiveUnionTreeSharedLeaf => 0i32
+    | RecursiveUnionTreeSharedNode (value, left, right) =>
+        value +. (recursive_union_tree_shared_sum left +. recursive_union_tree_shared_sum right)
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# recursive_union_tree_shared_returns_zero =
+    := program () : i32 =
+        := leaf = RecursiveUnionTreeSharedLeaf
+        := branch = RecursiveUnionTreeSharedNode (2i32, leaf, leaf)
+        := tree = RecursiveUnionTreeSharedNode (1i32, branch, branch)
+        recursive_union_tree_shared_sum tree -. 5i32
+    program () |> _assert_eq 0i32

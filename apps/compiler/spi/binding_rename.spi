@@ -1,0 +1,229 @@
+///- --package .
+:< sm'_operators
+
+:# binding_rename static =
+    :< testing
+
+:== binding_row =
+    {
+        binding_id : string
+        kind : string
+        name : string
+        path : string
+        line : i32
+        col : i32
+        near_to : i32
+        role : string
+        exposure : string
+        stable_key : string
+    }
+
+:| rename_outcome =
+    | Renamed : string * list binding_row
+    | Refused : string
+
+:~ header () : string = "binding_id\tkind\tname\tpath\tline\tcol\tnear_to\trole\texposure\tstable_key\tstable_hash"
+
+:~ row_of (text : string) : option binding_row =
+    ?= sm'::split_list "\t" text ?|
+    | id :: kind :: name :: path :: ln :: col :: near :: role :: exposure :: key :: _ :: [] =>
+        ?=
+            (convert::try_convert ln : option i32),
+            (convert::try_convert col : option i32),
+            (convert::try_convert near : option i32)
+        ?|
+        | (Some l), (Some c), (Some n) =>
+            Some {
+                binding_id = id
+                kind = kind
+                name = name
+                path = path
+                line = l
+                col = c
+                near_to = n
+                role = role
+                exposure = exposure
+                stable_key = key
+            }
+        | _ => None
+    | _ => None
+
+:~ ^ rows_from (lines : list string) (acc : list binding_row) : option (list binding_row) =
+    ?= lines ?|
+    | [] => Some (listm::rev acc)
+    | x :: rest ?& sm'::trim x = "" => rows_from rest acc
+    | x :: rest =>
+        ?= row_of (sm'::replace "\r" "" x) ?|
+        | Some r => rows_from rest (r :: acc)
+        | None => None
+
+:~ rows_of_table (text : string) : option (list binding_row) =
+    ?= sm'::split_list "\n" (sm'::replace "\r\n" "\n" text) ?|
+    | first :: rest ?& first = header () => rows_from rest []
+    | _ => None
+
+:~ ^ alias_of (aliases : list (string * string)) (id : string) : option string =
+    ?= aliases ?|
+    | [] => None
+    | (k, v) :: rest => ? k = id ?> Some v |: alias_of rest id
+
+:~ renamable (path : string) (r : binding_row) : bool =
+    r::path = path
+    && (r::binding_id |> sm'::starts_with (path ++# ":"))
+    && r::exposure = "internal"
+    && r::kind <> "record_field"
+    && r::kind <> "union_case"
+    && r::kind <> "symbol"
+    && r::kind <> "test_name"
+    && r::kind <> "module"
+
+:~ ^ insert_by_col (e : binding_row * string) (xs : list (binding_row * string)) : list (binding_row * string) =
+    ?= xs ?|
+    | [] => [ e ]
+    | x :: rest ?& (fst x)::col > (fst e)::col => x :: insert_by_col e rest
+    | _ => e :: xs
+
+:~ edits_on (n : i32) (edits : list (binding_row * string)) : list (binding_row * string) =
+    listm::fold
+        \ (acc : list (binding_row * string)) (e : binding_row * string) =>
+            ? (fst e)::line = n
+            ?> insert_by_col e acc
+            |: acc
+        []
+        edits
+
+:~ ^ apply_line (edits : list (binding_row * string)) (text : string) : option string =
+    ?= edits ?|
+    | [] => Some text
+    | (r, alias) :: rest =>
+        := start = r::col - 1i32
+        := width = r::near_to - r::col
+        := total = (sm'::length text : i32)
+        ? start < 0i32 || start + width > total || sm'::substring start width text <> r::name
+        ?> None
+        |:
+            apply_line rest (
+                sm'::substring 0i32 start text ++# alias ++# sm'::substring (start + width) (total - start - width) text
+            )
+
+:~ delta (e : binding_row * string) : i32 = (sm'::length (snd e) : i32) - (sm'::length (fst e)::name : i32)
+
+:~ shift (edits : list (binding_row * string)) (r : binding_row) : binding_row =
+    := before =
+        listm::fold
+            \ (acc : i32) (e : binding_row * string) =>
+                ? (fst e)::line = r::line && (fst e)::col < r::col ?> acc + delta e |: acc
+            0i32
+            edits
+    := own =
+        listm::fold
+            \ (acc : option string) (e : binding_row * string) =>
+                ? (fst e)::line = r::line && (fst e)::col = r::col ?> Some (snd e) |: acc
+            None
+            edits
+    ?= own ?|
+    | Some alias =>
+        { r ?| col = r::col + before; near_to = r::col + before + (sm'::length alias : i32); name = alias }
+    | None => { r ?| col = r::col + before; near_to = r::near_to + before }
+
+:~ ^ apply_lines
+    (lines : list string) (n : i32) (edits : list (binding_row * string)) (acc : list string)
+    : option (list string)
+    =
+    ?= lines ?|
+    | [] => Some (listm::rev acc)
+    | x :: rest =>
+        ?= apply_line (edits_on n edits) x ?|
+        | Some y => apply_lines rest (n + 1i32) edits (y :: acc)
+        | None => None
+
+:~ rename
+    (aliases : list (string * string)) (path : string) (rows : list binding_row) (text : string)
+    : rename_outcome
+    =
+    := edits =
+        listm::fold
+            \ (acc : list (binding_row * string)) (r : binding_row) =>
+                ? renamable path r ?>
+                    ?= alias_of aliases r::binding_id ?|
+                    | Some alias => (r, alias) :: acc
+                    | None => acc
+                |: acc
+            []
+            rows
+    ?= apply_lines (sm'::split_list "\n" text) 1i32 edits [] ?|
+    | Some lines =>
+        Renamed (
+            sm'::concat_list "\n" lines,
+            listm::map (\ (r : binding_row) => ? r::path = path ?> shift edits r |: r) rows
+        )
+    | None => Refused "a binding span does not spell its name; the table does not match the text"
+
+:~ inverse (aliases : list (string * string)) (rows : list binding_row) : list (string * string) =
+    listm::fold
+        \ (acc : list (string * string)) (r : binding_row) =>
+            ?= alias_of aliases r::binding_id ?|
+            | Some _ ?& alias_of acc r::binding_id = None => (r::binding_id, r::name) :: acc
+            | _ => acc
+        []
+        rows
+
+:~ fixture_text () : string = ":= total (xs : i32) : i32 =\n    := part = xs + 1i32\n    part + part"
+
+:~ fixture_table () : string =
+    sm'::concat_list "\n" [
+        header ()
+        "p.spi:1:4\tterm\ttotal\tp.spi\t1\t4\t9\tdef\tinternal\tp/term:total#0\taa"
+        "p.spi:1:11\tpattern_var\txs\tp.spi\t1\t11\t13\tdef\tinternal\tp/total/pattern_var:xs#0\tbb"
+        "p.spi:2:8\tpattern_var\tpart\tp.spi\t2\t8\t12\tdef\tinternal\tp/total/pattern_var:part#0\tcc"
+        "p.spi:1:11\tpattern_var\txs\tp.spi\t2\t15\t17\tuse\tinternal\tp/total/pattern_var:xs#0\tbb"
+        "p.spi:2:8\tpattern_var\tpart\tp.spi\t3\t5\t9\tuse\tinternal\tp/total/pattern_var:part#0\tcc"
+        "p.spi:2:8\tpattern_var\tpart\tp.spi\t3\t12\t16\tuse\tinternal\tp/total/pattern_var:part#0\tcc"
+    ]
+
+:~ fixture_aliases () : list (string * string) = [ "p.spi:1:11", "수"; "p.spi:2:8", "부분" ]
+
+///> rust
+:# a_table_with_a_wrong_header_or_a_bad_row_is_refused =
+    (
+        rows_of_table "kind\tname" = None,
+        rows_of_table (header () ++# "\nonly\tthree\tcells") = None,
+        rows_of_table (fixture_table ()) |> optionm::map listm::length = Some 6i32
+    )
+    |> _assert_eq (!+, !+, !+)
+
+///> rust
+:# internal_bindings_are_renamed_at_every_def_and_use =
+    ?= rows_of_table (fixture_table ()) ?|
+    | Some rows =>
+        ?= rename (fixture_aliases ()) "p.spi" rows (fixture_text ()) ?|
+        | Renamed (text, _) => text
+        | Refused why => why
+    | None => "table refused"
+    |> _assert_eq ":= total (수 : i32) : i32 =\n    := 부분 = 수 + 1i32\n    부분 + 부분"
+
+///> rust
+:# renaming_back_with_the_inverse_table_is_byte_identical =
+    ?= rows_of_table (fixture_table ()) ?|
+    | Some rows =>
+        ?= rename (fixture_aliases ()) "p.spi" rows (fixture_text ()) ?|
+        | Renamed (text, shifted) =>
+            ?= rename (inverse (fixture_aliases ()) rows) "p.spi" shifted text ?|
+            | Renamed (back, _) => back = fixture_text ()
+            | Refused _ => !-
+        | Refused _ => !-
+    | None => !-
+    |> _assert_eq !+
+
+///> rust
+:# a_binding_of_another_file_is_never_renamed_and_a_stale_span_is_refused =
+    ?= rows_of_table (fixture_table ()) ?|
+    | Some rows =>
+        := foreign = rename [ "p.spi:1:4", "합계" ] "other.spi" rows (fixture_text ())
+        := stale = rename (fixture_aliases ()) "p.spi" rows ("x" ++# fixture_text ())
+        (
+            (?= foreign ?| | Renamed (text, _) => text = fixture_text () | Refused _ => !-),
+            (?= stale ?| | Refused _ => !+ | Renamed _ => !-)
+        )
+    | None => (!-, !-)
+    |> _assert_eq (!+, !+)

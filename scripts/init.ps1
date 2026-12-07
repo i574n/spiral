@@ -56,7 +56,7 @@ if (Test-Command "pip") {
 
 if (!(Test-Command "cargo")) { Write-Output "init.ps1 / no cargo on PATH: trunk not installed" }
 
-foreach ($tool in "elixir", "gleam") {
+foreach ($tool in "erl", "gleam") {
     if (!(Test-Command $tool)) { Write-Output "init.ps1 / $tool is not on PATH: notebooks (apps/cells) need it" }
 }
 
@@ -88,6 +88,6 @@ if ($IsWindows -and (Test-Command "wsl")) {
     if (-not ($distributions -contains "Ubuntu")) {
         wsl --install Ubuntu --no-launch
     }
-    { sudo sh init.sh } | Invoke-Block -Linux -OnError Continue
+    { sudo -n sh init.sh } | Invoke-Block -Linux -OnError Continue
     { sh init.sh } | Invoke-Block -Linux -OnError Continue
 }

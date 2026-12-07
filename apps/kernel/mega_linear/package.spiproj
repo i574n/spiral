@@ -2,6 +2,6 @@ packageDir: ../../../lib
 packages:
     |core-
     spiral-
-    ../src-
+    ..-
 modules:
     main

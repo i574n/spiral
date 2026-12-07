@@ -1,0 +1,197 @@
+///- --package .
+:# livebook_wire static =
+    :< testing
+
+:== trm = erlang_term::term
+
+:== json = json_tree::json
+
+:~ whole_text (s : string) : option i32 =
+    := t = text::trim s
+    := n = text::length t
+    ? n > 0i32 && n < 10i32 && json_tree::digits_end t 0i32 = n ?> Some (text::parse_i32 t) |: None
+
+:~ fraction_at (s : string) : i32 = text::find_from s "." 0i32
+
+:~ rounded (s : string) : option i32 =
+    := at = fraction_at s
+    ? at < 1i32
+    ?> whole_text s
+    |:
+        := up = ? text::byte_at s (at + 1i32) >= 53i32 ?> 1i32 |: 0i32
+        ?= whole_text (text::take s at) ?|
+        | Some n => Some (? n + up > 0i32 ?> n + up |: 1i32)
+        | None => None
+
+:~ seconds_in (v : json) : option i32 =
+    ?= v ?|
+    | (json_tree::JNum s) => rounded s
+    | (json_tree::JStr s) => whole_text s
+    | _ => None
+
+:~ timeout_of (v : json) : i32 =
+    ?= seconds_in v ?|
+    | Some n => ? n > 0i32 ?> n |: smart_cell::default_timeout ()
+    | None => smart_cell::default_timeout ()
+
+:~ flag_of (v : json) : bool = ?= v ?| (json_tree::JBool b) => b | _ => !-
+
+:~ got (key : string) (v : json) : json = ?= json_tree::field key v ?| Some x => x | None => json_tree::JNull
+
+:~ cell_with (fallback : string) (attributes : string) : smart_cell::cell =
+    := v = ?= json_tree::parse attributes ?| Some x => x | None => json_tree::JNull
+    := source = ?= got "source" v ?| (json_tree::JStr s) => s | _ => fallback
+    { fields = { timeout = timeout_of (got "timeout" v); print_code = flag_of (got "print_code" v) }; source = source }
+
+:~ cell_of (attributes : string) : smart_cell::cell = cell_with (smart_cell::sample_source ()) attributes
+
+:~ change_of (event : string) : option smart_cell::change =
+    := v = ?= json_tree::parse event ?| Some x => x | None => json_tree::JNull
+    := value = got "value" v
+    ?= got "field" v ?|
+    | (json_tree::JStr name) =>
+        ? name = "timeout"
+        ?> Some (smart_cell::TimeoutTyped (timeout_of value))
+        |? name = "print_code"
+        ?> Some (smart_cell::PrintCodeSet (flag_of value))
+        |: None
+    | _ => None
+
+:~ members_of (f : smart_cell::fields) : list (string * json) =
+    [ ("timeout", json_tree::JNum (text::show_i32 f::timeout)); ("print_code", json_tree::JBool f::print_code) ]
+
+:~ fields_text (f : smart_cell::fields) : string = json_tree::to_text (json_tree::JObj (members_of f))
+
+:~ cell_text (c : smart_cell::cell) : string =
+    json_tree::to_text (json_tree::JObj (listm::append (members_of c::fields) [ ("source", json_tree::JStr c::source) ]))
+
+:~ changed (c : smart_cell::cell) (event : string) : smart_cell::cell =
+    ?= change_of event ?|
+    | Some x => smart_cell::after c (smart_cell::Changed x)
+    | None => c
+
+:~ text_in (key : string) (m : trm) : string =
+    := v = erlang_term::field_or_nil key m
+    ? erlang_term::is_binary v ?> erlang_term::binary_text v |: ""
+
+:~ texts_in (key : string) (m : trm) : list string =
+    listm::map erlang_term::binary_text (erlang_term::items_of (erlang_term::field_or key m (erlang_term::list_term [])))
+
+:~ displays_in (m : trm) : list cell_output::display =
+    erlang_term::items_of (erlang_term::field_or "displays" m (erlang_term::list_term []))
+    |> listm::map (\ (d : trm) => { mime = text_in "mime" d; data = text_in "data" d } : cell_output::display)
+
+:~ output_of (m : trm) : cell_output::output =
+    := value = text_in "value" m
+    {
+        stdout = text_in "stdout" m
+        html = texts_in "html" m
+        displays = displays_in m
+        value = ? value = "" ?> None |: Some value
+    }
+
+:~ end_of (reply : trm) : cell_output::run_end trm =
+    := body = erlang_term::element_at 2i32 reply
+    := partial = erlang_term::field_or_nil "result" body
+    ? erlang_term::has_tag "ok" reply
+    ?> cell_output::Finished (output_of body)
+    |? erlang_term::is_map partial
+    ?> cell_output::Failed (body, Some (output_of partial))
+    |: cell_output::Failed (body, None)
+
+:~ kino (module : string) (args : list trm) : trm = erlang_term::apply ("Elixir.Kino" ^^ module) "new" args
+
+:~ widgets () : cell_output::renderer trm =
+    {
+        html = \ data => kino ".HTML" [ erlang_term::of data ]
+        image = \ d => kino ".Image" [ erlang_term::of d::data; erlang_term::of d::mime ]
+        terminal = \ data => kino ".Text" [ erlang_term::of data; erlang_term::list_term [ erlang_term::pair "terminal" (erlang_term::of !+) ] ]
+        nothing = \ () => erlang_term::apply "Elixir.Kino" "nothing" []
+    }
+
+:~ livebook () : cell_output::livebook trm =
+    {
+        print = \ s => erlang_term::apply "io" "put_chars" [ erlang_term::of s ] |> ignore
+        render = \ w => erlang_term::apply "Elixir.Kino" "render" [ w ] |> ignore
+        widgets = widgets ()
+    }
+
+:~ ran (opts : trm) (source : string) : trm =
+    := r = erlang_term::try_term (\ () => erlang_term::apply "spiral_cells@domain" "cells_run" [ erlang_term::of source; opts ])
+    ? erlang_term::has_tag "ok" r ?> erlang_term::element_at 2i32 r |: r
+
+:~ exception_name (k : error_terms::kind) : string =
+    ?= k ?|
+    | error_terms::ProcessFailure => "Elixir.Spiral.Cells.ProcessError"
+    | error_terms::TimeLimit => "Elixir.Spiral.Cells.TimeoutError"
+    | error_terms::SpiralFailure => "Elixir.Spiral.Cells.SpiralError"
+    | error_terms::BadArgument => "Elixir.ArgumentError"
+
+:~ exception_of (e : trm) : trm =
+    ?= error_terms::kind_of e ?|
+    | Some k =>
+        := named = erlang_term::pair "__struct__" (erlang_term::atom (exception_name k))
+        := marked = erlang_term::map_of [ named; erlang_term::pair "__exception__" (erlang_term::atom "true") ]
+        erlang_term::apply "maps" "remove" [ erlang_term::atom "error_kind"; erlang_term::apply "maps" "merge" [ e; marked ] ]
+    | None => e
+
+:~ evaluated (source : string) (opts : trm) : trm =
+    ?= cell_output::evaluated (livebook ()) source (\ s => end_of (ran opts s)) ?|
+    | Ok shown => shown
+    | Error why => erlang_term::apply "erlang" "error" [ exception_of why ]
+
+///> gleam
+:# attributes_open_as_a_cell_and_write_back =
+    (
+        cell_text (cell_of "{\"timeout\":10,\"print_code\":true,\"source\":\"1i32\"}"),
+        cell_of "{}" = smart_cell::new_cell (),
+        cell_of "not json" = smart_cell::new_cell ()
+    )
+    |> _assert_eq ("{\"timeout\":10,\"print_code\":true,\"source\":\"1i32\"}", !+, !+)
+
+:~ opened_timeout (value : string) : i32 = (cell_of ("{\"timeout\":" ^^ value ^^ "}"))::fields::timeout
+
+///> gleam
+:# a_timeout_is_a_positive_number_or_300 =
+    listm::map opened_timeout [ "60"; "\"120\""; "\" 7 \""; "2.6"; "0.2"; "0"; "-5"; "\"abc\""; "null"; "true" ]
+    |> _assert_eq [ 60i32; 120i32; 7i32; 3i32; 1i32; 300i32; 300i32; 300i32; 300i32; 300i32 ]
+
+///> gleam
+:# a_browser_event_changes_one_field_and_an_unknown_one_changes_nothing =
+    := c = smart_cell::new_cell ()
+    (
+        fields_text (changed c "{\"field\":\"timeout\",\"value\":\"42\"}")::fields,
+        fields_text (changed c "{\"field\":\"print_code\",\"value\":true}")::fields,
+        changed c "{\"field\":\"colour\",\"value\":1}" = c
+    )
+    |> _assert_eq ("{\"timeout\":42,\"print_code\":false}", "{\"timeout\":300,\"print_code\":true}", !+)
+
+///> gleam
+:# a_cells_error_becomes_the_elixir_exception_of_its_kind =
+    := e = exception_of (error_terms::bad_argument (erlang_term::of "no"))
+    := tag = \ (key : string) => erlang_term::field_or_nil key e
+    (
+        erlang_term::is_atom "Elixir.ArgumentError" (tag "__struct__"),
+        text_in "message" e,
+        erlang_term::is_atom "nil" (tag "error_kind"),
+        erlang_term::is_atom "x" (exception_of (erlang_term::atom "x"))
+    )
+    |> _assert_eq (!+, "no", !+, !+)
+
+:~ reply_map (pairs : list trm) : trm = erlang_term::map_of pairs
+
+:~ value_seen (e : cell_output::run_end trm) : string =
+    ?= e ?|
+    | cell_output::Finished o => ?= o::value ?| Some v => "value " ^^ v | None => "no value"
+    | cell_output::Failed (_, Some o) => "failed after " ^^ o::stdout
+    | cell_output::Failed (_, None) => "failed"
+
+///> gleam
+:# a_run_reply_becomes_a_typed_end =
+    := partial = reply_map [ erlang_term::pair "stdout" (erlang_term::of "half") ]
+    (
+        value_seen (end_of (erlang_term::tuple [ erlang_term::atom "ok"; reply_map [ erlang_term::pair "value" (erlang_term::of "3") ] ])),
+        value_seen (end_of (erlang_term::tuple [ erlang_term::atom "error"; reply_map [ erlang_term::pair "result" partial ] ])),
+        value_seen (end_of (erlang_term::tuple [ erlang_term::atom "error"; reply_map [] ]))
+    )
+    |> _assert_eq ("value 3", "failed after half", "failed")

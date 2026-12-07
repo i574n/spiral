@@ -27,9 +27,19 @@
 
 :== spell g = { id : spell_id g; own_ms : i32; group_ms : i32 }
 
-:== timers = { attack_at : i32; healing_at : i32; support_at : i32; strike_at : i32; light_at : i32; wound_at : i32; haste_at : i32 }
+:== timers =
+    {
+        attack_at : i32
+        healing_at : i32
+        support_at : i32
+        strike_at : i32
+        light_at : i32
+        wound_at : i32
+        haste_at : i32
+    }
 
-:= idle_timers () : timers = { attack_at = 0; healing_at = 0; support_at = 0; strike_at = 0; light_at = 0; wound_at = 0; haste_at = 0 }
+:= idle_timers () : timers =
+    { attack_at = 0; healing_at = 0; support_at = 0; strike_at = 0; light_at = 0; wound_at = 0; haste_at = 0 }
 
 := group_ready_at (group : spell_group) (t : timers) : i32 =
     ?= group ?|

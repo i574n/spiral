@@ -70,6 +70,16 @@
     checked result (exponents result) (summed_exponents (exponents l) (exponents r))
         "dimension: product exponents must be sums"
 
+///> rust
+:# a_wrongly_declared_product_is_refused fails "dimension: product exponents must be sums" =
+    := wrong : dimension 1 0 -1 0 = times (metres 3f64) (metres 4f64)
+    value_of wrong |> ignore
+
+///> rust
+:# a_refusal_names_the_declared_and_the_expected_exponents fails "expected, 2i32, 0i32, 0i32, 0i32" =
+    := wrong : dimension 1 0 -1 0 = times (metres 3f64) (metres 4f64)
+    value_of wrong |> ignore
+
 := divided \* m1 k1 s1 a1 m2 k2 s2 a2 m k s a.
     (l : dimension m1 k1 s1 a1) (r : dimension m2 k2 s2 a2)
     : dimension m k s a
@@ -77,6 +87,22 @@
     := result : dimension m k s a = dimension (value_of l / value_of r)
     checked result (exponents result) (differed_exponents (exponents l) (exponents r))
         "dimension: quotient exponents must be differences"
+
+///> rust
+:# a_derived_unit_is_a_product_of_base_units =
+    := area : dimension 2 0 0 0 = times (metres 3f64) (metres 4f64)
+    := speed : dimension 1 0 -1 0 = divided (metres 10f64) (seconds 4f64)
+    (value_of area, value_of speed) |> _assert_eq (12f64, 2.5f64)
+
+///> rust
+:# a_velocity_plus_an_acceleration_does_not_type_check fails "Unification" =
+    := a : dimension 1 0 -2 0 = divided (newtons 1f64) (kilograms 1f64)
+    plus (metres_per_second 1f64) a |> value_of |> ignore
+
+///> rust
+:# a_wrongly_declared_quotient_is_refused fails "dimension: quotient exponents must be differences" =
+    := wrong : dimension 1 0 -2 0 = divided (metres 10f64) (seconds 4f64)
+    value_of wrong |> ignore
 
 := vec_plus \* m k s a. ((dvec x) : dvec m k s a) ((dvec y) : dvec m k s a) : dvec m k s a = dvec (x ^+^ y)
 
@@ -120,34 +146,8 @@
 := vec_magnitude \* m k s a. ((dvec x) : dvec m k s a) : dimension m k s a = dimension (magnitude x)
 
 ///> rust
-:# a_derived_unit_is_a_product_of_base_units =
-    := area : dimension 2 0 0 0 = times (metres 3f64) (metres 4f64)
-    := speed : dimension 1 0 -1 0 = divided (metres 10f64) (seconds 4f64)
-    (value_of area, value_of speed) |> _assert_eq (12f64, 2.5f64)
-
-///> rust
-:# a_velocity_plus_an_acceleration_does_not_type_check fails "Unification" =
-    := a : dimension 1 0 -2 0 = divided (newtons 1f64) (kilograms 1f64)
-    plus (metres_per_second 1f64) a |> value_of |> ignore
-
-///> rust
-:# a_wrongly_declared_product_is_refused fails "dimension: product exponents must be sums" =
-    := wrong : dimension 1 0 -1 0 = times (metres 3f64) (metres 4f64)
-    value_of wrong |> ignore
-
-///> rust
-:# a_wrongly_declared_quotient_is_refused fails "dimension: quotient exponents must be differences" =
-    := wrong : dimension 1 0 -2 0 = divided (metres 10f64) (seconds 4f64)
-    value_of wrong |> ignore
-
-///> rust
 :# a_wrongly_declared_cross_product_is_refused fails "dimension: product exponents must be sums" =
     := v : dvec 1 0 -1 0 = of_vec (vec 1.0 0.0 0.0)
     := b : dvec 0 1 -2 -1 = of_vec (vec 0.0 0.0 1.0)
     := wrong : dvec 1 1 -2 0 = cross v b
     vec_of wrong |> ignore
-
-///> rust
-:# a_refusal_names_the_declared_and_the_expected_exponents fails "expected, 2i32, 0i32, 0i32, 0i32" =
-    := wrong : dimension 1 0 -1 0 = times (metres 3f64) (metres 4f64)
-    value_of wrong |> ignore

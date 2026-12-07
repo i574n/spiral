@@ -2,7 +2,6 @@ packageDir = '../../lib'
 packages = ['|core-', 'spiral-']
 modules = '''
 oracle
-logit_kld
 transformer
 graph
 train_grad

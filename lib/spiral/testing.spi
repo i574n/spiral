@@ -302,7 +302,10 @@
     |> console::write_line
     x
 
-:~ ^ counterexamples_scan (hi : i64) (reference : i64 -> i64) (candidate : i64 -> i64) (x : i64) (left : i32) (found : list i64) : list i64 =
+:~ ^ counterexamples_scan
+    (hi : i64) (reference : i64 -> i64) (candidate : i64 -> i64) (x : i64) (left : i32) (found : list i64)
+    : list i64
+    =
     ? x > hi
     ?> found
     |? left <= 0i32

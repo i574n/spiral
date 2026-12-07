@@ -1,0 +1,204 @@
+///- --package .
+:# stubbed_run static =
+    :< testing
+
+:< strings
+
+:== trm = erlang_term::term
+
+:== call = run_options::stub_call
+
+:== compiler = call -> result string string
+
+:== executor = call -> run_options::stub_end
+
+:~ exits (status : i32) (output : string) : run_options::stub_end =
+    run_options::StubExit { status = status; output = output; value = None }
+
+:~ host_stubs (compile : compiler) (execute : executor) : run_options::stubs =
+    := none = run_options::no_stubs ()
+    { none with compile = Some compile; execute = Some execute }
+
+:~ with_target (target : executor) (s : run_options::stubs) : run_options::stubs = { s with target = Some target }
+
+:~ options_with (s : run_options::stubs) (rows : list trm) : run_options::options =
+    run_options::with_stubs s (run_options::read (erlang_term::list_term rows))
+
+:~ compiled_rust () : string =
+    "fn main() {\n    let mut v1: Rc<str> = Rc::<str>::from(\"Hello\");\n    v1.as_ref().as_bytes();\n    std::process::exit(main.join().unwrap());\n}\n"
+
+:~ compile_by (accept : string -> result string string) : compiler = \ c => accept c::source
+
+:~ always_compiles () : compiler = compile_by (\ (_ : string) => Ok (compiled_rust ()))
+
+:~ compiles_when (wanted : string) (why : string) : compiler =
+    compile_by \ (source : string) => ? text::contains source wanted ?> Ok (compiled_rust ()) |: Error why
+
+:~ runs_with (output : string) : executor = \ _ => exits 0i32 output
+
+:~ host_hooks (compile : compiler) (output : string) : run_options::stubs = host_stubs compile (runs_with output)
+
+:~ ran (program : string) (s : run_options::stubs) (rows : list trm) : cells_model::run_reply =
+    cell_runner::run (model_wire::cr_hooks ()) program (options_with s rows)
+
+:~ finished_value (s : cells_model::run_status) : string =
+    ?= s ?|
+    | cells_model::Finished f => (?= f::value ?| Some v => v | None => "none")
+    | _ => "none"
+
+:~ value_in (reply : cells_model::run_reply) : string =
+    ?= reply ?| cells_model::RunOk r => finished_value r::status | _ => "none"
+
+:~ text_in (reply : cells_model::run_reply) : cells_model::run_text =
+    ?= reply ?| cells_model::RunOk r => r::text | _ => { stdout = "none"; source = "none"; log = "" }
+
+:~ stdout_in (reply : cells_model::run_reply) : string =
+    := said = text_in reply
+    said::stdout
+
+:~ message_in (reply : cells_model::run_reply) : string =
+    ?= reply ?| cells_model::RunFailed e => cell_runner::failure_message e | _ => "ran"
+
+:~ said (program : string) (compile : compiler) (output : string) : string * string =
+    := reply = ran program (host_hooks compile output) []
+    value_in reply, stdout_in reply
+
+:~ debug_compile () : compiler =
+    compiles_when
+        "console.show_value spiral_cells_value"
+        "main.spi:2:5: Unification failure.\nGot: i32\nExpected: string * i32"
+
+:~ refusal (program : string) (s : run_options::stubs) (rows : list trm) : string = message_in (ran program s rows)
+
+:~ compile_says (why : string) : compiler = compile_by (\ (_ : string) => Error why)
+
+:~ rejected () : string * bool =
+    := none = run_options::no_stubs ()
+    := compile = compile_says "main.spi:1:1: Unification failure.\nGot: string\nExpected: i32"
+    := reply = ran "///> rust\n1i32 + \"a\"" { none with compile = Some compile } []
+    := details = ?= reply ?| cells_model::RunFailed (cells_model::SpiralFailed x) => x::details | _ => None
+    message_in reply, text::contains (cell_runner::option_or details "") "inl main () : i32 ="
+
+:~ timed_out (program : string) (ms : i32) : string =
+    := late : executor = \ _ => run_options::StubTimeout "partial"
+    refusal program (host_stubs (always_compiles ()) late) [ erlang_term::pair "timeout" (erlang_term::of ms) ]
+
+:~ plain_rust () : compiler =
+    compile_by \ (source : string) =>
+        ? text::contains source "///>"
+        ?> Error "a target line reached the compiler"
+        |: Ok "fn main() {}\n"
+
+:~ target_answers (output : string) (value : string) : executor =
+    \ _ => run_options::StubExit { status = 0i32; output = output; value = (? value = "" ?> None |: Some value) }
+
+:~ target_run (program : string) (output : string) (value : string) : string * string =
+    := none = run_options::no_stubs ()
+    := reply = ran program { none with compile = Some (plain_rust ()); target = Some (target_answers output value) } []
+    value_in reply, stdout_in reply
+
+:~ lua_reply () : string =
+    := word = \ (key : string) (value : string) => key, json_value::text_json value
+    := inner =
+        json_value::printed (
+            json_tree::JObj [ word "code" "return 1"; word "extension" "lua"; word "output" "printed" ]
+        )
+    "trace line\n" ++ json_value::printed (json_tree::JObj [ word "command_result" inner ]) ++ "\n"
+
+:~ labeled_stdout () : string =
+    := stubs = host_hooks (plain_rust ()) "SPIRAL_CELLS_VALUE:9\n" |> with_target (target_answers "fsharp out" "")
+    stdout_in (ran "///> fsharp\n///> rust\n1i32" stubs [])
+
+:~ svg () : string = "<svg xmlns=\"http://www.w3.org/2000/svg\"><rect/></svg>"
+
+:~ plot_value () : string =
+    "(\"square\", \"x\", \"y\", RefCell { value: [(\"square\", RefCell { value: [-1.0, 0.0, 1e-7] }, RefCell { value: [1.0, 0.0, 1.5e2] })] })"
+
+:~ draws_plots () : string -> result string string = \ json => Ok ("<svg>" ++ json ++ "</svg>")
+
+:~ data_of (d : cells_model::display) : string = snd (cells_model::display_mime d)
+
+:~ shown_displays () : string * list string =
+    := block =
+        "SPIRAL_CELLS_DISPLAY_BEGIN\nimage/svg+xml\n"
+        ++ svg ()
+        ++ "\nSPIRAL_CELLS_DISPLAY_END\nline\nSPIRAL_CELLS_VALUE:"
+        ++ plot_value ()
+        ++ "\n"
+    := stubs = host_hooks (always_compiles ()) block
+    := reply = ran "///> rust\n1i32" { stubs with render_plot = Some (draws_plots ()) } []
+    := displays = ?= reply ?| cells_model::RunOk r => r::displays | _ => []
+    stdout_in reply, listm::map (\ (d : cells_model::display) => text::take (data_of d) 8i32) displays
+
+:~ said_or (wanted : string) (said : string) : string = ? text::contains said wanted ?> wanted |: said
+
+:~ raised (program : string) (rows : list trm) : string =
+    := tried = erlang_term::try_term \ () =>
+        ran program (run_options::no_stubs ()) rows |> ignore
+        erlang_term::atom "ran"
+    ? erlang_term::has_tag "ok" tried ?> "ran" |: model_wire::error_text (erlang_term::element_at 2i32 tried)
+
+:~ tells_folders (log : string) : executor =
+    \ c =>
+        erlang_file::file_written log (c::cwd ++ "|" ++ erlang_file::dir_name c::exe_path) |> ignore
+        exits 0i32 ""
+
+:~ folder_of (rows : list trm) : bool * bool =
+    := log = erlang_file::test_cache_file ("folder-" ++ unique_name::fresh ())
+    ran "///> rust\n1i32" (host_stubs (always_compiles ()) (tells_folders log)) rows |> ignore
+    := cwd, beside_exe =
+        ?= sm'::split_list "|" (erlang_file::file_text log) ?|
+        | cwd :: folder :: _ => cwd, folder
+        | _ => "", "none"
+    := asked = ?= rows ?| [] => "" | _ => erlang_file::test_cache_directory ()
+    asked <> "" && cwd = asked, cwd = beside_exe
+
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
+:# every_stubbed_run_case_holds =
+    erlang_file::drop_environment "SPIRAL_CELLS_TIMEOUT_SCALE"
+    said
+        "///> rust\ninl square x = x * x\nsquare 7i32\n"
+        (always_compiles ())
+        "Hello from Spiral!\nSPIRAL_CELLS_VALUE:49\n"
+    |> _assert_eq ("49", "Hello from Spiral!")
+    said
+        "///> rust\nconsole.write_line \"Hello\""
+        (compiles_when "0i32" "Unification failure.\nGot:      ()\nExpected: i32")
+        "Hello\n"
+    |> _assert_eq ("none", "Hello")
+    := reply = ran "///> rust\n\"a\", 1i32" (host_hooks (debug_compile ()) "SPIRAL_CELLS_VALUE:(\"a\", 1)\n") []
+    := shown_text = text_in reply
+    (
+        value_in reply,
+        text::contains shown_text::source "inl main () : i32 =\n    inl spiral_cells_value =\n        \"a\", 1i32\n"
+    )
+    |> _assert_eq ("(\"a\", 1)", !+)
+    text::contains
+        (refusal "1i32" (host_hooks (compile_by (\ (_ : string) => failwith "compiled")) "") [])
+        "names no target"
+    |> _assert_eq !+
+    := why, shows_program = rejected ()
+    (text::contains why "Got: string", shows_program) |> _assert_eq (!+, !+)
+    (
+        text::contains (timed_out "///> rust\n1i32" 3000i32) "timed out after 3s",
+        text::contains (timed_out "///> rust\n///- --test --timeout 900000\n1i32" 300000i32) "timed out after 900s"
+    )
+    |> _assert_eq (!+, !+)
+    := missing_dll = refusal "///> rust\n1i32" (run_options::no_stubs ()) [ erlang_term::pair "compiler_dll" (erlang_term::of "C:/missing/SpiralCompiler.dll") ]
+    := missing_package = refusal "///> rust\n///- --package missing\n1i32" (run_options::no_stubs ()) [ erlang_term::pair "root" (erlang_term::of (erlang_file::test_cache_directory ())) ]
+    (text::contains missing_dll "was not found", text::contains missing_package "was not found") |> _assert_eq (!+, !+)
+    said "///> rust\n1i32" (plain_rust ()) "SPIRAL_CELLS_VALUE:1\n" |> _assert_eq ("1", "")
+    (target_run "///> c\n1i32" "" "7", target_run "///> lua\n1i32" (lua_reply ()) "", target_run "///> rust -cd near-token\n1i32" "contract\n" "")
+    |> _assert_eq (("7", ""), ("none", "printed"), ("none", "contract"))
+    := shown = labeled_stdout ()
+    (text::contains shown ".fsx (fsharp)", text::contains shown "fsharp out", text::contains shown ".rs (rust)")
+    |> _assert_eq (!+, !+, !+)
+    shown_displays () |> _assert_eq ("line", [ "<svg xml"; "<svg>[\"s" ])
+    (
+        said_or "timeout" (raised "1" [ erlang_term::pair "timeout" (erlang_term::of 0i32) ]),
+        said_or "unknown Spiral backend" (raised "///> fortran\n1" []),
+        said_or "retired" (raised "///> _\nnot spiral" [])
+    )
+    |> _assert_eq ("timeout", "unknown Spiral backend", "retired")
+    folder_of [ erlang_term::pair "root" (erlang_term::of (erlang_file::test_cache_directory ())) ] |> _assert_eq (!+, !-)
+    folder_of [] |> _assert_eq (!-, !+)

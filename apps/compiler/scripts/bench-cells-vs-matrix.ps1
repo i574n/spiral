@@ -49,11 +49,12 @@ $daemonSide = Join-Path $Out 'cells-private-daemon.ps1'
 [IO.File]::WriteAllText($daemonSide, @'
 param([int] $Port, [string] $TestBlocks, [string] $Lib, [string] $Files, [string] $Out)
 $ErrorActionPreference = 'Stop'
-$env:PATH = "$HOME\scoop\apps\erlang\current\bin;$HOME\scoop\apps\elixir\current\bin;$env:PATH"
+$env:PATH = "$HOME\scoop\apps\erlang\current\bin;$env:PATH"
 $env:SPIRAL_CELLS_COMPILER_PORT = "$Port"
 $env:SPIRAL_CELLS_DAEMON_OWNER = "bench-cells-vs-matrix private daemon port $Port"
 $cells = $env:SPIRAL_CELLS_ROOT ? $env:SPIRAL_CELLS_ROOT : (Join-Path $PSScriptRoot '..\..\cells')
-$daemon = Start-Process -FilePath 'cmd.exe' -ArgumentList '/d', '/c', 'mix spiral.compiler_daemon' -WorkingDirectory $cells -PassThru -NoNewWindow
+$launcher = @('', 'spi/' | ForEach-Object { Join-Path $cells "${_}cells.ps1" } | Where-Object { Test-Path $_ } | Select-Object -First 1 -OutVariable cellsRunner)[0]
+$daemon = Start-Process -FilePath 'pwsh' -ArgumentList '-NoProfile', '-File', "`"$launcher`"", 'compiler_daemon' -PassThru -NoNewWindow
 $deadline = (Get-Date).AddMinutes(10)
 $up = $false
 while (-not $up -and (Get-Date) -lt $deadline -and -not $daemon.HasExited) {
@@ -64,9 +65,7 @@ Write-Host "private daemon pid $($daemon.Id) listening on $Port"
 pwsh -NoProfile -File $TestBlocks -Lib $Lib -Files $Files -Out $Out -Compiler daemon
 $code = $LASTEXITCODE
 if (-not $daemon.HasExited) { taskkill /T /F /PID $daemon.Id | Out-Null }
-Push-Location $cells
-$listed = @(mix spiral.compiler_daemon --list 2>$null | Where-Object { $_ -match '^\d+\t\d+\t' })
-Pop-Location
+$listed = @(pwsh -NoProfile -File $launcher compiler_daemon --list 2>$null | Where-Object { $_ -match '^\d+\t\d+\t' })
 foreach ($row in $listed) {
     $cols = $row -split "`t"
     if ([int]$cols[0] -ge $Port -and [int]$cols[0] -lt $Port + 100) { taskkill /T /F /PID ([int]$cols[1]) | Out-Null; Write-Host "stopped pool daemon port $($cols[0]) pid $($cols[1])" }

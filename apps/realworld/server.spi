@@ -124,7 +124,7 @@
     | Unauthorized _ => None
 
 := follows_from (s : rw_store) (viewer : option uid) (target : uid) : bool =
-    ?= viewer ?| Some v => realworld_model::is_following s v target | None => false
+    ?= viewer ?| Some v => realworld_model::is_following s v target | None => !-
 
 := named (name : string) (p : uid * rw_user) : bool =
     ?= p ?|
@@ -143,50 +143,73 @@
     listm::fold (\ n p => ? realworld_model::id_eq (realworld_model::pair_val p) a ?> n + 1i32 |: n) 0i32 s::favorites
 
 := favorited_by (s : rw_store) (v : option uid) (a : aid) : bool =
-    ?= v ?| Some u => realworld_model::is_favorited s u a | None => false
+    ?= v ?| Some u => realworld_model::is_favorited s u a | None => !-
 
-:= user_fields (s : rw_store) (v : option uid) (who : uid) : string =
-    json::encode (
-        ?= realworld_model::get_user s who ?|
-        | Some u => Some (profile_of u (follows_from s v who))
-        | None => None
-    )
+:= author_of (s : rw_store) (v : option uid) (who : uid) : option profile_view =
+    ?= realworld_model::get_user s who ?|
+    | Some u => Some (profile_of u (follows_from s v who))
+    | None => None
 
-:= author_fields (s : rw_store) (v : option uid) (a : rw_article) : string = user_fields s v a::author
+:= user_fields (s : rw_store) (v : option uid) (who : uid) : string = json::encode (author_of s v who)
 
-:= article_head (a : rw_article) : string =
-    "{\"slug\":"
-    ++# json::quote a::slug
-    ++# ",\"title\":"
-    ++# json::quote a::title
-    ++# ",\"description\":"
-    ++# json::quote a::description
+:== article_view =
+    {
+        slug : string
+        title : string
+        description : string
+        body : string
+        tagList : list string
+        createdAt : string
+        updatedAt : string
+        favorited : bool
+        favoritesCount : i32
+        author : option profile_view
+    }
 
-:= body_json (a : rw_article) : string = ",\"body\":" ++# json::quote a::body
+:== summary_view =
+    {
+        slug : string
+        title : string
+        description : string
+        tagList : list string
+        createdAt : string
+        updatedAt : string
+        favorited : bool
+        favoritesCount : i32
+        author : option profile_view
+    }
 
-:= article_tags_and_dates (a : rw_article) : string =
-    ",\"tagList\":"
-    ++# json::encode a::tag_list
-    ++# ",\"createdAt\":"
-    ++# json::quote a::created_at
-    ++# ",\"updatedAt\":"
-    ++# json::quote a::updated_at
+:= article_view_of (s : rw_store) (v : option uid) ((id, a) : aid * rw_article) : article_view =
+    {
+        slug = a::slug
+        title = a::title
+        description = a::description
+        body = a::body
+        tagList = a::tag_list
+        createdAt = a::created_at
+        updatedAt = a::updated_at
+        favorited = favorited_by s v id
+        favoritesCount = favorite_count s id
+        author = author_of s v a::author
+    }
 
-:= article_flags (s : rw_store) (v : option uid) (id : aid) : string =
-    ",\"favorited\":"
-    ++# bool_json (favorited_by s v id)
-    ++# ",\"favoritesCount\":"
-    ++# json::encode (favorite_count s id)
+:= summary_view_of (s : rw_store) (v : option uid) ((id, a) : aid * rw_article) : summary_view =
+    {
+        slug = a::slug
+        title = a::title
+        description = a::description
+        tagList = a::tag_list
+        createdAt = a::created_at
+        updatedAt = a::updated_at
+        favorited = favorited_by s v id
+        favoritesCount = favorite_count s id
+        author = author_of s v a::author
+    }
 
-:= article_tail (s : rw_store) (v : option uid) (id : aid) (a : rw_article) : string =
-    article_tags_and_dates a ++# article_flags s v id ++# ",\"author\":" ++# author_fields s v a ++# "}"
+:= article_fields (s : rw_store) (v : option uid) (p : aid * rw_article) : string = json::encode (article_view_of s v p)
 
-:= article_fields (s : rw_store) (v : option uid) ((id, a) : aid * rw_article) : string =
-    article_head a ++# body_json a ++# article_tail s v id a
-
-:= article_summary (s : rw_store) (v : option uid) ((id, a) : aid * rw_article) : string =
-    article_head a ++# article_tail s v id a
-
+:= article_summary (s : rw_store) (v : option uid) (p : aid * rw_article) : string =
+    json::encode (summary_view_of s v p)
 := with_slug (slug : string) (p : aid * rw_article) : bool =
     ?= p ?|
     | (_, a) => a::slug = slug
@@ -327,7 +350,7 @@
     )
 
 := patched (u : rw_user) (p : user_patch) : rw_user =
-    { u with
+    { u ?|
         email = kept_text p::email u::email
         username = kept_text p::username u::username
         bio = kept_option p::bio u::bio
@@ -335,7 +358,7 @@
     }
 
 := rehashed_user (k : server_keys) (u : rw_user) (p : user_patch) : rw_user =
-    ?= p::password ?| SetTo x => { u with password_hash = stored_hash k::salt x k::rounds } | _ => u
+    ?= p::password ?| SetTo x => { u ?| password_hash = stored_hash k::salt x k::rounds } | _ => u
 
 := updated_reply (s : rw_store) (me : uid) (u : rw_user) (header : string) : served =
     replied (realworld_model::update_user s me u) 200i32 (user_json u (token_in header))
@@ -381,7 +404,7 @@
 
 := created (now : string) (s : rw_store) (v : uid) (i : article_input) : served =
     := drafted = authored now i v
-    := a = { drafted with slug = unique_slug s drafted::slug }
+    := a = { drafted ?| slug = unique_slug s drafted::slug }
     replied
         (realworld_model::create_article s a)
         201i32
@@ -478,7 +501,7 @@
     ?= v ?| Some me => comment_on now s me slug e::comment::body | None => no_token s
 
 := dropped (s : rw_store) (slug : string) : rw_store =
-    { s with articles = realworld_model::keep_where (\ p => ? with_slug slug p ?> false |: true) s::articles }
+    { s ?| articles = realworld_model::keep_where (\ p => ? with_slug slug p ?> !- |: !+) s::articles }
 
 := drop_if_author (s : rw_store) (me : uid) (slug : string) (a : rw_article) : served =
     ? realworld_model::id_eq a::author me ?> emptied (dropped s slug) |: failed s (Forbidden ArticleEntity)
@@ -503,13 +526,13 @@
     := p = e::fields
     := t = or_keep p::title a::title
     := text =
-        { a with
+        { a ?|
             title = t
             slug = retitled_slug a p::title
             description = or_keep p::description a::description
             body = or_keep p::body a::body
         }
-    { text with tag_list = kept_tags e::tags a::tag_list; updated_at = now }
+    { text ?| tag_list = kept_tags e::tags a::tag_list; updated_at = now }
 
 := article_patch_problem (e : article_patch) : option conduit_error =
     := p = e::fields
@@ -522,7 +545,7 @@
 
 := replaced (s : rw_store) (id : aid) (b : rw_article) : rw_store =
     := swap = \ acc p => ? realworld_model::id_eq (realworld_model::pair_key p) id ?> (id, b) :: acc |: p :: acc
-    { s with articles = listm::fold swap [] s::articles |> listm::rev }
+    { s ?| articles = listm::fold swap [] s::articles |> listm::rev }
 
 := edit_reply (s : rw_store) (me : uid) (p : aid * rw_article) : served =
     replied s 200i32 ("{\"article\":" ++# article_fields s (Some me) p ++# "}")
@@ -617,21 +640,21 @@
 := user_id_named (s : rw_store) (name : string) : option uid =
     ?= realworld_model::find_by (named name) s::users ?| Some (id, _) => Some id | None => None
 
-:= has_tag (t : string) (a : rw_article) : bool = listm::fold (\ hit x => hit || x = t) false a::tag_list
+:= has_tag (t : string) (a : rw_article) : bool = listm::fold (\ hit x => hit || x = t) !- a::tag_list
 
-:= tagged (f : article_filter) ((_, a) : article_row) : bool = ?= f::tag ?| Some t => has_tag t a | None => true
+:= tagged (f : article_filter) ((_, a) : article_row) : bool = ?= f::tag ?| Some t => has_tag t a | None => !+
 
 := written_by (s : rw_store) (name : string) (a : rw_article) : bool =
-    ?= user_id_named s name ?| Some u => realworld_model::id_eq u a::author | None => false
+    ?= user_id_named s name ?| Some u => realworld_model::id_eq u a::author | None => !-
 
 := authored_by (s : rw_store) (f : article_filter) ((_, a) : article_row) : bool =
-    ?= f::author ?| Some name => written_by s name a | None => true
+    ?= f::author ?| Some name => written_by s name a | None => !+
 
 := liked_by_name (s : rw_store) (name : string) (id : aid) : bool =
-    ?= user_id_named s name ?| Some u => realworld_model::is_favorited s u id | None => false
+    ?= user_id_named s name ?| Some u => realworld_model::is_favorited s u id | None => !-
 
 := liked_by (s : rw_store) (f : article_filter) ((id, _) : article_row) : bool =
-    ?= f::favorited ?| Some name => liked_by_name s name id | None => true
+    ?= f::favorited ?| Some name => liked_by_name s name id | None => !+
 
 := kept (s : rw_store) (f : article_filter) (p : article_row) : bool = tagged f p && authored_by s f p && liked_by s f p
 
@@ -848,7 +871,7 @@
     := m = registered ()
     := j = as_jake "/api/user"
     := ~empty = ""
-    (status_at m j, status_at m { j with authorization = empty }) |> _assert_eq (200i32, 401i32)
+    (status_at m j, status_at m { j ?| authorization = empty }) |> _assert_eq (200i32, 401i32)
 
 := wrong_login () : string = "{\"user\":{\"email\":\"jake@jake.jake\",\"password\":\"nope\"}}"
 
@@ -865,24 +888,31 @@
 ///> rust -d sha2=0.10 hmac=0.12 pbkdf2=0.12 subtle=2
 ///> gleam
 :# the_user_body_has_the_spec_shape =
-    sm'::starts_with "{\"user\":{\"email\":\"jake@jake.jake\",\"token\":\"1." (registered ())::reply::body
-    |> _assert_eq !+
+    := body = (registered ())::reply::body
+    (
+        sm'::starts_with "{\"user\":{" body,
+        sm'::contains "\"email\":\"jake@jake.jake\"" body,
+        sm'::contains "\"token\":\"1." body
+    )
+    |> _assert_eq (!+, !+, !+)
 
 := anonymous (path : string) : http_request =
     { method = realworld_api::Get; path = path; query = ""; authorization = ""; body = ""; now = test_now () }
 
 := listing (query : string) : http_request =
     := r = anonymous "/api/articles"
-    { r with query = query }
+    { r ?| query = query }
 
 := with_article (s : served) : rw_store = realworld_model::create_article s::store (realworld_model::sample_article ())
 
-:= body_at (s : rw_store) (r : http_request) : string = (dispatch (keys ()) s r)::reply::body
+:= body_at (s : rw_store) (r : http_request) : string =
+    json_tree::canonical_unordered (dispatch (keys ()) s r)::reply::body
 
 := jake_profile (following : bool) : string =
     "{\"profile\":{\"username\":\"jake\",\"bio\":null,\"image\":null,\"following\":"
     ++# (? following ?> "true" |: "false")
     ++# "}}"
+    |> json_tree::canonical_unordered
 
 := anon_body (s : rw_store) (path : string) : string = body_at s (anonymous path)
 
@@ -900,14 +930,14 @@
 ///> gleam
 :# a_profile_answers_without_a_token_and_an_unknown_one_is_404 =
     := s = (registered ())::store
-    (anon_body s "/api/profiles/jake", anon_status s "/api/profiles/nobody") |> _assert_eq (jake_profile false, 404i32)
+    (anon_body s "/api/profiles/jake", anon_status s "/api/profiles/nobody") |> _assert_eq (jake_profile !-, 404i32)
 
 ///> rust -d sha2=0.10 hmac=0.12 pbkdf2=0.12 subtle=2
 ///> gleam
 :# a_profile_shows_following_for_the_token_holder =
     := s = self_followed ()
     (body_at s (as_jake "/api/profiles/jake"), anon_body s "/api/profiles/jake")
-    |> _assert_eq (jake_profile true, jake_profile false)
+    |> _assert_eq (jake_profile !+, jake_profile !-)
 
 := hi_prefix () : string = "{\"slug\":\"hi\",\"title\":\"Hi\",\"description\":\"d\""
 
@@ -926,23 +956,25 @@
 
 := with_hi () : rw_store = with_article (registered ())
 
-:= hi_json (fav : bool) (count : i32) : string = "{\"article\":" ++# hi_fields fav count ++# "}"
+:= hi_json (fav : bool) (count : i32) : string =
+    json_tree::canonical_unordered ("{\"article\":" ++# hi_fields fav count ++# "}")
 
 ///> rust -d sha2=0.10 hmac=0.12 pbkdf2=0.12 subtle=2
 ///> gleam
 :# an_article_reads_by_slug_and_an_unknown_slug_is_404 =
     := s = with_hi ()
-    (anon_body s "/api/articles/hi", anon_status s "/api/articles/nope") |> _assert_eq (hi_json false 0i32, 404i32)
+    (anon_body s "/api/articles/hi", anon_status s "/api/articles/nope") |> _assert_eq (hi_json !- 0i32, 404i32)
 
 ///> rust -d sha2=0.10 hmac=0.12 pbkdf2=0.12 subtle=2
 ///> gleam
 :# the_article_list_counts_its_articles =
     anon_body (with_hi ()) "/api/articles"
-    |> _assert_eq ("{\"articles\":[" ++# hi_summary () ++# "],\"articlesCount\":1}")
+    |> _assert_eq (json_tree::canonical_unordered ("{\"articles\":[" ++# hi_summary () ++# "],\"articlesCount\":1}"))
 
 := favored () : rw_store = realworld_model::favorite (with_hi ()) (realworld_model::Id 1i32) (realworld_model::Id 2i32)
 
-:= one_hi () : string = "{\"articles\":[" ++# hi_summary () ++# "],\"articlesCount\":1}"
+:= one_hi () : string =
+    json_tree::canonical_unordered ("{\"articles\":[" ++# hi_summary () ++# "],\"articlesCount\":1}")
 
 := no_articles () : string = "{\"articles\":[],\"articlesCount\":0}"
 
@@ -972,14 +1004,14 @@
 :# a_favorite_shows_for_its_owner_and_counts_for_everyone =
     := s = favored ()
     (body_at s (as_jake "/api/articles/hi"), anon_body s "/api/articles/hi")
-    |> _assert_eq (hi_json true 1i32, hi_json false 1i32)
+    |> _assert_eq (hi_json !+ 1i32, hi_json !- 1i32)
 
 := hi_there_body () : string =
     "{\"article\":{\"title\":\"Hi There\",\"description\":\"d\",\"body\":\"b\",\"tagList\":[\"x\"]}}"
 
 := jake_posts (path : string) (body : string) : http_request =
     := j = as_jake path
-    { j with method = realworld_api::Post; body = body }
+    { j ?| method = realworld_api::Post; body = body }
 
 := created_hi () : served = dispatch (keys ()) (registered ())::store (jake_posts "/api/articles" (hi_there_body ()))
 
@@ -994,9 +1026,10 @@
 
 := jake_deletes (path : string) : http_request =
     := j = as_jake path
-    { j with method = realworld_api::Delete }
+    { j ?| method = realworld_api::Delete }
 
-:= then_deleted (on : served) (path : string) : string = (dispatch (keys ()) on::store (jake_deletes path))::reply::body
+:= then_deleted (on : served) (path : string) : string =
+    json_tree::canonical_unordered (dispatch (keys ()) on::store (jake_deletes path))::reply::body
 
 := jake_followed () : served = dispatch (keys ()) (registered ())::store (jake_posts "/api/profiles/jake/follow" "")
 
@@ -1004,7 +1037,8 @@
 ///> gleam
 :# follow_and_unfollow_toggle_the_profile =
     := on = jake_followed ()
-    (on::reply::body, then_deleted on "/api/profiles/jake/follow") |> _assert_eq (jake_profile true, jake_profile false)
+    (json_tree::canonical_unordered on::reply::body, then_deleted on "/api/profiles/jake/follow")
+    |> _assert_eq (jake_profile !+, jake_profile !-)
 
 := jake_favored () : served = dispatch (keys ()) (with_hi ()) (jake_posts "/api/articles/hi/favorite" "")
 
@@ -1012,7 +1046,8 @@
 ///> gleam
 :# favorite_and_unfavorite_toggle_the_article =
     := on = jake_favored ()
-    (on::reply::body, then_deleted on "/api/articles/hi/favorite") |> _assert_eq (hi_json true 1i32, hi_json false 0i32)
+    (json_tree::canonical_unordered on::reply::body, then_deleted on "/api/articles/hi/favorite")
+    |> _assert_eq (hi_json !+ 1i32, hi_json !- 0i32)
 
 ///> rust -d sha2=0.10 hmac=0.12 pbkdf2=0.12 subtle=2
 ///> gleam
@@ -1027,9 +1062,9 @@
     ++# "\",\"body\":\"nice\""
     ++# jake_author ()
 
-:= comment_json () : string = "{\"comment\":" ++# nice_comment () ++# "}"
+:= comment_json () : string = json_tree::canonical_unordered ("{\"comment\":" ++# nice_comment () ++# "}")
 
-:= comments_list () : string = "{\"comments\":[" ++# nice_comment () ++# "]}"
+:= comments_list () : string = json_tree::canonical_unordered ("{\"comments\":[" ++# nice_comment () ++# "]}")
 
 := commented () : served =
     dispatch (keys ()) (with_hi ()) (jake_posts "/api/articles/hi/comments" "{\"comment\":{\"body\":\"nice\"}}")
@@ -1038,14 +1073,14 @@
 ///> gleam
 :# a_comment_is_added_and_listed_under_its_article =
     := made = commented ()
-    (made::reply::body, anon_body made::store "/api/articles/hi/comments")
+    (json_tree::canonical_unordered made::reply::body, anon_body made::store "/api/articles/hi/comments")
     |> _assert_eq (comment_json (), comments_list ())
 
 := dropped_hi () : served = dispatch (keys ()) (with_hi ()) (jake_deletes "/api/articles/hi")
 
 := anon_delete (path : string) : http_request =
     := a = anonymous path
-    { a with method = realworld_api::Delete }
+    { a ?| method = realworld_api::Delete }
 
 ///> rust -d sha2=0.10 hmac=0.12 pbkdf2=0.12 subtle=2
 ///> gleam
@@ -1061,7 +1096,7 @@
 
 := jake_puts (path : string) (body : string) : http_request =
     := j = as_jake path
-    { j with method = realworld_api::Put; body = body }
+    { j ?| method = realworld_api::Put; body = body }
 
 := bio_update () : served =
     dispatch (keys ()) (registered ())::store (jake_puts "/api/user" "{\"user\":{\"bio\":\"hi\"}}")
@@ -1088,7 +1123,8 @@
 
 := feed_of (s : rw_store) : string = body_at s (as_jake "/api/articles/feed")
 
-:= one_followed () : string = "{\"articles\":[" ++# hi_fields_following () ++# "],\"articlesCount\":1}"
+:= one_followed () : string =
+    json_tree::canonical_unordered ("{\"articles\":[" ++# hi_fields_following () ++# "],\"articlesCount\":1}")
 
 ///> rust -d sha2=0.10 hmac=0.12 pbkdf2=0.12 subtle=2
 ///> gleam

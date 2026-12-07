@@ -1,0 +1,33 @@
+///- --package .
+:# native_managed_union_array_closure_notebook static =
+    :< testing
+
+:< sm'_operators
+
+:< support
+
+:= native_managed_union_array_closure_main () : i32 =
+    := ~derive =
+        (\ seed =>
+            ? seed =. 0i32
+            ?> Empty
+            |:
+                := values : array i32 = create 2i32
+                set values 0i32 seed
+                set values 1i32 (seed +. 1i32)
+                Values values
+        ) : i32 -> payload
+    score (~~ derive 0i32) +. score (~~ derive 4i32) +. 28i32
+
+///> pascal
+///> wasm
+///> gleam
+///> lua
+///> typescript
+///> python
+///> lean
+///> rust
+///> c
+///> zig
+:# native_managed_union_array_closure_returns_42 =
+    native_managed_union_array_closure_main () |> _assert_eq 42i32

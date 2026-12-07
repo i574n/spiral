@@ -5,17 +5,11 @@
 
 :< sm'_operators
 
-:~ format () : i32 = 1i32
+:~ format () : i32 = 2i32
 
 :~ keep_entries () : i32 = 5000i32
 
 :~ prune_every_ms () : i64 = 600000i64
-
-:~ is_atom_named (name : string) (t : erlang_term::term) : bool = erlang_term::equal t (atom name)
-
-:~ tagged (name : string) (t : erlang_term::term) : bool = erlang_term::is_tuple t && is_atom_named name (erlang_term::element_at 1i32 t)
-
-:~ second_of (t : erlang_term::term) : erlang_term::term = erlang_term::element_at 2i32 t
 
 :~ entry_path (dir : string) (key : string) : string =
     erlang_file::joined_path (erlang_file::joined_path dir (sm'::substring 0i32 2i32 key)) (key ++# ".etf")
@@ -33,144 +27,162 @@
     := fallback = erlang_file::joined_path (cache_base ()) "spiral-bin/cells-results"
     toolchain::first_set [ override; toolchain::beam_env "SPIRAL_CELLS_MEMO_DIR"; fallback ]
 
-:~ decoded_safely (blob : erlang_term::term) : erlang_term::term =
-    := args = erlang_term::list_term [ blob; erlang_term::list_term [ atom "safe" ] ]
-    apply "rpc" "call" [ apply "erlang" "node" []; atom "erlang"; atom "binary_to_term"; args ]
+:~ node_external () : () =
+    erlang_term_imports ()
+    global "@external(erlang, \"erlang\", \"node\") fn memo_store_node() -> atom.Atom"
 
-:~ pair_sized (t : erlang_term::term) : bool = (apply "erlang" "tuple_size" [ t ] |> erlang_term::cast : i32) = 2i32
+:~ rpc_external () : () =
+    erlang_term_imports ()
+    global "@external(erlang, \"rpc\", \"call\") fn memo_store_rpc(n: atom.Atom, m: atom.Atom, f: atom.Atom, a: Dynamic) -> Dynamic"
 
-:~ framed (t : erlang_term::term) : bool =
-    erlang_term::is_tuple t && pair_sized t && erlang_term::equal (erlang_term::element_at 1i32 t) (erlang_term::of (format ()))
+:~ safe_args (blob : string) : erlang_term::term =
+    erlang_term::list_term [ erlang_term::of blob; erlang_term::list_term [ atom "safe" ] ]
 
-:~ touched (path : string) : () = apply "file" "change_time" [ erlang_term::of path; apply "calendar" "local_time" [] ] |> ignore
+:~ decoded_safely (blob : string) : erlang_term::term =
+    node_external ()
+    rpc_external ()
+    := args = safe_args blob
+    $'memo_store_rpc(memo_store_node(), atom.create("erlang"), atom.create("binary_to_term"), !args)'
 
-:~ framed_value (path : string) (blob : erlang_term::term) : erlang_term::term =
-    := decoded = decoded_safely blob
-    ? framed decoded
-    ?>
-        touched path
-        erlang_term::tuple [ atom "ok"; second_of decoded ]
-    |: atom "miss"
+:~ frame (kind : string) (value : erlang_term::term) : erlang_term::term =
+    erlang_term::tuple [ erlang_term::of (format ()); erlang_term::of kind; value ]
 
-:~ fetch (dir : string) (key : string) : erlang_term::term =
+:~ tuple_size (t : erlang_term::term) : i32 =
+    erlang_term_imports ()
+    global "@external(erlang, \"erlang\", \"tuple_size\") fn memo_store_tuple_size(t: Dynamic) -> Int"
+    $'memo_store_tuple_size(!t)'
+
+:~ framed (kind : string) (t : erlang_term::term) : bool =
+    ? not (erlang_term::is_tuple t) || tuple_size t <> 3i32
+    ?> !-
+    |: equal (frame kind (erlang_term::element_at 3i32 t)) t
+
+:~ time_externals () : () =
+    erlang_term_imports ()
+    global "@external(erlang, \"calendar\", \"local_time\") fn memo_store_local_time() -> Dynamic"
+    global "@external(erlang, \"file\", \"change_time\") fn memo_store_change_time(p: String, at: Dynamic) -> Dynamic"
+
+:~ changed_time (path : string) (at : erlang_term::term) : () =
+    time_externals ()
+    ($'memo_store_change_time(!path, !at)' : erlang_term::term) |> ignore
+
+:~ touched (path : string) : () =
+    time_externals ()
+    changed_time path ($'memo_store_local_time()' : erlang_term::term)
+
+:= fetch \* t. (kind : string) (dir : string) (key : string) : option t =
     := path = entry_path dir key
-    := read = apply "file" "read_file" [ erlang_term::of path ]
-    ? tagged "ok" read ?> framed_value path (second_of read) |: atom "miss"
+    := decoded = ?= files::text_at path ?| Some blob => decoded_safely blob | None => atom "missing"
+    ? framed kind decoded ?>
+        touched path
+        Some (erlang_term::element_at 3i32 decoded |> erlang_term::cast)
+    |: None
 
-:~ wildcard (pattern : string) : list string =
-    apply "filelib" "wildcard" [ erlang_term::charlist pattern ] |> erlang_term::items_of |> listm::map erlang_file::text_of
+:~ wildcard (pattern : string) : list string = erlang_file::matching_paths pattern
 
-:~ glob (dir : string) (pattern : string) : list string = wildcard (erlang_file::joined_path (sm'::replace "\\" "/" dir) pattern)
-
-:~ posix_opts () : erlang_term::term = erlang_term::list_term [ erlang_term::tuple [ atom "time"; atom "posix" ] ]
-
-:~ mtime (path : string) : i64 =
-    := info = apply "file" "read_file_info" [ erlang_term::of path; posix_opts () ]
-    ? tagged "ok" info ?> erlang_term::element_at 6i32 (second_of info) |> erlang_term::cast |: 0i64
-
-:~ stamped (p : string) : erlang_term::term = erlang_term::tuple [ erlang_term::of (mtime p); erlang_term::of p ]
-
-:~ path_of (r : erlang_term::term) : string = second_of r |> erlang_term::cast
+:~ glob (dir : string) (pattern : string) : list string =
+    wildcard (erlang_file::joined_path (sm'::replace "\\" "/" dir) pattern)
 
 :~ newest_first (paths : list string) : list string =
-    := sorted = apply "lists" "reverse" [ apply "lists" "sort" [ erlang_term::list_term (listm::map stamped paths) ] ]
-    erlang_term::items_of sorted |> listm::map path_of
+    listm::map (\ (p : string) => files::mtime_of p, p) paths
+    |> list_sort::sorted_by (\ (a : i64 * string) (b : i64 * string) => fst a > fst b)
+    |> listm::map snd
 
 :~ ^ dropped (n : i32) (xs : list string) : list string =
     ?= xs ?|
     | [] => []
     | _ :: rest => ? n <= 0i32 ?> xs |: dropped (n - 1i32) rest
 
-:~ now_ms () : i64 = apply "erlang" "monotonic_time" [ atom "millisecond" ] |> erlang_term::cast
-
-:~ pruned_key (dir : string) : erlang_term::term = erlang_term::tuple [ atom "spiral_cells_memo_store"; atom "pruned"; erlang_term::of dir ]
-
-:~ due (key : erlang_term::term) (now : i64) (every_ms : i64) : bool =
-    := last = apply "persistent_term" "get" [ key; atom "never" ]
-    is_atom_named "never" last || now - (last |> erlang_term::cast : i64) > every_ms
-
-:~ deleted (p : string) : () = apply "file" "delete" [ erlang_term::of p ] |> ignore
+:~ deleted (p : string) : () = erlang_file::delete_file p |> ignore
 
 :~ removed_beyond (dir : string) (keep : i32) : i32 =
     := stale = dropped keep (newest_first (glob dir "*/*.etf"))
     listm::iter deleted stale
     listm::length stale
 
+:~ pt_get_external () : () =
+    erlang_term_imports ()
+    global "@external(erlang, \"persistent_term\", \"get\") fn memo_store_pt_get(k: Dynamic, d: Dynamic) -> Dynamic"
+
+:~ pt_put_external () : () =
+    erlang_term_imports ()
+    global "@external(erlang, \"persistent_term\", \"put\") fn memo_store_pt_put(k: Dynamic, v: Dynamic) -> Dynamic"
+
+:~ persistent_get (key : term) (default : term) : term =
+    pt_get_external ()
+    $'memo_store_pt_get(!key, !default)'
+
+:~ persistent_put (key : term) (value : term) : () =
+    pt_put_external ()
+    ($'memo_store_pt_put(!key, !value)' : term) |> ignore
+
+:~ due (dir : string) (now : i64) (every_ms : i64) : bool =
+    := name = erlang_term::tuple [ atom "spiral_cells_memo_store"; atom "pruned"; erlang_term::of dir ]
+    := last = persistent_get name (atom "never")
+    := wanted = erlang_term::is_atom "never" last || now - (last |> erlang_term::cast : i64) > every_ms
+    ? wanted ?> persistent_put name (erlang_term::of now) |: ()
+    wanted
+
 :~ prune_with (dir : string) (keep : i32) (every_ms : i64) : i32 =
-    := now = now_ms ()
-    := key = pruned_key dir
-    ? due key now every_ms
-    ?>
-        apply "persistent_term" "put" [ key; erlang_term::of now ] |> ignore
-        removed_beyond dir keep
-    |: 0i32
+    ? due dir (erlang_process::monotonic_ms ()) every_ms ?> removed_beyond dir keep |: 0i32
 
-:~ tmp_path (path : string) : string =
-    path ++# "." ++# erlang_term::integer_text (apply "erlang" "unique_integer" [ erlang_term::list_term [ atom "positive" ] ]) ++# ".tmp"
+:~ tmp_path (path : string) : string = path ++# "." ++# unique_name::fresh () ++# ".tmp"
 
-:~ framed_blob (value : erlang_term::term) : erlang_term::term = apply "erlang" "term_to_binary" [ erlang_term::tuple [ erlang_term::of (format ()); value ] ]
-
-:~ ok_call (m : string) (f : string) (args : list erlang_term::term) : bool = is_atom_named "ok" (apply m f args)
-
-:~ dir_ready (path : string) : bool = ok_call "filelib" "ensure_dir" [ erlang_term::of path ]
-
-:~ written_to (path : string) (blob : erlang_term::term) : bool = ok_call "file" "write_file" [ erlang_term::of path; blob ]
-
-:~ renamed_to (tmp : string) (path : string) : bool = ok_call "file" "rename" [ erlang_term::of tmp; erlang_term::of path ]
-
-:~ replaced (tmp : string) (path : string) (blob : erlang_term::term) : bool = dir_ready path && written_to tmp blob && renamed_to tmp path
+:~ dir_ready (path : string) : bool = erlang_file::make_dir_all (erlang_file::dir_name path)
 
 :~ pruned_by_default (dir : string) : () = prune_with dir (keep_entries ()) (prune_every_ms ()) |> ignore
 
-:~ store (dir : string) (key : string) (value : erlang_term::term) : erlang_term::term =
+:= store \* t. (kind : string) (dir : string) (key : string) (value : t) : () =
     := path = entry_path dir key
     := tmp = tmp_path path
-    ? replaced tmp path (framed_blob value) ?> pruned_by_default dir |: deleted tmp
-    atom "ok"
+    := blob = erlang_term::external_bytes (frame kind (erlang_term::of value))
+    ? dir_ready path && erlang_file::file_written tmp blob && files::renamed tmp path
+    ?> pruned_by_default dir
+    |: deleted tmp
 
 :~ test_dir (name : string) : string =
     := dir = erlang_file::joined_path (erlang_file::test_cache_directory ()) name
-    apply "filelib" "ensure_path" [ erlang_term::charlist dir ] |> ignore
+    erlang_file::make_dir_all dir |> ignore
     dir
 
-:~ ok_of (v : erlang_term::term) : erlang_term::term = erlang_term::tuple [ atom "ok"; v ]
-
-:~ code_value () : erlang_term::term = erlang_term::tuple [ atom "code_result"; erlang_term::of "out" ]
-
 ///> gleam
-:# a_stored_value_comes_back_framed =
+:# a_stored_value_comes_back_only_as_the_kind_it_was =
     := dir = test_dir "memo_store_round_trip"
-    store dir "aa11" (code_value ()) |> ignore
-    erlang_term::equal (fetch dir "aa11") (ok_of (code_value ())) |> _assert_eq !+
+    store "text" dir "aa11" "out"
+    (fetch "text" dir "aa11" : option string, fetch "number" dir "aa11" : option string)
+    |> _assert_eq (Some "out", None)
 
 ///> gleam
 :# a_missing_key_misses =
-    is_atom_named "miss" (fetch (test_dir "memo_store_missing") "bb22") |> _assert_eq !+
+    (fetch "text" (test_dir "memo_store_missing") "bb22" : option string) |> _assert_eq None
 
-:~ planted (name : string) (key : string) (blob : erlang_term::term) : string =
+:~ planted (name : string) (key : string) (blob : string) : string =
     := dir = test_dir name
     := path = entry_path dir key
-    (dir_ready path && written_to path blob) |> ignore
+    (dir_ready path && erlang_file::file_written path blob) |> ignore
     dir
 
 ///> gleam
 :# a_corrupt_entry_is_a_miss_not_a_crash =
-    := dir = planted "memo_store_corrupt" "cc33" (erlang_term::of "not a term")
-    is_atom_named "miss" (fetch dir "cc33") |> _assert_eq !+
+    := dir = planted "memo_store_corrupt" "cc33" "not a term"
+    (fetch "text" dir "cc33" : option string) |> _assert_eq None
 
 ///> gleam
 :# an_unframed_entry_is_a_miss =
-    := dir = planted "memo_store_foreign" "dd44" (apply "erlang" "term_to_binary" [ erlang_term::of "bare" ])
-    is_atom_named "miss" (fetch dir "dd44") |> _assert_eq !+
+    := blob = erlang_term::external_bytes (erlang_term::of "bare")
+    := dir = planted "memo_store_foreign" "dd44" blob
+    (fetch "text" dir "dd44" : option string) |> _assert_eq None
 
 :~ ints (xs : list i32) : erlang_term::term = erlang_term::tuple (listm::map (\ (i : i32) => erlang_term::of i) xs)
 
-:~ stamp_at (second : i32) : erlang_term::term = erlang_term::tuple [ ints [ 2020i32; 1i32; 1i32 ]; ints [ 0i32; 0i32; second ] ]
+:~ stamp_at (second : i32) : erlang_term::term =
+    erlang_term::tuple [ ints [ 2020i32; 1i32; 1i32 ]; ints [ 0i32; 0i32; second ] ]
 
-:~ aged (path : string) (second : i32) : () = apply "file" "change_time" [ erlang_term::of path; stamp_at second ] |> ignore
+:~ aged (path : string) (second : i32) : () =
+    changed_time path (stamp_at second)
 
 :~ seeded (dir : string) (key : string) (second : i32) : () =
-    store dir key (erlang_term::of key) |> ignore
+    store "text" dir key key
     aged (entry_path dir key) second
 
 :~ seeded_three (name : string) : string =
@@ -184,7 +196,8 @@
 :# pruning_keeps_the_newest_entries =
     := dir = seeded_three "memo_store_prune"
     := first = prune_with dir 2i32 (-1i64)
-    (first, is_atom_named "miss" (fetch dir "ee01"), tagged "ok" (fetch dir "ee03")) |> _assert_eq (1i32, !+, !+)
+    := kept = \ (key : string) => (fetch "text" dir key : option string)
+    (first, kept "ee01", kept "ee03") |> _assert_eq (1i32, None, Some "ee03")
 
 ///> gleam
 :# pruning_waits_out_its_interval =

@@ -1,0 +1,383 @@
+///- --package .
+:# sample_fold static =
+    :< testing
+
+:< sm'_operators
+
+:| tok =
+    | Ident : string
+    | Text : string
+
+:= is_lower (c : i32) : bool = c >= 97i32 && c <= 122i32
+
+:= is_upper (c : i32) : bool = c >= 65i32 && c <= 90i32
+
+:= is_digit (c : i32) : bool = c >= 48i32 && c <= 57i32
+
+:= is_name_start (c : i32) : bool = is_lower c || is_upper c || c = 95i32
+
+:= is_name_part (c : i32) : bool = is_name_start c || is_digit c || c = 39i32
+
+:= text_of (cps : list i32) : string = cps |> listm::map unicode::char_of |> sm'::concat_list ""
+
+:~ ^ quote_end (q : i32) (cps : list i32) (acc : list i32) : list i32 * list i32 =
+    ?= cps ?|
+    | c :: d :: rest ?& c = 92i32 => quote_end q rest (d :: c :: acc)
+    | c :: rest ?& c = q => listm::rev (c :: acc), rest
+    | c :: rest => quote_end q rest (c :: acc)
+    | [] => listm::rev acc, []
+
+:~ ^ take_name (cps : list i32) (acc : list i32) : list i32 * list i32 =
+    ?= cps ?|
+    | c :: rest ?& is_name_part c => take_name rest (c :: acc)
+    | _ => listm::rev acc, cps
+
+:~ ^ take_number (cps : list i32) (acc : list i32) : list i32 * list i32 =
+    ?= cps ?|
+    | c :: rest ?& is_name_part c || c = 46i32 => take_number rest (c :: acc)
+    | _ => listm::rev acc, cps
+
+:~ ^ tokens (cps : list i32) (acc : list tok) : list tok =
+    ?= cps ?|
+    | [] => listm::rev acc
+    | c :: rest ?& c = 34i32 =>
+        := body, after = quote_end 34i32 rest []
+        tokens after (Text (text_of (c :: body)) :: acc)
+    | c :: d :: rest ?& c = 36i32 && d = 39i32 =>
+        := body, after = quote_end 39i32 rest []
+        tokens after (Text (text_of (c :: d :: body)) :: acc)
+    | c :: rest ?& is_name_start c =>
+        := word, after = take_name rest [ c ]
+        tokens after (Ident (text_of word) :: acc)
+    | c :: rest ?& is_digit c =>
+        := word, after = take_number rest [ c ]
+        tokens after (Text (text_of word) :: acc)
+    | c :: rest => tokens rest (Text (text_of [ c ]) :: acc)
+
+:= tokens_of (s : string) : list tok = tokens (unicode::code_points s) []
+
+:= is_space_tok (t : tok) : bool =
+    ?= t ?|
+    | Text s => sm'::trim s = ""
+    | Ident _ => !-
+
+:~ ^ next_solid (ts : list tok) : list tok =
+    ?= ts ?|
+    | t :: rest ?& is_space_tok t => next_solid rest
+    | _ => ts
+
+:= is_field_pos (depth : i32) (after : list tok) : bool =
+    ? depth <= 0i32
+    ?> !-
+    |:
+        ?= next_solid after ?|
+        | Text a :: Text b :: _ => (a = "=" && b <> "=") || (a = ":" && b <> ":")
+        | Text a :: _ => a = "=" || a = ":"
+        | _ => !-
+
+:== names = { prefix : string; pascal : string; defs : list string; ctors : list string }
+
+:~ ^ renamed (n : names) (ts : list tok) (depth : i32) (p1 : string) (p2 : string) (acc : list string) : string =
+    ?= ts ?|
+    | [] => acc |> listm::rev |> sm'::concat_list ""
+    | Text s :: rest =>
+        := d = ? s = "{" ?> depth + 1i32 |: ? s = "}" ?> depth - 1i32 |: depth
+        renamed n rest d s p1 (s :: acc)
+    | Ident w :: rest =>
+        := kept = (p1 = ":" && p2 = ":") || is_field_pos depth rest
+        := out =
+            ? kept
+            ?> w
+            |:
+                ? listm'::contains w n::defs
+                ?> n::prefix ++# "_" ++# w
+                |:
+                    ? listm'::contains w n::ctors
+                    ?> n::pascal ++# w
+                    |: w
+        renamed n rest depth w p1 (out :: acc)
+
+:= rename (n : names) (s : string) : string = renamed n (tokens_of s) 0i32 "" "" []
+
+:= capitalize (w : string) : string =
+    ? w = ""
+    ?> ""
+    |: sm'::to_upper (sm'::substring 0i32 1i32 w) ++# sm'::substring 1i32 ((sm'::length w : i32) - 1i32) w
+
+:= pascal (prefix : string) : string = sm'::split_list "_" prefix |> listm::map capitalize |> sm'::concat_list ""
+
+:~ ^ first_ident (ts : list tok) : option string =
+    ?= ts ?|
+    | Ident w :: _ => Some w
+    | _ :: rest => first_ident rest
+    | [] => None
+
+:~ ^ def_ident (ts : list tok) : option string =
+    ?= ts ?|
+    | Ident w :: rest ?& w = "private" => def_ident rest
+    | Ident w :: _ => Some w
+    | _ :: rest => def_ident rest
+    | [] => None
+
+:= is_def_line (l : string) : bool =
+    [ ":= "; ":! "; ":== "; ":| "; ":~ " ] |> listm::fold (\ hit (p : string) => hit || sm'::starts_with p l) !-
+
+:= starts_upper (w : string) : bool =
+    ?= unicode::code_points w ?|
+    | c :: _ => is_upper c
+    | [] => !-
+
+:~ ^ collect
+    (ls : list string) (in_union : bool) (defs : list string) (ctors : list string)
+    : list string * list string
+    =
+    ?= ls ?|
+    | [] => listm::rev defs, listm::rev ctors
+    | l :: rest ?& is_def_line l =>
+        := more =
+            ?= def_ident (tokens_of l) ?|
+            | Some w ?& w <> "main" => w :: defs
+            | _ => defs
+        collect rest (sm'::starts_with ":| " l) more ctors
+    | l :: rest ?& in_union && sm'::starts_with "    | " l =>
+        := more =
+            ?= first_ident (tokens_of l) ?|
+            | Some w ?& starts_upper w => w :: ctors
+            | _ => ctors
+        collect rest in_union defs more
+    | _ :: rest => collect rest in_union defs ctors
+
+:~ ^ split_at_main (ls : list string) (before : list string) : option (list string * string * list string) =
+    ?= ls ?|
+    | [] => None
+    | l :: rest ?& sm'::starts_with ":= main () " l =>
+        Some (listm::rev before, sm'::substring 11i32 ((sm'::length l : i32) - 11i32) l, rest)
+    | l :: rest => split_at_main rest (l :: before)
+
+:~ ^ drop_trailing_blank (ls : list string) : list string =
+    ?= listm::rev ls ?|
+    | l :: rest ?& sm'::trim l = "" => drop_trailing_blank (listm::rev rest)
+    | _ => ls
+
+:= body_is_last (body : list string) : bool =
+    body |> listm::fold (\ ok (l : string) => ok && (l = "" || sm'::starts_with " " l)) !+
+
+:= indented (l : string) : string = ? l = "" ?> "" |: "    " ++# l
+
+:= case_name (exit : i32) : string = ? exit = 0i32 ?> "zero" |: sm'::show exit
+
+:= fold_sample (sample : string) (targets : list string) (exit : i32) (source : string) : result string string =
+    := ls = sm'::split_list "\n" (sm'::replace "\r\n" "\n" source)
+    ?= split_at_main ls [] ?|
+    | None => Error "no ':= main () ' line"
+    | Some (before, header, after) =>
+        := body = drop_trailing_blank after
+        ? body_is_last body = !-
+        ?> Error "main is not the last definition"
+        |:
+            ? targets = []
+            ?> Error "neither test backend (c, zig) compiled and ran it in the baseline"
+            |:
+                := defs, ctors = collect before !- [] []
+                := n = { prefix = sample; pascal = pascal sample; defs = defs; ctors = ctors }
+                := head = drop_trailing_blank before |> sm'::concat_list "\n" |> rename n
+                := code = body |> sm'::concat_list "\n" |> rename n |> sm'::split_list "\n"
+                := lines_of_block =
+                    listm::append
+                        (targets |> listm::map (\ (t : string) => "///> " ++# t))
+                        (
+                            listm::append
+                                [
+                                    ":# " ++# sample ++# "_returns_" ++# case_name exit ++# " ="
+                                    "    := program () " ++# rename n header
+                                ]
+                                (
+                                    listm::append (code |> listm::map indented) [
+                                        "    program () |> _assert_eq " ++# sm'::show exit ++# "i32"
+                                    ]
+                                )
+                        )
+                := block = sm'::concat_list "\n" lines_of_block
+                Ok (? head = "" ?> block |: head ++# "\n\n" ++# block)
+
+:= ran_target (cols : list string) : option (string * string) =
+    ?= cols ?|
+    | _ :: backend :: compile :: _ :: native :: exit :: _ ?& compile = "ok" && native = "ran" =>
+        Some (sm'::to_lower backend, exit)
+    | _ => None
+
+:~ ^ ran_rows (rows : list (list string)) (acc : list (string * string)) : list (string * string) =
+    ?= rows ?|
+    | [] => listm::rev acc
+    | r :: rest =>
+        ?= ran_target r ?|
+        | Some x => ran_rows rest (x :: acc)
+        | None => ran_rows rest acc
+
+:= family_header (family : string) : string =
+    sm'::concat_list "\n" [
+        "///- --package ."
+        ":# " ++# family ++# " static ="
+        "    :< testing"
+        ""
+        ":< sm'_operators"
+        ""
+    ]
+
+:= last_or_empty (xs : list string) : string =
+    ?= listm::rev xs ?|
+    | x :: _ => x
+    | [] => ""
+
+:= family_name_of (path : string) : string =
+    := file = sm'::replace "\\" "/" path |> sm'::split_list "/" |> last_or_empty
+    ? sm'::ends_with ".spi" file ?> sm'::substring 0i32 ((sm'::length file : i32) - 4i32) file |: file
+
+:= test_backends () : list string = [ "c"; "zig" ]
+
+:= block_targets (ran : list string) : list string =
+    test_backends () |> listm'::filter (\ (b : string) => listm'::contains b ran)
+
+:= baseline_of (tsv : string) (sample : string) : list string * option i32 =
+    := key = "samples/" ++# sample ++# "\t"
+    := rows =
+        sm'::split_list "\n" tsv
+        |> listm'::filter (\ (l : string) => sm'::starts_with key l)
+        |> listm::map (\ (l : string) => sm'::split_list "\t" (sm'::trim l))
+    := ran = ran_rows rows []
+    := exit =
+        ?= ran ?|
+        | (_, e) :: _ =>
+            ?= convert::try_convert e ?|
+            | Some (n : i32) => Some n
+            | None => None
+        | [] => None
+    (ran |> listm::map (\ ((t, _) : string * string) => t), exit)
+
+:= union_mix_source () : string =
+    sm'::concat_list "\n" [
+            ":| pair ="
+            "    | One : i32"
+            "    | Both : i32 * string"
+            ""
+            ":= pick (n : i32) (word : string) : pair ="
+            "    ? n =. 0i32 ?>"
+            "        One 0i32"
+            "    |:"
+            "        Both (n, word)"
+            ""
+            ":= main () : i32 ="
+            "    := ~n = 3i32"
+            "    := ~word = \"hi\""
+            "    := held = ~~ pick n word"
+            "    ?= held ?|"
+            "    | One value => 1i32"
+            "    | Both (left, right) => ? left =. 3i32 && !!!!EQ(right, \"hi\") ?> 0i32 |: 1i32"
+            ""
+        ]
+
+:= union_mix_block () : string =
+    sm'::concat_list "\n" [
+            ":| method_union_mix_pair ="
+            "    | MethodUnionMixOne : i32"
+            "    | MethodUnionMixBoth : i32 * string"
+            ""
+            ":= method_union_mix_pick (n : i32) (word : string) : method_union_mix_pair ="
+            "    ? n =. 0i32 ?>"
+            "        MethodUnionMixOne 0i32"
+            "    |:"
+            "        MethodUnionMixBoth (n, word)"
+            ""
+            "///> c"
+            "///> zig"
+            ":# method_union_mix_returns_zero ="
+            "    := program () : i32 ="
+            "        := ~n = 3i32"
+            "        := ~word = \"hi\""
+            "        := held = ~~ method_union_mix_pick n word"
+            "        ?= held ?|"
+            "        | MethodUnionMixOne value => 1i32"
+            "        | MethodUnionMixBoth (left, right) => ? left =. 3i32 && !!!!EQ(right, \"hi\") ?> 0i32 |: 1i32"
+            "    program () |> _assert_eq 0i32"
+        ]
+
+///> rust
+:# a_sample_prefix_becomes_a_pascal_case_constructor_prefix =
+    pascal "method_union_mix" |> _assert_eq "MethodUnionMix"
+
+///> rust
+:# the_baseline_names_the_backends_that_compiled_and_ran_and_their_exit =
+    := tsv =
+        sm'::concat_list "\n" [
+                "id\tbackend\tcompile\tresidual\tnative\texit\tstdout"
+                "samples/x\tC\tok\tr\tran\t0\ts"
+                "samples/x\tLua\tfail\tr\tskip\t-\t-"
+                "samples/x\tZig\tok\tr\tran\t0\ts"
+                "samples/xy\tC\tok\tr\tran\t3\ts"
+            ]
+    baseline_of tsv "x" |> _assert_eq ([ "c"; "zig" ], Some 0i32)
+
+///> rust
+:# folding_method_union_mix_reproduces_the_landed_block =
+    fold_sample "method_union_mix" [ "c"; "zig" ] 0i32 (union_mix_source ())
+    |> _assert_eq (Ok (union_mix_block ()) : result string string)
+
+///> rust
+:# a_record_field_named_like_a_top_level_function_keeps_its_name =
+    := source =
+        ":== cell = { slot : i32 }\n\n:= slot (c : cell) : i32 = c::slot\n\n:= main () : i32 =\n"
+        ^^ "    slot { slot = 0i32 }\n"
+    := head = ":== s_cell = { slot : i32 }\n\n:= s_slot (c : s_cell) : i32 = c::slot\n\n///> c\n:# s_returns_zero =\n"
+    := tail = "    := program () : i32 =\n        s_slot { slot = 0i32 }\n    program () |> _assert_eq 0i32"
+    := expected = head ++# tail
+    fold_sample "s" [ "c" ] 0i32 source |> _assert_eq (Ok expected : result string string)
+
+///> rust
+:# a_sample_is_refused_when_no_backend_ran_it_or_main_is_not_last =
+    (
+        fold_sample "s" [] 0i32 ":= main () : i32 =\n    0i32\n",
+        fold_sample "s" [ "c" ] 0i32 ":= main () : i32 =\n    0i32\n:= late () : i32 = 1i32\n"
+    )
+    |> _assert_eq (
+        (Error "neither test backend (c, zig) compiled and ran it in the baseline" : result string string),
+        (Error "main is not the last definition" : result string string)
+    )
+
+///> rust
+:# a_new_family_file_starts_with_the_package_header_named_after_the_file =
+    := windows = sm'::replace "/" "\\" "C:/home/git/spiral/apps/compiler/tests/families/gadt_family.spi"
+    := name = family_name_of windows
+    (name, family_name_of "a/b.spi", family_header name)
+    |> _assert_eq (
+        "gadt_family",
+        "b",
+        "///- --package .\n:# gadt_family static =\n    :< testing\n\n:< sm'_operators\n"
+    )
+
+///> rust
+:# a_block_runs_on_the_test_backends_that_ran_the_sample_and_no_others =
+    (
+        block_targets [ "bend"; "c"; "kotlin"; "swift"; "zig" ],
+        block_targets [ "c"; "python" ],
+        block_targets [ "bend"; "lua" ]
+    )
+    |> _assert_eq ([ "c"; "zig" ], [ "c" ], ([] : list string))
+
+///> rust
+:# a_private_union_is_collected_by_its_name_not_the_keyword =
+    collect [ ":| private ready g ="; "    | Ready : ready g"; ":= main () : i32 = 0i32" ] !- [] []
+    |> _assert_eq ([ "ready" ], [ "Ready" ])
+
+///> rust
+:# a_main_header_keeps_its_own_annotation_and_inline_body =
+    := fold = \ (src : string) => fold_sample "s" [ "c" ] 0i32 src
+    := third = \ (r : result string string) =>
+        ?= r ?|
+        | Ok b => sm'::split_list "\n" b |> listm'::filter (\ (l : string) => sm'::starts_with "    := program" l)
+        | Error e => [ e ]
+    (
+        third (fold ":= main () =\n    0i32"),
+        third (fold ":= main () : i32 = ~>\n    0i32"),
+        third (fold ":= f (x : i32) : i32 = x\n\n:= main () : i32 = f 0i32")
+    )
+    |> _assert_eq ([ "    := program () =" ], [ "    := program () : i32 = ~>" ], [ "    := program () : i32 = s_f 0i32" ])

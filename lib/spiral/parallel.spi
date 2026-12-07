@@ -158,7 +158,10 @@
     sum 0i32 0i32 |> _assert_eq 328350i32
 
 := c_workers () : i32 =
-    global "#ifdef _OPENMP\n#include <omp.h>\nstatic int spiral_workers(void) { return omp_get_max_threads(); }\n#else\nstatic int spiral_workers(void) { return 1; }\n#endif"
+    global (
+        "#ifdef _OPENMP\n#include <omp.h>\nstatic int spiral_workers(void) { return omp_get_max_threads(); }\n"
+        ^^ "#else\nstatic int spiral_workers(void) { return 1; }\n#endif"
+    )
     $'spiral_workers()' : i32
 
 := workers () : i32 =

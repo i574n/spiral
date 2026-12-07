@@ -1,0 +1,202 @@
+///- --package .
+:# wgsl_family static =
+    :< testing
+
+:< sm'_operators
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# wgsl_array_scalar_returns_135 =
+    := program () : i32 =
+        := ~n = 5i32
+        := xs = !!!!ArrayCreate(`i32, n)
+        !!!!ArrayIndexSet(xs, 0i32, 0i32)
+        !!!!ArrayIndexSet(xs, 1i32, 1i32)
+        !!!!ArrayIndexSet(xs, 2i32, 4i32)
+        := ~i = 3i32
+        !!!!ArrayIndexSet(xs, i, 9i32)
+        := ~j = i +. 1i32
+        !!!!ArrayIndexSet(xs, j, 16i32)
+        := flags = !!!!ArrayCreate(`bool, 3i32)
+        !!!!ArrayIndexSet(flags, 0i32, !-)
+        !!!!ArrayIndexSet(flags, 1i32, !+)
+        !!!!ArrayIndexSet(flags, 2i32, !-)
+        := total =
+            !!!!ArrayIndex(xs, 1i32) +. !!!!ArrayIndex(xs, 2i32) +. !!!!ArrayIndex(xs, 3i32) +. !!!!ArrayIndex(xs, 4i32)
+        := bonus = ? !!!!ArrayIndex(flags, 1i32) ?> (? !!!!ArrayIndex(flags, 0i32) ?> 0i32 |: 100i32) |: 0i32
+        total +. bonus +. !!!!ArrayLength(`i32, xs)
+    program () |> _assert_eq 135i32
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# wgsl_array_tuple_returns_121 =
+    := program () : i32 =
+        := ~n = 3i32
+        := points = !!!!ArrayCreate(`(i32 * bool), n)
+        := ~a = 4i32
+        !!!!ArrayIndexSet(points, 0i32, (a, !+))
+        !!!!ArrayIndexSet(points, 1i32, (7i32, !-))
+        !!!!ArrayIndexSet(points, 2i32, (9i32, !+))
+        := x0, f0 = !!!!ArrayIndex(points, 0i32)
+        := x1, f1 = !!!!ArrayIndex(points, 1i32)
+        := ~k = 2i32
+        := x2, f2 = !!!!ArrayIndex(points, k)
+        := b0 = ? f0 ?> 1i32 |: 0i32
+        := b1 = ? f1 ?> 10i32 |: 0i32
+        := b2 = ? f2 ?> 100i32 |: 0i32
+        x0 +. x1 +. x2 +. b0 +. b1 +. b2
+    program () |> _assert_eq 121i32
+
+:! wgsl_gadt_payload_union_alive = ()
+:! wgsl_gadt_payload_union_dead = ()
+
+:| wgsl_gadt_payload_union_vitality phase =
+    | WgslGadtPayloadUnionLiving :: i32 * i32 -> wgsl_gadt_payload_union_vitality wgsl_gadt_payload_union_alive
+    | WgslGadtPayloadUnionFallen :: i32 -> wgsl_gadt_payload_union_vitality wgsl_gadt_payload_union_dead
+
+:| wgsl_gadt_payload_union_struck =
+    | WgslGadtPayloadUnionSurvived : wgsl_gadt_payload_union_vitality wgsl_gadt_payload_union_alive
+    | WgslGadtPayloadUnionSlain : wgsl_gadt_payload_union_vitality wgsl_gadt_payload_union_dead
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# wgsl_gadt_payload_union_returns_zero =
+    := program () : i32 =
+        := ~h = 60i32
+        := s =
+            ? h > 0
+            ?> WgslGadtPayloadUnionSurvived (WgslGadtPayloadUnionLiving (h, 100))
+            |: WgslGadtPayloadUnionSlain (WgslGadtPayloadUnionFallen 100)
+        ?= s ?|
+        | WgslGadtPayloadUnionSurvived (WgslGadtPayloadUnionLiving (a, _)) => ? a = 60i32 ?> 0i32 |: 1i32
+        | WgslGadtPayloadUnionSlain _ => 2i32
+    program () |> _assert_eq 0i32
+
+:= wgsl_parallel_lanes_gpu_lane () : u32 =
+    !!!!BackendSwitch({
+        Wgsl = \ () => $"spiral_lane" : u32
+        C = \ () => 0u32
+        Fsharp = \ () => 0u32
+        Rust = \ () => 0u32
+        Pascal = \ () => 0u32
+        Lean = \ () => 0u32
+    })
+
+///> pascal
+///> fsharp
+///> lean
+///> rust
+///> c
+:# wgsl_parallel_lanes_returns_7 =
+    := program () : i32 =
+        := ~lane = wgsl_parallel_lanes_gpu_lane ()
+        := ~square = lane *. lane
+        := ~value = (square +. 7u32) % 251u32
+        !!!!Conv(`i32, value)
+    program () |> _assert_eq 7i32
+
+:== wgsl_record_loop_state = { a : i32; b : i32 }
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# wgsl_record_loop_returns_8 =
+    := program () : i32 =
+        := ~n = 5i32
+        :~ ^ loop (i : i32) (x : wgsl_record_loop_state) : wgsl_record_loop_state =
+            ? i >= n
+            ?> x
+            |: loop (i + 1) { x ?| a = x::a + 1 }
+        := r = loop 0 { a = 1; b = 2 }
+        r::a + r::b
+    program () |> _assert_eq 8i32
+
+:| wgsl_tail_call_in_match_step =
+    | WgslTailCallInMatchDone : i32
+    | WgslTailCallInMatchMore : i32
+
+:= wgsl_tail_call_in_match_classify (k : i32) : wgsl_tail_call_in_match_step =
+    ? k >= 5i32
+    ?> WgslTailCallInMatchDone k
+    |: WgslTailCallInMatchMore k
+
+:~ ^ wgsl_tail_call_in_match_layers (k : i32) : i32 =
+    ?= wgsl_tail_call_in_match_classify k ?|
+    | WgslTailCallInMatchMore n => wgsl_tail_call_in_match_layers (n +. 1i32)
+    | WgslTailCallInMatchDone n => n *. 2i32
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# wgsl_tail_call_in_match_returns_10 =
+    := program () : i32 =
+        := ~start = 0i32
+        wgsl_tail_call_in_match_layers start
+    program () |> _assert_eq 10i32
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# wgsl_unit_self_loop_returns_7 =
+    := program () : i32 =
+        := ~count = 6i32
+        := cells : array_base i32 = !!!!ArrayCreate(`i32, 6i32)
+        :~ ^ fill (i : i32) : () =
+            ? !!!!LT(i, count) ?>
+                !!!!ArrayIndexSet(cells, i, i)
+                fill !!!!Add(i, 1i32)
+        fill 0i32
+        := last : i32 = !!!!ArrayIndex(cells, 5i32)
+        !!!!Add(last, 2i32)
+    program () |> _assert_eq 7i32

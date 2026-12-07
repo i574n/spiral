@@ -1,0 +1,24 @@
+///- --package .
+:# native_multimodule_notebook static =
+    :< testing
+
+:< sm'_operators
+
+:= native_multimodule_main () : i32 =
+    := ~a = 5i32
+    := ~b = 8i32
+    := ~c = 2i32
+    ~~ math::affine a b c -. 42i32
+
+///> pascal
+///> wasm
+///> gleam
+///> lua
+///> typescript
+///> python
+///> lean
+///> rust
+///> c
+///> zig
+:# native_multimodule_returns_0 =
+    native_multimodule_main () |> _assert_eq 0i32

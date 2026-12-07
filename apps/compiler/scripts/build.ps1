@@ -6,6 +6,12 @@ param(
 )
 . $PSScriptRoot/env.ps1
 $SpiralCompilerMinor = 1
+function Assert-BuildIdentityContract([string] $Path) {
+    $id = Get-Content -Raw -LiteralPath $Path | ConvertFrom-Json
+    $missing = @('sourceSha16', 'coreHash16', 'hostSha16', 'mode', 'builtUtc' | Where-Object { -not $id.$_ })
+    if ($missing.Count) { throw "build-identity.json breaks the stability contract (kit, rig, i574n.github and science read it): missing $($missing -join ', ') in $Path" }
+    if ($id.sourceSha16 -cnotmatch '^[0-9a-f]{16}$') { throw "build-identity.json sourceSha16 '$($id.sourceSha16)' is not 16 lowercase hex digits in $Path" }
+}
 
 if ($Mode -in 'hopacsota', 'hs') {
     $lintArgs = if ($CoreSource) { @('-CoreSource', $CoreSource) } else { @() }
@@ -210,6 +216,7 @@ foreach ($m in $modes) {
                 $version = "0.$SpiralCompilerMinor.0-dev$counter+$content8"
                 $identity = [ordered]@{ detRoot = $detRoot; sourceSha16 = $coreSha.Substring(0, 16); coreHash16 = (Get-FileHash $coreDll -Algorithm SHA256).Hash.Substring(0, 16); host = $env:COMPUTERNAME; mode = $m; builtUtc = (Get-Date).ToUniversalTime().ToString('s'); version = $version; content8 = $content8; hostSha16 = $hostSha.Substring(0, 16) }
                 $identity | ConvertTo-Json -Compress | Set-Content (Join-Path $binDir 'build-identity.json')
+                Assert-BuildIdentityContract (Join-Path $binDir 'build-identity.json')
             }
         }
     }

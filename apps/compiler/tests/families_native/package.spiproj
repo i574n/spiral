@@ -1,0 +1,7 @@
+packageDir: ../../../../lib
+packages:
+    |core-
+    ../../samples/core-
+    spiral-
+modules:
+    native_core_family

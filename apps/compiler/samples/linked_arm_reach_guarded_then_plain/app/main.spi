@@ -1,0 +1,13 @@
+:| choice =
+    | Nothing
+    | Something : i32
+
+:= pick (x : choice) : i32 =
+    ?= x ?|
+    | Something y ?& y > 3i32 => y
+    | Something y => y + 10i32
+    | Nothing => 0i32
+
+:= main () : i32 =
+    := x = ? $"true" : bool ?> Something 5i32 |: Nothing
+    pick x

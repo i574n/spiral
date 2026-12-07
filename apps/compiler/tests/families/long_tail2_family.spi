@@ -1,0 +1,379 @@
+///- --package .
+:# long_tail2_family static =
+    :< testing
+
+:< sm'_operators
+
+:= ebpf_bool_pick ~a ~b =
+    ? a && b
+    ?> 1i32
+    |? a || b
+    ?> 2i32
+    |: 3i32
+
+///> typescript
+///> python
+///> rust
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> c
+///> zig
+:# ebpf_bool_returns_zero =
+    := program () : i32 =
+        := ~yes = !+
+        := ~no = !-
+        := both = ~~ ebpf_bool_pick yes yes
+        := one = ~~ ebpf_bool_pick yes no
+        := none = ~~ ebpf_bool_pick no no
+        := differ = ? yes =. no ?> !- |: !+
+        ? both =. 1i32 && one =. 2i32 && none =. 3i32 && differ
+        ?> 0i32
+        |: 1i32
+    program () |> _assert_eq 0i32
+
+///> typescript
+///> python
+///> rust
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> c
+///> zig
+:# ebpf_shift_returns_zero =
+    := program () : i32 =
+        := ~n = 0i32 -. 8i32
+        := ~p = 3i32
+        := ~c = 1i32
+        := ~u = 4294967295u32
+        := ~k = 4i32
+        := a = !!!!ShiftRight(n, c)
+        := b = !!!!ShiftLeft(p, c)
+        := d = !!!!ShiftRight(u, k)
+        := e = !!!!ShiftLeft(u, c)
+        ? a =. (0i32 -. 4i32) ?>
+            ? b =. 6i32 ?>
+                ? d =. 268435455u32 ?>
+                    ? e =. 4294967294u32
+                    ?> 0i32
+                    |: 4i32
+                |: 3i32
+            |: 2i32
+        |: 1i32
+    program () |> _assert_eq 0i32
+
+///> typescript
+///> python
+///> rust
+///> wasm
+///> lua
+///> lean
+///> gleam
+///> c
+///> zig
+:# rust_global_item_macro_returns_47 =
+    := program () : i32 = 47i32
+
+    program () |> _assert_eq 47i32
+
+:| ^ rust_static_closure_chain_stream =
+    | RustStaticClosureChainCons : u64 * (() -> rust_static_closure_chain_stream)
+    | RustStaticClosureChainNil
+
+:= ^ rust_static_closure_chain_build (n : u64) : rust_static_closure_chain_stream =
+    ? n = 0
+    ?> RustStaticClosureChainNil
+    |: RustStaticClosureChainCons (n, \ () => rust_static_closure_chain_build (n - 1))
+
+:= rust_static_closure_chain_native () : i32 =
+    := static_closure_count = 80u64
+    := ~s = rust_static_closure_chain_build static_closure_count
+    := ~acc = 0u64
+    :~ ^ loop (s : rust_static_closure_chain_stream) (acc : u64) : u64 =
+        ?= s ?|
+        | RustStaticClosureChainCons (x, next) => loop (next ()) (acc + x)
+        | RustStaticClosureChainNil => acc
+    := r = loop s acc % 200
+    !!!!Conv(`i32, r)
+
+///> typescript
+///> python
+///> rust
+///> wasm
+///> lua
+///> lean
+///> gleam
+///> c
+///> zig
+:# rust_static_closure_chain_returns_40 =
+    := program () : i32 = rust_static_closure_chain_native ()
+
+    program () |> _assert_eq 40i32
+
+///> typescript
+///> python
+///> rust
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> c
+///> zig
+:# string_eq_returns_zero =
+    := program () : i32 =
+        := ~left = "é"
+        := ~right = "x"
+        := cat = !!!!StaticStringConcat(left, right)
+        := ~same = "éx"
+        := ~other = "éy"
+        := ~empty = ""
+        := blank = !!!!StringSlice(same, 1i32, 0i32)
+        ?
+            !!!!EQ(cat, same)
+            && !!!!NEQ(cat, other)
+            && !!!!NEQ(left, same)
+            && !!!!EQ(empty, blank)
+            && !!!!NEQ(empty, left)
+        ?> 0i32
+        |: 1i32
+    program () |> _assert_eq 0i32
+
+///> typescript
+///> python
+///> rust
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> c
+///> zig
+:# string_ord_returns_zero =
+    := program () : i32 =
+        := ~a = "a"
+        := ~a2 = "a"
+        := ~b = "b"
+        := ~e = "é"
+        := ~ex = "éx"
+        := ~empty = ""
+        ? !!!!LT(a, a2)
+        ?> 1i32
+        |:
+            ?
+                !!!!LT(a, b)
+                && !!!!LT(b, e)
+                && !!!!LT(e, ex)
+                && !!!!LT(empty, a)
+                && !!!!LTE(a, a2)
+                && !!!!GTE(a2, a)
+                && !!!!GT(ex, e)
+                && !!!!GTE(b, a)
+            ?> 0i32
+            |: 1i32
+    program () |> _assert_eq 0i32
+
+///> typescript
+///> python
+///> rust
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> c
+///> zig
+:# string_utf8_returns_zero =
+    := program () : i32 =
+        := ~s = "é"
+        := n = !!!!StringLength(`i32, s)
+        := z0 = !!!!StringIndex(s, 0i32)
+        := z1 = !!!!StringIndex(s, 1i32)
+        := ~rest = "x"
+        := cat = !!!!StaticStringConcat(s, rest)
+        := cn = !!!!StringLength(`i32, cat)
+        := ~ascii = "ab"
+        := a0 = !!!!StringIndex(ascii, 0i32)
+        := slice = !!!!StringSlice(ascii, 0i32, 0i32)
+        := sn = !!!!StringLength(`i32, slice)
+        := empty = !!!!StringSlice(ascii, 1i32, 0i32)
+        := en = !!!!StringLength(`i32, empty)
+        := whole = !!!!StringSlice(s, 0i32, 1i32)
+        := wn = !!!!StringLength(`i32, whole)
+        ? !!!!EQ(z0, z1)
+        ?> 1i32
+        |:
+            ? n =. 2i32 && !!!!EQ(a0, 'a') && cn =. 3i32 && sn =. 1i32 && en =. 0i32 && wn =. 2i32
+            ?> 0i32
+            |: 1i32
+    program () |> _assert_eq 0i32
+
+:~ ts_string_slice_middle (x : string) : string =
+    := bounds = { from = 1i32; to = 3i32 }
+    sm::slice x bounds
+
+///> typescript
+///> python
+///> rust
+///> wasm
+///> lua
+///> lean
+///> gleam
+///> c
+///> zig
+:# ts_string_slice_returns_zero =
+    := program () =
+        := result = ts_string_slice_middle "alpha"
+        ? (=.) (sm::length result : i32) 3i32 ?>
+            ? (=.) (sm::index result 0i32) 'l' ?>
+                ? (=.) (sm::index result 2i32) 'h' ?> 0i32 |: 1i32
+            |: 2i32
+        |: 3i32
+    program () |> _assert_eq 0i32
+
+:| ts_union_scalar_outcome =
+    | TsUnionScalarHit : i32
+    | TsUnionScalarMiss : i32
+
+:~ ts_union_scalar_score x : i32 =
+    ?= x ?|
+    | TsUnionScalarHit value => value
+    | TsUnionScalarMiss value => 0i32 -. value
+
+///> typescript
+///> python
+///> rust
+///> wasm
+///> lua
+///> lean
+///> gleam
+///> c
+///> zig
+:# ts_union_scalar_returns_zero =
+    := program () =
+        := ~flag = !+
+        := value = ? flag ?> TsUnionScalarHit 7i32 |: TsUnionScalarMiss 3i32
+        ts_union_scalar_score value -. 7i32
+    program () |> _assert_eq 0i32
+
+:= tuple_mixed_classify ~x =
+    x >= 3.5f32, x, 7i32
+
+:= tuple_mixed_score ~(ok, value, bias) : i32 =
+    ? ok ?>
+        ? value >= 3.5f32 ?> bias -. 7i32 |: 1i32
+    |:
+        2i32
+
+///> typescript
+///> python
+///> rust
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> c
+///> zig
+:# tuple_mixed_returns_zero =
+    := program () : i32 =
+        := ~x = 4.0f32
+        := state = ~~ tuple_mixed_classify x
+        ~~ tuple_mixed_score state
+    program () |> _assert_eq 0i32
+
+:= tuple_pair_make_pair ~x ~y = x, y
+
+:= tuple_pair_sum_pair ~(x, y) = x +. y
+
+///> typescript
+///> python
+///> rust
+///> wasm
+///> pascal
+///> lua
+///> lean
+///> gleam
+///> c
+///> zig
+:# tuple_pair_returns_zero =
+    := program () : i32 =
+        := ~x = 20i32
+        := ~y = 22i32
+        := pair = ~~ tuple_pair_make_pair x y
+        := result = ~~ tuple_pair_sum_pair pair
+        result -. 42i32
+    program () |> _assert_eq 0i32
+
+:| wgsl_nullary_union_direction = North | East | South | West
+
+:= wgsl_nullary_union_turn d =
+    ?= d ?|
+    | North => East
+    | East => South
+    | South => West
+    | West => North
+
+:= wgsl_nullary_union_score d =
+    ?= d ?|
+    | North => 1i32
+    | East => 2
+    | _ => 7
+
+///> typescript
+///> python
+///> rust
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> c
+///> zig
+:# wgsl_nullary_union_returns_170 =
+    := program () =
+        :~ d0 = dyn North
+        :~ d1 = wgsl_nullary_union_turn d0
+        :~ d2 = wgsl_nullary_union_turn d1
+        :~ same = ? d2 = dyn South ?> 100i32 |: 0
+        wgsl_nullary_union_score d0 + wgsl_nullary_union_score d1 * 3 + wgsl_nullary_union_score d2 * 9 + same
+    program () |> _assert_eq 170i32
+
+:| wgsl_payload_union_shape = Circle : i32 | Rect : i32 * i32 | Empty
+
+:= wgsl_payload_union_area s =
+    ?= s ?|
+    | Circle r => 3i32 * r * r
+    | Rect (w, h) => w * h
+    | Empty => 0
+
+///> typescript
+///> python
+///> rust
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> c
+///> zig
+:# wgsl_payload_union_returns_124 =
+    := program () =
+        :~ a = dyn (Circle 2i32)
+        :~ b = dyn (Rect (3i32, 4i32))
+        :~ c = dyn Empty
+        :~ same = ? a = dyn (Circle 2i32) ?> 100i32 |: 0
+        wgsl_payload_union_area a + wgsl_payload_union_area b + wgsl_payload_union_area c + same
+    program () |> _assert_eq 124i32

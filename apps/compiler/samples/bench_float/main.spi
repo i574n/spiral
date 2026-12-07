@@ -2,21 +2,25 @@
 
 := escape (cr : f64) (ci : f64) (limit : i32) : i32 =
     :~ ^ go (zr : f64) (zi : f64) (k : i32) : i32 =
-        ? k >= limit ?> k
+        ? k >= limit
+        ?> k
         |:
             := zr2 = zr *. zr
             := zi2 = zi *. zi
-            ? zr2 +. zi2 > 4.0 ?> k
+            ? zr2 +. zi2 > 4.0
+            ?> k
             |: go (zr2 -. zi2 +. cr) (2.0 *. zr *. zi +. ci) (k +. 1)
     go 0.0 0.0 0
 
 := mandel (width : i32) (height : i32) (limit : i32) : i32 =
     :~ ^ rows (y : i32) (acc : i32) : i32 =
-        ? y >= height ?> acc
+        ? y >= height
+        ?> acc
         |:
             := ci = !!!!Conv(`f64, y) *. 2.4 /. !!!!Conv(`f64, height) -. 1.2
             :~ ^ cols (x : i32) (row : i32) : i32 =
-                ? x >= width ?> row
+                ? x >= width
+                ?> row
                 |: cols (x +. 1) (row +. escape (!!!!Conv(`f64, x) *. 3.2 /. !!!!Conv(`f64, width) -. 2.2) ci limit)
             rows (y +. 1) (acc +. cols 0 0)
     rows 0 0
@@ -45,7 +49,8 @@
     })
     := first = mandel width height limit
     :~ ^ repeat (r : i32) (last : i32) : () =
-        ? r >= rounds ?> ()
+        ? r >= rounds
+        ?> ()
         |:
             := m = mandel (width +. last /. 2147483647i32) height limit
             ? !!!!EQ(m, first) ?> () |: failwith "bench-float-count-drift"

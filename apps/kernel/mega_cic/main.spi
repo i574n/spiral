@@ -23,7 +23,8 @@
     := r = whnf [] (App (identity (), FVar (name "a"))) 10i32
     (result_text r, r) = ("whnf a in 1", Whnf (FVar (name "a"), [ Beta ]))
 
-:~ conversion_check () : bool = defeq_text (defeq_with [] (App (identity (), FVar (name "a"))) (FVar (name "a")) 10i32) = "same in 1"
+:~ conversion_check () : bool =
+    defeq_text (defeq_with [] (App (identity (), FVar (name "a"))) (FVar (name "a")) 10i32) = "same in 1"
 
 :~ typing_check () : bool =
     (type_text (infer [] [] (identity ())), type_text (infer [] [] (poly_id ())))
@@ -46,5 +47,13 @@
     (admitted_text (admit_nested (list_env ()) [ tree_family () ]), node_type) = ("admitted 12", !+)
 
 := main () : i32 =
-    [ syntax_check (); env_check (); reduce_check (); conversion_check (); typing_check (); inductive_check (); nested_check () ]
+    [
+        syntax_check ()
+        env_check ()
+        reduce_check ()
+        conversion_check ()
+        typing_check ()
+        inductive_check ()
+        nested_check ()
+    ]
     |> listm::fold (\ n ok => ? ok ?> n + 1i32 |: n) 0i32

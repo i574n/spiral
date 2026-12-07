@@ -1,0 +1,8 @@
+packageDir: packages
+packages:
+    |core-
+    ../../../../../lib/spiral-
+    left
+    right
+modules:
+    native_closure_diamond_package

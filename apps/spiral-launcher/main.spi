@@ -13,19 +13,32 @@
     | _ => None
 
 :~ installed_dll () : string =
-    ? platform::is_windows ()
-    ?> (?= env::try_get_environment_variable "LOCALAPPDATA" ?| Some d => d | None => "") ++# "/spiral-bin/bin/single-flight/SpiralCompiler/Release/net11.0/SpiralCompiler.dll"
-    |: (?= env::try_get_environment_variable "HOME" ?| Some d => d | None => "") ++# "/.cache/spiral-bin/bin/single-flight/SpiralCompiler/Release/net11.0/SpiralCompiler.dll"
+    ? platform::is_windows () ?>
+        ?= env::try_get_environment_variable "LOCALAPPDATA" ?|
+        | Some d => d
+        | None => ""
+        ++# "/spiral-bin/bin/single-flight/SpiralCompiler/Release/net11.0/SpiralCompiler.dll"
+    |:
+        ?= env::try_get_environment_variable "HOME" ?|
+        | Some d => d
+        | None => ""
+        ++# "/.cache/spiral-bin/bin/single-flight/SpiralCompiler/Release/net11.0/SpiralCompiler.dll"
 
 :~ dotnet () : string =
     ?= nonempty "SPIRAL_DOTNET" ?|
     | Some d => d
     | None => "dotnet"
 
+:~ program_key (path : string) : string =
+    := slashed = sm'::replace "\\" "/" (sm'::trim path)
+    ? platform::is_windows () ?> sm'::to_lower slashed |: slashed
+
+:~ names_this_launcher (exe : string) : bool = program_key exe = program_key (env::current_executable ())
+
 :~ resolve () : target_program =
     ?= nonempty "SPIRAL_COMPILER" ?|
-    | Some exe => Direct exe
-    | None =>
+    | Some exe ?& not (names_this_launcher exe) => Direct exe
+    | _ =>
         ?= nonempty "SPIRAL_COMPILER_DLL" ?|
         | Some dll => ThroughDotnet (dotnet (), dll)
         | None => ThroughDotnet (dotnet (), installed_dll ())
@@ -43,3 +56,12 @@
 ///> rust
 :# an_unset_or_blank_variable_is_none =
     nonempty "SPIRAL_LAUNCHER_TEST_SURELY_UNSET_VARIABLE" |> _assert_eq None
+
+///> rust
+:# spiral_compiler_naming_the_launcher_itself_is_ignored_instead_of_re_executing_it =
+    (
+        names_this_launcher (env::current_executable ()),
+        names_this_launcher "/surely/another/program",
+        program_key "  a\\b/c  "
+    )
+    |> _assert_eq (!+, !-, "a/b/c")

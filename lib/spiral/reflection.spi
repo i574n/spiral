@@ -377,6 +377,12 @@
 := typed_case_name \* t. (x : t) : typed_name t = typed_name (case_name x)
 := case_qualified_name \* t. (x : t) : string = !!!!NominalName(`t) ++# "::" ++# case_name x
 
+///> gleam
+///> rust
+:# case_qualified_name =
+    case_qualified_name Contract |> _assert_eq' "reflection_test_target::Contract"
+    case_qualified_name Browser |> _assert_eq' "reflection_test_target::Browser"
+
 := typed_name_text \* t. ((typed_name text) : typed_name t) : string = text
 
 := case_of_typed_name \* t. ((typed_name text) : typed_name t) : option t = case_of_name text
@@ -530,12 +536,6 @@
     | GadtCase
 
 ///- --timeout 900000
-
-///> gleam
-///> rust
-:# case_qualified_name =
-    case_qualified_name Contract |> _assert_eq' "reflection_test_target::Contract"
-    case_qualified_name Browser |> _assert_eq' "reflection_test_target::Browser"
 
 ///> gleam
 ///> lua

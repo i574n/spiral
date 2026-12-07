@@ -243,11 +243,13 @@
 
 :| closure_heap_union3_both_heap_union_heap_union_heap_pair_heaps_slot =
     | ClosureHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsNone
-    | ClosureHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsHeld : (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
+    | ClosureHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsHeld :
+        (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
 
 :| closure_heap_union3_both_heap_union_heap_union_heap_pair_heaps_wrap =
     | ClosureHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsAbsent
-    | ClosureHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsBox : (heap { value : closure_heap_union3_both_heap_union_heap_union_heap_pair_heaps_slot })
+    | ClosureHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsBox :
+        (heap { value : closure_heap_union3_both_heap_union_heap_union_heap_pair_heaps_slot })
     | ClosureHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsMark : i32
 
 :~ closure_heap_union3_both_heap_union_heap_union_heap_pair_heaps_score x : i32 =
@@ -287,10 +289,16 @@
         := outer_pair = inner, mark
         := outer = !!!!LayoutToHeap({ value = outer_pair })
         := ~on = !+
-        := held = ? on ?> ClosureHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsHeld outer |: ClosureHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsNone
+        := held =
+            ? on
+            ?> ClosureHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsHeld outer
+            |: ClosureHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsNone
         := box = !!!!LayoutToHeap({ value = held })
         := ~use_box = !+
-        := wrapped = ? use_box ?> ClosureHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsBox box |: ClosureHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsMark 1i32
+        := wrapped =
+            ? use_box
+            ?> ClosureHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsBox box
+            |: ClosureHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsMark 1i32
         := ~tag = 3i32
         := marked = ClosureHeapUnion3BothHeapUnionHeapUnionHeapPairHeapsMark tag
         := cover_box = !!!!LayoutToHeap({ value = wrapped })
@@ -301,7 +309,8 @@
             |:
                 cover_box
         := ~g = f
-        := cell : mut { value : heap { value : closure_heap_union3_both_heap_union_heap_union_heap_pair_heaps_wrap } } = !!!!LayoutToHeapMutable({ value = g 1i32 })
+        := cell : mut { value : heap { value : closure_heap_union3_both_heap_union_heap_union_heap_pair_heaps_wrap } } =
+            !!!!LayoutToHeapMutable({ value = g 1i32 })
         := before = !!!!LayoutIndex(cell)
         := before_heap = before::value
         := before_opened = !!!!LayoutIndex(before_heap)
@@ -316,7 +325,8 @@
 
 :| closure_heap_union_heap_union_heap_pair_heaps_slot =
     | ClosureHeapUnionHeapUnionHeapPairHeapsNone
-    | ClosureHeapUnionHeapUnionHeapPairHeapsHeld : (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
+    | ClosureHeapUnionHeapUnionHeapPairHeapsHeld :
+        (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
 
 :| closure_heap_union_heap_union_heap_pair_heaps_wrap =
     | ClosureHeapUnionHeapUnionHeapPairHeapsAbsent
@@ -361,7 +371,10 @@
         := held = ? on ?> ClosureHeapUnionHeapUnionHeapPairHeapsHeld outer |: ClosureHeapUnionHeapUnionHeapPairHeapsNone
         := box = !!!!LayoutToHeap({ value = held })
         := ~use_box = !+
-        := wrapped = ? use_box ?> ClosureHeapUnionHeapUnionHeapPairHeapsBox box |: ClosureHeapUnionHeapUnionHeapPairHeapsAbsent
+        := wrapped =
+            ? use_box
+            ?> ClosureHeapUnionHeapUnionHeapPairHeapsBox box
+            |: ClosureHeapUnionHeapUnionHeapPairHeapsAbsent
         := cover = !!!!LayoutToHeap({ value = wrapped })
         := f (z : i32) : heap { value : closure_heap_union_heap_union_heap_pair_heaps_wrap } =
             ? z =. 0i32 ?>
@@ -422,7 +435,8 @@
 
 :! closure_pair_array_i32_array = array_base i32
 
-:= closure_pair_array_create (n : i32) : closure_pair_array_i32_array = closure_pair_array_i32_array !!!!ArrayCreate(`i32, n)
+:= closure_pair_array_create (n : i32) : closure_pair_array_i32_array =
+    closure_pair_array_i32_array !!!!ArrayCreate(`i32, n)
 := closure_pair_array_get (array : closure_pair_array_i32_array) (i : i32) : i32 =
     ?= array ?|
     | closure_pair_array_i32_array values => !!!!ArrayIndex(values, i)
@@ -903,11 +917,13 @@
 
 :| closure_union3_all_heap_union_heap_union_heap_pair_heaps_slot =
     | ClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsNone
-    | ClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsHeld : (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
+    | ClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsHeld :
+        (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
 
 :| closure_union3_all_heap_union_heap_union_heap_pair_heaps_wrap =
     | ClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsAbsent
-    | ClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsBox : (heap { value : closure_union3_all_heap_union_heap_union_heap_pair_heaps_slot })
+    | ClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsBox :
+        (heap { value : closure_union3_all_heap_union_heap_union_heap_pair_heaps_slot })
     | ClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsMark : i32
 
 :~ closure_union3_all_heap_union_heap_union_heap_pair_heaps_score x : i32 =
@@ -947,10 +963,16 @@
         := outer_pair = inner, mark
         := outer = !!!!LayoutToHeap({ value = outer_pair })
         := ~on = !+
-        := held = ? on ?> ClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsHeld outer |: ClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsNone
+        := held =
+            ? on
+            ?> ClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsHeld outer
+            |: ClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsNone
         := box = !!!!LayoutToHeap({ value = held })
         := ~use_box = !+
-        := wrapped = ? use_box ?> ClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsBox box |: ClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsMark 1i32
+        := wrapped =
+            ? use_box
+            ?> ClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsBox box
+            |: ClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsMark 1i32
         := ~tag = 3i32
         := marked = ClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsMark tag
         := absent = ClosureUnion3AllHeapUnionHeapUnionHeapPairHeapsAbsent
@@ -970,11 +992,13 @@
 
 :| closure_union3_both_heap_union_heap_union_heap_pair_heaps_slot =
     | ClosureUnion3BothHeapUnionHeapUnionHeapPairHeapsNone
-    | ClosureUnion3BothHeapUnionHeapUnionHeapPairHeapsHeld : (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
+    | ClosureUnion3BothHeapUnionHeapUnionHeapPairHeapsHeld :
+        (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
 
 :| closure_union3_both_heap_union_heap_union_heap_pair_heaps_wrap =
     | ClosureUnion3BothHeapUnionHeapUnionHeapPairHeapsAbsent
-    | ClosureUnion3BothHeapUnionHeapUnionHeapPairHeapsBox : (heap { value : closure_union3_both_heap_union_heap_union_heap_pair_heaps_slot })
+    | ClosureUnion3BothHeapUnionHeapUnionHeapPairHeapsBox :
+        (heap { value : closure_union3_both_heap_union_heap_union_heap_pair_heaps_slot })
     | ClosureUnion3BothHeapUnionHeapUnionHeapPairHeapsMark : i32
 
 :~ closure_union3_both_heap_union_heap_union_heap_pair_heaps_score x : i32 =
@@ -1014,10 +1038,16 @@
         := outer_pair = inner, mark
         := outer = !!!!LayoutToHeap({ value = outer_pair })
         := ~on = !+
-        := held = ? on ?> ClosureUnion3BothHeapUnionHeapUnionHeapPairHeapsHeld outer |: ClosureUnion3BothHeapUnionHeapUnionHeapPairHeapsNone
+        := held =
+            ? on
+            ?> ClosureUnion3BothHeapUnionHeapUnionHeapPairHeapsHeld outer
+            |: ClosureUnion3BothHeapUnionHeapUnionHeapPairHeapsNone
         := box = !!!!LayoutToHeap({ value = held })
         := ~use_box = !+
-        := wrapped = ? use_box ?> ClosureUnion3BothHeapUnionHeapUnionHeapPairHeapsBox box |: ClosureUnion3BothHeapUnionHeapUnionHeapPairHeapsMark 1i32
+        := wrapped =
+            ? use_box
+            ?> ClosureUnion3BothHeapUnionHeapUnionHeapPairHeapsBox box
+            |: ClosureUnion3BothHeapUnionHeapUnionHeapPairHeapsMark 1i32
         := ~tag = 3i32
         := marked = ClosureUnion3BothHeapUnionHeapUnionHeapPairHeapsMark tag
         := f (z : i32) : closure_union3_both_heap_union_heap_union_heap_pair_heaps_wrap =
@@ -1067,7 +1097,8 @@
 
 :| closure_union_heap_pair_heaps_slot =
     | ClosureUnionHeapPairHeapsNone
-    | ClosureUnionHeapPairHeapsHeld : (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
+    | ClosureUnionHeapPairHeapsHeld :
+        (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
 
 :~ closure_union_heap_pair_heaps_score x : i32 =
     ?= x ?|
@@ -1111,7 +1142,8 @@
 
 :| closure_union_heap_union_heap_pair_heaps_slot =
     | ClosureUnionHeapUnionHeapPairHeapsNone
-    | ClosureUnionHeapUnionHeapPairHeapsHeld : (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
+    | ClosureUnionHeapUnionHeapPairHeapsHeld :
+        (heap { value : (heap { value : heap { value : i32 * string } * heap { value : i32 * string } }) * i32 })
 
 :| closure_union_heap_union_heap_pair_heaps_wrap =
     | ClosureUnionHeapUnionHeapPairHeapsAbsent
@@ -1223,7 +1255,8 @@
 
 :| closure_union_triple_heaps_slot =
     | ClosureUnionTripleHeapsNone
-    | ClosureUnionTripleHeapsHeld : (heap { value : i32 * string } * heap { value : i32 * string } * heap { value : i32 * string })
+    | ClosureUnionTripleHeapsHeld :
+        (heap { value : i32 * string } * heap { value : i32 * string } * heap { value : i32 * string })
 
 :~ closure_union_triple_heaps_score x : i32 =
     ?= x ?|

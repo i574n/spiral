@@ -4,12 +4,12 @@ use std::rc::Rc;
 fn gleam_marked_1(mut v0: i32) -> i32 {
     v0
 }
-fn picked_0(mut v0: i32) -> i32 {
-    gleam_marked_1(v0)
+fn picked_0(mut x: i32) -> i32 {
+    gleam_marked_1(x)
 }
 fn spiral_main() -> i32 {
-    let v0: i32 = 5i32;
-    let v1: i32 = picked_0(v0);
+    let mut x: i32 = 5i32;
+    let v1: i32 = picked_0(x);
     let v2: i32 = v1.wrapping_add(1i32);
     v2
 }

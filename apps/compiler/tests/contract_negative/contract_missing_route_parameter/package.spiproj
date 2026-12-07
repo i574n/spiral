@@ -1,0 +1,6 @@
+packageDir: ../../../../../lib
+packages:
+    |core-
+    spiral-
+modules:
+    contract_missing_route_parameter

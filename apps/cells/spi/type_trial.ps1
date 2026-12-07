@@ -1,8 +1,8 @@
 [CmdletBinding(PositionalBinding = $false)]
 param(
     [Parameter(Mandatory)] [string[]] $File,
-    [string] $Lib = (Join-Path $PSScriptRoot '../../../lib/spiral'),
-    [string] $CoreRoot = (Join-Path $PSScriptRoot '../../..'),
+    [string] $Lib = (Join-Path (& { . (Join-Path $PSScriptRoot 'spiral_root.ps1'); Get-SpiralRoot }) 'lib/spiral'),
+    [string] $CoreRoot = (& { . (Join-Path $PSScriptRoot 'spiral_root.ps1'); Get-SpiralRoot }),
     [string] $Compiler = (Join-Path ($env:LOCALAPPDATA ?? $env:XDG_CACHE_HOME ?? (Join-Path $HOME '.cache')) 'spiral-bin/bin/single-flight/SpiralCompiler/Release/net11.0/SpiralCompiler.dll'),
     [string] $Dotnet = (Join-Path ($env:LOCALAPPDATA ?? $env:XDG_CACHE_HOME ?? (Join-Path $HOME '.cache')) "spiral-bin/toolchains/dotnet/dotnet$(if ($IsWindows) { '.exe' })"),
     [string] $CopyRoot,

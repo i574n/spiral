@@ -44,7 +44,10 @@
         ?= v ?|
         | VInt (source, bits) => Ok (VInt (k, wrap k (raw_bits (signed_value source bits))))
         | VRaw r => Ok (VInt (k, wrap k (raw_bits r)))
-        | VFloat (_, x) => ? finite x ?> Ok (VInt (k, wrap k (raw_bits (conv x)))) |: Error (Fail "non-finite float to int")
+        | VFloat (_, x) =>
+            ? finite x
+            ?> Ok (VInt (k, wrap k (raw_bits (conv x))))
+            |: Error (Fail "non-finite float to int")
         | VBool _ => Error (Fail "cannot convert bool to an integer")
         | VTuple _ => Error (Fail "a tuple is not a scalar")
         | VUnit => Error (Fail "missing value")
@@ -98,8 +101,10 @@
 := int_kind_of (a : value) (b : value) : result int_kind eval_error =
     ?= a, b ?|
     | VInt (ka, _), VInt (kb, _) =>
-        ? ka = kb ?> Ok ka
-        |? wide_or_sub ka || wide_or_sub kb ?> Error (Fail "mixed integer widths")
+        ? ka = kb
+        ?> Ok ka
+        |? wide_or_sub ka || wide_or_sub kb
+        ?> Error (Fail "mixed integer widths")
         |: Error (Fail "mixed signedness")
     | VInt (ka, _), VRaw _ => Ok ka
     | VRaw _, VInt (kb, _) => Ok kb
@@ -145,12 +150,16 @@
     | BShl => int (x <<< count)
     | BShr => ? signed ?> int (raw_bits ((signed_value k x) >>> count)) |: int (x >>> count)
     | BDiv =>
-        ? signed ?> from_signed (truncated_div (signed_value k x) (signed_value k y))
-        |? y = 0u64 ?> Error (Fail "division by zero")
+        ? signed
+        ?> from_signed (truncated_div (signed_value k x) (signed_value k y))
+        |? y = 0u64
+        ?> Error (Fail "division by zero")
         |: int (x / y)
     | BMod =>
-        ? signed ?> from_signed (truncated_mod (signed_value k x) (signed_value k y))
-        |? y = 0u64 ?> Error (Fail "division by zero")
+        ? signed
+        ?> from_signed (truncated_mod (signed_value k x) (signed_value k y))
+        |? y = 0u64
+        ?> Error (Fail "division by zero")
         |: int (x - (x / y) * y)
     | _ => Ok (VBool (compare op k x y))
 
@@ -158,7 +167,10 @@
     := shift = ?= op ?| | BShl => !+ | BShr => !+ | _ => !-
     := shifted =
         ?= a, b ?|
-        | VInt (ka, x), VInt (kb, y) => ? shift && wide_or_sub ka && ka <> kb ?> Some (arith op ka x (raw_bits (signed_value kb y))) |: None
+        | VInt (ka, x), VInt (kb, y) =>
+            ? shift && wide_or_sub ka && ka <> kb
+            ?> Some (arith op ka x (raw_bits (signed_value kb y)))
+            |: None
         | VInt (ka, x), VRaw r => ? shift && wide_or_sub ka ?> Some (arith op ka x (raw_bits r)) |: None
         | _ => None
     ?= a, b ?|
@@ -193,12 +205,13 @@
 
 := math_builtin (name : string) (args : list value) : option (result value eval_error) =
     := domain (k : float_kind) (inputs : list f64) (r : f64) : result value eval_error =
-        ? finite r || not (inputs |> listm::fold (\ ok x => ok && finite x) !+) ?> Ok (VFloat (k, round_to k r))
+        ? finite r || not (inputs |> listm::fold (\ ok x => ok && finite x) !+)
+        ?> Ok (VFloat (k, round_to k r))
         |: Error (Fail (name ++# " outside its domain"))
     := one (fn : f64 -> f64) : option (result value eval_error) =
         ?= args ?|
-        | [VFloat (k, x)] => Some (domain k [x] (fn x))
-        | [_] => Some (Error (Fail (name ++# " needs float arguments")))
+        | [ VFloat (k, x) ] => Some (domain k [ x ] (fn x))
+        | [ _ ] => Some (Error (Fail (name ++# " needs float arguments")))
         | _ => Some (Error (Fail (name ++# " expected 1 arguments")))
     ?= name ?|
     | "sqrt" => one (\ x => !!!!Sqrt(x))
@@ -209,11 +222,11 @@
     | "tanh" => one (\ x => !!!!Tanh(x))
     | "pow" =>
         ?= args ?|
-        | [a; b] =>
+        | [ a; b ] =>
             ?= float_kind_of a b ?|
             | Some k =>
                 ?= a, b ?|
-                | VFloat (_, x), VFloat (_, y) => Some (domain k [x; y] (!!!!Pow(round_to k x, round_to k y)))
+                | VFloat (_, x), VFloat (_, y) => Some (domain k [ x; y ] (!!!!Pow(round_to k x, round_to k y)))
                 | _ => Some (Error (Fail "pow needs float arguments"))
             | None => Some (Error (Fail "pow needs float arguments"))
         | _ => Some (Error (Fail "pow expected 2 arguments"))
@@ -233,7 +246,8 @@
     | f :: rest_funcs => ? f::name = name ?> Some f |: find_func name rest_funcs
 
 := digit_of (c : char) : u64 =
-    ? c = '1' ?> 1u64 |? c = '2' ?> 2u64 |? c = '3' ?> 3u64 |? c = '4' ?> 4u64 |? c = '5' ?> 5u64
+    ? c = '1'
+    ?> 1u64 |? c = '2' ?> 2u64 |? c = '3' ?> 3u64 |? c = '4' ?> 4u64 |? c = '5' ?> 5u64
     |? c = '6' ?> 6u64 |? c = '7' ?> 7u64 |? c = '8' ?> 8u64 |? c = '9' ?> 9u64 |: 0u64
 
 := decimal_raw (text : string) : i64 =
@@ -297,7 +311,11 @@
                         | Returned v => Ok v
                         | Next => ?= f::ret ?| | RetNone => Ok VUnit | _ => Error (Fail (name ++# " ended without a return"))
                         | _ => Error (Fail (name ++# " used break or continue outside a loop"))
-:& :~ bind_args (funcs : list func) (env : list (string * (kind * value))) (params : list (kind * string)) (args : list expr) (frame : list (string * (kind * value))) : result (list (string * (kind * value))) eval_error =
+:& :~ bind_args
+    (funcs : list func) (env : list (string * (kind * value))) (params : list (kind * string)) (args : list expr)
+    (frame : list (string * (kind * value)))
+    : result (list (string * (kind * value))) eval_error
+    =
     ?= params ?|
     | [] => Ok frame
     | (k, name) :: ps =>
@@ -310,18 +328,25 @@
                 ?= coerce k v ?|
                 | Error x => Error x
                 | Ok v => bind_args funcs env ps rest_args (assign name (k, v) frame)
-:& :~ exec_block (funcs : list func) (env : list (string * (kind * value))) (ret : ret_type) (stmts : list stmt) : result (signal * list (string * (kind * value))) eval_error =
+:& :~ exec_block
+    (funcs : list func) (env : list (string * (kind * value))) (ret : ret_type) (stmts : list stmt)
+    : result (signal * list (string * (kind * value))) eval_error
+    =
     ?= stmts ?|
     | [] => Ok (Next, env)
     | s :: rest_stmts =>
         ?= exec_stmt funcs env ret s ?|
         | Error x => Error x
         | Ok (sig, env) => ?= sig ?| | Next => exec_block funcs env ret rest_stmts | _ => Ok (sig, env)
-:& :~ exec_while (funcs : list func) (env : list (string * (kind * value))) (ret : ret_type) (c : expr) (body : list stmt) : result (signal * list (string * (kind * value))) eval_error =
+:& :~ exec_while
+    (funcs : list func) (env : list (string * (kind * value))) (ret : ret_type) (c : expr) (body : list stmt)
+    : result (signal * list (string * (kind * value))) eval_error
+    =
     ?= eval_expr funcs env c ?|
     | Error x => Error x
     | Ok (VBool b) =>
-        ? not b ?> Ok (Next, env)
+        ? not b
+        ?> Ok (Next, env)
         |:
             ?= exec_block funcs env ret body ?|
             | Error x => Error x
@@ -366,10 +391,10 @@
         | RetNone => ?= values ?| | [] => Ok (Returned VUnit, env) | _ => mismatch
         | RetOne k =>
             ?= values ?|
-            | [e] => ?= eval_expr funcs env e ?| | Error x => Error x | Ok v => ?= coerce k v ?| | Error x => Error x | Ok v => Ok (Returned v, env)
+            | [ e ] => ?= eval_expr funcs env e ?| | Error x => Error x | Ok v => ?= coerce k v ?| | Error x => Error x | Ok v => Ok (Returned v, env)
             | _ => mismatch
         | RetTuple kinds =>
-            := single = ?= values ?| | [e] => Some e | _ => None
+            := single = ?= values ?| | [ e ] => Some e | _ => None
             := items =
                 ?= single ?|
                 | Some e => ?= eval_expr funcs env e ?| | Ok (VTuple items) => Ok items | Ok _ => Error (Fail "tuple return arity mismatch") | Error x => Error x
@@ -377,7 +402,10 @@
             ?= items ?|
             | Error x => Error x
             | Ok items => ?= coerce_all kinds items [] ?| | Error x => Error x | Ok vs => Ok (Returned (VTuple vs), env)
-:& :~ set_items (funcs : list func) (env : list (string * (kind * value))) (names : list string) (items : list value) : result (signal * list (string * (kind * value))) eval_error =
+:& :~ set_items
+    (funcs : list func) (env : list (string * (kind * value))) (names : list string) (items : list value)
+    : result (signal * list (string * (kind * value))) eval_error
+    =
     ?= names ?|
     | [] => Ok (Next, env)
     | name :: ns =>
@@ -386,8 +414,14 @@
         | v :: vs =>
             ?= lookup name env ?|
             | None => Error (Fail ("assignment to undeclared " ++# name))
-            | Some (k, _) => ?= coerce k v ?| | Error x => Error x | Ok v => set_items funcs (assign name (k, v) env) ns vs
-:& :~ eval_all (funcs : list func) (env : list (string * (kind * value))) (es : list expr) (acc : list value) : result (list value) eval_error =
+            | Some (k, _) =>
+                ?= coerce k v ?|
+            | Error x => Error x
+            | Ok v => set_items funcs (assign name (k, v) env) ns vs
+:& :~ eval_all
+    (funcs : list func) (env : list (string * (kind * value))) (es : list expr) (acc : list value)
+    : result (list value) eval_error
+    =
     ?= es ?|
     | [] => Ok (listm::rev acc)
     | e :: rest_es => ?= eval_expr funcs env e ?| | Error x => Error x | Ok v => eval_all funcs env rest_es (v :: acc)
@@ -400,7 +434,10 @@
         | [] => arity
         | v :: vs => ?= coerce k v ?| | Error x => Error x | Ok v => coerce_all ks vs (v :: acc)
 
-:~ ^ run_tops (funcs : list func) (env : list (string * (kind * value))) (tops : list top) : result (list (string * (kind * value))) eval_error =
+:~ ^ run_tops
+    (funcs : list func) (env : list (string * (kind * value))) (tops : list top)
+    : result (list (string * (kind * value))) eval_error
+    =
     ?= tops ?|
     | [] => Ok env
     | item :: rest_tops =>
@@ -409,7 +446,10 @@
         | TStmt s =>
             ?= exec_stmt funcs env RetNone s ?|
             | Error x => Error x
-            | Ok (sig, env) => ?= sig ?| | Next => run_tops funcs env rest_tops | _ => Error (Fail "control transfer at the top level")
+            | Ok (sig, env) =>
+                ?= sig ?|
+            | Next => run_tops funcs env rest_tops
+            | _ => Error (Fail "control transfer at the top level")
 
 := run_source (text : string) : result i32 eval_error =
     ?= program_of text ?|
@@ -429,25 +469,39 @@
 ///> rust
 ///> gleam
 :# a_loop_with_break_and_a_tuple_return_runs =
-    "OPENQASM 3.0;\noutput int[32] spiral_io;\ndef make(int[32] p0, int[32] p1) -> (int[32], int[32]) {\n  return p0, p1;\n}\ndef spiral_main() -> int[32] {\n  int[32] v0 = 1;\n  int[32] a = 0;\n  int[32] b = 0;\n  while (true) { if (v0 > 5) { break; } else { v0 = v0 + 1; } }\n  a, b = make(v0, 2);\n  return a * 10 + b;\n}\nspiral_io = spiral_main();\n"
+    "OPENQASM 3.0;\noutput int[32] spiral_io;\ndef make(int[32] p0, int[32] p1) -> (int[32], int[32]) {\n"
+    ^^ "  return p0, p1;\n}\ndef spiral_main() -> int[32] {\n  int[32] v0 = 1;\n  int[32] a = 0;\n  int[32] b = 0;\n"
+    ^^ "  while (true) { if (v0 > 5) { break; } else { v0 = v0 + 1; } }\n  a, b = make(v0, 2);\n  return a * 10 + b;\n"
+    ^^ "}\nspiral_io = spiral_main();\n"
     |> run_source
     |> _assert_eq (Ok 62i32)
 
 ///> rust
 ///> gleam
 :# integer_widths_wrap_and_divide_toward_zero =
-    "output int[32] spiral_io;\ndef spiral_main() -> int[32] {\n  uint[8] u = 250;\n  u = u + 10;\n  int[8] s = 127;\n  s = s + 1;\n  int[32] q = -7 / 2;\n  int[32] r = -7 % 2;\n  return int[32](u) * 1000 + int[32](s) + q * 10 + r;\n}\nspiral_io = spiral_main();\n"
+    "output int[32] spiral_io;\ndef spiral_main() -> int[32] {\n  uint[8] u = 250;\n  u = u + 10;\n"
+    ^^ "  int[8] s = 127;\n  s = s + 1;\n  int[32] q = -7 / 2;\n  int[32] r = -7 % 2;\n"
+    ^^ "  return int[32](u) * 1000 + int[32](s) + q * 10 + r;\n}\nspiral_io = spiral_main();\n"
     |> run_source
     |> _assert_eq (Ok (4000i32 - 128i32 - 30i32 - 1i32))
 
 ///> rust
 ///> gleam
 :# mixed_signedness_is_an_error =
-    "output int[32] spiral_io;\ndef spiral_main() -> int[32] {\n  int[32] a = 1;\n  uint[32] b = 2;\n  return int[32](a + b);\n}\nspiral_io = spiral_main();\n"
+    "output int[32] spiral_io;\ndef spiral_main() -> int[32] {\n  int[32] a = 1;\n  uint[32] b = 2;\n"
+    ^^ "  return int[32](a + b);\n}\nspiral_io = spiral_main();\n"
     |> run_source
     |> _assert_eq (Error (Fail "mixed signedness"))
 
 ///> rust
 :# floats_round_per_width_and_math_has_domains =
-    (run_source "output int[32] spiral_io;\ndef spiral_main() -> int[32] {\n  float[32] t = 16777216.0;\n  t = t + 1.0;\n  float[64] u = 16777216.0;\n  u = u + 1.0;\n  return int[32](t - 16777216.0) * 10 + int[32](u - 16777216.0) + int[32](sqrt(16.0)) * 100 + int[32](7.5 / 2.0) * 1000;\n}\nspiral_io = spiral_main();\n", run_source "output int[32] spiral_io;\nspiral_io = int[32](sqrt(-1.0));\n")
+    (
+        run_source (
+            "output int[32] spiral_io;\ndef spiral_main() -> int[32] {\n  float[32] t = 16777216.0;\n"
+            ^^ "  t = t + 1.0;\n  float[64] u = 16777216.0;\n  u = u + 1.0;\n"
+            ^^ "  return int[32](t - 16777216.0) * 10 + int[32](u - 16777216.0) + int[32](sqrt(16.0)) * 100 + "
+            ^^ "int[32](7.5 / 2.0) * 1000;\n}\nspiral_io = spiral_main();\n"
+        ),
+        run_source "output int[32] spiral_io;\nspiral_io = int[32](sqrt(-1.0));\n"
+    )
     |> _assert_eq (Ok 3401i32, Error (Fail "sqrt outside its domain"))

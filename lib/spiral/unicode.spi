@@ -41,6 +41,9 @@
 := pascal_byte_text (b : u8) : string =
     $'AnsiString(AnsiChar(!b))' : string
 
+:= lua_byte_text (b : u8) : string =
+    $'string.char(!b)' : string
+
 := zig_byte_text (b : u8) : string =
     $'(spiral_gpa.dupe(u8, &[_]u8{ !b }) catch @@panic("out of memory"))' : string
 
@@ -69,6 +72,7 @@
         | Zig => \ () => utf8_text zig_byte_text n
         | Fsharp => \ () => $'System.Char.ConvertFromUtf32 !n' : string
         | TypeScript => \ () => $'String.fromCodePoint(!n)' : string
+        | Lua => \ () => utf8_text lua_byte_text n
         | _ => \ () => no_arm "unicode.scalar_text"
 
 := char_of (n : i32) : string =
@@ -79,6 +83,7 @@
 ///> c
 ///> pascal
 ///> zig
+///> lua
 :# char_of_encodes_utf8_and_rejects_surrogates =
     := ~e = 233i32
     (sm::length (char_of e), sm::length (char_of 128512i32), sm::length (char_of 55296i32))
@@ -88,6 +93,7 @@
 ///> gleam
 ///> c
 ///> zig
+///> lua
 :# char_of_covers_every_utf8_width =
     := ~a = 65i32
     (
@@ -156,8 +162,35 @@
 := ts_code_points (s : string) : list i32 =
     (unicode_native::ts_code_points s : listm'::list' i32) |> listm'::rev' |> listm'::fold' id []
 
+:~ ^ lua_code_points_from (s : string) (at : i32) (acc : list i32) : list i32 =
+    := byte (i : i32) : i32 = $'string.byte(!s, !i)' : i32
+    := lead = ? at > ($'string.len(!s)' : i32) ?> -1i32 |: byte at
+    ? lead < 0i32
+    ?> listm::rev acc
+    |? lead < 128i32
+    ?> lua_code_points_from s (at + 1i32) (lead :: acc)
+    |? lead < 224i32
+    ?> lua_code_points_from s (at + 2i32) (((lead % 32i32) * 64i32 + byte (at + 1i32) % 64i32) :: acc)
+    |? lead < 240i32 ?>
+        lua_code_points_from s
+            (at + 3i32)
+            (((lead % 16i32) * 4096i32 + (byte (at + 1i32) % 64i32) * 64i32 + byte (at + 2i32) % 64i32) :: acc)
+    |:
+        lua_code_points_from s
+            (at + 4i32)
+            (
+                (
+                    (lead % 8i32) * 262144i32
+                    + (byte (at + 1i32) % 64i32) * 4096i32
+                    + (byte (at + 2i32) % 64i32) * 64i32
+                    + byte (at + 3i32) % 64i32
+                )
+                :: acc
+            )
+
 := code_points (s : string) : list i32 =
     backend_switch {
+        Lua = \ () => lua_code_points_from s 1i32 []
         Gleam = \ () => s |> gleam_codepoints |> listm'::rev' |> listm'::fold' gleam_codepoint_code []
         Rust = \ () => s |> rust_scalars |> listm'::rev' |> listm'::fold' (\ c => (conv (rust_char_code c) : i32)) []
         TypeScript = \ () => ts_code_points s
@@ -166,6 +199,7 @@
 ///> rust
 ///> gleam
 ///> typescript
+///> lua
 :# code_points_list_scalars_in_order =
     "a" ++# char_of 228i32 ++# char_of 128077i32 |> code_points |> _assert_eq [ 97i32; 228i32; 128077i32 ]
 
@@ -284,6 +318,7 @@
             unicode_byte_ffi ()
             $'spiral_unicode_byte_count(!s)' : i32
         Rust = \ () => $'!s.len() as i32' : i32
+        C = \ () => sm::length s : i32
     }
 
 := raw_byte_part (s : string) (at : i32) (n : i32) : string =
@@ -291,7 +326,9 @@
         Gleam = \ () =>
             unicode_byte_ffi ()
             $'spiral_unicode_byte_part(!s, !at, !n)' : string
-        Rust = \ () => $'Rc::<str>::from(String::from_utf8_lossy(&!s.as_bytes()[(!at as usize)..((!at + !n) as usize)]).as_ref())' : string
+        Rust = \ () => $'Rc::<str>::from(String::from_utf8_lossy(&!s.as_bytes()[(!at as usize)..((!at + !n) as \
+            usize)]).as_ref())' : string
+        C = \ () => sm::slice s { from = at; to = at + n - 1i32 } : string
     }
 
 := byte_part (s : string) (at : i32) (n : i32) : string =
@@ -304,15 +341,27 @@
             unicode_byte_ffi ()
             $'spiral_unicode_byte_at(!s, !i)' : i32
         Rust = \ () => $'!s.as_bytes()[!i as usize] as i32' : i32
+        C = \ () =>
+            := c : char = sm::index s i
+            $'(int32_t)(unsigned char)!c' : i32
     }
 
 := byte_at (s : string) (i : i32) : i32 = ? i < 0i32 || i >= byte_count s ?> -1i32 |: raw_byte_at s i
 
 ///> rust
 ///> gleam
+///> c
 :# byte_text_counts_and_cuts_utf8_bytes =
     := ~s = "a" ++# char_of 233i32 ++# "b"
-    (byte_count s, byte_at s 1i32, byte_at s 3i32, byte_at s 4i32, byte_part s 3i32 5i32, byte_part s 0i32 1i32, byte_part s 9i32 1i32)
+    (
+        byte_count s,
+        byte_at s 1i32,
+        byte_at s 3i32,
+        byte_at s 4i32,
+        byte_part s 3i32 5i32,
+        byte_part s 0i32 1i32,
+        byte_part s 9i32 1i32
+    )
     |> _assert_eq (4i32, 195i32, 98i32, -1i32, "b", "a", "")
 
 := raw_byte_find (pat : string) (s : string) : i32 =
@@ -320,14 +369,17 @@
         Gleam = \ () =>
             unicode_byte_ffi ()
             $'spiral_unicode_byte_find(!s, !pat)' : i32
-        Rust = \ () => $'!s.as_bytes().windows(!pat.len()).position(|w| w == !pat.as_bytes()).map(|i| i as i32).unwrap_or(-1)' : i32
+        Rust = \ () => $'!s.as_bytes().windows(!pat.len()).position(|w| w == !pat.as_bytes()).map(|i| i as \
+            i32).unwrap_or(-1)' : i32
     }
 
 := byte_find (pat : string) (s : string) (from : i32) : i32 =
     := at = ? from < 0i32 ?> 0i32 |: from
     := size = byte_count s
-    ? byte_count pat = 0i32 ?> at
-    |? at + byte_count pat > size ?> -1i32
+    ? byte_count pat = 0i32
+    ?> at
+    |? at + byte_count pat > size
+    ?> -1i32
     |:
         := found = raw_byte_find pat (byte_part s at (size - at))
         ? found < 0i32 ?> -1i32 |: at + found
@@ -371,7 +423,8 @@
         Gleam = \ () =>
             grapheme_ffi ()
             $'spiral_unicode_first_grapheme(!s)' : string
-        Rust = \ () => $'Rc::<str>::from(unicode_segmentation::UnicodeSegmentation::graphemes(&*!s, true).next().unwrap_or(""))' : string
+        Rust = \ () => $'Rc::<str>::from(unicode_segmentation::UnicodeSegmentation::graphemes(&*!s, \
+            true).next().unwrap_or(""))' : string
     }
 
 := rest_graphemes (s : string) : string =
@@ -379,7 +432,8 @@
         Gleam = \ () =>
             grapheme_ffi ()
             $'spiral_unicode_rest_graphemes(!s)' : string
-        Rust = \ () => $'Rc::<str>::from(unicode_segmentation::UnicodeSegmentation::graphemes(&*!s, true).skip(1).collect::<String>().as_str())' : string
+        Rust = \ () => $'Rc::<str>::from(unicode_segmentation::UnicodeSegmentation::graphemes(&*!s, \
+            true).skip(1).collect::<String>().as_str())' : string
     }
 
 := raw_grapheme_slice (s : string) (at : i32) (n : i32) : string =
@@ -387,10 +441,14 @@
         Gleam = \ () =>
             grapheme_ffi ()
             $'string.slice(!s, !at, !n)' : string
-        Rust = \ () => $'Rc::<str>::from(unicode_segmentation::UnicodeSegmentation::graphemes(&*!s, true).skip(!at as usize).take(!n as usize).collect::<String>().as_str())' : string
+        Rust = \ () => $'Rc::<str>::from(unicode_segmentation::UnicodeSegmentation::graphemes(&*!s, \
+            true).skip(!at as usize).take(!n as usize).collect::<String>().as_str())' : string
     }
 
-:= grapheme_slice (s : string) (at : i32) (n : i32) : string = ? at < 0i32 || n <= 0i32 ?> "" |: raw_grapheme_slice s at n
+:= grapheme_slice (s : string) (at : i32) (n : i32) : string =
+    ? at < 0i32 || n <= 0i32
+    ?> ""
+    |: raw_grapheme_slice s at n
 
 ///> rust -d unicode-segmentation
 ///> gleam

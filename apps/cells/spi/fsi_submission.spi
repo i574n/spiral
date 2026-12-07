@@ -2,7 +2,7 @@
 :# fsi_submission static =
     :< testing
 
-:= (++) (left : string) (right : string) : string = left ^^ right
+:< strings
 
 :| formatter_source =
     | ShimFormatter
@@ -16,13 +16,18 @@
     | FsiClosed : string
 
 :~ source_of (kind : string) (dll : string) (html : string) : formatter_source =
-    ? kind = "shim" ?> ShimFormatter |? kind = "dll" ?> DllFormatter (dll, ? html = "" ?> None |: Some html) |: NugetFormatter
+    ? kind = "shim"
+    ?> ShimFormatter
+    |? kind = "dll"
+    ?> DllFormatter (dll, ? html = "" ?> None |: Some html)
+    |: NugetFormatter
 
 :~ formatting_package () : string = "Microsoft.DotNet.Interactive.Formatting, 1.0.0-beta.26120.1"
 
-:~ lines (xs : list string) : string = sm'::concat_list "" (listm::map (\ (x : string) => x ++ "\n") xs)
+:~ lines (xs : list string) : string = text::concat_map (\ (x : string) => x ++ "\n") xs
 
-:~ ends_in (s : string) (tail : string) : bool = text::length s >= text::length tail && text::drop s (text::length s - text::length tail) = tail
+:~ ends_in (s : string) (tail : string) : bool =
+    text::length s >= text::length tail && text::drop s (text::length s - text::length tail) = tail
 
 :~ formatter_refs (source : formatter_source) : string =
     ?= source ?|
@@ -37,12 +42,14 @@
         "open Microsoft.DotNet.Interactive.Formatting"
         "Formatter.DefaultMimeType <- \"text/plain\""
         "Formatter.Register (fun (x: obj) (writer: TextWriter) -> fprintfn writer \"%120A\" x)"
-        "Formatter.Register (fun (x: System.Collections.IEnumerable) (writer: TextWriter) -> fprintfn writer \"%120A\" x)"
+        "Formatter.Register (fun (x: System.Collections.IEnumerable) (writer: TextWriter) -> fprintfn writer "
+        ^^ "\"%120A\" x)"
         "let __cells_format (value: obj) = value.ToDisplayString ()"
         "let __cells_display (value: obj) ="
         "    let mime ="
         "        if isNull value then \"text/plain\""
-        "        else Formatter.GetPreferredMimeTypesFor (value.GetType ()) |> Seq.tryHead |> Option.defaultValue \"text/plain\""
+        "        else Formatter.GetPreferredMimeTypesFor (value.GetType ()) |> Seq.tryHead |> Option.defaultValue "
+        ^^ "\"text/plain\""
         "    value.ToDisplayString mime"
     ]
 
@@ -50,13 +57,15 @@
     lines [
         "type Formatter () ="
         "    static member val ListExpansionLimit = 20 with get, set"
-        "    static member Register<'T> (formatter: System.Func<'T, string>, ?mimeType: string) = ignore (formatter, mimeType)"
+        "    static member Register<'T> (formatter: System.Func<'T, string>, ?mimeType: string) = ignore "
+        ^^ "(formatter, mimeType)"
         "let __cells_format (value: obj) = sprintf \"%120A\" value + Environment.NewLine"
         "let __cells_display (value: obj) = __cells_format value"
         "[<System.Runtime.CompilerServices.Extension>]"
         "type KinoFormatterExtensions ="
         "    [<System.Runtime.CompilerServices.Extension>]"
-        "    static member ToDisplayString<'T> (value: 'T, ?mimeType: string) = ignore mimeType; __cells_format (box value)"
+        "    static member ToDisplayString<'T> (value: 'T, ?mimeType: string) = ignore mimeType; __cells_format "
+        ^^ "(box value)"
     ]
 
 :~ formatter_block (source : formatter_source) : string =
@@ -91,7 +100,10 @@
     head ++ formatter_block source ++ prelude_tail ()
 
 :~ has_bom (code : string) : bool =
-    text::length code >= 3i32 && text::byte_at code 0i32 = 239i32 && text::byte_at code 1i32 = 187i32 && text::byte_at code 2i32 = 191i32
+    text::length code >= 3i32
+    && text::byte_at code 0i32 = 239i32
+    && text::byte_at code 1i32 = 187i32
+    && text::byte_at code 2i32 = 191i32
 
 :~ normalized_code (code : string) : string =
     := plain = text::replace (? has_bom code ?> text::drop code 3i32 |: code) "\r\n" "\n"
@@ -101,7 +113,17 @@
     := reset = ? first ?> "" |: "let it = __cells_none\n;;\n"
     := directive = "# 1 \"" ++ text::replace label "\"" "'" ++ "\"\n"
     := value = ? first ?> "null" |: "(box it)"
-    reset ++ directive ++ normalized_code code ++ ";;\n" ++ "__cells_end \"" ++ token ++ "\" " ++ text::show_i32 n ++ " " ++ value ++ "\n;;\n"
+    reset
+    ++ directive
+    ++ normalized_code code
+    ++ ";;\n"
+    ++ "__cells_end \""
+    ++ token
+    ++ "\" "
+    ++ text::show_i32 n
+    ++ " "
+    ++ value
+    ++ "\n;;\n"
 
 :~ outcome_of (segment : string) (token : string) (label : string) : fsi_outcome =
     := shown = fsi_text::reply_text segment token label
@@ -112,18 +134,39 @@
 ///> gleam
 :# a_submission_resets_it_labels_its_lines_and_ends_with_the_sentinel =
     (payload "t1" 1i32 !+ "prelude" "1 + 1", payload "t1" 2i32 !- "cell \"3\".fsx" "let x = 1\r\nx")
-    |> _assert_eq ("# 1 \"prelude\"\n1 + 1\n;;\n__cells_end \"t1\" 1 null\n;;\n", "let it = __cells_none\n;;\n# 1 \"cell '3'.fsx\"\nlet x = 1\nx\n;;\n__cells_end \"t1\" 2 (box it)\n;;\n")
+    |> _assert_eq (
+        "# 1 \"prelude\"\n1 + 1\n;;\n__cells_end \"t1\" 1 null\n;;\n",
+        "let it = __cells_none\n;;\n# 1 \"cell '3'.fsx\"\nlet x = 1\nx\n;;\n__cells_end \"t1\" 2 (box it)\n;;\n"
+    )
 
 ///> gleam
 :# the_prelude_opens_the_namespaces_and_picks_the_formatter =
     := shim = prelude ShimFormatter
     := nuget = prelude NugetFormatter
     := dll = prelude (DllFormatter ("C:/f/F.dll", Some "C:/f/H.dll"))
-    (text::starts_with shim "open System\nopen System.IO\nopen System.Text\ntype Formatter () =", text::starts_with nuget "open System\nopen System.IO\nopen System.Text\n#r \"nuget: Microsoft.DotNet.Interactive.Formatting, 1.0.0-beta.26120.1\"\n", text::starts_with dll "open System\nopen System.IO\nopen System.Text\n#r @\"C:/f/H.dll\"\n#r @\"C:/f/F.dll\"\nopen Microsoft.DotNet.Interactive.Formatting\n")
+    (
+        text::starts_with shim "open System\nopen System.IO\nopen System.Text\ntype Formatter () =",
+        text::starts_with nuget (
+            "open System\nopen System.IO\nopen System.Text\n"
+            ^^ "#r \"nuget: Microsoft.DotNet.Interactive.Formatting, 1.0.0-beta.26120.1\"\n"
+        ),
+        text::starts_with dll (
+            "open System\nopen System.IO\nopen System.Text\n#r @\"C:/f/H.dll\"\n#r @\"C:/f/F.dll\"\n"
+            ^^ "open Microsoft.DotNet.Interactive.Formatting\n"
+        )
+    )
     |> _assert_eq (!+, !+, !+)
-    (ends_in shim "    Console.Out.Write (\"@@KINO-\" + token + \"-END-\" + string n + \"\\n\")\n    Console.Out.Flush ()\n") |> _assert_eq !+
+    (
+        ends_in shim
+            "    Console.Out.Write (\"@@KINO-\" + token + \"-END-\" + string n + \"\\n\")\n    Console.Out.Flush ()\n"
+    )
+    |> _assert_eq !+
 
 ///> gleam
 :# a_reply_segment_becomes_a_typed_outcome =
-    (outcome_of "out\n@@KINO-t-VALUE\n42\n" "t" "c.fsx", outcome_of "c.fsx(1,1): error FS0039: nope\n" "t" "c.fsx", outcome_of "plain\n" "t" "c.fsx")
+    (
+        outcome_of "out\n@@KINO-t-VALUE\n42\n" "t" "c.fsx",
+        outcome_of "c.fsx(1,1): error FS0039: nope\n" "t" "c.fsx",
+        outcome_of "plain\n" "t" "c.fsx"
+    )
     |> _assert_eq (FsiOk ("out", Some "42"), FsiFailed "c.fsx(1,1): error FS0039: nope", FsiOk ("plain", None))

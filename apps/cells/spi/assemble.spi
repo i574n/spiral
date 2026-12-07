@@ -1,0 +1,163 @@
+:< sm'_operators
+
+:# main static =
+    :< testing
+
+:= (++) (left : string) (right : string) : string = left ^^ right
+
+:== cell_entry = { name : string; body : string }
+
+:~ function_name (name : string) : string = "cell_" ++ name
+
+:~ ^ indent_lines (xs : list string) : list string =
+    ?= xs ?|
+    | [] => []
+    | x :: rest =>
+        := line = ? sm'::trim x = "" ?> "" |: "    " ++ x
+        line :: indent_lines rest
+
+:~ cell_function (c : cell_entry) : string =
+    := body = sm'::concat_list "\n" (indent_lines (sm'::split_list "\n" c::body))
+    ":~ " ++ function_name c::name ++ " () =\n" ++ body ++ "\n"
+
+:~ ^ cell_functions (cells : list cell_entry) : list string =
+    ?= cells ?|
+    | [] => []
+    | c :: rest => cell_function c :: cell_functions rest
+
+:~ ^ contains_name (name : string) (names : list string) : bool =
+    ?= names ?|
+    | [] => !-
+    | x :: rest => x = name || contains_name name rest
+
+:~ ^ duplicate_name (seen : list string) (cells : list cell_entry) : option string =
+    ?= cells ?|
+    | [] => None
+    | c :: rest =>
+        ? contains_name c::name seen
+        ?> Some c::name
+        |: duplicate_name (c::name :: seen) rest
+
+:~ ends_with_newline (s : string) : string =
+    ? s = "" ?> "" |? sm'::ends_with "\n" s ?> s |: s ++ "\n"
+
+:~ assemble (prelude : string) (cells : list cell_entry) : result string string =
+    ?= duplicate_name [] cells ?|
+    | Some name => Error ("two cells are named " ++ name)
+    | None => Ok (ends_with_newline prelude ++ "\n" ++ sm'::concat_list "\n" (cell_functions cells))
+
+:~ quoted (name : string) : string = "\"" ++ name ++ "\""
+
+:~ ^ run_arms (cells : list cell_entry) : list string =
+    ?= cells ?|
+    | [] => [ "    |: ()" ]
+    | c :: rest =>
+        ("    |? name = " ++ quoted c::name ++ " ?> " ++ function_name c::name ++ " () |> ignore") :: run_arms rest
+
+:~ dispatcher (cells : list cell_entry) : string =
+    := names = sm'::concat_list "; " (listm::map (\ (c : cell_entry) => quoted c::name) cells)
+    := arms =
+        ?= run_arms cells ?|
+        | first :: rest => sm'::replace "    |? " "    ? " first :: rest
+        | [] => []
+    sm'::concat_list
+        "\n"
+        (
+            listm::append
+                [
+                    ":| cell_command ="
+                    "    | RunAll"
+                    "    | ListCells"
+                    "    | RunNamed : list string"
+                    "    | UnknownCell : string"
+                    ""
+                    ":~ cell_names () : list string = [ " ++ names ++ " ]"
+                    ""
+                    ":~ ^ unknown_cell (names : list string) : option string ="
+                    "    ?= names ?|"
+                    "    | [] => None"
+                    "    | n :: rest => ? listm'::exists' (\\ (known : string) => known = n) (cell_names ()) ?> "
+                    ^^ "unknown_cell rest |: Some n"
+                    ""
+                    ":~ command_of (args : list string) : cell_command ="
+                    "    ?= args ?|"
+                    "    | [] => RunAll"
+                    "    | [ arg ] ?& arg = \"--list\" => ListCells"
+                    "    | names => ?= unknown_cell names ?| | Some n => UnknownCell n | None => RunNamed names"
+                    ""
+                    ":~ run_cell (name : string) : () ="
+                ]
+                (
+                    listm::append arms
+                        [
+                            "    console::write_line (sm'::concat_list \"\" [ \"cell \"; name; \" ok\" ])"
+                            ""
+                            ":= main () : i32 ="
+                            "    ?= command_of (env::command_line_arguments ()) ?|"
+                            "    | RunAll =>"
+                            "        listm::iter run_cell (cell_names ())"
+                            "        0i32"
+                            "    | ListCells =>"
+                            "        listm::iter (\\ (n : string) => console::write_line n) (cell_names ())"
+                            "        0i32"
+                            "    | RunNamed names =>"
+                            "        listm::iter run_cell names"
+                            "        0i32"
+                            "    | UnknownCell n =>"
+                            "        console::write_line (sm'::concat_list \"\" [ \"no cell named \"; n ])"
+                            "        2i32"
+                        ]
+                )
+        )
+    ++ "\n"
+
+:~ assemble_program (prelude : string) (cells : list cell_entry) : result string string =
+    ?= assemble prelude cells ?|
+    | Ok text => Ok (text ++ "\n" ++ dispatcher cells)
+    | Error e => Error e
+
+///> c
+///> rust
+:# two_cells_become_two_functions_after_one_prelude =
+    := cells =
+        [
+            { name = "adds"; body = "1i32 + 1i32 |> _assert_eq 2i32" }
+            { name = "trims"; body = "sm'::trim \" a \" |> _assert_eq \"a\"" }
+        ]
+    assemble ":< sm'_operators" cells
+    |> _assert_eq (
+        Ok (
+            ":< sm'_operators\n\n:~ cell_adds () =\n    1i32 + 1i32 |> _assert_eq 2i32\n\n:~ cell_trims () =\n"
+            ^^ "    sm'::trim \" a \" |> _assert_eq \"a\"\n"
+        )
+    )
+
+///> c
+///> rust
+:# assembling_twice_gives_the_same_bytes =
+    := cells = [ { name = "b"; body = "()" }; { name = "a"; body = "()" } ]
+    assemble "" cells |> _assert_eq (assemble "" cells)
+
+///> c
+///> rust
+:# a_repeated_cell_name_is_refused =
+    assemble "" [ { name = "x"; body = "()" }; { name = "x"; body = "()" } ]
+    |> _assert_eq (Error "two cells are named x")
+
+///> c
+///> rust
+:# the_dispatcher_lists_every_cell_and_runs_each_by_name =
+    := text = dispatcher [ { name = "adds"; body = "()" }; { name = "trims"; body = "()" } ]
+    (
+        sm'::contains ":~ cell_names () : list string = [ \"adds\"; \"trims\" ]" text,
+        sm'::contains "    ? name = \"adds\" ?> cell_adds () |> ignore" text,
+        sm'::contains "    |? name = \"trims\" ?> cell_trims () |> ignore" text,
+        sm'::contains ":= main () : i32 =" text
+    )
+    |> _assert_eq (!+, !+, !+, !+)
+
+///> c
+///> rust
+:# blank_body_lines_stay_blank =
+    cell_function { name = "gap"; body = "1i32\n\n2i32" }
+    |> _assert_eq ":~ cell_gap () =\n    1i32\n\n    2i32\n"

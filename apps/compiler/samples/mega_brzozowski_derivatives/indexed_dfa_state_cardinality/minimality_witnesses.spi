@@ -48,8 +48,7 @@
             | DfaConstructiveEquivalent =>
                 IndexedDfaDistinguishingAgainstRejected
             | DfaConstructiveDistinguished input =>
-                ? distinguishing_valid head state symbols result
-                ?>
+                ? distinguishing_valid head state symbols result ?>
                     := rest_witnesses =
                         indexed_dfa_build_distinguishing_against bisimulation_capability head rest symbols
                     ?= rest_witnesses ?|

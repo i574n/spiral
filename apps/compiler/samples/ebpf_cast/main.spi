@@ -7,5 +7,6 @@
     := from_neg = !!!!Conv(`f32, neg)
     := from_u = !!!!Conv(`f32, u)
     := from_f = !!!!Conv(`u32, f)
-    ? from_i =. 3.0f32 && from_neg =. (0.0f32 -. 2.0f32) && from_u =. 7.0f32 && from_f =. 2u32 ?> 0i32
+    ? from_i =. 3.0f32 && from_neg =. (0.0f32 -. 2.0f32) && from_u =. 7.0f32 && from_f =. 2u32
+    ?> 0i32
     |: 1i32

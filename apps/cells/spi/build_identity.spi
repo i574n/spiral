@@ -2,7 +2,7 @@
 :# build_identity static =
     :< testing
 
-:= (++) (left : string) (right : string) : string = left ^^ right
+:< strings
 
 :== identity = { name : string; version : string; content8 : string; date : string }
 
@@ -10,7 +10,8 @@
 
 :~ calver_day (date : string) : string = text::take date 4i32 ++ "." ++ text::replace (text::drop date 5i32) "-" ""
 
-:~ version_of (date : string) (n : i32) (content8 : string) : string = calver_day date ++ "." ++ text::show_i32 n ++ "+" ++ content8
+:~ version_of (date : string) (n : i32) (content8 : string) : string =
+    calver_day date ++ "." ++ text::show_i32 n ++ "+" ++ content8
 
 :~ identity_of (name : string) (date : string) (n : i32) (content : string) : identity =
     := content8 = text::take content 8i32
@@ -19,7 +20,14 @@
 :~ field_text (key : string) (value : string) : string = "\"" ++ key ++ "\": \"" ++ value ++ "\""
 
 :~ identity_json (b : identity) : string =
-    "{ " ++ sm'::concat_list ", " [ field_text "name" b::name; field_text "version" b::version; field_text "content8" b::content8; field_text "date" b::date ] ++ " }\n"
+    "{ "
+    ++ sm'::concat_list ", " [
+        field_text "name" b::name
+        field_text "version" b::version
+        field_text "content8" b::content8
+        field_text "date" b::date
+    ]
+    ++ " }\n"
 
 :~ string_field (body : string) (key : string) : option string =
     := at = json_scan::value_at body key
@@ -27,7 +35,8 @@
 
 :~ identity_read (body : string) : option identity =
     ?= string_field body "name", string_field body "version", string_field body "content8", string_field body "date" ?|
-    | Some name, Some version, Some content8, Some date => Some { name = name; version = version; content8 = content8; date = date }
+    | Some name, Some version, Some content8, Some date =>
+        Some { name = name; version = version; content8 = content8; date = date }
     | _ => None
 
 :~ shown (b : identity) : string = b::name ++ " " ++ b::version ++ " (" ++ b::content8 ++ " " ++ b::date ++ ")"
@@ -50,13 +59,18 @@
 ///> gleam
 :# a_version_is_calver_day_then_land_count_then_content8 =
     := b = sample ()
-    (version_of "2026-11-26" 3i32 "6fd35be0", calver_day "2026-01-05", b::content8) |> _assert_eq ("2026.1126.3+6fd35be0", "2026.0105", "6fd35be0")
+    (version_of "2026-11-26" 3i32 "6fd35be0", calver_day "2026-01-05", b::content8)
+    |> _assert_eq ("2026.1126.3+6fd35be0", "2026.0105", "6fd35be0")
 
 ///> gleam
 :# the_sidecar_json_reads_back_to_the_same_identity =
-    (identity_read (identity_json (sample ())), identity_read "{ \"name\": \"x\" }") |> _assert_eq (Some (sample ()), None)
+    (identity_read (identity_json (sample ())), identity_read "{ \"name\": \"x\" }")
+    |> _assert_eq (Some (sample ()), None)
 
 ///> gleam
 :# the_identity_line_names_version_content_and_date =
     (shown (sample ()), shown_or_unversioned "spiral-cells" None)
-    |> _assert_eq ("spiral-cells 2026.1126.3+6fd35be0 (6fd35be0 2026-11-26)", "spiral-cells unversioned (no build-identity.json)")
+    |> _assert_eq (
+        "spiral-cells 2026.1126.3+6fd35be0 (6fd35be0 2026-11-26)",
+        "spiral-cells unversioned (no build-identity.json)"
+    )

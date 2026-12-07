@@ -235,6 +235,44 @@
         | None => [ arrow; g ]
     | n :: tail => n :: after_arrow tail
 
+:~ touching (g : lexed::gap) : bool = ?= g ?| | lexed::Whitespace n => n = 0i32 | _ => !-
+
+:~ first_touches (nodes : list node) : bool =
+    ?= nodes ?|
+    | Leaf l :: _ => touching l::before
+    | Group (opening, _, _) :: _ => touching opening::before
+    | [] => !-
+
+:~ is_path_part (n : node) : bool =
+    ?= n ?|
+    | Leaf l ?& not l::inside_macro && touching l::before && sm'::starts_with "::" l::text =>
+        ?= l::token ?|
+        | tokens::TokSymbol _ => !+
+        | _ => !-
+    | _ => !-
+
+:~ is_path_atom (inner : list node) : bool =
+    ?= inner ?|
+    | Leaf first :: rest ?& not first::inside_macro =>
+        ?= first::token, rest ?|
+        | (tokens::TokVar _), parts => listm::fold (\ (b : bool) (n : node) => b && is_path_part n) !+ parts
+        | (tokens::TokValue (tokens::LitString _)), [] => !+
+        | _ => !-
+    | _ => !-
+
+:~ ^ unwrap_atoms (rest : list node) : list node =
+    ?= rest ?|
+    | [] => []
+    | Group (opening, inner, _) :: tail ?&
+        is_round_open opening && not (touching opening::before) && is_path_atom inner && not (first_touches tail)
+        =>
+            := spliced =
+                ?= inner ?|
+                | Leaf first :: more => Leaf { first ?| before = opening::before } :: more
+                | _ => inner
+            listm::append spliced (unwrap_atoms tail)
+    | n :: tail => n :: unwrap_atoms tail
+
 :~ single_round_child (opening : lexed::lexeme) (inner : list node) : option (list node * lexed::lexeme) =
     ?= inner ?|
     | [ only ] =>
@@ -247,7 +285,7 @@
 
 :~ ^ simplified (nodes : list node) (acc : list node) : list node =
     ?= nodes ?|
-    | [] => after_arrow (listm::rev acc)
+    | [] => after_arrow (unwrap_atoms (listm::rev acc))
     | n :: rest =>
         ?= n ?|
         | Leaf _ => simplified rest (n :: acc)

@@ -1,0 +1,24 @@
+///- --package .
+:# native_closure_transitive_package_notebook static =
+    :< testing
+
+:< sm'_operators
+
+:= native_closure_transitive_package_main () : i32 =
+    := ~name = "abc"
+    := f (z : i32) : i32 = sm::length name + z
+    := ~g = f
+    shared::offset::add_one g 38i32
+
+///> pascal
+///> wasm
+///> gleam
+///> lua
+///> typescript
+///> python
+///> lean
+///> rust
+///> c
+///> zig
+:# native_closure_transitive_package_returns_42 =
+    native_closure_transitive_package_main () |> _assert_eq 42i32

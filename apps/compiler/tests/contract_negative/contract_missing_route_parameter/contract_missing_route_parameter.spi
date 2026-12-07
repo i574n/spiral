@@ -1,0 +1,23 @@
+///- --package .
+:# contract_missing_route_parameter_notebook static =
+    :< testing
+
+:! no_params = ()
+:! user_params = ()
+
+:| route schema =
+    | HomeRoute :: route no_params
+    | UserRoute :: route user_params
+
+:| route_params schema =
+    | NoParams :: route_params no_params
+    | UserId :: string -> route_params user_params
+
+:= href \* schema. (route : route schema) (parameters : route_params schema) : string = "unreachable"
+
+
+///> zig
+:# contract_missing_route_parameter_is_rejected fails "Unification failure" =
+    := program () : string =
+        href UserRoute NoParams
+    program ()

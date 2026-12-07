@@ -19,9 +19,14 @@ static int32_t slow_a0(){
 static int32_t fast_b2(){
     return 0l;
 }
-int32_t main(){
-    int32_t v0 = slow_a0();
-    int32_t v1 = fast_b2();
-    int32_t v2 = v0 + v1;
+static int32_t spiral_int_main(void){
+    int32_t a_v0 = slow_a0();
+    int32_t b_v1 = fast_b2();
+    int32_t v2 = a_v0 + b_v1;
     return v2;
+}
+int32_t main(){
+    int32_t spiral_result = spiral_int_main();
+    if (fflush(stdout) != 0 || ferror(stdout)) { return 1; }
+    return spiral_result;
 }

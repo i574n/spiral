@@ -20,12 +20,12 @@ fn method1(mut v0: &Rc<RefCell<Mut1>>) -> bool {
     v2
 }
 fn spiral_main() -> i32 {
-    let mut v0: Rc<RefCell<Vec<i32>>> = Rc::new(RefCell::new(vec![<i32>::default(); 3i32 as usize]));
+    let v0: Rc<Vec<std::cell::Cell<i32>>> = Rc::new(vec![std::cell::Cell::new(<i32>::default()); 3i32 as usize]);
     let mut v1: Rc<RefCell<Mut0>> = Rc::new(RefCell::new(Mut0 { l0: 0i32 }));
     while method0(&v1) {
         let v3: i32 = v1.borrow().l0;
         let v4: i32 = v3.wrapping_mul(5i32);
-        v0.borrow_mut()[v3 as usize] = v4;
+        v0[v3 as usize].set(v4);
         let v5: i32 = v3.wrapping_add(1i32);
         v1.borrow_mut().l0 = v5;
         ()
@@ -104,9 +104,9 @@ fn spiral_main() -> i32 {
     };
     let v39: i32 = v7.borrow().l0;
     let v40: i32 = v38.wrapping_add(v39);
-    let v41: i32 = v0.borrow()[2i32 as usize];
+    let v41: i32 = v0[2i32 as usize].get();
     let v42: i32 = v40.wrapping_add(v41);
-    let v43: i32 = v0.borrow()[1i32 as usize];
+    let v43: i32 = v0[1i32 as usize].get();
     let v44: i32 = v42.wrapping_sub(v43);
     v44
 }

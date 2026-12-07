@@ -637,7 +637,10 @@
 := finished_text (lines : list sm'::std_string) : string =
     lines |> listm::rev |> listm::map sm'::from_std_string |> sm'::concat_list "\n" |> sm'::trim
 
-:= failed (what : string) (code : i32) (error : string) (file_name : string) (arguments : am'::vec sm'::std_string) : i32 * string =
+:= failed
+    (what : string) (code : i32) (error : string) (file_name : string) (arguments : am'::vec sm'::std_string)
+    : i32 * string
+    =
     trace Critical
         \ () => what
         \ () => { error file_name arguments = #?*arguments }
@@ -763,8 +766,7 @@
     (env : array_base (string * string)) (i : i32) (acc : list erlang_term::term)
     : list erlang_term::term
     =
-    ? i < am'::length_base env
-    ?>
+    ? i < am'::length_base env ?>
         := key, value = am'::index_base i env
         := pair = erlang_term::tuple [ erlang_term::charlist key; erlang_term::charlist value ]
         gleam_env_terms env (i + 1i32) (pair :: acc)
@@ -915,7 +917,10 @@
     (sm'::length output > 0i32) |> _assert_eq !+
 
 := gleam_environment_term (environment : list (string * string)) : erlang_term::term =
-    := pairs = environment |> listm::map (\ (pair : string * string) => erlang_term::tuple [ erlang_term::charlist (fst pair); erlang_term::charlist (snd pair) ])
+    := pairs =
+        environment
+        |> listm::map \ (pair : string * string) =>
+            erlang_term::tuple [ erlang_term::charlist (fst pair); erlang_term::charlist (snd pair) ]
     erlang_term::tuple [ erlang_term::atom "env"; erlang_term::list_term pairs ]
 
 := gleam_captured_in
@@ -923,12 +928,17 @@
     : captured
     =
     := found = erlang_term::apply "os" "find_executable" [ erlang_term::charlist program ]
-    ? erlang_term::is_atom "false" found
+    ? erlang_term::is_atom "false" found || (directory <> "" && (file_system::directory_exists directory = !-))
     ?> not_run ()
     |:
         := argv = erlang_term::tuple [ erlang_term::atom "args"; gleam_argv args ]
-        := cd = ? directory = "" ?> [] |: [ erlang_term::tuple [ erlang_term::atom "cd"; erlang_term::charlist directory ] ]
-        := base = [ erlang_term::atom "binary"; erlang_term::atom "exit_status"; argv; gleam_environment_term environment ] ++ cd
+        := cd =
+            ? directory = ""
+            ?> []
+            |: [ erlang_term::tuple [ erlang_term::atom "cd"; erlang_term::charlist directory ] ]
+        := base =
+            [ erlang_term::atom "binary"; erlang_term::atom "exit_status"; argv; gleam_environment_term environment ]
+            ++ cd
         := options = windowless (? merged ?> erlang_term::atom "stderr_to_stdout" :: base |: base)
         := code, text = gleam_collected (erlang_port::selector_of (erlang_port::open_executable found options)) ""
         { ran = !+; code = code; stdout = text }
@@ -942,8 +952,6 @@
         | Gleam => \ () => gleam_captured_in directory environment program args merged
         | _ => \ () => no_arm "captured_by"
 
-:= captured_by (program : string) (args : list string) (merged : bool) : captured = captured_in "" [] program args merged
-
 ///> rust
 :# captured_in_runs_in_the_given_directory =
     (captured_in "spiral-no-such-directory-for-this-test" [] "rustc" [ "--version" ] !-)::ran |> _assert_eq !-
@@ -951,15 +959,30 @@
 
 ///> rust
 :# captured_in_passes_the_environment_to_the_child =
-    := c = captured_in "" [ "XY", "trial-value" ] "pwsh" [ "-NoProfile"; "-Command"; "[Environment]::GetEnvironmentVariable('XY')" ] !-
+    := c =
+        captured_in
+            ""
+            [ "XY", "trial-value" ]
+            "pwsh"
+            [ "-NoProfile"; "-Command"; "[Environment]::GetEnvironmentVariable('XY')" ]
+            !-
     (c::code, sm'::trim c::stdout) |> _assert_eq (0i32, "trial-value")
 
 ///> gleam
 :# a_gleam_captured_child_gets_the_environment_and_directory =
-    := c = captured_in "." [ "XY", "trial-value" ] "erl" [ "-noshell"; "-eval"; "io:format(os:getenv([88,89])), halt()." ] !-
+    := c =
+        captured_in
+            "."
+            [ "XY", "trial-value" ]
+            "erl"
+            [ "-noshell"; "-eval"; "io:format(os:getenv([88,89])), halt()." ]
+            !-
     (c::code, c::stdout) |> _assert_eq (0i32, "trial-value")
     := missing = captured_in "spiral-no-such-directory-for-this-test" [] "erl" [ "-noshell"; "-eval"; "halt()." ] !-
     (missing::code <> 0i32) |> _assert_eq !+
+
+:= captured_by (program : string) (args : list string) (merged : bool) : captured =
+    captured_in "" [] program args merged
 
 /// ## kill
 :! pid = i32
@@ -979,6 +1002,11 @@
     := step = \ (found : list pid) (line : string) => ?= pid_of_line line ?| Some p => p :: found | None => found
     sm'::split_list "\n" text |> listm::fold step [] |> listm::rev
 
+///> rust
+///> gleam
+:# a_pid_list_reads_only_whole_numbers =
+    pids_in "  12\n7\nPID\n\n 300 \n" |> listm::map pid_value |> _assert_eq [ 12i32; 7i32; 300i32 ]
+
 := children_of (parent : pid) : list pid =
     (captured_by "ps" [ "-o"; "pid="; "--ppid"; pid_text parent ] !-)::stdout |> pids_in
 
@@ -991,19 +1019,14 @@
     | WindowsTree root => "taskkill", [ "/F"; "/T"; "/PID"; pid_text root ]
     | PosixPids found => "kill", "-9" :: listm::map pid_text found
 
-:= kill_tree_of_pid (root : pid) : () =
-    := program, args = kill_call (kill_plan_of root)
-    captured_by program args !- |> ignore
-
-///> rust
-///> gleam
-:# a_pid_list_reads_only_whole_numbers =
-    pids_in "  12\n7\nPID\n\n 300 \n" |> listm::map pid_value |> _assert_eq [ 12i32; 7i32; 300i32 ]
-
 ///> rust
 ///> gleam
 :# a_posix_plan_kills_every_pid_in_one_call =
     kill_call (PosixPids [ pid 3i32; pid 2i32; pid 1i32 ]) |> _assert_eq ("kill", [ "-9"; "3"; "2"; "1" ])
+
+:= kill_tree_of_pid (root : pid) : () =
+    := program, args = kill_call (kill_plan_of root)
+    captured_by program args !- |> ignore
 
 /// ## started
 :== started_switch =
@@ -1078,6 +1101,16 @@
                 kill_tree_of_pid child
                 -1i32
         | _ => \ () => no_arm "capture_status_within"
+
+///> rust
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
+:# a_quick_program_reports_its_exit_code =
+    capture_status_within "hostname" [] 10000i32 |> _assert_eq 0i32
+
+///> rust
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
+:# a_program_past_its_deadline_is_killed =
+    capture_status_within (python_program ()) [ "-c"; "import time; time.sleep(30)" ] 400i32 |> _assert_eq (-1i32)
 
 := start_logging (directory : string) (program : string) (args : list string) (log : string) : started =
     run_target \|
@@ -1197,23 +1230,13 @@
     := args = [ "-c"; "import sys; sys.stderr.write('warned')" ]
     try_capture_combined_list (python_program ()) args |> optionm::map sm'::trim |> _assert_eq (Some "warned")
 
-///> rust
-///> gleam
-:# a_quick_program_reports_its_exit_code =
-    capture_status_within "hostname" [] 10000i32 |> _assert_eq 0i32
-
 := pwsh_command (command : string) : list string = [ "-NoProfile"; "-Command"; command ]
 
 ///> rust
-///> gleam
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
 :# a_powershell_program_runs_and_reports_its_exit_code =
     capture_status_within "pwsh" (pwsh_command "exit 7") 60000i32 |> _assert_eq 7i32
     capture_stdout_list "pwsh" (pwsh_command "Write-Output spiral") |> sm'::trim |> _assert_eq "spiral"
-
-///> rust
-///> gleam
-:# a_program_past_its_deadline_is_killed =
-    capture_status_within (python_program ()) [ "-c"; "import time; time.sleep(30)" ] 400i32 |> _assert_eq (-1i32)
 
 := started_log (name : string) : string =
     file_system::get_temp_path () ++# "/spiral-process-started-" ++# name ++# ".log"
@@ -1309,6 +1332,6 @@
     running, before, has_ended s 10000i32, pid_alive g
 
 ///> rust
-///> gleam
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
 :# killing_a_tree_also_ends_the_grandchild =
     tree_kill_observed () |> _assert_eq (!+, !+, !+, !-)

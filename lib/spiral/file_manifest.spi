@@ -90,7 +90,10 @@
 := same_content (base : manifest_entry) (target : manifest_entry) : bool =
     base::sha256 = target::sha256 && base::bytes = target::bytes
 
-:= drained (change : manifest_entry -> manifest_change) (rest : list manifest_entry) (acc : list manifest_change) : list manifest_change =
+:= drained
+    (change : manifest_entry -> manifest_change) (rest : list manifest_entry) (acc : list manifest_change)
+    : list manifest_change
+    =
     listm::rev (listm::fold (\ (done : list manifest_change) (e : manifest_entry) => change e :: done) acc rest)
 
 := removed_change (b : manifest_entry) : manifest_change = Removed b::path

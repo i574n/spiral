@@ -1,0 +1,11 @@
+packageDir: ../../../../../lib
+packages:
+    |core-
+    spiral-
+    ../../../spi-
+modules:
+    smart_cell
+    livebook_sim
+    cell_output
+    livebook_wire
+    livebook_main

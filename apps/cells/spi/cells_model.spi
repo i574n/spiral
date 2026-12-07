@@ -2,29 +2,6 @@
 :# cells_model static =
     :< testing
 
-:| backend =
-    | Rust
-    | Fsharp
-    | Typescript
-    | Python
-    | Cuda
-    | Cpp
-    | Gleam
-    | Lua
-    | C
-    | Pascal
-    | Zig
-    | Lean
-    | Wgsl
-    | Wasm
-
-:| host =
-    | FsiHost
-    | PythonHost
-    | LuaHost
-    | JavascriptHost
-    | PowershellHost
-
 :| test_realm =
     | SpiRealm
     | RealRealm
@@ -49,46 +26,21 @@
 
 :== test_row = { at : i32; name : string; mode : test_mode; realm : test_realm; symbol : string; shown : string }
 
-:| run_timeout =
-    | NoTimeout
-    | TimeoutMs : i32
-    | RustCell
-
-:| tool_choice =
-    | FindTool
-    | NoTool
-    | ToolAt : string
-
-:| run_mode =
-    | CompileOnly
-    | Execute
-    | BuildOnly
-    | ExportOnly
-
-:== compiler_opts = { dotnet : option string; compiler_dll : option string; compiler_pin : option string; package_dir : option string; spiral_lib : option string; rustc : option string }
-
-:== tool_opts = { naga : tool_choice; wgsl_run : tool_choice; zig : tool_choice; rustc : tool_choice }
-
-:== mount_patch = { file : string; old : string; replacement : string }
-
-:== workspace_opts = { root : option string; workspace : option string; workspace_root : option string; real_path : option string; patches : list mount_patch; cwd : option string }
-
-:| test_pick =
-    | AllTests
-    | ByCell : i32
-    | ByName : string
-    | BySource : string
-
-:== test_select = { pick : test_pick; with_tests : bool }
-
-:== run_request = { code : string; mode : run_mode; compiler : compiler_opts; workspace : workspace_opts; tests : test_select; timeout : run_timeout; env : list (string * string); backends : list backend; tools : tool_opts; keep_files : bool }
-
 :| compile_wait =
     | Unbounded
     | WithinMs : i32
 
 :== compile_ask =
-    { backend : backend; spi : string; rs : string; wait : compile_wait; mtime : string; client : string; pin : option string; test_name : option string }
+    {
+        backend : backend
+        spi : string
+        rs : string
+        wait : compile_wait
+        mtime : string
+        client : string
+        pin : option string
+        test_name : option string
+    }
 
 :| compile_reply =
     | Compiled : string * option i32
@@ -112,23 +64,16 @@
     | Retire :: daemon_request ()
     | Compile :: compile_ask -> daemon_request compile_reply
 
-:== cell = { index : i32; kind : cell_kind; source : string; backends : list backend; tests : list test_row }
-
-:== process_output = { exit_status : i32; stdout : string; duration_ms : i32 }
-
 :| display =
     | HtmlDisplay : string
     | ImageDisplay : string * string
     | TextDisplay : string
     | OtherDisplay : string * string
 
-:| run_output =
-    | StdoutOnly : string
-    | ValueAndStdout : string * string
-
 :| phase =
     | SlotWaitPhase
     | QueuePhase
+    | RustLockWaitPhase
     | MountPhase
     | CompilePhase
     | PatchPhase
@@ -138,17 +83,10 @@
     | TargetBuildPhase
     | TargetRunPhase
     | ComparePhase
+    | CleanupPhase
+    | CodeMemoHitPhase
 
 :== phase_time = { phase : phase; ms : i32 }
-
-:| target_outcome =
-    | Ran : i32 * string
-    | ToolMissing : string
-    | Failed : i32 * string
-    | Unsupported : string
-    | TargetTimedOut : i32
-
-:== target_status = { backend : backend; outcome : target_outcome; ms : option i32 }
 
 :== run_text = { stdout : string; source : string; log : string }
 
@@ -158,17 +96,26 @@
     | NotFinished
     | Finished : finished_run
 
-:== unavailable_target = { backend : backend; raw : string }
-
 :== plan_step = { index : i32; timeout_ms : option i32; program : string; real_code : string }
 
-:== run_result = { text : run_text; status : run_status; html : list string; displays : list display; outputs : list run_output; unavailable : list unavailable_target; phases : list phase_time; targets : list target_status }
+:== run_result =
+    {
+        text : run_text
+        status : run_status
+        displays : list display
+        unavailable : list string
+        phases : list phase_time
+    }
 
 :== spiral_failure = { message : string; details : option string; partial : option run_result }
 
 :== timed_out = { message : string; timeout_ms : i32; output : string }
 
-:== process_failure = { message : string; exit_status : option i32; output : string; reason : option string }
+:| stop_reason =
+    | ToolAbsent
+    | TargetsDisagree
+
+:== process_failure = { message : string; exit_status : option i32; output : string; reason : option stop_reason }
 
 :| cells_error =
     | SpiralFailed : spiral_failure
@@ -178,17 +125,6 @@
 :| run_reply =
     | RunOk : run_result
     | RunFailed : cells_error
-
-:| package_entry =
-    | BuiltinPackage : string
-    | BarePackage : string
-    | RelativePackage : string
-
-:== declared_package = { entry : package_entry; include_all : bool; dash : bool }
-
-:== manifest = { package_dir : option string; packages : list declared_package; modules : list string }
-
-:== mounted = { name : string; target : string; import : string }
 
 :| slot_reply =
     | Granted
@@ -247,58 +183,62 @@
     | TimedOutRun _ => TimedOutVerdict
 
 :~ status_names () : list (verdict_status * string) =
-    [ (BuiltVerdict, "built"); (StaticVerdict, "static"); (AcceptedVerdict, "accepted"); (Passed, "passed"); (FailedVerdict, "failed"); (SkippedVerdict, "skipped"); (UnsupportedVerdict, "unsupported"); (TimedOutVerdict, "timed_out"); (FilteredVerdict, "filtered"); (NotRun, "not_run"); (PreludeVerdict, "prelude") ]
+    [
+        (BuiltVerdict, "built")
+        (StaticVerdict, "static")
+        (AcceptedVerdict, "accepted")
+        (Passed, "passed")
+        (FailedVerdict, "failed")
+        (SkippedVerdict, "skipped")
+        (UnsupportedVerdict, "unsupported")
+        (TimedOutVerdict, "timed_out")
+        (FilteredVerdict, "filtered")
+        (NotRun, "not_run")
+        (PreludeVerdict, "prelude")
+    ]
 
-:== report_row = { backend : backend; status : verdict_status; ms : option i32 }
+:== test_counts =
+    {
+        discovered : i32
+        executed : i32
+        passed : i32
+        failed : i32
+        unsupported : i32
+        not_run : i32
+        skipped : i32
+        timed_out : i32
+    }
 
-:== test_counts = { discovered : i32; executed : i32; passed : i32; failed : i32; unsupported : i32; not_run : i32; skipped : i32; timed_out : i32 }
-
-:== build_counts = { filtered : i32; accepted : i32; built : i32; files : i32; memo_hits : i32; preludes : i32; static_tests : i32 }
+:== build_counts =
+    {
+        filtered : i32
+        accepted : i32
+        built : i32
+        files : i32
+        memo_hits : i32
+        preludes : i32
+        static_tests : i32
+    }
 
 :== test_totals = { tests : test_counts; builds : build_counts; no_agree : list (string * i32) }
 
-:== agreement_row = { backend : backend; status : verdict_status; stdout : string }
-
-:| deadline =
-    | NoDeadline
-    | DeadlineAt : i64
-
-:== clock_waits = { queue_ms : i32; slot_wait_ms : i32; rust_lock_wait_ms : i32 }
-
-:| memo_scope =
-    | WholeProgram
-    | PerTest : string
-
-:| memo_reach =
-    | Reached
-    | WholeSource
-
-:== memo_inputs = { program : string; packages : list string; scope : memo_scope; reach : memo_reach; real_path : option string }
-
-:== lock_attempt = { path : string; deadline_ms : i64 }
-
-:| lock_outcome t =
-    | Held : t
-    | LockTimedOut : string
-
 :~ empty_result () : run_result =
-    { text = { stdout = ""; source = ""; log = "" }; status = NotFinished; html = []; displays = []; outputs = []; unavailable = []; phases = []; targets = [] }
-
-:~ jit_backends () : list (backend * string) = [ (Rust, "rust"); (Fsharp, "fsharp"); (Typescript, "typescript"); (Python, "python"); (Cuda, "cuda"); (Cpp, "cpp") ]
-
-:~ native_backends () : list (backend * string) = [ (Gleam, "gleam"); (Lua, "lua"); (C, "c"); (Pascal, "pascal"); (Zig, "zig"); (Lean, "lean"); (Wgsl, "wgsl"); (Wasm, "wasm") ]
-
-:~ backend_names () : list (backend * string) = listm::append (jit_backends ()) (native_backends ())
-
-:~ ^ name_in (b : backend) (rows : list (backend * string)) : string =
-    ?= rows ?|
-    | [] => ""
-    | (k, n) :: rest => ? k = b ?> n |: name_in b rest
-
-:~ backend_name (b : backend) : string = name_in b (backend_names ())
+    {
+        text = { stdout = ""; source = ""; log = "" }
+        status = NotFinished
+        displays = []
+        unavailable = []
+        phases = []
+    }
 
 :~ display_of (mime : string) (data : string) : display =
-    ? mime = "text/html" ?> HtmlDisplay data |? sm'::starts_with "image/" mime ?> ImageDisplay (mime, data) |? mime = "text/plain" ?> TextDisplay data |: OtherDisplay (mime, data)
+    ? mime = "text/html"
+    ?> HtmlDisplay data
+    |? sm'::starts_with "image/" mime
+    ?> ImageDisplay (mime, data)
+    |? mime = "text/plain"
+    ?> TextDisplay data
+    |: OtherDisplay (mime, data)
 
 :~ display_mime (d : display) : string * string =
     ?= d ?|
@@ -308,17 +248,42 @@
     | OtherDisplay (mime, data) => (mime, data)
 
 :~ phase_keys () : list (phase * string) =
-    [ (SlotWaitPhase, "slot_wait_ms"); (QueuePhase, "queue_ms"); (MountPhase, "mount_ms"); (CompilePhase, "compile_ms"); (PatchPhase, "patch_ms"); (RustcPhase, "rustc_ms"); (RunPhase, "run_ms"); (TargetPhase, "target_ms"); (TargetBuildPhase, "target_build_ms"); (TargetRunPhase, "target_run_ms"); (ComparePhase, "compare_ms") ]
+    [
+        (SlotWaitPhase, "slot_wait_ms")
+        (QueuePhase, "queue_ms")
+        (RustLockWaitPhase, "rust_lock_wait_ms")
+        (MountPhase, "mount_ms")
+        (CompilePhase, "compile_ms")
+        (PatchPhase, "patch_ms")
+        (RustcPhase, "rustc_ms")
+        (RunPhase, "run_ms")
+        (TargetPhase, "target_ms")
+        (TargetBuildPhase, "target_build_ms")
+        (TargetRunPhase, "target_run_ms")
+        (ComparePhase, "compare_ms")
+        (CleanupPhase, "cleanup_ms")
+        (CodeMemoHitPhase, "code_memo_hit_ms")
+    ]
 
 ///> gleam
-:# an_empty_run_result_has_no_status_and_no_targets =
+:# an_empty_run_result_has_no_status_and_misses_no_target =
     := r = empty_result ()
-    (r::status, r::targets) |> _assert_eq (NotFinished, [])
+    (r::status, r::unavailable) |> _assert_eq (NotFinished, [])
 
 ///> gleam
 :# displays_follow_the_mime_the_old_kino_glue_matched =
-    (display_of "text/html" "<b>x</b>", display_of "image/png" "AA", display_of "text/plain" "t", display_of "application/vnd.spiral.plot+json" "{}")
-    |> _assert_eq (HtmlDisplay "<b>x</b>", ImageDisplay ("image/png", "AA"), TextDisplay "t", OtherDisplay ("application/vnd.spiral.plot+json", "{}"))
+    (
+        display_of "text/html" "<b>x</b>",
+        display_of "image/png" "AA",
+        display_of "text/plain" "t",
+        display_of "application/vnd.spiral.plot+json" "{}"
+    )
+    |> _assert_eq (
+        HtmlDisplay "<b>x</b>",
+        ImageDisplay ("image/png", "AA"),
+        TextDisplay "t",
+        OtherDisplay ("application/vnd.spiral.plot+json", "{}")
+    )
 
 ///> gleam
 :# an_error_reply_keeps_its_partial_result =
@@ -328,17 +293,20 @@
     (?= reply ?| RunFailed (SpiralFailed f) => f::partial | _ => None) |> _assert_eq (Some partial)
 
 ///> gleam
-:# every_backend_has_one_lowercase_name =
-    listm::map backend_name [ Rust; Fsharp; Typescript; Python; Cuda; Cpp; Gleam; Lua; C; Pascal; Zig; Lean; Wgsl; Wasm ]
-    |> _assert_eq [ "rust"; "fsharp"; "typescript"; "python"; "cuda"; "cpp"; "gleam"; "lua"; "c"; "pascal"; "zig"; "lean"; "wgsl"; "wasm" ]
-
-///> gleam
 :# a_fresh_slot_table_reports_its_limit_and_nothing_held =
     := s : slot_state = { limit = 2i32; held = []; waiting = [] }
-    ({ limit = s::limit; held = listm::length s::held; waiting = listm::length s::waiting } : slot_status) |> _assert_eq { limit = 2i32; held = 0i32; waiting = 0i32 }
+    ({ limit = s::limit; held = listm::length s::held; waiting = listm::length s::waiting } : slot_status)
+    |> _assert_eq { limit = 2i32; held = 0i32; waiting = 0i32 }
 
 ///> gleam
 :# a_named_test_cell_carries_its_realm_and_rows =
     := row = { at = 3i32; name = "adds"; mode = PlainTest; realm = SpiRealm; symbol = "adds"; shown = "adds" }
-    := c = { index = 0i32; kind = NamedTest (SpiRealm, "adds"); source = "1 + 1"; backends = [ Rust; Gleam ]; tests = [ row ] }
+    := c =
+        {
+            index = 0i32
+            kind = NamedTest (SpiRealm, "adds")
+            source = "1 + 1"
+            backends = [ Rust; Gleam ]
+            tests = [ row ]
+        }
     (c::kind, listm::length c::tests, c::backends) |> _assert_eq (NamedTest (SpiRealm, "adds"), 1i32, [ Rust; Gleam ])

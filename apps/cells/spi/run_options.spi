@@ -1,0 +1,332 @@
+///- --package .
+:# run_options static =
+    :< testing
+
+:== trm = erlang_term::term
+
+:== places =
+    {
+        root : option string
+        cwd : option string
+        path : option string
+        workspace_root : option string
+        spiral_lib : option string
+        memo_dir : option string
+        receipt : option string
+        rust_lock : option string
+    }
+
+:== asked_cell =
+    {
+        test_name : option string
+        test_source : option string
+        reference : option string
+        real_code : string
+        test_cell : bool
+        build_only : bool
+        agree : bool
+        print_code : bool
+        keep_files : bool
+    }
+
+:== stub_call = { source : string; spi_path : string; exe_path : string; cwd : string; builder : builders::builder }
+
+:== stub_exit = { status : i32; output : string; value : option string }
+
+:| stub_end =
+    | StubExit : stub_exit
+    | StubTimeout : string
+    | StubError : cells_model::cells_error
+
+:== stubs =
+    {
+        compile : option (stub_call -> result string string)
+        execute : option (stub_call -> stub_end)
+        target : option (stub_call -> stub_end)
+        host : option (stub_call -> stub_end)
+        render_plot : option (string -> result string string)
+    }
+
+:| memo_choice =
+    | MemoByDefault
+    | MemoOn
+    | MemoOff
+
+:| asked_time =
+    | NoTimeAsked
+    | Endless
+    | AskedMs : i64
+    | BadTime : string
+
+:== fields =
+    {
+        places : places
+        asked : asked_cell
+        stubs : stubs
+        block_rows : bool
+        tools : tool_lookup::choices
+        memo : memo_choice
+        time : asked_time
+        caller_env : option (list (string * string))
+        env : option (list (string * option string))
+        chosen_builders : option (list builders::builder)
+        patches : list mount_text::file_patch
+        compiler_pin : option string
+    }
+
+:| options =
+    | Options : fields
+
+:== exports =
+    {
+        spi : bool
+        spi_path : option string
+        spir_path : option string
+        fs_path : option string
+        livemd_path : option string
+        output_path : option string
+        html : bool
+        with_tests : bool
+        export_only : bool
+        accept : bool
+    }
+
+:== notebook_options =
+    { run : options; tests : list string; scope : option notebook::plan_scope; exports : exports }
+
+:~ fields_of (o : options) : fields = ?= o ?| Options f => f
+
+:~ places_of (o : options) : places =
+    := f = fields_of o
+    f::places
+
+:~ asked_of (o : options) : asked_cell =
+    := f = fields_of o
+    f::asked
+
+:~ stubs_of (o : options) : stubs =
+    := f = fields_of o
+    f::stubs
+
+:~ tools_of (o : options) : tool_lookup::choices =
+    := f = fields_of o
+    f::tools
+
+:~ nil () : trm = erlang_term::atom "nil"
+
+:~ got (given : trm) (key : string) : trm =
+    erlang_term::apply "proplists" "get_value" [ erlang_term::atom key; given; nil () ]
+
+:~ truthy (t : trm) : bool = not (erlang_term::is_atom "nil" t || erlang_term::is_atom "false" t)
+
+:~ text_of (t : trm) : option string = ? erlang_term::is_binary t ?> Some (erlang_term::binary_text t) |: None
+
+:~ is_list (t : trm) : bool = erlang_term::apply "erlang" "is_list" [ t ] |> erlang_term::cast
+
+:~ texts_in (t : trm) : list string =
+    ? is_list t ?> listm::map erlang_term::binary_text (erlang_term::items_of t) |: []
+
+:~ positive (t : trm) : bool =
+    := whole : bool = erlang_term::apply "erlang" "is_integer" [ t ] |> erlang_term::cast
+    whole && (erlang_term::apply "erlang" ">" [ t; erlang_term::of 0i32 ] |> erlang_term::cast : bool)
+
+:~ time_of (t : trm) : asked_time =
+    ? not (truthy t)
+    ?> NoTimeAsked
+    |? erlang_term::is_atom "infinity" t
+    ?> Endless
+    |? positive t
+    ?> AskedMs (erlang_term::cast t)
+    |: BadTime (erlang_term::inspect t)
+
+:~ memo_of (t : trm) : memo_choice =
+    ? erlang_term::is_atom "true" t ?> MemoOn |? erlang_term::is_atom "false" t ?> MemoOff |: MemoByDefault
+
+:~ env_pair (t : trm) : string * string =
+    erlang_term::binary_text (erlang_term::element_at 1i32 t), erlang_term::binary_text (erlang_term::element_at 2i32 t)
+
+:~ caller_env_of (t : trm) : option (list (string * string)) =
+    ? erlang_term::is_map t ?> Some (listm::map env_pair (erlang_term::map_items t)) |: None
+
+:~ env_row (t : trm) : string * option string =
+    erlang_term::binary_text (erlang_term::element_at 1i32 t), text_of (erlang_term::element_at 2i32 t)
+
+:~ env_of (t : trm) : option (list (string * option string)) =
+    ? is_list t ?> Some (listm::map env_row (erlang_term::items_of t)) |: None
+
+:~ patch_of (t : trm) : mount_text::file_patch =
+    := text_at = \ (n : i32) => erlang_term::binary_text (erlang_term::element_at n t)
+    { file = text_at 1i32; before = text_at 2i32; after = text_at 3i32 }
+
+:~ patches_of (t : trm) : list mount_text::file_patch =
+    ? is_list t ?> listm::map patch_of (erlang_term::items_of t) |: []
+
+:~ tool_keys () : list string =
+    listm::append
+        (listm::map (\ (row : string * toolchain::tool) => tool_lookup::opt_key (fst row)) (toolchain::tool_names ()))
+        [ "compiler_dll"; "package_dir"; "workspace"; "bin_cache_dir"; "lean"; "formatting_dll" ]
+
+:~ tool_rows (given : trm) (key : string) : tool_lookup::choices =
+    ? erlang_term::has_option given key
+    ?> [ (key, (?= text_of (got given key) ?| Some path => tool_lookup::ToolAt path | None => tool_lookup::NoTool)) ]
+    |: []
+
+:~ tools_in (given : trm) : tool_lookup::choices = listm::concat (listm::map (tool_rows given) (tool_keys ()))
+
+:~ no_stubs () : stubs = { compile = None; execute = None; target = None; host = None; render_plot = None }
+
+:~ read (given : trm) : options =
+    := text = \ (key : string) => text_of (got given key)
+    := on = \ (key : string) => erlang_term::is_atom "true" (got given key)
+    := real_code = ?= text "real" ?| Some code => code | None => ""
+    Options {
+        places =
+            {
+                root = text "root"
+                cwd = text "cwd"
+                path = text "path"
+                workspace_root = text "workspace_root"
+                spiral_lib = text "spiral_lib"
+                memo_dir = text "memo_dir"
+                receipt = text "build_receipt"
+                rust_lock = text "rust_lock"
+            }
+        asked =
+            {
+                test_name = text "test_name"
+                test_source = text "test_source"
+                reference = text "reference"
+                real_code = real_code
+                test_cell = on "test_cell"
+                build_only = on "build_only"
+                agree = on "agree"
+                print_code = on "print_code"
+                keep_files = on "keep_files"
+            }
+        stubs = no_stubs ()
+        block_rows = !+
+        tools = tools_in given
+        memo = memo_of (got given "memo")
+        time = time_of (got given "timeout")
+        caller_env = caller_env_of (got given "caller_env")
+        env = env_of (got given "env")
+        chosen_builders = None
+        patches = patches_of (got given "patches")
+        compiler_pin = text "compiler_pin"
+    }
+
+:~ none () : options = read (erlang_term::list_term [])
+
+:~ at_path (path : string) (o : options) : options =
+    := f = fields_of o
+    := p = f::places
+    Options { f with places = { p with path = Some path } }
+
+:~ for_cells (o : options) : options =
+    := f = fields_of o
+    := p = f::places
+    := a = f::asked
+    := blank = fields_of (none ())
+    := no_places = blank::places
+    := no_cell = blank::asked
+    Options { f with
+        time = NoTimeAsked
+        places =
+            { no_places with
+                workspace_root = p::workspace_root
+                memo_dir = p::memo_dir
+                receipt = p::receipt
+            }
+        asked = { no_cell with print_code = a::print_code; keep_files = a::keep_files }
+    }
+
+:~ given \* t. (o : option t) : bool = ?= o ?| Some _ => !+ | None => !-
+
+:~ stubbed (o : options) : bool =
+    := s = stubs_of o
+    given s::compile || given s::execute || given s::target || given s::host
+
+:~ with_stubs (s : stubs) (o : options) : options =
+    := f = fields_of o
+    Options { f with stubs = s }
+
+:~ unbounded () : options =
+    := f = fields_of (none ())
+    Options { f with block_rows = !- }
+
+:~ scope_of (t : trm) : option notebook::plan_scope =
+    ? not (truthy t)
+    ?> None
+    |? erlang_term::is_atom "tests" t
+    ?> Some notebook::TestsOnly
+    |: Some notebook::EveryCell
+
+:~ for_notebook (given : trm) : notebook_options =
+    := text = \ (key : string) => text_of (got given key)
+    := on = \ (key : string) => truthy (got given key)
+    {
+        run = read given
+        tests = texts_in (got given "tests")
+        scope = scope_of (got given "plan")
+        exports =
+            {
+                spi = not (erlang_term::is_atom "false" (got given "spi"))
+                spi_path = text "spi_path"
+                spir_path = text "spir_path"
+                fs_path = text "fs_path"
+                livemd_path = text "livemd_path"
+                output_path = text "output_path"
+                html = on "html"
+                with_tests = on "with_tests"
+                export_only = on "export_only"
+                accept = on "accept"
+            }
+    }
+
+:~ sample () : options =
+    read (
+        erlang_term::list_term [
+            erlang_term::pair "root" (erlang_term::of "/r")
+            erlang_term::pair "timeout" (erlang_term::of 5i32)
+            erlang_term::pair "zig" (erlang_term::of "/z")
+            erlang_term::pair "naga" (nil ())
+            erlang_term::pair "memo" (erlang_term::atom "false")
+            erlang_term::pair "keep_files" (erlang_term::atom "true")
+        ]
+    )
+
+///> gleam
+:# outside_options_are_read_once_into_typed_fields =
+    := f = fields_of (sample ())
+    := p = f::places
+    (p::root, p::cwd, f::time, f::memo, f::tools)
+    |> _assert_eq (
+        Some "/r",
+        None,
+        AskedMs 5i64,
+        MemoOff,
+        [ ("zig", tool_lookup::ToolAt "/z"); ("naga", tool_lookup::NoTool) ]
+    )
+
+///> gleam
+:# a_timeout_is_a_positive_number_or_infinity =
+    := timed = \ (t : trm) => time_of t
+    (
+        timed (nil ()),
+        timed (erlang_term::atom "infinity"),
+        timed (erlang_term::of 0i32),
+        timed (erlang_term::of "5")
+    )
+    |> _assert_eq (NoTimeAsked, Endless, BadTime "0", BadTime "\"5\"")
+
+///> gleam
+:# a_cell_keeps_the_tools_and_drops_the_notebook_places =
+    := f = fields_of (for_cells (sample ()))
+    := p = f::places
+    := a = f::asked
+    (p::root, f::time, a::keep_files, listm::length f::tools) |> _assert_eq (None, NoTimeAsked, !+, 2i32)
+
+///> gleam
+:# a_caller_env_map_becomes_pairs_and_nil_becomes_none =
+    := row = erlang_term::tuple [ erlang_term::of "A"; erlang_term::of "1" ]
+    (caller_env_of (nil ()), caller_env_of (erlang_term::map_of [ row ])) |> _assert_eq (None, Some [ ("A", "1") ])

@@ -1,0 +1,129 @@
+///- --package .
+:# dynamic_managed_family static =
+    :< testing
+
+:< sm'_operators
+
+:| dynamic_array_resize_union_managed_payload =
+    | DynamicArrayResizeUnionManagedEmpty
+    | DynamicArrayResizeUnionManagedValues : array i32
+
+:= dynamic_array_resize_union_managed_reserve ~(xs : array i32) ~(requested_capacity : i32) : () =
+    $'DynamicArrayReserve0(!xs,!requested_capacity)'
+
+:= dynamic_array_resize_union_managed_resize ~(xs : array i32) ~(new_length : i32) : () =
+    $'DynamicArrayResize0(!xs,!new_length)'
+
+:= dynamic_array_resize_union_managed_capacity ~(xs : array i32) : i32 =
+    $'DynamicArrayCapacity0(!xs)'
+
+:= dynamic_array_resize_union_managed_refcount ~(xs : array i32) : i32 =
+    $'DynamicArrayRefCount0(!xs)'
+
+:~ dynamic_array_resize_union_managed_mutate x : i32 =
+    ?= x ?|
+    | DynamicArrayResizeUnionManagedEmpty => 90i32
+    | DynamicArrayResizeUnionManagedValues values =>
+        ~~ dynamic_array_resize_union_managed_reserve values 8i32
+        ~~ dynamic_array_resize_union_managed_resize values 5i32
+        set values 1i32 11i32
+        ~~ dynamic_array_resize_union_managed_resize values 2i32
+        ~~ dynamic_array_resize_union_managed_capacity values
+
+:~ dynamic_array_resize_union_managed_observe x : i32 =
+    ?= x ?|
+    | DynamicArrayResizeUnionManagedEmpty => 91i32
+    | DynamicArrayResizeUnionManagedValues values => length values +. index values 0i32 +. index values 1i32
+
+///> c
+:# dynamic_array_resize_union_managed_returns_zero =
+    := program () : i32 =
+        := ~values : array i32 = create 2i32
+        set values 0i32 7i32
+        set values 1i32 3i32
+        := ~alias = values
+        := wrapped = DynamicArrayResizeUnionManagedValues values
+        := ~grown = dynamic_array_resize_union_managed_mutate wrapped
+        := ~score = dynamic_array_resize_union_managed_observe wrapped
+        ~~ dynamic_array_resize_union_managed_resize alias 0i32
+        ~~ dynamic_array_resize_union_managed_resize alias 2i32
+        := ~refs = dynamic_array_resize_union_managed_refcount values
+        score +. grown +. length values +. index values 0i32 +. index values 1i32 +. refs -. 31i32
+    program () |> _assert_eq 0i32
+
+:= dynamic_array_string_resize_reserve ~(xs : array string) ~(requested_capacity : i32) : () =
+    $'DynamicArrayReserve0(!xs,!requested_capacity)'
+
+:= dynamic_array_string_resize_resize ~(xs : array string) ~(new_length : i32) : () =
+    $'DynamicArrayResize0(!xs,!new_length)'
+
+:= dynamic_array_string_resize_capacity ~(xs : array string) : i32 =
+    $'DynamicArrayCapacity0(!xs)'
+
+:= dynamic_array_string_resize_refcount ~(xs : array string) : i32 =
+    $'DynamicArrayRefCount0(!xs)'
+
+///> c
+:# dynamic_array_string_resize_returns_zero =
+    := program () : i32 =
+        := ~values : array string = create 4i32
+        ~~ dynamic_array_string_resize_resize values 1i32
+        set values 0i32 "ab"
+        := ~alias = values
+        ~~ dynamic_array_string_resize_reserve values 8i32
+        ~~ dynamic_array_string_resize_resize values 3i32
+        set values 1i32 "cde"
+        set values 2i32 "f"
+        := first = index alias 0i32
+        := second = index values 1i32
+        := third = index values 2i32
+        := ~refs = ~~ dynamic_array_string_resize_refcount values
+        := ~cap = ~~ dynamic_array_string_resize_capacity values
+        ~~ dynamic_array_string_resize_resize alias 1i32
+        sm::length first +. sm::length second +. sm::length third +. refs +. cap +. length values -. 17i32
+    program () |> _assert_eq 0i32
+
+:| dynamic_array_string_union_payload =
+    | DynamicArrayStringUnionEmpty
+    | DynamicArrayStringUnionValues : array string
+
+:= dynamic_array_string_union_reserve ~(xs : array string) ~(requested_capacity : i32) : () =
+    $'DynamicArrayReserve0(!xs,!requested_capacity)'
+
+:= dynamic_array_string_union_resize ~(xs : array string) ~(new_length : i32) : () =
+    $'DynamicArrayResize0(!xs,!new_length)'
+
+:= dynamic_array_string_union_capacity ~(xs : array string) : i32 =
+    $'DynamicArrayCapacity0(!xs)'
+
+:~ dynamic_array_string_union_mutate x : i32 =
+    ?= x ?|
+    | DynamicArrayStringUnionEmpty => 90i32
+    | DynamicArrayStringUnionValues values =>
+        ~~ dynamic_array_string_union_reserve values 8i32
+        ~~ dynamic_array_string_union_resize values 3i32
+        set values 1i32 "cde"
+        set values 2i32 "f"
+        ~~ dynamic_array_string_union_resize values 2i32
+        ~~ dynamic_array_string_union_capacity values
+
+:~ dynamic_array_string_union_observe x : i32 =
+    ?= x ?|
+    | DynamicArrayStringUnionEmpty => 91i32
+    | DynamicArrayStringUnionValues values =>
+        length values +. sm::length (index values 0i32) +. sm::length (index values 1i32)
+
+///> c
+:# dynamic_array_string_union_returns_zero =
+    := program () : i32 =
+        := ~values : array string = create 4i32
+        ~~ dynamic_array_string_union_resize values 1i32
+        set values 0i32 "ab"
+        := ~alias = values
+        := wrapped = DynamicArrayStringUnionValues values
+        := ~grown = dynamic_array_string_union_mutate wrapped
+        := ~score = dynamic_array_string_union_observe wrapped
+        ~~ dynamic_array_string_union_resize alias 0i32
+        ~~ dynamic_array_string_union_resize alias 1i32
+        score +. grown +. length values -. 16i32
+    program () |> _assert_eq 0i32

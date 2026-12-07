@@ -11,24 +11,24 @@ typedef struct {
             int32_t v1;
         } case0; // Living
     };
-} US0;
+} US_vitality_alive;
 typedef struct {
     int refc;
     uint32_t len;
-    US0 ptr[];
+    US_vitality_alive ptr[];
 } Array0;
-static inline void USIncrefBody0(US0 * x){
+static inline void US_vitality_alive_incref_body(US_vitality_alive * x){
     switch (x->tag) {
     }
 }
-static inline void USDecrefBody0(US0 * x){
+static inline void US_vitality_alive_decref_body(US_vitality_alive * x){
     switch (x->tag) {
     }
 }
-void USIncref0(US0 * x){ USIncrefBody0(x); }
-void USDecref0(US0 * x){ USDecrefBody0(x); }
-US0 US0_Living(int32_t v0, int32_t v1) { // Living
-    US0 x;
+void US_vitality_alive_incref(US_vitality_alive * x){ US_vitality_alive_incref_body(x); }
+void US_vitality_alive_decref(US_vitality_alive * x){ US_vitality_alive_decref_body(x); }
+US_vitality_alive US_vitality_alive_Living(int32_t v0, int32_t v1) { // Living
+    US_vitality_alive x;
     x.tag = 0;
     x.case0.v0 = v0; x.case0.v1 = v1;
     return x;
@@ -40,21 +40,26 @@ static void ArrayDecref0(Array0 * x){
     if (x != NULL && --(x->refc) == 0) { ArrayDecrefBody0(x); free(x); }
 }
 static Array0 * ArrayCreate0(uint32_t len, bool init_at_zero){
-    uint32_t size = sizeof(Array0) + sizeof(US0) * len;
+    uint32_t size = sizeof(Array0) + sizeof(US_vitality_alive) * len;
     Array0 * x = malloc(size);
     if (init_at_zero) { memset(x,0,size); }
     x->refc = 1;
     x->len = len;
     return x;
 }
-static Array0 * ArrayLit0(uint32_t len, US0 * ptr){
+static Array0 * ArrayLit0(uint32_t len, US_vitality_alive * ptr){
     Array0 * x = ArrayCreate0(len, false);
-    memcpy(x->ptr, ptr, sizeof(US0) * len);
+    memcpy(x->ptr, ptr, sizeof(US_vitality_alive) * len);
     return x;
 }
-int32_t main(){
-    int32_t v0 = 3l;
-    Array0 * v1 = ArrayCreate0(v0, true);
-    ArrayDecref0(v1);
+static int32_t spiral_int_main(void){
+    int32_t n_v0 = 3l;
+    Array0 * xs_v1 = ArrayCreate0(n_v0, true);
+    ArrayDecref0(xs_v1);
     return 0l;
+}
+int32_t main(){
+    int32_t spiral_result = spiral_int_main();
+    if (fflush(stdout) != 0 || ferror(stdout)) { return 1; }
+    return spiral_result;
 }

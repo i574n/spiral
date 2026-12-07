@@ -15,10 +15,14 @@
                 ? consecutive ?>
                     ? uppercase ?>
                         ? unsupported ?>
-                            ? order_differs ?> 7i32
-                            |? base_differs ?> 8i32
-                            |? unsupported_differs ?> 9i32
-                            |? exhausted_differs ?> 10i32
+                            ? order_differs
+                            ?> 7i32
+                            |? base_differs
+                            ?> 8i32
+                            |? unsupported_differs
+                            ?> 9i32
+                            |? exhausted_differs
+                            ?> 10i32
                             |: 0i32
                         |: 6i32
                     |: 5i32

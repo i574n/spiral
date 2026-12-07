@@ -1,0 +1,117 @@
+:# i8_group_quant static =
+    :< testing
+
+:< f32_kernels
+
+:== q8 = { q : array i8; s : floats; gs : i32 }
+
+:= rounded (even : bool) (x : f32) : i32 =
+    := t : i32 = conv x
+    := f = x - conv t
+    := a = ? f < 0.0f32 ?> 0.0f32 - f |: f
+    := step = ? x < 0.0f32 ?> -1 |: 1
+    ? a > 0.5f32 || a = 0.5f32 && (even = !- || t % 2 <> 0) ?> t + step |: t
+
+:~ ^ group_max (x : floats) (at : i32) (n : i32) (i : i32) (m : f32) : f32 =
+    ? i < n ?>
+        := v = index x (at + i)
+        group_max x at n (i + 1) (? v < 0.0f32 && 0.0f32 - v > m ?> 0.0f32 - v |: ? v > m ?> v |: m)
+    |: m
+
+:~ ^ quantize_from (even : bool) (x : floats) (q : array i8) (at : i32) (sc : f32) (n : i32) (i : i32) : () =
+    ? i < n ?>
+        set q (at + i) (conv (? sc > 0.0f32 ?> rounded even (index x (at + i) / sc) |: 0))
+        quantize_from even x q at sc n (i + 1)
+
+:= quantize_group (even : bool) (x : floats) (q : array i8) (s : floats) (gs : i32) (base : i32) : () =
+    := scale = group_max x base gs 0 0.0f32 / 127.0f32
+    set s (base / gs) scale
+    quantize_from even x q base scale gs 0
+
+:~ ^ quantize_groups (even : bool) (x : floats) (q : array i8) (s : floats) (gs : i32) (base : i32) (end : i32) : () =
+    ? base < end ?>
+        quantize_group even x q s gs base
+        quantize_groups even x q s gs (base + gs) end
+
+:~ ^ dot_i8 (a : array i8) (ao : i32) (b : array i8) (bo : i32) (n : i32) (k : i32) (acc : i32) : i32 =
+    ? k < n ?> dot_i8 a ao b bo n (k + 1) (acc + (conv (index a (ao + k)) : i32) * conv (index b (bo + k))) |: acc
+
+:= group_term (xq : array i8) (xs : floats) (w : q8) (row : i32) (j : i32) : f32 =
+    conv (dot_i8 xq j w::q (row + j) w::gs 0 0) * index w::s ((row + j) / w::gs) * index xs (j / w::gs)
+
+:~ ^ row_q8 (xq : array i8) (xs : floats) (w : q8) (row : i32) (n : i32) (j : i32) (val : f32) : f32 =
+    ? j <= n - w::gs ?> row_q8 xq xs w row n (j + w::gs) (val + group_term xq xs w row j) |: val
+
+:~ ^ rows_q8 (o : floats) (xq : array i8) (xs : floats) (w : q8) (off : i32) (n : i32) (d : i32) (i : i32) : () =
+    ? i < d ?>
+        set o i (row_q8 xq xs w (off + i * n) n 0 0.0f32)
+        rows_q8 o xq xs w off n d (i + 1)
+
+:= matmul_q8 (w : q8) (o : floats) (x : floats) (off : i32) (n : i32) (d : i32) : () =
+    := xq : array i8 = create n
+    := xs : floats = create (n / w::gs)
+    quantize_groups !- x xq xs w::gs 0 (n / w::gs * w::gs)
+    := chunk = 16
+    parallel::for_index ((d + chunk - 1) / chunk) \ c => rows_q8 o xq xs w off n (min d ((c + 1) * chunk)) (c * chunk)
+
+:= q8_of (x : floats) (gs : i32) : q8 =
+    := n = length x
+    := q : array i8 = create n
+    := s : floats = create (n / gs)
+    quantize_groups !- x q s gs 0 n
+    { q = q; s = s; gs = gs }
+
+:! !! q8_matrix = { w : q8; rows : i32; n : i32 }
+
+:= q8_matrix_of (x : floats) (rows : i32) (n : i32) (gs : i32) : option q8_matrix =
+    ? gs > 0 && n % gs = 0 && rows * n = length x ?> Some (q8_matrix { w = q8_of x gs; rows = rows; n = n }) |: None
+
+:= matrix_rows ((q8_matrix m) : q8_matrix) : i32 = m::rows
+
+:= matrix_n ((q8_matrix m) : q8_matrix) : i32 = m::n
+
+:= matrix_gs ((q8_matrix m) : q8_matrix) : i32 = m::w::gs
+
+:= matmul_matrix ((q8_matrix m) : q8_matrix) (o : floats) (x : floats) : () = matmul_q8 m::w o x 0 m::n m::rows
+
+:= minted_matrix (x : option q8_matrix) : bool = ?= x ?| | Some _ => !+ | None => !-
+
+///> rust
+:# a_q8_matrix_is_minted_only_when_its_group_size_divides_the_row =
+    := wide : floats = create 1376
+    (
+        minted_matrix (q8_matrix_of wide 1 1376 64),
+        minted_matrix (q8_matrix_of wide 1 1376 32),
+        minted_matrix (q8_matrix_of wide 2 1376 32),
+        minted_matrix (q8_matrix_of wide 1 1376 0)
+    )
+    |> _assert_eq (!-, !+, !-, !-)
+
+///> rust
+:# a_q8_matrix_matmul_reads_its_row_length_from_the_matrix =
+    ?= q8_matrix_of (floats_of [ 1.0f32; 0.0f32; 0.0f32; 0.0f32; 0.0f32; 1.0f32; 1.0f32; 0.0f32 ]) 2 4 4 ?|
+    | Some m =>
+        := o : floats = create 2
+        matmul_matrix m o (floats_of [ 1.0f32; 1.0f32; 1.0f32; 1.0f32 ])
+        := close (v : f32) (want : f32) : bool = (? v - want < 0.0f32 ?> want - v |: v - want) < 0.00001f32
+        (matrix_rows m, matrix_n m, matrix_gs m, close (index o 0) 1.0f32, close (index o 1) 2.0f32)
+        |> _assert_eq (2i32, 4i32, 4i32, !+, !+)
+    | None => _assert_eq !+ !-
+
+///> rust
+:# a_quantized_group_reads_back_within_half_a_step =
+    := x = floats_of [ 1.0f32; -0.5f32; 0.25f32; 0.0f32 ]
+    := w = q8_of x 4
+    := step = index w::s 0
+    := near (i : i32) : bool =
+        := back = conv (index w::q i) * step - index x i
+        (? back < 0.0f32 ?> 0.0f32 - back |: back) <= step / 2.0f32 + 0.000001f32
+    (near 0, near 1, near 2, near 3) |> _assert_eq (!+, !+, !+, !+)
+
+///> rust
+:# a_q8_matmul_matches_the_float_matmul_on_exact_inputs =
+    := w = q8_of (floats_of [ 1.0f32; 0.0f32; 0.0f32; 0.0f32; 0.0f32; 1.0f32; 1.0f32; 0.0f32 ]) 4
+    := o : floats = create 2
+    matmul_q8 w o (floats_of [ 1.0f32; 1.0f32; 1.0f32; 1.0f32 ]) 0 4 2
+    := close (v : f32) (want : f32) : bool = (? v - want < 0.0f32 ?> want - v |: v - want) < 0.00001f32
+    (close (index o 0) 1.0f32, close (index o 1) 2.0f32) |> _assert_eq (!+, !+)

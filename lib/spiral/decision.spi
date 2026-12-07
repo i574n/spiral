@@ -107,6 +107,29 @@
                     }
                 )
 
+///> rust
+:# a_centre_cannot_be_free_text fails "Unification" =
+    decide
+        "a question"
+        (half_of "a" "one side")
+        (half_of "b" "the other side")
+        "the first one"
+        (PublishedTable "a table")
+        HeldByNeither
+        HumanOnly
+    |> ignore
+
+///> rust
+:# the_holder_of_the_mediator_must_be_named fails "Unification" =
+    decide
+        "a question"
+        (half_of "a" "one side")
+        (half_of "b" "the other side")
+        FirstHalf
+        (PublishedTable "a table")
+        HumanOnly
+    |> ignore
+
 := rebuild ((choice d) : choice) (basis : centre_basis) (data : data_state) (refused : list string) : choice =
     choice {
         question = d::question
@@ -318,29 +341,6 @@
         |> optionm'::default_value false
     )
     |> _assert_eq (false, [ "no copy at all" ], true, "", true)
-
-///> rust
-:# a_centre_cannot_be_free_text fails "Unification" =
-    decide
-        "a question"
-        (half_of "a" "one side")
-        (half_of "b" "the other side")
-        "the first one"
-        (PublishedTable "a table")
-        HeldByNeither
-        HumanOnly
-    |> ignore
-
-///> rust
-:# the_holder_of_the_mediator_must_be_named fails "Unification" =
-    decide
-        "a question"
-        (half_of "a" "one side")
-        (half_of "b" "the other side")
-        FirstHalf
-        (PublishedTable "a table")
-        HumanOnly
-    |> ignore
 
 ///> rust
 :# a_flip_bound_cannot_be_free_text fails "Unification" =

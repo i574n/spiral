@@ -1,0 +1,151 @@
+///- --package .
+:# cell_entry static =
+    :< testing
+
+:== trm = erlang_term::term
+
+:== ran_output = { stdout : string; value : option string; displays : list cells_model::display }
+
+:| output =
+    | NoOutput
+    | Said : string
+    | Ran : ran_output
+
+:== shown = { output : output; unavailable : list string }
+
+:== entry = { verdict : cells_model::verdict; shown : shown; targets : list target_record::row }
+
+:| kept =
+    | Kept : entry
+
+:~ nothing_shown () : shown = { output = NoOutput; unavailable = [] }
+
+:~ text_shown (text : string) : shown = { output = Said text; unavailable = [] }
+
+:~ ran_shown (stdout : string) (value : option string) : shown =
+    { output = Ran { stdout = stdout; value = value; displays = [] }; unavailable = [] }
+
+:~ result_shown (r : cells_model::run_result) : shown =
+    := said = r::text
+    := value = ?= r::status ?| cells_model::Finished f => f::value | _ => None
+    {
+        output = Ran { stdout = said::stdout; value = value; displays = r::displays }
+        unavailable = r::unavailable
+    }
+
+:~ unavailable_names (s : shown) : list string = s::unavailable
+
+:~ stream (name : string) (text : string) : trm =
+    erlang_term::list_term [ json_value::term_of (ipynb::stream name text) ]
+
+:~ ran_term (r : ran_output) : trm =
+    erlang_term::map_of [
+        erlang_term::pair "stdout" (erlang_term::of r::stdout)
+        erlang_term::pair "value" (?= r::value ?| Some v => erlang_term::of v | None => erlang_term::atom "nil")
+        erlang_term::pair "displays" (erlang_term::list_term (listm::map cell_display::display_map r::displays))
+        erlang_term::pair "exit_status" (erlang_term::of 0i32)
+        erlang_term::pair "outputs" (erlang_term::list_term [])
+    ]
+
+:~ shown_term (s : shown) : trm =
+    ?= s::output ?|
+    | NoOutput => erlang_term::list_term []
+    | Said text => stream "stdout" text
+    | Ran r => ran_term r
+
+:~ refused_term (why : string) : trm = erlang_term::tuple [ erlang_term::atom "error"; erlang_term::of why ]
+
+:~ output_term (v : cells_model::verdict) (s : shown) : trm =
+    ?= v ?|
+    | cells_model::PassedRun _ => shown_term s
+    | cells_model::AcceptedRun _ => shown_term s
+    | cells_model::BuiltRun => stream "stdout" (verdict_text::built_text ())
+    | cells_model::FailedRun why => refused_term why
+    | cells_model::NotRunYet why => refused_term why
+    | cells_model::UnsupportedRun why => stream "stderr" why
+    | cells_model::TimedOutRun why => stream "stderr" why
+
+:~ worth_keeping (v : cells_model::verdict) : bool =
+    ?= v ?|
+    | cells_model::PassedRun _ => !+
+    | cells_model::BuiltRun => !+
+    | _ => !-
+
+:~ replayed_verdict (v : cells_model::verdict) : cells_model::verdict =
+    ?= v ?|
+    | cells_model::PassedRun _ => cells_model::PassedRun cells_model::FromMemo
+    | other => other
+
+:~ read_back (k : kept) : entry =
+    ?= k ?|
+    | Kept e => { verdict = replayed_verdict e::verdict; shown = e::shown; targets = e::targets }
+
+:~ recalled (dir : string) (key : string) : option entry =
+    ?= (memo_store::fetch "cell" dir key : option kept) ?| Some found => Some (read_back found) | None => None
+
+:~ remembered (dir : string) (key : string) (e : entry) : () =
+    ? worth_keeping e::verdict ?> memo_store::store "cell" dir key (Kept e) |: ()
+
+:~ raw_line (c : builders::command) : string = ?= c ?| builders::Builder b => b::raw
+
+:~ step_lines (s : cell_step::cell_step) : list string =
+    ?= s::work ?|
+    | cell_step::Build commands => listm::map raw_line commands
+    | _ => []
+
+:~ expectation_lines (source : string) : list string =
+    ?= cell_verdict::expectation_of source ?|
+    | Some x => [ sm'::concat_list "" [ "--fails "; x::code; " "; verdict_text::text_literal x::substring ] ]
+    | None => []
+
+:~ key_lines (s : cell_step::cell_step) : list string = listm::append (step_lines s) (expectation_lines s::source)
+
+:~ memo_step_of (s : cell_step::cell_step) (last : bool) : memo_key::memo_step =
+    := p = s::plan
+    { program = p::program; real_code = p::real_code; test_name = s::test_name; whole = last }
+
+:~ key_of (context : memo_key::context) (s : cell_step::cell_step) (last : bool) : string =
+    memo_key::memo_key context (memo_step_of s last) (key_lines s)
+
+:~ sample (v : cells_model::verdict) : entry =
+    {
+        verdict = v
+        shown = text_shown "out\n"
+        targets = [ { target = "rust"; status = target_record::Passed; ms = Some 7i32 } ]
+    }
+
+///> gleam
+:# a_stored_pass_or_build_reads_back_with_its_output_and_targets =
+    := back = read_back (Kept (sample (cells_model::PassedRun cells_model::Fresh)))
+    := built = read_back (Kept (sample cells_model::BuiltRun))
+    := first = sample cells_model::BuiltRun
+    (back::verdict, back::shown = first::shown, back::targets = first::targets, built::verdict)
+    |> _assert_eq (cells_model::PassedRun cells_model::FromMemo, !+, !+, cells_model::BuiltRun)
+
+///> gleam
+:# a_failed_unsupported_or_timed_out_cell_is_never_kept =
+    (
+        worth_keeping (cells_model::FailedRun "x"),
+        worth_keeping (cells_model::UnsupportedRun "x"),
+        worth_keeping (cells_model::TimedOutRun "x")
+    )
+    |> _assert_eq (!-, !-, !-)
+
+:~ sample_step (source : string) : cell_step::cell_step =
+    cell_step::step_of { index = 0i32; timeout_ms = None; program = "p"; real_code = "" } source (Some "t")
+
+///> gleam
+:# a_key_names_every_target_line_and_the_expected_error =
+    := lines = \ (source : string) => key_lines (sample_step source)
+    (
+        lines "///> rust\n///> c\n1i32",
+        lines "///> rust\n///- --test --fails EJP0040 \"Unification failure\"\n:# t =\n    1i32\n"
+    )
+    |> _assert_eq ([ "rust"; "c" ], [ "rust"; "--fails EJP0040 \"Unification failure\"" ])
+
+///> gleam
+:# a_result_shows_its_text_value_and_missing_targets =
+    := none = cells_model::empty_result ()
+    := said = { stdout = "hi"; source = ""; log = "" }
+    := s = result_shown { none with text = said; unavailable = [ "lua" ] }
+    (s::output, s::unavailable) |> _assert_eq (Ran { stdout = "hi"; value = None; displays = [] }, [ "lua" ])

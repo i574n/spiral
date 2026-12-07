@@ -9,6 +9,7 @@
 :| cells_status =
     | Passed
     | FailedWith : string
+    | VoidRun : string
 
 :== cells_reply = { status : cells_status; lines : list string }
 
@@ -30,14 +31,25 @@
     }
 
 := reply_bytes_of (r : cells_reply) : string =
-    := status = ?= r::status ?| Passed => atom "ok" | FailedWith m => tuple [ atom "error"; of m ]
+    := status =
+        ?= r::status ?|
+        | Passed => atom "ok"
+        | FailedWith m => tuple [ atom "error"; of m ]
+        | VoidRun m => tuple [ atom "void"; of m ]
     external_bytes (tuple [ status; list_term (listm::map of r::lines) ])
 
 := reply_of_bytes (bytes : string) : cells_reply =
     := t = of_external bytes
     := s = element_at 1i32 t
-    := failed = ? has_tag "error" s ?> binary_text (element_at 2i32 s) |: inspect s
-    := status = ? is_atom "ok" s ?> Passed |: FailedWith failed
+    := said = \ () => binary_text (element_at 2i32 s)
+    := status =
+        ? is_atom "ok" s
+        ?> Passed
+        |? has_tag "void" s
+        ?> VoidRun (said ())
+        |? has_tag "error" s
+        ?> FailedWith (said ())
+        |: FailedWith (inspect s)
     { status = status; lines = listm::map binary_text (items_of (element_at 2i32 t)) }
 
 := failed_reply (message : string) : cells_reply = { status = FailedWith message; lines = [] }
@@ -222,7 +234,9 @@
 :# a_reply_survives_its_codec_typed =
     := ok = { status = Passed; lines = [ "a"; ""; "b\nc" ] }
     := bad = { status = FailedWith "no --path"; lines = [] }
-    (reply_of_bytes (reply_bytes_of ok), reply_of_bytes (reply_bytes_of bad)) |> _assert_eq (ok, bad)
+    := void = { status = VoidRun "late"; lines = [] }
+    (reply_of_bytes (reply_bytes_of ok), reply_of_bytes (reply_bytes_of bad), reply_of_bytes (reply_bytes_of void))
+    |> _assert_eq (ok, bad, void)
 
 :~ echo_request (args : list string) : served =
     := probe = toolchain::beam_env "SPIRAL_CELLS_ECHO_PROBE"

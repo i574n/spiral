@@ -6,7 +6,7 @@
 # wall time of the whole process; runtime_native (a dozen matches) is the process-start baseline. With -RegexCrate, the
 # same inputs through Rust's regex crate (regex_crate_bench.rs; needs the crate in the cargo cache, built --offline).
 #
-#   pwsh samples/mega_brzozowski_derivatives/bench.ps1                     # from apps/compiler/tmp
+#   pwsh samples/mega_brzozowski_derivatives/bench.ps1                     # from apps/compiler
 #   pwsh samples/mega_brzozowski_derivatives/bench.ps1 -Repeat 11 -Backend C,Rust -RegexCrate
 #
 # Builds and timings go to <cache>/bench/brzozowski (nothing is written to the tree except the compiler's outputs

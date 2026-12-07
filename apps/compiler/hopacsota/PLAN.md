@@ -968,11 +968,11 @@ Scoreboard notes:
     BackendSwitch arm-mismatch negative, so the clause would have been vacuous). Parallel w8, 5 repeats each: A = p3keys
     `waits=2`, error 'Got: bool / Expected: i32' 5/5; B = p3defer `waits=0 deferred=2..4`, every run prints 'restarting
     the build in canonical single-flight order (D4)' and then the same 'Got: bool / Expected: i32' 5/5. The speed
-    clauses wait on the ABBA job (job-1793412772270, bench + compile-hold).
+    clauses wait on the ABBA job (bench + compile-hold).
 
 - **2026-10-30 18:5x, compiler (HOPACSOTA-P3), the control scheduler gets more than one worker
   (proposed; written before the code, rule 5).** Measurement first
-  (bridge-split trace, box job-1793398647216, candidate p3split core DB948637AA3B0468; the box was busy outside kit, so
+  (bridge-split trace, a box run, candidate p3split core DB948637AA3B0468; the box was busy outside kit, so
   absolute times are inflated but the A/A pair agrees on proportions). At w8, claim bridges take 58-71 s of body-thread
   time, of which `table.Decide` itself is only 1.3-1.6 s; the other ~98% is reaching it. The 16-way guard striping
   (`guards.[shard_of id]`) is already in the candidate, so the queue is the transport: every bridge is
@@ -986,7 +986,7 @@ Scoreboard notes:
     (A/A inside each arm), apps/spiral -> F#, gen0 256 MB, gcServer 0. Every output must be identical to A's. ADOPT if
     B's claim-bridge 'reaching Decide' time drops by at least half AND B's w8 wall is outside A's A/A spread on the fast
     side; otherwise revert and take D5 waits next.
-  - **Result 2026-10-30 19:0x: NOT ADOPTED.** Box job-1793401077046, bench + compile-hold held, ABBA (A1 B1 B2 A2), all
+  - **Result 2026-10-30 19:0x: NOT ADOPTED.** Box run, bench + compile-hold held, ABBA (A1 B1 B2 A2), all
     outputs A6119E31D4DF4400; the box was at 100% from non-kit work, which ABBA spreads over both arms. A = p3split core
     DB948637AA3B0468, B = + control-workers core 0DB15F6AC5ED1E3D. Walls A 68.6 / 66.3 s (A/A spread 2.3 s), B 68.3 /
     68.0 s; reaching-Decide A 74.7 / 69.9 s, B 60.9 / 61.2 s (-16%, not -50%). So more control workers barely move the
@@ -996,7 +996,7 @@ Scoreboard notes:
     need keys other bodies are still computing.
   - **D5 wait log, 2026-10-30 19:2x (measurement only, no decision change).** `apply-hopacsota-wait-log.ps1`
     (stacked; lint 0 hits; behind the trace switch) logs each wait in `settle`: waiter, holder, key type, ticks. Box
-    job-1793401646085, candidate p3wait core 9FA8B2FD93C35EFC, bench + compile-hold held, box at 100% from non-kit work;
+    run, candidate p3wait core 9FA8B2FD93C35EFC, bench + compile-hold held, box at 100% from non-kit work;
     outputs w8 = w2 = 8740373223C658E6 (apps/spiral changed with LIB-CANON-NAMES). w8: 439 waits, 41.7 s total, median
     6.3 ms, p90 152 ms, max 5.9 s; the 10 longest waits are 63% of wait time and the 50 longest 87%; waited-on holders
     are skewed (t4 17.8 s, t1 9.0 s, t3 6.6 s, the rest at most 2.5 s each). w2: 70 waits, 1.1 s. Every key is a
@@ -1005,7 +1005,7 @@ Scoreboard notes:
     granularity (split them), and the next gauge must name the keys (join-point name and arity for the 10 longest waits)
     before any decision.
   - **Keys named, 19:4x: the long poles are `!!!!BackendSwitch` VALIDATION.** `apply-hopacsota-wait-keys.ps1`
-    (stacked; lint 0 hits) prints `%A` of the key for waits over 50 ms. Box job-1793403051908
+    (stacked; lint 0 hits) prints `%A` of the key for waits over 50 ms. Box run
     (p3keys core 829377FE243FCEF3, bench window, box at 100% from non-kit work), w8 output 8740373223C658E6: 260 waits,
     41.7 s; the 10 longest are 60% of wait time (max 5.5 s), and ALL 10 are on one key shape, a sequence of
     `(backend, RData[]) -> YPrim BoolT` pairs over Gleam, Lua, Python, Cpp and the rest: the `backend_switch_validated`
@@ -1034,7 +1034,7 @@ Scoreboard notes:
   - **Gate for this step.** The trace candidate passes G1/G2. A traced w8 run on apps/spiral gives the same F# output
     hash as an untraced one (the trace changes nothing it observes), then `worklist-states.py` reads the states. The
     result is recorded on HOPACSOTA-P3.
-  - **Result 2026-10-30 12:4x: GATE MET, the dispatch question is ANSWERED.** Node job-1793372514310
+  - **Result 2026-10-30 12:4x: GATE MET, the dispatch question is ANSWERED.** Node run
     (candidate p3tr: p3-shard, p3-ivar, d4-restart, worklist-trace; lint 0 hits outside the allowlist). Traced w8 and
     untraced w8 both give 791709BF6F5C5642. W8 trace: span 388.1 s, 1,515 spawns and dispatches, mean outstanding 104.3
     bodies. All threads busy with work queued 352.9 s (90.9%), no work 35.1 s (9.0%), token-starved 0.0 s,
@@ -1056,7 +1056,7 @@ Scoreboard notes:
     time, the bridge is the serial bottleneck and the next decision is about D5 2b
     (claim without the control scheduler); if it is under 10%, the bridge is cleared and the time is inside evaluation
     itself (allocation, or `data_to_rdata`); in between, both get measured.
-  - **Result 2026-10-30 17:1x, w8: MIXED by the rule, with a strong contention signature.** Node job-1793387673117
+  - **Result 2026-10-30 17:1x, w8: MIXED by the rule, with a strong contention signature.** Node run
     (candidate p3br, lint 0 hits outside the allowlist, built in 4,402 s on a node at 100%), output 791709BF6F5C5642
     (unchanged). Body-held thread-time 4,445.9 s over a 570.6 s span
     (8 body threads; a first read assumed 7 and gave 32.1%, corrected); bridge time on body threads 1,243.9 s = 28.0% of
@@ -1114,7 +1114,7 @@ Scoreboard notes:
   - **Gate for this step.** A/B on the node, same mirror and appliers, only this change differs: hopacsota w8 busy cpu
     and wall vs p3d4, an in-job A/A row, outputs byte-identical. Adopted if w8 cpu falls outside the A/A band. Otherwise
     it is reverted and the profile's next frame is taken.
-  - **Result 2026-10-30 00:06: NOT ADOPTED.** job-1793328542930
+  - **Result 2026-10-30 00:06: NOT ADOPTED.** A run
     (node, p3hc core 870AF34CC27CFD7C vs p3d4 DD8A40EF226848F8, 5 rotated rounds, gen0 256 MB and gcServer 0 on every
     arm). Per-round cpu ratio vs A, median (min-max): A/A 1.010 (0.988-1.073), B 1.028 (1.012-1.056), single-flight
     0.877 (0.815-0.917). All 20 outputs are 791709BF6F5C5642, so the change is correct but no faster. That refutes the

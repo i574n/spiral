@@ -2,7 +2,7 @@
 :# cell static =
     :< testing
 
-:= (++) (left : string) (right : string) : string = left ^^ right
+:< strings
 
 :~ ^ nth_line (xs : list string) (i : i32) : string =
     ?= xs ?|
@@ -18,47 +18,42 @@
 
 :~ read_lines (text : string) : list string = collect text 0i32 []
 
-:~ declaration (line : string) : bool =
-    ? text::starts_with line "open " || text::starts_with line ":< "
-    ?> !+
-    |? text::starts_with line "prototype " || text::starts_with line ":? "
-    ?> !+
-    |? text::starts_with line "instance " || text::starts_with line ":+ "
-    ?> !+
-    |? text::starts_with line "type " || text::starts_with line ":== "
-    ?> !+
-    |? text::starts_with line "union " || text::starts_with line ":| "
-    ?> !+
-    |? text::starts_with line "nominal " || text::starts_with line ":! "
-    ?> !+
-    |: !-
+:~ starts_any (line : string) (heads : list string) : bool =
+    listm::fold (\ (found : bool) (head : string) => found || text::starts_with line head) !- heads
 
-:~ binding_keyword (line : string) : bool =
-    ? text::starts_with line "inl " || text::starts_with line ":= "
-    ?> !+
-    |? text::starts_with line "and " || text::starts_with line ":& "
-    ?> !+
-    |? text::starts_with line "let " || text::starts_with line ":~ "
-    ?> !+
-    |: !-
+:~ declaration (line : string) : bool =
+    starts_any line [
+        "open "
+        ":< "
+        "prototype "
+        ":? "
+        "instance "
+        ":+ "
+        "type "
+        ":== "
+        "union "
+        ":| "
+        "nominal "
+        ":! "
+    ]
+
+:~ binding_keyword (line : string) : bool = starts_any line [ "inl "; ":= "; "and "; ":& "; "let "; ":~ " ]
+
+:~ skipped_line (line : string) : bool = line = "" || text::starts_with line " " || text::starts_with line "// "
+
+:~ top_next (line : string) (i : i32) (last : i32) : option i32 =
+    ? skipped_line line
+    ?> Some last
+    |? declaration line
+    ?> None
+    |? binding_keyword line && not (text::is_value_binding line)
+    ?> None
+    |: Some i
 
 :~ ^ search_top (xs : list string) (i : i32) (last : i32) : i32 =
     ? i < 0i32
     ?> last
-    |:
-        := line = nth_line xs i
-        ? line = ""
-        ?> search_top xs (i - 1i32) last
-        |? text::starts_with line " "
-        ?> search_top xs (i - 1i32) last
-        |? text::starts_with line "// " ?> search_top xs (i - 1i32) last
-        |? declaration line
-        ?> last
-        |? binding_keyword line ?>
-            ? text::is_value_binding line
-            ?> search_top xs (i - 1i32) i
-            |: last
-        |: search_top xs (i - 1i32) i
+    |: ?= top_next (nth_line xs i) i last ?| Some next => search_top xs (i - 1i32) next | None => last
 
 :~ ^ last_block (xs : list string) (i : i32) : i32 =
     ? i < 0i32
@@ -70,30 +65,28 @@
         |: last_block xs (i - 1i32)
 
 :~ main_line (line : string) : bool =
-    ? text::starts_with line "inl main " || text::starts_with line ":= main "
-    ?> !+
-    |? text::starts_with line "let main " || text::starts_with line ":~ main "
-    ?> !+
-    |? text::starts_with line "inl main(" || text::starts_with line ":= main("
-    ?> !+
-    |? text::starts_with line "let main(" || text::starts_with line ":~ main("
-    ?> !+
-    |: !-
+    starts_any line [
+        "inl main "
+        ":= main "
+        "let main "
+        ":~ main "
+        "inl main("
+        ":= main("
+        "let main("
+        ":~ main("
+    ]
+
+:~ main_head_of (line : string) : string =
+    := expr = ? text::trim line = "()" ?> "0i32" |: line
+    "inl main () : i32 =\n    " ++ expr
+
+:~ mapped_line (line : string) (i : i32) (at : i32) : string =
+    ? i < at ?> line |? i = at ?> main_head_of line |? text::blank line ?> "" |: "    " ++ line
 
 :~ ^ map_main (xs : list string) (i : i32) (at : i32) : list string =
     ?= xs ?|
     | [] => []
-    | line :: rest =>
-        := mapped =
-            ? i < at
-            ?> line
-            |? i = at ?>
-                := expr = ? text::trim line = "()" ?> "0i32" |: line
-                "inl main () : i32 =\n    " ++ expr
-            |? text::blank line
-            ?> ""
-            |: "    " ++ line
-        mapped :: map_main rest (i + 1i32) at
+    | line :: rest => mapped_line line i at :: map_main rest (i + 1i32) at
 
 :| main_source =
     | OwnMain
@@ -102,29 +95,27 @@
 
 :~ from_expression (m : main_source) : bool = ?= m ?| MainFromExpression => !+ | _ => !-
 
-:~ main_text (m : main_source) : string =
-    ?= m ?| OwnMain => "0" | MainFromExpression => "1" | MainFromDefinitionsOnly => "2"
+:~ definitions_only (code : string) : string = text::ensure_nl code ++ "inl main () : i32 = 0i32\n"
+
+:~ expression_main (xs : list string) (at : i32) : string = text::ensure_nl (join_lines (map_main xs 0i32 at))
+
+:~ wrapped_at (code : string) (xs : list string) (n : i32) : string * main_source =
+    := at = search_top xs (n - 1i32) -1i32
+    ? at < 0i32 ?> (definitions_only code, MainFromDefinitionsOnly) |: (expression_main xs at, MainFromExpression)
 
 :~ wrap (code : string) : string * main_source =
     := xs = read_lines code
     := n = listm::length xs
     := block = last_block xs (n - 1i32)
-    ? block >= 0i32 && main_line (nth_line xs block)
-    ?> text::ensure_nl code, OwnMain
-    |:
-        := at = search_top xs (n - 1i32) -1i32
-        ? at < 0i32
-        ?> text::ensure_nl code ++ "inl main () : i32 = 0i32\n", MainFromDefinitionsOnly
-        |: text::ensure_nl (join_lines (map_main xs 0i32 at)), MainFromExpression
+    ? block >= 0i32 && main_line (nth_line xs block) ?> (text::ensure_nl code, OwnMain) |: wrapped_at code xs n
+
+:~ statement_row (line : string) (i : i32) (at : i32) : bool =
+    i > at && text::length line > 4i32 && text::starts_with line "    " && not (text::is_space (text::index line 4i32))
 
 :~ ^ entry_rows (xs : list string) (i : i32) (at : i32) (acc : list string) : list string =
     ?= xs ?|
     | [] => listm::rev acc
-    | line :: rest =>
-        := statement =
-            i > at && text::length line > 4i32 && text::starts_with line "    "
-            && not (text::is_space (text::index line 4i32))
-        entry_rows rest (i + 1i32) at (? statement ?> text::trim line :: acc |: acc)
+    | line :: rest => entry_rows rest (i + 1i32) at (? statement_row line i at ?> text::trim line :: acc |: acc)
 
 :~ constant_row (row : string) : bool = row = "0i32" || row = "0" || row = "()"
 
@@ -155,40 +146,50 @@
         || text::starts_with row "? is_rust ()"
         || text::starts_with row "$'!main"
 
+:~ exports_only (xs : list string) (block : i32) : bool =
+    := rows = entry_rows xs 0i32 block []
+    only_exports rows !- || backend_entry rows
+
 :~ entry_skipped (has_tests : bool) (code : string) : bool =
     := xs = read_lines code
     := block = last_block xs (listm::length xs - 1i32)
-    ? block < 0i32 || not (main_line (nth_line xs block))
-    ?> !-
-    |? has_tests
-    ?> !+
+    ? block < 0i32 || not (main_line (nth_line xs block)) ?> !- |? has_tests ?> !+ |: exports_only xs block
+
+:~ ^ first_lines (xs : list string) (n : i32) (acc : list string) : list string =
+    ? n <= 0i32
+    ?> listm::rev acc
     |:
-        := rows = entry_rows xs 0i32 block []
-        only_exports rows !- || backend_entry rows
+        ?= xs ?|
+        | [] => listm::rev acc
+        | line :: rest => first_lines rest (n - 1i32) (line :: acc)
 
-:~ package_project (includes : string) : string =
-    if includes = "" then """
-        packages:
-            |core-
-        modules:
-            console
-            main
+:~ before_entry (code : string) : string =
+    := xs = read_lines code
+    := block = last_block xs (listm::length xs - 1i32)
+    ? block < 0i32 ?> code |: join_lines (first_lines xs block [])
 
-        """
-    else """
-        packageDir: .
-        packages:
-            |core-
+:~ plain_project () : string = """
+    packages:
+        |core-
+    modules:
+        console
+        main
 
-        """ ++ text.indent_names includes 0i32 "" ++ """
-        modules:
-            console
-            main
+    """
 
-        """
+:~ linked_project (includes : string) : string = """
+    packageDir: .
+    packages:
+        |core-
 
-:~ ^ skip_spaces (line : string) (i : i32) : i32 =
-    ? i < text::length line && text::index line i = ' ' ?> skip_spaces line (i + 1i32) |: i
+    """ ++ text.indent_names includes 0i32 "" ++ """
+    modules:
+        console
+        main
+
+    """
+
+:~ package_project (includes : string) : string = ? includes = "" ?> plain_project () |: linked_project includes
 
 inl show_exit () : string = """
     let spiral_cells_value = main.join().unwrap();
@@ -232,48 +233,73 @@ inl unit_join (panic_code : string) : string = """
     | ShowValue
     | UnitValue
 
-:~ shown_of (flag : string) : shown = ? flag = "1" ?> ShowValue |: UnitValue
+:~ code_start (at : i32) : i32 = at + text::length (join_exit_open ())
+
+:~ code_span_ok (rust : string) (code_at : i32) (close_at : i32) : bool =
+    close_at > code_at && digits_between rust code_at close_at
+
+:~ panic_code_span (rust : string) (at : i32) : option (i32 * i32) =
+    := code_at = code_start at
+    := close_at = text::find_from rust (join_exit_close ()) code_at
+    ? code_span_ok rust code_at close_at ?> Some (code_at, close_at) |: None
+
+:~ join_for (show : shown) (panic_code : string) : string =
+    ?= show ?| ShowValue => show_join panic_code | UnitValue => unit_join panic_code
+
+:~ after_close (rust : string) (close_at : i32) : string =
+    text::drop rust (close_at + text::length (join_exit_close ()))
+
+:~ joined_patch (rust : string) (show : shown) (at : i32) (code_at : i32) (close_at : i32) : string =
+    := panic_code = text::slice_len rust code_at (close_at - code_at)
+    text::take rust at ++ join_for show panic_code ++ after_close rust close_at
 
 :~ patch_join_exit (rust : string) (show : shown) : string =
     := at = text::find_from rust (join_exit_open ()) 0i32
-    ? at < 0i32
-    ?> rust
-    |:
-        := code_at = at + text::length (join_exit_open ())
-        := close_at = text::find_from rust (join_exit_close ()) code_at
-        ? close_at <= code_at
-        ?> rust
-        |? digits_between rust code_at close_at = !-
-        ?> rust
-        |:
-            := panic_code = text::slice_len rust code_at (close_at - code_at)
-            := patched = ?= show ?| ShowValue => show_join panic_code | UnitValue => unit_join panic_code
-            text::take rust at ++ patched ++ text::drop rust (close_at + text::length (join_exit_close ()))
+    ?= (? at < 0i32 ?> None |: panic_code_span rust at) ?|
+    | Some (code_at, close) => joined_patch rust show at code_at close
+    | None => rust
 
 :~ exit_for (show : shown) : string = ?= show ?| ShowValue => show_exit () | UnitValue => unit_exit ()
 
+:~ collapsed_rust (rust : string) : string =
+    text::collapse_newlines (join_lines (read_lines (text::replace rust "\r\n" "\n")))
+
+:~ unwrapped_exit () : string = "std::process::exit(main.join().unwrap());"
+
+:~ patched_part (part : string) (show : shown) : string =
+    patch_join_exit (text::replace part (unwrapped_exit ()) (exit_for show)) show
+
+:~ patched_after (collapsed : string) (main_at : i32) (show : shown) : string =
+    text::take collapsed main_at ++ patched_part (text::drop collapsed main_at) show
+
 :~ patch_rust (rust : string) (show : shown) : string =
-    := textn = text::replace rust "\r\n" "\n"
-    := collapsed = text::collapse_newlines (join_lines (read_lines textn))
-    := unwrapped = "std::process::exit(main.join().unwrap());"
+    := collapsed = collapsed_rust rust
     := main_at = text::find_from collapsed "\nfn main() {" 0i32
-    ? main_at < 0i32
-    ?> patch_join_exit (text::replace collapsed unwrapped (exit_for show)) show
-    |: text::take collapsed main_at ++ patch_join_exit (text::replace (text::drop collapsed main_at) unwrapped (exit_for show)) show
+    ? main_at < 0i32 ?> patched_part collapsed show |: patched_after collapsed main_at show
 
 :~ panic_thread_open () : string = "thread '"
 :~ panic_id_open () : string = "' ("
 :~ panic_id_close () : string = ") panicked"
 
+:~ id_open_in (line : string) : i32 =
+    := opens = text::starts_with line (panic_thread_open ())
+    ? opens ?> text::find_from line (panic_id_open ()) (text::length (panic_thread_open ())) |: -1i32
+
+:~ id_from_of (id_open : i32) : i32 = id_open + text::length (panic_id_open ())
+
+:~ id_close_after (line : string) (id_open : i32) : i32 =
+    ? id_open >= 0i32 ?> text::find_from line (panic_id_close ()) (id_from_of id_open) |: -1i32
+
+:~ panic_id_span (line : string) : option (i32 * i32) =
+    := id_open = id_open_in line
+    := id_close = id_close_after line id_open
+    := id_from = id_from_of id_open
+    ? id_close > id_from && digits_between line id_from id_close ?> Some (id_open, id_close) |: None
+
 :~ without_panic_thread_id (line : string) : string =
-    ? text::starts_with line (panic_thread_open ()) ?>
-        := id_open = text::find_from line (panic_id_open ()) (text::length (panic_thread_open ()))
-        := id_from = id_open + text::length (panic_id_open ())
-        := id_close = ? id_open >= 0i32 ?> text::find_from line (panic_id_close ()) id_from |: -1i32
-        ? id_close > id_from && digits_between line id_from id_close
-        ?> text::take line (id_open + 1i32) ++ text::drop line (id_close + 1i32)
-        |: line
-    |: line
+    ?= panic_id_span line ?|
+    | Some (id_open, id_close) => text::take line (id_open + 1i32) ++ text::drop line (id_close + 1i32)
+    | None => line
 
 :~ panic_location_open () : string = "panicked at "
 :~ rust_source_suffix () : string = ".rs:"
@@ -286,18 +312,21 @@ inl unit_join (panic_code : string) : string = """
     ?> i
     |: last_separator_before line (i - 1i32) from
 
-:~ without_cell_run_dir (line : string) : string =
+:~ path_start (line : string) : i32 * i32 =
     := at = text::find_from line (panic_location_open ()) 0i32
-    := path_from = at + text::length (panic_location_open ())
-    := suffix = ? at >= 0i32 ?> text::find_from line (rust_source_suffix ()) path_from |: -1i32
-    ? suffix > path_from ?>
-        := path_to = suffix + text::length (rust_source_suffix ()) - 1i32
-        := path = text::slice_len line path_from (path_to - path_from)
-        := separator = last_separator_before line (path_to - 1i32) path_from
-        ? text::contains path (cell_run_dir ()) && separator >= path_from
-        ?> text::take line path_from ++ text::drop line (separator + 1i32)
-        |: line
-    |: line
+    := from = at + text::length (panic_location_open ())
+    from, (? at >= 0i32 ?> text::find_from line (rust_source_suffix ()) from |: -1i32)
+
+:~ path_end (suffix : i32) : i32 = suffix + text::length (rust_source_suffix ()) - 1i32
+
+:~ run_dir_separator (line : string) (from : i32) (suffix : i32) : i32 =
+    := path = text::slice_len line from (path_end suffix - from)
+    ? text::contains path (cell_run_dir ()) ?> last_separator_before line (path_end suffix - 1i32) from |: -1i32
+
+:~ without_cell_run_dir (line : string) : string =
+    := from, suffix = path_start line
+    := separator = ? suffix > from ?> run_dir_separator line from suffix |: -1i32
+    ? separator >= from ?> text::take line from ++ text::drop line (separator + 1i32) |: line
 
 :~ run_stable (line : string) : string = without_cell_run_dir (without_panic_thread_id line)
 
@@ -307,18 +336,18 @@ inl unit_join (panic_code : string) : string = """
 
 :~ value_marker () : string = "SPIRAL_CELLS_VALUE:"
 
+:~ stdout_around (before : list string) (rest : list string) : string =
+    text::trim_trailing_newlines (join_pair (join_lines (listm::rev before)) (join_lines rest))
+
 :~ value_found (line : string) (before : list string) (rest : list string) : run_output =
-    := value = text::trim_cr (text::drop line (text::length (value_marker ())))
-    := stdout = text::trim_trailing_newlines (join_pair (join_lines (listm::rev before)) (join_lines rest))
-    ValueAndStdout (value, stdout)
+    ValueAndStdout (text::trim_cr (text::drop line (text::length (value_marker ()))), stdout_around before rest)
+
+:~ marked (line : string) : bool = text::starts_with line (value_marker ())
 
 :~ ^ found_in (rows : list string) (before : list string) : run_output =
     ?= rows ?|
-    | [] => StdoutOnly (text::trim_trailing_newlines (join_lines (listm::rev before)))
-    | line :: rest =>
-        ? text::starts_with line (value_marker ())
-        ?> value_found line before rest
-        |: found_in rest (line :: before)
+    | [] => StdoutOnly (stdout_around before [])
+    | line :: rest => ? marked line ?> value_found line before rest |: found_in rest (line :: before)
 
 :~ split_output (output : string) : run_output =
     found_in (listm::map run_stable (read_lines (text::replace output "\r\n" "\n"))) []
@@ -326,20 +355,12 @@ inl unit_join (panic_code : string) : string = """
 :~ run_output_text (r : run_output) : string =
     ?= r ?| StdoutOnly stdout => "0\n" ++ stdout | ValueAndStdout (value, stdout) => "1\n" ++ value ++ "\n" ++ stdout
 
+:~ blank_char (ch : char) : bool = ch = ' ' || ch = '\t' || ch = '\n' || ch = '\r'
+
 :~ ^ skip_ws (src : string) (i : i32) : i32 =
-    ? i >= text::length src
-    ?> i
-    |:
-        := ch = text::index src i
-        ? ch = ' '
-        ?> skip_ws src (i + 1i32)
-        |? ch = '\t'
-        ?> skip_ws src (i + 1i32)
-        |? ch = '\n'
-        ?> skip_ws src (i + 1i32)
-        |? ch = '\r'
-        ?> skip_ws src (i + 1i32)
-        |: i
+    ? i < text::length src && blank_char (text::index src i)
+    ?> skip_ws src (i + 1i32)
+    |: i
 
 :~ ^ line_end (src : string) (i : i32) : i32 =
     ? i >= text::length src
@@ -369,80 +390,122 @@ inl unit_join (panic_code : string) : string = """
 :~ same_prefix (got : option string) (expected : option string) : bool =
     ?= got, expected ?| Some g, Some e => g = e | _ => !-
 
+:~ arrow_unit_pair (got : string) (expected : string) : bool =
+    same_prefix (prefix_before got "-> ()") (prefix_before expected "-> i32")
+    || same_prefix (prefix_before got "-> i32") (prefix_before expected "-> ()")
+
 :~ unit_pair (got : string) (expected : string) : bool =
-    ? got = "()" && expected = "i32"
-    ?> !+
-    |? got = "i32" && expected = "()"
-    ?> !+
-    |? same_prefix (prefix_before got "-> ()") (prefix_before expected "-> i32")
-    ?> !+
-    |: same_prefix (prefix_before got "-> i32") (prefix_before expected "-> ()")
+    (got = "()" && expected = "i32") || (got = "i32" && expected = "()") || arrow_unit_pair got expected
+
+:~ unit_at (src : string) (at : i32) : bool =
+    := exp = text::find_from src "Expected:" (at + 4i32)
+    exp >= 0i32 && unit_pair (type_text src at "Got:") (type_text src exp "Expected:")
 
 :~ ^ unit_from (src : string) (i : i32) : bool =
     := at = text::find_from src "Got:" i
-    ? at < 0i32
-    ?> !-
-    |:
-        := exp = text::find_from src "Expected:" (at + 4i32)
-        ? exp < 0i32
-        ?> !-
-        |? unit_pair (type_text src at "Got:") (type_text src exp "Expected:")
-        ?> !+
-        |: unit_from src (at + 4i32)
+    ? at < 0i32 ?> !- |? unit_at src at ?> !+ |: unit_from src (at + 4i32)
 
 :~ unit_result (output : string) : bool = unit_from output 0i32
-
-:~ flag_text (b : bool) : string = ? b ?> "1" |: "0"
-
-:~ run_output_tuple (r : run_output) : erlang_term::term =
-    ?= r ?|
-    | StdoutOnly stdout => erlang_term::tuple [ erlang_term::atom "nil"; erlang_term::of stdout ]
-    | ValueAndStdout (value, stdout) => erlang_term::tuple [ erlang_term::of value; erlang_term::of stdout ]
 
 :~ ^ big_lines (n : i32) (acc : list string) : list string =
     ? n <= 0i32 ?> acc |: big_lines (n - 1i32) (("line " ++ text::show_i32 n) :: acc)
 
-///> gleam
-:# split_output_stays_linear_on_a_large_input =
-    := big = sm'::concat_list "\n" (big_lines 2000i32 []) ++ "\nSPIRAL_CELLS_VALUE:7"
-    := wire = run_output_text (split_output big)
-    (text::starts_with wire "1\n7\n", (listm::length (sm'::split_list "\n" wire) : i32)) |> _assert_eq (!+, 2002i32)
+:~ big_output () : string = sm'::concat_list "\n" (big_lines 2000i32 []) ++ "\nSPIRAL_CELLS_VALUE:7"
 
 ///> gleam
-:# patch_rust_unwrap_exit_shows_or_hides_the_value =
-    := rust = "fn main() {\n    let main = x.spawn(spiral_main).unwrap();\n    std::process::exit(main.join().unwrap());\n}\n"
-    := shown = patch_rust rust ShowValue
-    := unit = patch_rust rust UnitValue
-    [ text::contains shown "SPIRAL_CELLS_VALUE:{}"; text::contains shown "std::process::exit(0);"; text::contains unit "SPIRAL_CELLS_VALUE" = !-; text::contains unit "let _ = main.join().unwrap();" ]
-    |> _assert_eq [ !+; !+; !+; !+ ]
+:# split_output_stays_linear_on_a_large_input =
+    := wire = run_output_text (split_output (big_output ()))
+    (text::starts_with wire "1\n7\n", (listm::length (sm'::split_list "\n" wire) : i32)) |> _assert_eq (!+, 2002i32)
+
+:~ unwrap_rust () : string =
+    "fn main() {\n    let main = x.spawn(spiral_main).unwrap();\n    std::process::exit(main.join().unwrap());\n}\n"
+
+///> gleam
+:# patch_rust_unwrap_exit_shows_the_value =
+    := shown = patch_rust (unwrap_rust ()) ShowValue
+    (text::contains shown "SPIRAL_CELLS_VALUE:{}", text::contains shown "std::process::exit(0);") |> _assert_eq (!+, !+)
+
+///> gleam
+:# patch_rust_unwrap_exit_hides_a_unit_value =
+    := unit = patch_rust (unwrap_rust ()) UnitValue
+    (text::contains unit "SPIRAL_CELLS_VALUE", text::contains unit "let _ = main.join().unwrap();")
+    |> _assert_eq (!-, !+)
+
+:~ join_rust () : string =
+    "fn main() {\n    std::process::exit(match main.join() { Ok(code) => code, Err(_) => 101 });\n}\n"
+
+:~ shown_join () : string =
+    "Ok(spiral_cells_value) => { println!(\"SPIRAL_CELLS_VALUE:{}\", spiral_cells_value); std::process::exit(0) }"
 
 ///> gleam
 :# patch_rust_maps_the_panic_join_keeping_the_exit_code =
-    := rust = "fn main() {\n    std::process::exit(match main.join() { Ok(code) => code, Err(_) => 101 });\n}\n"
-    := shown = patch_rust rust ShowValue
-    := unit = patch_rust rust UnitValue
-    [ text::contains shown "Ok(spiral_cells_value) => { println!(\"SPIRAL_CELLS_VALUE:{}\", spiral_cells_value); std::process::exit(0) }"; text::contains shown "Err(_) => std::process::exit(101)"; text::contains shown "Ok(code) => code" = !-; text::contains unit "Ok(_) => std::process::exit(0)"; text::contains unit "Err(_) => std::process::exit(101)" ]
-    |> _assert_eq [ !+; !+; !+; !+; !+ ]
+    := shown = patch_rust (join_rust ()) ShowValue
+    (text::contains shown (shown_join ()), text::contains shown "Err(_) => std::process::exit(101)")
+    |> _assert_eq (!+, !+)
+
+///> gleam
+:# patch_rust_replaces_the_plain_exit_code_arm =
+    text::contains (patch_rust (join_rust ()) ShowValue) "Ok(code) => code" |> _assert_eq !-
+
+///> gleam
+:# patch_rust_maps_the_panic_join_of_a_unit_value =
+    := unit = patch_rust (join_rust ()) UnitValue
+    (text::contains unit "Ok(_) => std::process::exit(0)", text::contains unit "Err(_) => std::process::exit(101)")
+    |> _assert_eq (!+, !+)
 
 ///> gleam
 :# split_output_splits_the_value_marker_from_stdout =
-    (run_output_text (split_output "Hello from Spiral!\nSPIRAL_CELLS_VALUE:49\n"), run_output_text (split_output "Hello\n"))
+    (
+        run_output_text (split_output "Hello from Spiral!\nSPIRAL_CELLS_VALUE:49\n"),
+        run_output_text (split_output "Hello\n")
+    )
     |> _assert_eq ("1\n49\nHello from Spiral!", "0\nHello")
 
 ///> gleam
-:# split_output_normalizes_panic_thread_ids_and_run_dirs =
-    (run_output_text (split_output "thread '<unnamed>' (52388) panicked at src/main.rs:9:5:\nassertion failed"), run_output_text (split_output "thread '<unnamed>' (9) panicked at C:\\Users\\me\\AppData\\Local\\Temp/spiral_cells/1791980730691-35\\main.rs:9:5:\nboom"))
-    |> _assert_eq ("0\nthread '<unnamed>' panicked at src/main.rs:9:5:\nassertion failed", "0\nthread '<unnamed>' panicked at main.rs:9:5:\nboom")
+:# split_output_drops_panic_thread_ids =
+    run_output_text (split_output "thread '<unnamed>' (52388) panicked at src/main.rs:9:5:\nassertion failed")
+    |> _assert_eq "0\nthread '<unnamed>' panicked at src/main.rs:9:5:\nassertion failed"
+
+:~ run_dir_panic () : string =
+    "thread '<unnamed>' (9) panicked at C:\\Users\\me\\AppData\\Local\\Temp/spiral_cells/1791980730691-35\\main.rs:9:5:\nboom"
 
 ///> gleam
-:# unit_result_recognizes_a_unit_unification_failure =
-    [ unit_result "Unification failure.\nGot:      ()\nExpected: i32"; unit_result "Got:      ()\nExpected: i32\")]"; unit_result "Unification failure.\nGot:      i32 -> i32\nExpected: i32 -> ()"; unit_result "Got:      i32\nExpected: string" = !-; unit_result "Got:      () -> string\nExpected: () -> i32" = !- ]
-    |> _assert_eq [ !+; !+; !+; !+; !+ ]
+:# split_output_drops_cell_run_dirs =
+    run_output_text (split_output (run_dir_panic ()))
+    |> _assert_eq "0\nthread '<unnamed>' panicked at main.rs:9:5:\nboom"
+
+///> gleam
+:# unit_result_recognizes_a_unit_against_i32 =
+    (unit_result "Unification failure.\nGot:      ()\nExpected: i32", unit_result "Got:      ()\nExpected: i32\")]")
+    |> _assert_eq (!+, !+)
+
+///> gleam
+:# unit_result_recognizes_a_unit_function_result =
+    unit_result "Unification failure.\nGot:      i32 -> i32\nExpected: i32 -> ()" |> _assert_eq !+
+
+///> gleam
+:# unit_result_refuses_other_type_pairs =
+    (unit_result "Got:      i32\nExpected: string", unit_result "Got:      () -> string\nExpected: () -> i32")
+    |> _assert_eq (!-, !-)
+
+:~ footer_literal () : string =
+    "    let s = \"std::process::exit(match main.join() { Ok(code) => code, Err(_) => 1 });\";"
+
+:~ literal_rust () : string = "fn spiral_main() -> i32 {\n" ++ footer_literal () ++ "\n    0\n}\n" ++ join_rust ()
 
 ///> gleam
 :# the_main_patch_skips_a_string_literal_that_spells_the_main_footer =
-    := lit = "    let s = \"std::process::exit(match main.join() { Ok(code) => code, Err(_) => 1 });\";"
-    := rust = "fn spiral_main() -> i32 {\n" ++ lit ++ "\n    0\n}\nfn main() {\n    std::process::exit(match main.join() { Ok(code) => code, Err(_) => 101 });\n}\n"
-    := shown = patch_rust rust ShowValue
-    [ text::contains shown lit; text::contains shown "Ok(spiral_cells_value) => { println!(\"SPIRAL_CELLS_VALUE:{}\", spiral_cells_value); std::process::exit(0) }" ]
-    |> _assert_eq [ !+; !+ ]
+    := shown = patch_rust (literal_rust ()) ShowValue
+    (text::contains shown (footer_literal ()), text::contains shown (shown_join ())) |> _assert_eq (!+, !+)
+
+///> gleam
+:# the_lines_above_a_one_line_entry_survive_as_definitions =
+    before_entry ":~ f () : i32 = 1i32\n\n:= main () : i32 = f ()" |> _assert_eq ":~ f () : i32 = 1i32\n"
+
+///> gleam
+:# the_lines_above_a_block_entry_survive_as_definitions =
+    before_entry ":~ f () : i32 = 1i32\n:= main () : i32 =\n    f ()" |> _assert_eq ":~ f () : i32 = 1i32"
+
+///> gleam
+:# a_source_without_an_entry_stays_whole =
+    before_entry "    0i32" |> _assert_eq "    0i32"

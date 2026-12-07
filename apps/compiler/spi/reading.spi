@@ -1,0 +1,104 @@
+///- --package .
+:< sm'_operators
+
+:# reading static =
+    :< testing
+
+:| reading =
+    | Nothing
+    | Statement : bare_tree::tree
+    | TestBody : bare_tree::tree
+    | Broken : string
+    | BrokenTest : string
+
+:| parsed =
+    | Tree : bare_tree::tree
+    | Errors : string
+
+:~ parsed_rows (rows : list blocks::line_rows) : parsed =
+    ?= cursor::layout_errors rows ?|
+    | [] =>
+        ?= top::top_statement (terms::top_env ()) (cursor::of_lines 0 rows) ?|
+        | cursor::Took (s, next) =>
+            ?= next::rest ?|
+            | [] => Tree (bare_tree::of_statement s)
+            | _ => Errors "error (ExpectedEob)"
+        | cursor::Failed (errors, _) => Errors (shape::errors_shape errors)
+    | errors => Errors (shape::errors_shape errors)
+
+:~ of_block (texts : list string) (b : blocks::block) : reading =
+    := is_test, rows = shape::block_rows texts b
+    ?= parsed_rows rows ?|
+    | Tree t => ? is_test ?> TestBody t |: Statement t
+    | Errors s =>
+        ? is_test
+        ?> BrokenTest s
+        |? s = "error"
+        ?> Nothing
+        |: Broken s
+
+:~ ^ read_from (texts : list string) (bs : list blocks::block) (acc : list (i32 * reading)) : list (i32 * reading) =
+    ?= bs ?|
+    | [] => listm::rev acc
+    | b :: rest =>
+        := n = (listm::length b::lines : i32)
+        := r = of_block (shape::take_n n texts []) b
+        := acc = ?= r ?| | Nothing => acc | _ => (b::offset, r) :: acc
+        read_from (shape::drop_n n texts) rest acc
+
+:~ of_text (text : string) : list (i32 * reading) =
+    := clean = sm'::replace "\r" "\n" (sm'::replace "\r\n" "\n" text)
+    read_from (sm'::split_list "\n" clean) (blocks::block_all (blocks::file_lines clean)) []
+
+:~ same (a : reading) (b : reading) : bool =
+    ?= a, b ?|
+    | (Statement x), (Statement y) => bare_tree::same x y
+    | (TestBody x), (TestBody y) => bare_tree::same x y
+    | (Broken x), (Broken y) => x = y
+    | (BrokenTest x), (BrokenTest y) => x = y
+    | Nothing, Nothing => !+
+    | _ => !-
+
+:~ ^ all_same (xs : list (i32 * reading)) (ys : list (i32 * reading)) : bool =
+    ?= xs, ys ?|
+    | [], [] => !+
+    | ((_, x) :: xs), ((_, y) :: ys) => ? same x y ?> all_same xs ys |: !-
+    | _ => !-
+
+:~ is_parse_error (errors : string) : bool = sm'::starts_with "error (" errors
+
+:~ is_broken (r : reading) : bool =
+    ?= r ?|
+    | Broken errors => is_parse_error errors
+    | BrokenTest errors => is_parse_error errors
+    | _ => !-
+
+:~ broken_offsets (text : string) : list i32 =
+    of_text text
+    |> listm'::collect \ ((at, r) : i32 * reading) =>
+        ?= r ?|
+        | Broken errors => ? is_parse_error errors ?> [ at ] |: []
+        | _ => []
+
+///> rust
+:# blocks_are_read_as_trees_tests_and_errors =
+    := kinds (text : string) : string =
+        of_text text
+        |> listm::map \ ((_, r) : i32 * reading) =>
+            ?= r ?|
+            | Nothing => "nothing"
+            | Statement _ => "statement"
+            | TestBody _ => "test"
+            | Broken _ => "broken"
+            | BrokenTest _ => "broken test"
+        |> sm'::concat_list ","
+    kinds ":= f x = x\n\n:# works =\n    f 1i32 |> _assert_eq 1i32\n\n:= g ( = 1i32\n// end\n"
+    |> _assert_eq "statement,test,broken"
+
+///> rust
+:# the_same_text_laid_out_differently_reads_the_same =
+    (
+        all_same (of_text ":= f x =\n    x\n") (of_text ":= f x = x\n"),
+        all_same (of_text ":= f x = x\n") (of_text ":= f y = y\n")
+    )
+    |> _assert_eq (!+, !-)

@@ -1,0 +1,124 @@
+///- --package .
+:< sm'_operators
+
+:# options static =
+    :< testing
+
+:| binding =
+    | Let
+    | Inline
+
+:| dump =
+    | Features
+    | References
+    | Residual
+    | Types
+    | Warnings
+
+:== limits =
+    {
+        if_nesting : i32
+        union_nesting : i32
+        outline : i32
+        wgsl_workgroup : i32
+        cuda_binds : i32
+        format_file_ms : i32
+    }
+
+:== options =
+    {
+        limits : limits
+        force_binding : option binding
+        package_dir : option string
+        lib_root : option string
+        dumps : list (dump * string)
+    }
+
+:~ positive (text : string) : option i32 =
+    := digits = unicode::code_points (sm'::trim text)
+    := count : i32 = listm::length digits
+    := all_digits = listm::fold (\ (b : bool) (c : i32) => b && c >= 48i32 && c <= 57i32) !+ digits
+    ? count > 0i32 && count < 10i32 && all_digits ?>
+        := value = listm::fold (\ (n : i32) (c : i32) => n * 10i32 + c - 48i32) 0i32 digits
+        ? value > 0i32 ?> Some value |: None
+    |: None
+
+:~ positive_or (fallback : i32) (text : string) : i32 = ?= positive text ?| Some n => n | None => fallback
+
+:~ set (text : string) : option string = ? text = "" ?> None |: Some text
+
+:~ dump_variable (d : dump) : string =
+    ?= d ?|
+    | Features => "SPIRAL_FEATURES_OUT"
+    | References => "SPIRAL_REFERENCES_OUT"
+    | Residual => "SPIRAL_RESIDUAL_OUT"
+    | Types => "SPIRAL_TYPES_OUT"
+    | Warnings => "SPIRAL_WARNINGS_OUT"
+
+:~ all_dumps () : list dump = [ Features; References; Residual; Types; Warnings ]
+
+:~ limits_of (read : string -> string) : limits =
+    := outline = read "SPIRAL_OUTLINE_LIMIT"
+    := workgroup = positive_or 64i32 (read "SPIRAL_WGSL_WORKGROUP_SIZE")
+    {
+        if_nesting = positive_or 1000i32 (read "SPIRAL_IF_NESTING_LIMIT")
+        union_nesting = positive_or 256i32 (read "SPIRAL_UNION_NESTING_LIMIT")
+        outline = ? outline = "" ?> 400i32 |: positive_or 0i32 outline
+        wgsl_workgroup = ? workgroup <= 1024i32 ?> workgroup |: 64i32
+        cuda_binds = positive_or 150i32 (read "SPIRAL_CUDA_NOINLINE_BINDS")
+        format_file_ms = positive_or 60000i32 (read "SPIRAL_FORMAT_FILE_TIMEOUT_MS")
+    }
+
+:~ options_of (read : string -> string) : options =
+    := force = read "SPIRAL_FORCE_BINDING"
+    {
+        limits = limits_of read
+        force_binding = ? force = "let" ?> Some Let |? force = "inl" ?> Some Inline |: None
+        package_dir = set (read "SPIRAL_COMPILER_PACKAGE_DIR")
+        lib_root = set (read "SPIRAL_LIB_ROOT")
+        dumps =
+            all_dumps ()
+            |> listm::map (\ (d : dump) => (d, read (dump_variable d)))
+            |> listm'::filter (\ (p : dump * string) => snd p <> "")
+    }
+
+:~ from_list (values : list (string * string)) (name : string) : string =
+    listm::fold (\ (found : string) (kv : string * string) => ? fst kv = name ?> snd kv |: found) "" values
+
+///> rust
+///> gleam
+:# unset_options_have_the_compiler_defaults =
+    := o = options_of (from_list [])
+    := l = o::limits
+    (
+        (l::if_nesting, l::union_nesting, l::outline),
+        (l::wgsl_workgroup, l::cuda_binds, l::format_file_ms),
+        (o::force_binding, o::lib_root, (listm::length o::dumps : i32))
+    )
+    |> _assert_eq ((1000i32, 256i32, 400i32), (64i32, 150i32, 60000i32), (None, None, 0i32))
+
+///> rust
+///> gleam
+:# a_bad_number_falls_back_and_an_unusable_outline_limit_is_zero =
+    := o =
+        options_of (from_list [
+            "SPIRAL_IF_NESTING_LIMIT", "many"
+            "SPIRAL_UNION_NESTING_LIMIT", "-4"
+            "SPIRAL_OUTLINE_LIMIT", "off"
+            "SPIRAL_WGSL_WORKGROUP_SIZE", "4096"
+            "SPIRAL_CUDA_NOINLINE_BINDS", " 12 "
+        ])
+    := l = o::limits
+    (l::if_nesting, l::union_nesting, l::outline, l::wgsl_workgroup, l::cuda_binds)
+    |> _assert_eq (1000i32, 256i32, 0i32, 64i32, 12i32)
+
+///> rust
+///> gleam
+:# a_dump_is_on_only_when_its_path_is_set =
+    := o = options_of (from_list [ "SPIRAL_TYPES_OUT", "t.txt"; "SPIRAL_FORCE_BINDING", "inl" ])
+    (o::dumps, o::force_binding) |> _assert_eq ([ Types, "t.txt" ], Some Inline)
+
+///> rust
+:# a_limits_record_without_a_limit_does_not_compile fails "Unification" =
+    := l : limits = { if_nesting = 1i32 }
+    l::if_nesting |> _assert_eq 1i32

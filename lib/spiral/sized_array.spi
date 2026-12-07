@@ -50,6 +50,12 @@
     := want : i32 = ~> real_core::type_lit_to_lit `m
     ? have = want ?> sized x |: error_type "resized: the sizes differ"
 
+///> c
+:# resized_rejects_a_different_size fails "resized: the sizes differ" =
+    := v : sized 2 i32 = init \ i => i
+    := u : sized 3 i32 = resized v
+    element_count u |> _assert_eq 3i32
+
 :~ ^ fold_from \* el s. (f : s -> el -> s) (x : array el) (k : i32) (acc : s) : s =
     ? k >= length x ?> acc |: fold_from f x (k + 1) (f acc (index x k))
 
@@ -57,11 +63,28 @@
 
 := map \* n a b. (f : a -> b) ((sized x) : sized n a) : sized n b = init \ i => f (index x i)
 
+///> c
+///> rust
+///> lua
+:# map_keeps_the_size =
+    := v : sized 3 i32 = init \ i => i
+    := w : sized 3 i32 = map (\ x => x * x) v
+    (element_count w, fold (+) 0i32 w) |> _assert_eq (3i32, 5i32)
+
 := take \* a b el. ((sized x) : sized (type_arith::add a b) el) : sized a el = init \ i => index x i
 
 := skip \* a b el. ((sized x) : sized (type_arith::add a b) el) : sized b el =
     := start : i32 = ~> real_core::type_lit_to_lit `a
     init \ i => index x (start + i)
+
+///> c
+///> rust
+///> lua
+:# a_literal_size_splits_after_a_checked_relabel =
+    := u : sized 5 i32 = init \ i => i
+    := parts : sized (type_arith::add 2 3) i32 = resized u
+    := rest : sized 3 i32 = skip parts
+    (element_count rest, item rest 0) |> _assert_eq (3i32, 2i32)
 
 :~ ^ dot_at \* n. (w : array f32) (at : i32) ((sized x) : sized n f32) (j : i32) (acc : f32) : f32 =
     := count : i32 = ~> real_core::type_lit_to_lit `n
@@ -117,26 +140,9 @@
 ///> c
 ///> rust
 ///> lua
-:# map_keeps_the_size =
-    := v : sized 3 i32 = init \ i => i
-    := w : sized 3 i32 = map (\ x => x * x) v
-    (element_count w, fold (+) 0i32 w) |> _assert_eq (3i32, 5i32)
-
-///> c
-///> rust
-///> lua
 :# take_and_skip_invert_merge =
     := u = merge (small ()) (tens ())
     (fold (+) 0i32 (take u : sized 2 i32), fold (+) 0i32 (skip u : sized 3 i32)) |> _assert_eq (3i32, 60i32)
-
-///> c
-///> rust
-///> lua
-:# a_literal_size_splits_after_a_checked_relabel =
-    := u : sized 5 i32 = init \ i => i
-    := parts : sized (type_arith::add 2 3) i32 = resized u
-    := rest : sized 3 i32 = skip parts
-    (element_count rest, item rest 0) |> _assert_eq (3i32, 2i32)
 
 ///> c
 ///> rust
@@ -212,9 +218,3 @@
 :# a_bounded_index_reads_on_the_gpu =
     := v = tens ()
     ? read_or_zero v (bounded_of 2) = 30i32 && read_or_zero v (bounded_of 3) = 0i32 ?> 0i32 |: 1i32
-
-///> c
-:# resized_rejects_a_different_size fails "resized: the sizes differ" =
-    := v : sized 2 i32 = init \ i => i
-    := u : sized 3 i32 = resized v
-    element_count u |> _assert_eq 3i32

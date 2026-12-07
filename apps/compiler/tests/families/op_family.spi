@@ -1,0 +1,56 @@
+///- --package .
+:# op_family static =
+    :< testing
+
+:< sm'_operators
+
+///> pascal
+///> fsharp
+///> rust
+///> c
+:# op_arg_array_create_inline_returns_zero =
+    := program () : i32 =
+        := ~rows = 3i32
+        := words = 4i32
+        := cells = !!!!ArrayCreate(`u32, rows *. words)
+        !!!!ArrayLength(`i32, cells) -. 12i32
+    program () |> _assert_eq 0i32
+
+:| op_args_application_k = A | B
+:= op_args_application_g = \| A => 1i32 | B => 2i32
+:~ op_args_application_f (s : i32) : i32 = ? !!!!EQ(s, op_args_application_g A) ?> 0i32 |: 1i32
+
+///> wasm
+///> lua
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# op_args_application_returns_zero =
+    := program () : i32 =
+        := ~s = 1i32
+        op_args_application_f s
+    program () |> _assert_eq 0i32
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# op_args_deref_if_returns_zero =
+    := program () : i32 =
+        := x = mut "deref"
+        := ~n = 3i32
+        x <- "deref!"
+        !!!!Printf("%s %d\n", *x, ? n = 3i32 ?> n + 1i32 |: 0i32)
+        ? !!!!EQ((n * 2i32), ? n > 0i32 ?> 6i32 |: 0i32) ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32

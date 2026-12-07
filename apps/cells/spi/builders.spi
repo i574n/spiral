@@ -3,7 +3,7 @@
 :# builders static =
     :< testing
 
-:= (++) (left : string) (right : string) : string = left ^^ right
+:< strings
 
 :~ grapheme_count (s : string) : i32 = unicode.grapheme_count s
 
@@ -59,53 +59,71 @@
 :| command =
     | Builder : builder
 
-:~ tool_of (name : string) : option tool =
-    ? name = "rust"
-    ?> Some ForRust
-    |? name = "fsharp" || name = "fs"
-    ?> Some ForFsharp
-    |? name = "typescript" || name = "ts"
+:== flag_outcome = result (builder * list string) string
+
+:~ web_tool_of (name : string) : option tool =
+    ? name = "typescript" || name = "ts"
     ?> Some ForTypescript
-    |? name = "python" || name = "py"
-    ?> Some ForPython
-    |? name = "cuda"
-    ?> Some ForCuda
-    |? name = "cpp"
-    ?> Some ForCpp
-    |? name = "gleam"
-    ?> Some ForGleam
-    |? name = "lua"
-    ?> Some ForLua
-    |? name = "c"
-    ?> Some ForC
-    |? name = "pascal" || name = "delphi"
-    ?> Some ForPascal
-    |? name = "zig"
-    ?> Some ForZig
-    |? name = "lean"
-    ?> Some ForLean
     |? name = "wgsl"
     ?> Some ForWgsl
     |? name = "wasm"
     ?> Some ForWasm
     |: None
 
-:~ tool_name (t : tool) : string =
+:~ functional_tool_of (name : string) : option tool =
+    ? name = "fsharp" || name = "fs"
+    ?> Some ForFsharp
+    |? name = "gleam"
+    ?> Some ForGleam
+    |? name = "lean"
+    ?> Some ForLean
+    |: web_tool_of name
+
+:~ scripting_tool_of (name : string) : option tool =
+    ? name = "python" || name = "py"
+    ?> Some ForPython
+    |? name = "lua"
+    ?> Some ForLua
+    |: functional_tool_of name
+
+:~ systems_tool_of (name : string) : option tool =
+    ? name = "c"
+    ?> Some ForC
+    |? name = "cpp"
+    ?> Some ForCpp
+    |? name = "cuda"
+    ?> Some ForCuda
+    |? name = "zig"
+    ?> Some ForZig
+    |: scripting_tool_of name
+
+:~ tool_of (name : string) : option tool =
+    ? name = "rust"
+    ?> Some ForRust
+    |? name = "pascal" || name = "delphi"
+    ?> Some ForPascal
+    |: systems_tool_of name
+
+:~ hosted_tool_name (t : tool) : string =
     ?= t ?|
-    | ForRust => "rust"
     | ForFsharp => "fsharp"
     | ForTypescript => "typescript"
     | ForPython => "python"
-    | ForCuda => "cuda"
-    | ForCpp => "cpp"
     | ForGleam => "gleam"
     | ForLua => "lua"
+    | ForLean => "lean"
+    | ForWgsl => "wgsl"
+    | _ => "wasm"
+
+:~ tool_name (t : tool) : string =
+    ?= t ?|
+    | ForRust => "rust"
+    | ForCuda => "cuda"
+    | ForCpp => "cpp"
     | ForC => "c"
     | ForPascal => "pascal"
     | ForZig => "zig"
-    | ForLean => "lean"
-    | ForWgsl => "wgsl"
-    | ForWasm => "wasm"
+    | _ => hosted_tool_name t
 
 :~ expected () : string =
     "rust, fsharp, typescript, python, cuda, cpp, gleam, lua, c, pascal, delphi, zig, lean, wgsl, or wasm"
@@ -132,21 +150,27 @@
     ?> Some TakesCleanup
     |: deps_short letter
 
+:~ gleam_long (name : string) : option flag_kind = ? name = "target" ?> Some (TakesOne FTarget) |: deps_long name
+
+:~ env_long (name : string) : option flag_kind = ? name = "env" ?> Some (TakesOne FEnv) |: deps_long name
+
+:~ gleam_short (letter : string) : option flag_kind = ? letter = "t" ?> Some (TakesOne FTarget) |: deps_short letter
+
+:~ env_short (letter : string) : option flag_kind = ? letter = "e" ?> Some (TakesOne FEnv) |: deps_short letter
+
 :~ long_flag (t : tool) (name : string) : option flag_kind =
     ?= t ?|
     | ForRust => rust_long name
-    | ForGleam => ? name = "target" ?> Some (TakesOne FTarget) |: deps_long name
-    | ForPython => ? name = "env" ?> Some (TakesOne FEnv) |: deps_long name
-    | ForCuda => ? name = "env" ?> Some (TakesOne FEnv) |: deps_long name
+    | ForGleam => gleam_long name
+    | ForPython | ForCuda => env_long name
     | ForTypescript => deps_long name
     | _ => None
 
 :~ short_flag (t : tool) (letter : string) : option flag_kind =
     ?= t ?|
     | ForRust => rust_short letter
-    | ForGleam => ? letter = "t" ?> Some (TakesOne FTarget) |: deps_short letter
-    | ForPython => ? letter = "e" ?> Some (TakesOne FEnv) |: deps_short letter
-    | ForCuda => ? letter = "e" ?> Some (TakesOne FEnv) |: deps_short letter
+    | ForGleam => gleam_short letter
+    | ForPython | ForCuda => env_short letter
     | ForTypescript => deps_short letter
     | _ => None
 
@@ -176,7 +200,7 @@
     ++ upper_hex (c / 16i32 % 16i32)
     ++ upper_hex (c % 16i32)
 
-:~ named_escape (c : i32) : string =
+:~ control_escape (c : i32) : string =
     ? c = 7i32
     ?> "\\a"
     |? c = 8i32
@@ -191,7 +215,10 @@
     ?> "\\f"
     |? c = 13i32
     ?> "\\r"
-    |? c = 27i32
+    |: ""
+
+:~ named_escape (c : i32) : string =
+    ? c = 27i32
     ?> "\\e"
     |? c = 127i32
     ?> "\\d"
@@ -199,7 +226,7 @@
     ?> "\\\""
     |? c = 92i32
     ?> "\\\\"
-    |: ""
+    |: control_escape c
 
 :~ within (c : i32) (lo : i32) (hi : i32) : bool = c >= lo && c <= hi
 
@@ -210,15 +237,23 @@
 :~ unprintable (c : i32) : bool =
     (c < 32i32 && (c < 7i32 || c > 13i32) && c <> 27i32) || within c 128i32 159i32 || c = 65534i32 || c = 65535i32
 
-:~ ^ printable_from (s : string) (i : i32) : bool =
+:~ ascii_next (b : i32) (i : i32) : option i32 = ? unprintable b ?> None |: Some (i + 1i32)
+
+:~ printable_next (s : string) (i : i32) : option i32 =
     := w = json_tree::utf8_width_at s i
+    ? json_tree::at s i < 128i32
+    ?> ascii_next (json_tree::at s i) i
+    |? w = 0i32 || unprintable (text::code_point s i)
+    ?> None
+    |: Some (i + w)
+
+:~ ^ printable_from (s : string) (i : i32) : bool =
     ? i >= text::length s
     ?> !+
-    |? json_tree::at s i < 128i32
-    ?> ? unprintable (json_tree::at s i) ?> !- |: printable_from s (i + 1i32)
-    |? w = 0i32 || unprintable (text::code_point s i)
-    ?> !-
-    |: printable_from s (i + w)
+    |:
+        ?= printable_next s i ?|
+        | Some next => printable_from s next
+        | None => !-
 
 :~ ^ bytes_from (s : string) (i : i32) (acc : string) : string =
     ? i >= text::length s
@@ -228,20 +263,28 @@
             (i + 1i32)
             (? i = 0i32 ?> text::show_i32 (text::byte_at s i) |: acc ++ ", " ++ text::show_i32 (text::byte_at s i))
 
-:~ ^ quoted_from (s : string) (i : i32) (acc : string) : string =
+:~ code_and_width_at (s : string) (i : i32) : i32 * i32 =
     := b = json_tree::at s i
-    := w = ? b < 128i32 ?> 1i32 |: json_tree::utf8_width_at s i
-    := c = ? b < 128i32 ?> b |: text::code_point s i
+    ? b < 128i32 ?> b, 1i32 |: text::code_point s i, json_tree::utf8_width_at s i
+
+:~ code_point_piece (s : string) (i : i32) (c : i32) (w : i32) : string * i32 =
+    ? unicode_escaped c ?> ("\\u" ++ hex4_upper c), w |: text::slice_len s i w, w
+
+:~ escaped_piece (s : string) (i : i32) (c : i32) (w : i32) : string * i32 =
     := named = named_escape c
+    ? named <> ""
+    ?> named, 1i32
+    |? c = 35i32 && json_tree::at s (i + 1i32) = 123i32
+    ?> "\\#", 1i32
+    |: code_point_piece s i c w
+
+:~ ^ quoted_from (s : string) (i : i32) (acc : string) : string =
     ? i >= text::length s
     ?> acc
-    |? named <> ""
-    ?> quoted_from s (i + 1i32) (acc ++ named)
-    |? c = 35i32 && json_tree::at s (i + 1i32) = 123i32
-    ?> quoted_from s (i + 1i32) (acc ++ "\\#")
-    |? unicode_escaped c
-    ?> quoted_from s (i + w) (acc ++ "\\u" ++ hex4_upper c)
-    |: quoted_from s (i + w) (acc ++ text::slice_len s i w)
+    |:
+        := c, w = code_and_width_at s i
+        := piece, step = escaped_piece s i c w
+        quoted_from s (i + step) (acc ++ piece)
 
 :~ inspect (s : string) : string =
     ? printable_from s 0i32 ?> "\"" ++ quoted_from s 0i32 "" ++ "\"" |: "<<" ++ bytes_from s 0i32 "" ++ ">>"
@@ -259,15 +302,26 @@
 
 :~ grown_by (x : lexing) (t : string) : lexing = { x ?| current = x::current ++ t }
 
+:~ is_space (g : string) : bool = g = " " || g = "\t"
+
+:~ word_ended (x : lexing) : lexing = { current = ""; q = None; acc = pushed_acc x }
+
+:~ quote_escaped (x : lexing) (rest : string) : lexing * string = grown_by x (first_grapheme rest), rest_graphemes rest
+
 :~ plain_lex (x : lexing) (g : string) (rest : string) : lexing * string =
-    ? g = " " || g = "\t" ?> { current = ""; q = None; acc = pushed_acc x }, rest
-    |? g = "\\" && is_quote (first_grapheme rest) ?> grown_by x (first_grapheme rest), rest_graphemes rest
-    |? is_quote g ?> { x ?| q = Some g }, rest
+    ? is_space g
+    ?> word_ended x, rest
+    |? g = "\\" && is_quote (first_grapheme rest)
+    ?> quote_escaped x rest
+    |? is_quote g
+    ?> { x ?| q = Some g }, rest
     |: grown_by x g, rest
 
 :~ quoted_lex (x : lexing) (open_q : string) (g : string) (rest : string) : lexing * string =
-    ? g = "\\" && first_grapheme rest = open_q ?> grown_by x open_q, rest_graphemes rest
-    |? g = open_q ?> { x ?| q = None }, rest
+    ? g = "\\" && first_grapheme rest = open_q
+    ?> grown_by x open_q, rest_graphemes rest
+    |? g = open_q
+    ?> { x ?| q = None }, rest
     |: grown_by x g, rest
 
 :~ lex_step (x : lexing) (s : string) : lexing * string =
@@ -278,7 +332,8 @@
     | Some open_q => quoted_lex x open_q g rest
 
 :~ ^ lex_walk (s : string) (x : lexing) : result (list string) string =
-    ? s = "" ?> lex_done x
+    ? s = ""
+    ?> lex_done x
     |:
         := x2, s2 = lex_step x s
         lex_walk s2 x2
@@ -296,13 +351,18 @@
     := n = grapheme_count v
     ? quoted_by v "\"" || quoted_by v "'" ?> grapheme_slice v 1i32 (? n >= 2i32 ?> n - 2i32 |: 0i32) |: v
 
+:~ pinned_dep (token : string) (k : i32) : dep =
+    { name = text::take token k; version = Version (unquoted (text::drop token (k + 1i32))); raw = token }
+
+:~ named_dep (token : string) (version : dep_version) : dep = { name = token; version = version; raw = token }
+
 :~ dep_of (token : string) : dep =
     := k = text::find_from token "=" 0i32
     ? k >= 0i32
-    ?> { name = text::take token k; version = Version (unquoted (text::drop token (k + 1i32))); raw = token }
+    ?> pinned_dep token k
     |? ends_with token "]"
-    ?> { name = token; version = NoVersion; raw = token }
-    |: { name = token; version = AnyVersion; raw = token }
+    ?> named_dep token NoVersion
+    |: named_dep token AnyVersion
 
 :~ is_flag_token (t : string) : bool = text::starts_with t "-" && t <> "-"
 
@@ -320,82 +380,76 @@
 
 :~ add_deps (b : builder) (more : list dep) : builder = { b ?| deps = listm::append b::deps more }
 
-:~ optional_step (f : field) (rest : list string) (b : builder) : result (builder * list string) string =
+:~ optional_step (f : field) (rest : list string) (b : builder) : flag_outcome =
     ?= rest ?|
     | next :: left => ? is_flag_token next ?> Ok (with_value f "" b, rest) |: Ok (with_value f next b, left)
     | [] => Ok (with_value f "" b, [])
 
-:~ one_step (f : field) (rest : list string) (b : builder) (flag : string) : result (builder * list string) string =
+:~ missing_value (flag : string) : flag_outcome = Error ("expected a value for " ++ flag)
+
+:~ one_step (f : field) (rest : list string) (b : builder) (flag : string) : flag_outcome =
     ?= rest ?|
-    | next :: left => ? is_flag_token next ?> Error ("expected a value for " ++ flag) |: Ok (with_value f next b, left)
-    | [] => Error ("expected a value for " ++ flag)
+    | next :: left => ? is_flag_token next ?> missing_value flag |: Ok (with_value f next b, left)
+    | [] => missing_value flag
+
+:~ with_cleanup (on : bool) (b : builder) : builder = { b ?| cleanup = Some on }
+
+:~ cleanup_word (b : builder) (next : string) (left : list string) (rest : list string) : builder * list string =
+    ? next = "true"
+    ?> with_cleanup !+ b, left
+    |? next = "false"
+    ?> with_cleanup !- b, left
+    |: with_cleanup !- b, rest
 
 :~ cleanup_step (rest : list string) (b : builder) : builder * list string =
     ?= rest ?|
-    | next :: left =>
-        ? next = "true"
-        ?> { b ?| cleanup = Some !+ }, left
-        |? next = "false"
-        ?> { b ?| cleanup = Some !- }, left
-        |: { b ?| cleanup = Some !- }, rest
-    | [] => { b ?| cleanup = Some !- }, rest
+    | next :: left => cleanup_word b next left rest
+    | [] => with_cleanup !- b, rest
 
-:~ optional_flag
-    (f : field) (value : inline) (rest : list string) (b : builder)
-    : result (builder * list string) string
-    =
+:~ optional_flag (f : field) (value : inline) (rest : list string) (b : builder) : flag_outcome =
     ?= value ?|
     | Inline v => Ok (with_value f v b, rest)
     | Bare => optional_step f rest b
 
-:~ one_flag
-    (f : field) (value : inline) (rest : list string) (b : builder) (flag : string)
-    : result (builder * list string) string
-    =
+:~ one_flag (f : field) (value : inline) (rest : list string) (b : builder) (flag : string) : flag_outcome =
     ?= value ?|
     | Inline v => Ok (with_value f v b, rest)
     | Bare => one_step f rest b flag
 
-:~ deps_bare (rest : list string) (b : builder) (flag : string) : result (builder * list string) string =
+:~ deps_bare (rest : list string) (b : builder) (flag : string) : flag_outcome =
     := taken, left = deps_run rest []
     ? listm::length taken = 0i32 ?> Error ("expected a dependency name for " ++ flag) |: Ok (add_deps b taken, left)
 
-:~ deps_flag
-    (value : inline) (rest : list string) (b : builder) (flag : string)
-    : result (builder * list string) string
-    =
+:~ deps_flag (value : inline) (rest : list string) (b : builder) (flag : string) : flag_outcome =
     ?= value ?|
     | Inline v => Ok (add_deps b [ dep_of v ], rest)
     | Bare => deps_bare rest b flag
 
-:~ cleanup_inline
-    (v : string) (rest : list string) (b : builder) (flag : string)
-    : result (builder * list string) string
-    =
+:~ cleanup_inline (v : string) (rest : list string) (b : builder) (flag : string) : flag_outcome =
     ?= bool_of v flag ?|
-    | Ok on => Ok ({ b ?| cleanup = Some on }, rest)
+    | Ok on => Ok (with_cleanup on b, rest)
     | Error e => Error e
 
-:~ cleanup_flag
-    (value : inline) (rest : list string) (b : builder) (flag : string)
-    : result (builder * list string) string
-    =
+:~ cleanup_flag (value : inline) (rest : list string) (b : builder) (flag : string) : flag_outcome =
     ?= value ?|
     | Inline v => cleanup_inline v rest b flag
     | Bare => Ok (cleanup_step rest b)
 
-:~ apply_flag
-    (kind : flag_kind) (value : inline) (rest : list string) (b : builder) (flag : string)
-    : result (builder * list string) string
+:~ deps_or_cleanup_flag
+    (kind : flag_kind) (v : inline) (rest : list string) (b : builder) (flag : string)
+    : flag_outcome
     =
     ?= kind ?|
-    | TakesOptional f => optional_flag f value rest b
-    | TakesOne f => one_flag f value rest b flag
-    | TakesDeps => deps_flag value rest b flag
-    | TakesCleanup => cleanup_flag value rest b flag
+    | TakesDeps => deps_flag v rest b flag
+    | _ => cleanup_flag v rest b flag
 
-:~ unknown_flag (flag : string) : result (builder * list string) string =
-    Error ("unknown builder flag " ++ inspect flag)
+:~ apply_flag (k : flag_kind) (v : inline) (rest : list string) (b : builder) (flag : string) : flag_outcome =
+    ?= k ?|
+    | TakesOptional f => optional_flag f v rest b
+    | TakesOne f => one_flag f v rest b flag
+    | _ => deps_or_cleanup_flag k v rest b flag
+
+:~ unknown_flag (flag : string) : flag_outcome = Error ("unknown builder flag " ++ inspect flag)
 
 :~ consuming (kind : flag_kind) : bool =
     ?= kind ?|
@@ -408,58 +462,89 @@
     | TakesCleanup => Inline "false"
     | _ => Inline ""
 
-:~ ^ cluster (t : tool) (letters : string) (rest : list string) (b : builder) : result (builder * list string) string =
-    := letter = first_grapheme letters
-    := others = rest_graphemes letters
+:| cluster_turn =
+    | ClusterEnds : flag_outcome
+    | ClusterContinues : builder
+
+:~ not_last_flag (flag : string) (letter : string) (others : string) : flag_outcome =
+    Error ("builder flag " ++ flag ++ " must be the last flag in -" ++ letter ++ others)
+
+:~ consuming_letter
+    (kind : flag_kind) (letter : string) (others : string) (rest : list string) (b : builder)
+    : flag_outcome
+    =
     := flag = "-" ++ letter
-    ? letters = ""
-    ?> Ok (b, rest)
-    |:
-        ?= short_flag t letter ?|
-        | None => unknown_flag flag
-        | Some kind =>
-            ? consuming kind && others <> ""
-            ?> Error ("builder flag " ++ flag ++ " must be the last flag in -" ++ letter ++ others)
-            |? consuming kind
-            ?> apply_flag kind Bare rest b flag
-            |:
-                ?= apply_flag kind (cluster_value kind) [] b flag ?|
-                | Ok (next, _) => cluster t others rest next
-                | Error e => Error e
+    ? others <> "" ?> not_last_flag flag letter others |: apply_flag kind Bare rest b flag
+
+:~ kept_letter (kind : flag_kind) (letter : string) (b : builder) : cluster_turn =
+    ?= apply_flag kind (cluster_value kind) [] b ("-" ++ letter) ?|
+    | Ok (next, _) => ClusterContinues next
+    | Error e => ClusterEnds (Error e)
+
+:~ known_letter_turn
+    (kind : flag_kind) (letter : string) (others : string) (rest : list string) (b : builder)
+    : cluster_turn
+    =
+    ? consuming kind ?> ClusterEnds (consuming_letter kind letter others rest b) |: kept_letter kind letter b
+
+:~ letter_turn (t : tool) (letter : string) (others : string) (rest : list string) (b : builder) : cluster_turn =
+    ?= short_flag t letter ?|
+    | None => ClusterEnds (unknown_flag ("-" ++ letter))
+    | Some kind => known_letter_turn kind letter others rest b
+
+:~ letters_turn (t : tool) (letters : string) (others : string) (rest : list string) (b : builder) : cluster_turn =
+    ? letters = "" ?> ClusterEnds (Ok (b, rest)) |: letter_turn t (first_grapheme letters) others rest b
+
+:~ ^ cluster (t : tool) (letters : string) (rest : list string) (b : builder) : flag_outcome =
+    := others = rest_graphemes letters
+    ?= letters_turn t letters others rest b ?|
+    | ClusterContinues next => cluster t others rest next
+    | ClusterEnds r => r
 
 :~ split_eq (body : string) : string * inline =
     := k = text::find_from body "=" 0i32
     ? k < 0i32 ?> body, Bare |: text::take body k, Inline (text::drop body (k + 1i32))
 
-:~ long_step (t : tool) (token : string) (rest : list string) (b : builder) : result (builder * list string) string =
-    := name, value = split_eq (text::drop token 2i32)
+:~ named_long_step (t : tool) (name : string) (value : inline) (rest : list string) (b : builder) : flag_outcome =
     ?= long_flag t name ?|
     | Some kind => apply_flag kind value rest b ("--" ++ name)
     | None => unknown_flag ("--" ++ name)
 
-:~ short_step (t : tool) (token : string) (rest : list string) (b : builder) : result (builder * list string) string =
+:~ long_step (t : tool) (token : string) (rest : list string) (b : builder) : flag_outcome =
+    := name, value = split_eq (text::drop token 2i32)
+    named_long_step t name value rest b
+
+:~ lone_letter_step (t : tool) (letter : string) (v : string) (rest : list string) (b : builder) : flag_outcome =
+    ?= short_flag t letter ?|
+    | Some kind => apply_flag kind (Inline v) rest b ("-" ++ letter)
+    | None => unknown_flag ("-" ++ letter)
+
+:~ short_inline_step
+    (t : tool) (token : string) (letters : string) (v : string) (rest : list string) (b : builder)
+    : flag_outcome
+    =
+    ? grapheme_count letters <> 1i32 ?> unknown_flag token |: lone_letter_step t letters v rest b
+
+:~ short_step (t : tool) (token : string) (rest : list string) (b : builder) : flag_outcome =
     := letters, value = split_eq (text::drop token 1i32)
     ?= value ?|
     | Bare => cluster t letters rest b
-    | Inline v =>
-        ? grapheme_count letters <> 1i32
-        ?> unknown_flag token
-        |:
-            ?= short_flag t letters ?|
-            | Some kind => apply_flag kind (Inline v) rest b ("-" ++ letters)
-            | None => unknown_flag ("-" ++ letters)
+    | Inline v => short_inline_step t token letters v rest b
+
+:~ unexpected_argument (token : string) : flag_outcome = Error ("unexpected builder argument " ++ inspect token)
+
+:~ token_step (t : tool) (token : string) (rest : list string) (b : builder) : flag_outcome =
+    ? text::starts_with token "--"
+    ?> long_step t token rest b
+    |? is_flag_token token
+    ?> short_step t token rest b
+    |: unexpected_argument token
 
 :~ ^ parse_tokens (t : tool) (tokens : list string) (b : builder) : result builder string =
     ?= tokens ?|
     | [] => Ok b
     | token :: rest =>
-        := step =
-            ? text::starts_with token "--"
-            ?> long_step t token rest b
-            |? is_flag_token token
-            ?> short_step t token rest b
-            |: Error ("unexpected builder argument " ++ inspect token)
-        ?= step ?|
+        ?= token_step t token rest b ?|
         | Ok (next, left) => parse_tokens t left next
         | Error e => Error e
 
@@ -476,12 +561,14 @@
     | Some t => chosen_command t args raw
     | None => unknown_backend name
 
-:~ retired_skip () : result command string =
-    Error (
-        "///> _ is retired: Cells infers the cells that never run. A file with any test cell never runs its main; "
-        ^^ "a main that only registers exports, or that dispatches on the backend (backend_switch, ? is_rust ()), "
-        ^^ "never runs. Delete the line."
-    )
+:~ retired_skip_reason () : string =
+    "///> _ is retired: Cells infers the cells that never run. A file with any test cell never runs its main; "
+
+:~ retired_skip_rule () : string =
+    "a main that only registers exports, or that dispatches on the backend (backend_switch, ? is_rust ()), "
+    ^^ "never runs. Delete the line."
+
+:~ retired_skip () : result command string = Error (retired_skip_reason () ++ retired_skip_rule ())
 
 :~ command_of (tokens : list string) (raw : string) : result command string =
     ?= tokens ?|
@@ -497,141 +584,80 @@
         | Ok tokens => command_of tokens rest
         | Error e => Error e
 
-:~ command_text (line : string) : option string =
-    := lead = builder_output::content_start line 0i32
-    := trimmed = text::drop line lead
+:~ builder_directive (trimmed : string) : option string =
     ? text::starts_with trimmed "////" ?> None
     |? text::starts_with trimmed "///>" ?> Some (builder_output::utrim (text::drop trimmed 4i32))
     |: None
 
-:~ ^ split_lines
-    (lines : list string) (body : list string) (commands : list command)
-    : result (list command * string) string
-    =
+:~ command_text (line : string) : option string =
+    := lead = builder_output::content_start line 0i32
+    builder_directive (text::drop line lead)
+
+:== split_outcome = result (list command * string) string
+
+:== split_state = { body : list string; commands : list command }
+
+:~ finished_split (s : split_state) : split_outcome =
+    Ok (listm::rev s::commands, sm'::concat_list "\n" (listm::rev s::body))
+
+:~ command_added (s : split_state) (text_in : string) : result split_state string =
+    ?= parse_command text_in ?|
+    | Ok c => Ok { s ?| commands = c :: s::commands }
+    | Error e => Error e
+
+:~ split_step (line : string) (s : split_state) : result split_state string =
+    ?= command_text line ?|
+    | None => Ok { s ?| body = line :: s::body }
+    | Some text_in => command_added s text_in
+
+:~ ^ split_walk (lines : list string) (s : split_state) : split_outcome =
     ?= lines ?|
-    | [] => Ok (listm::rev commands, sm'::concat_list "\n" (listm::rev body))
+    | [] => finished_split s
     | line :: rest =>
-        ?= command_text line ?|
-        | None => split_lines rest (line :: body) commands
-        | Some text_in =>
-            ?= parse_command text_in ?|
-            | Ok c => split_lines rest body (c :: commands)
-            | Error e => Error e
+        ?= split_step line s ?|
+        | Ok next => split_walk rest next
+        | Error e => Error e
+
+:~ split_lines (lines : list string) (body : list string) (commands : list command) : split_outcome =
+    split_walk lines { body = body; commands = commands }
 
 :~ split (code : string) : result (list command * string) string =
     split_lines (sm'::split_list "\n" (text::replace code "\r\n" "\n")) [] []
 
-:~ field_text (s : string) : string = text::show_i32 (text::length s) ++ ":" ++ s
-
-:~ option_text (v : option string) : string =
-    ?= v ?|
-    | Some x => field_text ("+" ++ x)
-    | None => field_text "-"
-
-:~ cleanup_text (v : option bool) : string =
-    ?= v ?|
-    | Some on => field_text (? on ?> "t" |: "f")
-    | None => field_text "-"
-
-:~ version_text (v : dep_version) : string =
-    ?= v ?|
-    | NoVersion => field_text "-"
-    | AnyVersion => field_text "+*"
-    | Version x => field_text ("+" ++ x)
-
-:~ dep_text (d : dep) : string = field_text d::name ++ version_text d::version ++ field_text d::raw
-
-:~ builder_text (b : builder) : string =
-    := v = b::values
-    := head = field_text (tool_name b::tool) ++ field_text b::raw ++ option_text v::contract ++ option_text v::wasm
-    := tail =
-        cleanup_text b::cleanup
-        ++ option_text v::target
-        ++ option_text v::env
-        ++ field_text (text::show_i32 (listm::length b::deps))
-    head ++ tail ++ sm'::concat_list "" (listm::map dep_text b::deps)
-
-:~ command_wire (c : command) : string =
-    ?= c ?|
-    | Builder b => builder_text b
-
-
-:~ split_ok_wire (commands : list command) (body : string) : string =
-    "K"
-    ++ field_text body
-    ++ field_text (text::show_i32 (listm::length commands))
-    ++ sm'::concat_list "" (listm::map command_wire commands)
-
 :~ ^ blank_from (line : string) (i : i32) : i32 =
-    ? i < text::length line && (text::index line i = ' ' || text::index line i = '\t') ?> blank_from line (i + 1i32) |: i
+    ? i < text::length line && (text::index line i = ' ' || text::index line i = '\t')
+    ?> blank_from line (i + 1i32)
+    |: i
+
+:~ word_ends_at (line : string) (i : i32) : bool =
+    i >= text::length line || text::index line i = ' ' || text::index line i = '\t'
 
 :~ retired_skip_line (line : string) : bool =
     := a = blank_from line 0i32
     := b = blank_from line (a + 4i32)
-    text::starts_at line a "///>" && text::starts_at line b "_"
-    && (b + 1i32 >= text::length line || text::index line (b + 1i32) = ' ' || text::index line (b + 1i32) = '\t')
+    text::starts_at line a "///>" && text::starts_at line b "_" && word_ends_at line (b + 1i32)
+
+:~ without_cr (raw : string) : string =
+    := n_raw = text::length raw
+    ? n_raw > 0i32 && text::starts_at raw (n_raw - 1i32) "\r" ?> text::take raw (n_raw - 1i32) |: raw
+
+:~ split_error (line : string) : option string = ?= split (text::trim line) ?| Error e => Some e | Ok _ => None
+
+:~ retired_refusal (raw : string) : option string =
+    := line = without_cr raw
+    ? retired_skip_line line ?> split_error line |: None
+
+:~ located_error (path : string) (n : i32) (e : string) : string = path ++ ":" ++ text::show_i32 n ++ ": " ++ e
 
 :~ ^ retired_from (path : string) (lines : list string) (n : i32) : string =
     ?= lines ?|
     | [] => ""
     | raw :: rest =>
-        := n_raw = text::length raw
-        := line = ? n_raw > 0i32 && text::starts_at raw (n_raw - 1i32) "\r" ?> text::take raw (n_raw - 1i32) |: raw
-        ? retired_skip_line line
-        ?> (?= split (text::trim line) ?| Error e => path ++ ":" ++ text::show_i32 n ++ ": " ++ e | Ok _ => retired_from path rest (n + 1i32))
-        |: retired_from path rest (n + 1i32)
+        ?= retired_refusal raw ?|
+        | Some e => located_error path n e
+        | None => retired_from path rest (n + 1i32)
 
 :~ retired_skip_error (path : string) (source : string) : string = retired_from path (sm'::split_list "\n" source) 1i32
-
-:~ split_wire (code : string) : string =
-    ?= split code ?|
-    | Ok (commands, body) => split_ok_wire commands body
-    | Error e => "E" ++ e
-
-
-:~ nil_term () : erlang_term::term = erlang_term::atom "nil"
-
-:~ opt_term (o : option string) : erlang_term::term = ?= o ?| Some x => erlang_term::of x | None => nil_term ()
-
-:~ flag_term (o : option bool) : erlang_term::term = ?= o ?| Some on => erlang_term::atom (? on ?> "true" |: "false") | None => nil_term ()
-
-:~ version_term (v : dep_version) : erlang_term::term =
-    ?= v ?|
-    | NoVersion => nil_term ()
-    | AnyVersion => erlang_term::of "*"
-    | Version x => erlang_term::of x
-
-:~ dep_term (d : dep) : erlang_term::term = map_of [ pair "name" (erlang_term::of d::name); pair "version" (version_term d::version); pair "raw" (erlang_term::of d::raw) ]
-
-:~ builder_head (b : builder) : list erlang_term::term =
-    [ pair "tool" (erlang_term::atom (tool_name b::tool)); pair "raw" (erlang_term::of b::raw); pair "contract" (opt_term b::values::contract); pair "wasm" (opt_term b::values::wasm) ]
-
-:~ builder_rest (b : builder) : list erlang_term::term =
-    [ pair "deps" (erlang_term::list_term (listm::map dep_term b::deps)); pair "cleanup" (flag_term b::cleanup); pair "target" (opt_term b::values::target); pair "env" (opt_term b::values::env) ]
-
-:~ command_term (c : command) : erlang_term::term = ?= c ?| Builder b => map_of (listm::append (builder_head b) (builder_rest b))
-
-:~ ok_term (commands : list command) (body : string) : erlang_term::term =
-    erlang_term::tuple [ erlang_term::atom "ok"; erlang_term::list_term (listm::map command_term commands); erlang_term::of body ]
-
-:~ error_term (e : string) : erlang_term::term = erlang_term::tuple [ erlang_term::atom "error"; erlang_term::of e ]
-
-:~ split_term (code : string) : erlang_term::term = ?= split code ?| Ok (commands, body) => ok_term commands body | Error e => error_term e
-
-:~ sample_code () : string = "///> gleam\ninl x = 1"
-
-:~ body_of (code : string) : string = ?= split code ?| Ok (_, b) => b | Error _ => "?"
-
-:~ first_tool (r : erlang_term::term) : erlang_term::term =
-    ?= erlang_term::items_of (erlang_term::element_at 2i32 r) ?| b :: _ => erlang_term::apply "maps" "get" [ erlang_term::atom "tool"; b ] | [] => nil_term ()
-
-///> gleam
-:# a_split_term_carries_the_builder_tool_as_an_atom =
-    erlang_term::equal (first_tool (split_term "///> gleam\ninl x = 1")) (erlang_term::atom "gleam") |> _assert_eq !+
-
-///> gleam
-:# a_split_term_keeps_the_body_split_gives =
-    erlang_term::equal (erlang_term::element_at 3i32 (split_term (sample_code ()))) (erlang_term::of (body_of (sample_code ()))) |> _assert_eq !+
 
 :| route =
     | RouteFsi
@@ -645,115 +671,188 @@
     | RouteWgsl
     | RouteSpiral : list string
 
-:~ value_arg (name : string) (v : option string) : list string = ?= v ?| Some x => [ "--" ++ name ++ "=" ++ x ] | None => []
+:~ value_arg (name : string) (v : option string) : list string =
+    ?= v ?|
+    | Some x => [ "--" ++ name ++ "=" ++ x ]
+    | None => []
 
 :~ option_arg (flag : string) (v : option string) : list string = ?= v ?| Some x => [ flag; x ] | None => []
 
-:~ version_of (v : dep_version) : option string = ?= v ?| Version x => Some x | AnyVersion => Some "*" | NoVersion => None
+:~ version_of (v : dep_version) : option string =
+    ?= v ?|
+    | Version x => Some x
+    | AnyVersion => Some "*"
+    | NoVersion => None
+
+:~ versioned_arg (d : dep) (v : string) : string =
+    := quoted = text::contains d::raw "\"" || text::contains d::raw "'"
+    ? text::contains d::raw "=" && (quoted = !-) && (text::starts_with v "{" = !-)
+    ?> d::name ++ "='" ++ v ++ "'"
+    |: d::raw
 
 :~ dep_arg (d : dep) : string =
-    := quoted = text::contains d::raw "\"" || text::contains d::raw "'"
     ?= version_of d::version ?|
-    | Some v => ? text::contains d::raw "=" && (quoted = !-) && (text::starts_with v "{" = !-) ?> d::name ++ "='" ++ v ++ "'" |: d::raw
+    | Some v => versioned_arg d v
     | None => d::raw
 
 :~ dep_args (deps : list dep) : list string =
     deps |> listm::fold (\ (acc : list string) (d : dep) => listm::append acc [ "--deps"; dep_arg d ]) []
 
-:~ rust_argv (b : builder) (path : string) : list string =
-    := values = listm::append (value_arg "contract" b::values::contract) (value_arg "wasm" b::values::wasm)
-    := cleanup = ? b::cleanup = Some !- ?> [ "--cleanup" ] |: []
-    listm::append (listm::append (listm::append [ "rust"; "--rs-path"; path ] values) (dep_args b::deps)) cleanup
+:~ rust_values (v : builder_values) : list string =
+    listm::append (value_arg "contract" v::contract) (value_arg "wasm" v::wasm)
 
-:~ spiral_argv (b : builder) (path : string) : list string =
-    ?= b::tool ?|
-    | ForRust => rust_argv b path
-    | ForPython => listm::append (listm::append [ "cuda"; "--py-path"; path ] (option_arg "--env" b::values::env)) (dep_args b::deps)
-    | ForCuda => listm::append (listm::append [ "cuda"; "--py-path"; path ] (option_arg "--env" b::values::env)) (dep_args b::deps)
-    | ForGleam => listm::append (listm::append [ "gleam"; "--gleam-path"; path ] (option_arg "--target" b::values::target)) (dep_args b::deps)
+:~ cleanup_args (cleanup : option bool) : list string = ? cleanup = Some !- ?> [ "--cleanup" ] |: []
+
+:~ rust_argv (b : builder) (path : string) : list string =
+    := head = listm::append [ "rust"; "--rs-path"; path ] (rust_values b::values)
+    listm::append (listm::append head (dep_args b::deps)) (cleanup_args b::cleanup)
+
+:~ cuda_argv (b : builder) (path : string) : list string =
+    listm::append
+        (listm::append [ "cuda"; "--py-path"; path ] (option_arg "--env" b::values::env))
+        (dep_args b::deps)
+
+:~ gleam_argv (b : builder) (path : string) : list string =
+    listm::append
+        (listm::append [ "gleam"; "--gleam-path"; path ] (option_arg "--target" b::values::target))
+        (dep_args b::deps)
+
+:~ path_only_argv (t : tool) (path : string) : list string =
+    ?= t ?|
     | ForLua => [ "lua"; "--lua-path"; path ]
     | ForWasm => [ "wasm"; "--wat-path"; path ]
     | _ => [ "cpp"; "--cpp-path"; path ]
 
+:~ spiral_argv (b : builder) (path : string) : list string =
+    ?= b::tool ?|
+    | ForRust => rust_argv b path
+    | ForPython => cuda_argv b path
+    | ForCuda => cuda_argv b path
+    | ForGleam => gleam_argv b path
+    | _ => path_only_argv b::tool path
+
 :~ erlang_gleam (target : option string) : bool = target = None || target = Some "erlang"
 
-:~ route_of (b : builder) (path : string) : route =
-    ?= b::tool ?|
-    | ForFsharp => RouteFsi
-    | ForPython ?& listm::length b::deps = 0i32 && b::values::env = None => RoutePython
-    | ForTypescript => RouteBun
-    | ForC => RouteCc
-    | ForPascal => RouteDcc
-    | ForGleam ?& erlang_gleam b::values::target => RouteGleam
-    | ForZig => RouteZig
-    | ForLean => RouteLean
-    | ForWgsl => RouteWgsl
-    | _ => RouteSpiral (spiral_argv b path)
+:~ plain_python (b : builder) : bool = listm::length b::deps = 0i32 && b::values::env = None
 
-:~ route_text (r : route) : string =
-    ?= r ?|
-    | RouteFsi => "fsi"
-    | RoutePython => "python"
-    | RouteBun => "bun"
-    | RouteCc => "cc"
-    | RouteDcc => "dcc"
-    | RouteGleam => "gleam"
-    | RouteZig => "zig"
-    | RouteLean => "lean"
-    | RouteWgsl => "wgsl"
-    | RouteSpiral argv => sm'::concat_list "\n" ("spiral" :: argv)
+:~ compiled_route (t : tool) : option route =
+    ?= t ?|
+    | ForC => Some RouteCc
+    | ForPascal => Some RouteDcc
+    | ForZig => Some RouteZig
+    | ForLean => Some RouteLean
+    | ForWgsl => Some RouteWgsl
+    | _ => None
+
+:~ fixed_route (t : tool) : option route =
+    ?= t ?|
+    | ForFsharp => Some RouteFsi
+    | ForTypescript => Some RouteBun
+    | _ => compiled_route t
+
+:~ runner_route (b : builder) : option route =
+    ?= b::tool ?|
+    | ForPython ?& plain_python b => Some RoutePython
+    | ForGleam ?& erlang_gleam b::values::target => Some RouteGleam
+    | t => fixed_route t
+
+:~ route_of (b : builder) (path : string) : route =
+    ?= runner_route b ?|
+    | Some r => r
+    | None => RouteSpiral (spiral_argv b path)
 
 :~ parsed_builder (raw : string) : result builder string =
     ?= parse_command raw ?|
     | Ok (Builder b) => Ok b
     | Error e => Error e
 
-:~ route_wire (raw : string) (path : string) : string =
-    ?= parsed_builder raw ?|
-    | Ok b => route_text (route_of b path)
-    | Error e => "E" ++ e
-
-:~ argv_wire (raw : string) (path : string) : string =
-    ?= parsed_builder raw ?|
-    | Ok b => sm'::concat_list "\n" (spiral_argv b path)
-    | Error e => "E" ++ e
+:~ routed (raw : string) : option route = ?= parsed_builder raw ?| Ok b => Some (route_of b "m") | Error _ => None
 
 ///> gleam
 :# builders_route_to_their_runner_or_a_spiral_argv =
-    := routes = listm::map (\ raw => route_wire raw "m") [ "fsharp"; "python"; "python -d numpy"; "ts"; "c"; "pascal"; "gleam"; "zig"; "lean"; "wgsl"; "lua"; "wasm" ]
-    routes |> _assert_eq [ "fsi"; "python"; "spiral\ncuda\n--py-path\nm\n--deps\nnumpy"; "bun"; "cc"; "dcc"; "gleam"; "zig"; "lean"; "wgsl"; "spiral\nlua\n--lua-path\nm"; "spiral\nwasm\n--wat-path\nm" ]
-    route_wire "gleam -t javascript" "m.gleam" |> _assert_eq "spiral\ngleam\n--gleam-path\nm.gleam\n--target\njavascript"
+    listm::map routed [ "fsharp"; "python"; "ts"; "c"; "pascal"; "gleam"; "zig"; "lean"; "wgsl" ]
+    |> _assert_eq [
+        Some RouteFsi
+        Some RoutePython
+        Some RouteBun
+        Some RouteCc
+        Some RouteDcc
+        Some RouteGleam
+        Some RouteZig
+        Some RouteLean
+        Some RouteWgsl
+    ]
+    listm::map routed [ "python -d numpy"; "lua"; "wasm"; "gleam -t javascript" ]
+    |> _assert_eq [
+        Some (RouteSpiral [ "cuda"; "--py-path"; "m"; "--deps"; "numpy" ])
+        Some (RouteSpiral [ "lua"; "--lua-path"; "m" ])
+        Some (RouteSpiral [ "wasm"; "--wat-path"; "m" ])
+        Some (RouteSpiral [ "gleam"; "--gleam-path"; "m"; "--target"; "javascript" ])
+    ]
+
+:~ rust_tail (raw : string) : list string =
+    ?= parsed_builder raw ?|
+    | Ok b => (?= spiral_argv b "m" ?| "rust" :: "--rs-path" :: "m" :: tail => tail | other => other)
+    | Error why => [ why ]
 
 ///> gleam
 :# rust_argv_keeps_contract_wasm_deps_and_the_cleanup_opt_out =
-    argv_wire "rust -cd near-token" "main.rs" |> _assert_eq "rust\n--rs-path\nmain.rs\n--contract=\n--deps\nnear-token"
-    argv_wire "rust -d num-complex pyo3='=0.26.0'" "main.rs" |> _assert_eq "rust\n--rs-path\nmain.rs\n--deps\nnum-complex\n--deps\npyo3='=0.26.0'"
-    argv_wire "rust -l" "main.rs" |> _assert_eq "rust\n--rs-path\nmain.rs\n--cleanup"
+    listm::map rust_tail [ "rust -cd near-token"; "rust -d num-complex pyo3='=0.26.0'"; "rust -l" ]
+    |> _assert_eq [
+        [ "--contract="; "--deps"; "near-token" ]
+        [ "--deps"; "num-complex"; "--deps"; "pyo3='=0.26.0'" ]
+        [ "--cleanup" ]
+    ]
+
+:~ sample_line () : string = "///> rust -c --deps serde=\"1.0\" rand\nfn main\n////> kept"
+
+:~ refused_lines () : list string = [ "///> haskell"; "///> rust -dc x"; "///> gleam -l" ]
+
+:~ refusals () : list string =
+    [
+        "unknown Spiral backend \"haskell\", expected " ++ expected ()
+        "builder flag -d must be the last flag in -dc"
+        "unknown builder flag \"-l\""
+    ]
+
+:~ refusal_of (code : string) : string = ?= split code ?| Ok _ => "accepted" | Error why => why
+
+:~ one_builder (code : string) : option (builder * string) =
+    ?= split code ?| Ok ([ (Builder b) ], body) => Some (b, body) | _ => None
+
+:~ sample_builder () : builder =
+    {
+        tool = ForRust
+        raw = "rust -c --deps serde=\"1.0\" rand"
+        values = { contract = Some ""; wasm = None; target = None; env = None }
+        deps =
+            [
+                { name = "serde"; version = Version "1.0"; raw = "serde=1.0" }
+                { name = "rand"; version = AnyVersion; raw = "rand" }
+            ]
+        cleanup = None
+    }
+
+:~ escape_sample () : string = "a\tb#{" ++ unicode::char_of 160i32
 
 ///> gleam
 :# builder_lines_parse_into_typed_builders =
-    := f = field_text
-    := head =
-        "K"
-        ++ f "fn main\n////> kept"
-        ++ f "1"
-        ++ f "rust"
-        ++ f "rust -c --deps serde=\"1.0\" rand"
-        ++ f "+"
-        ++ f "-"
-        ++ f "-"
-        ++ f "-"
-        ++ f "-"
-    := deps = f "2" ++ f "serde" ++ f "+1.0" ++ f "serde=1.0" ++ f "rand" ++ f "+*" ++ f "rand"
-    split_wire "///> rust -c --deps serde=\"1.0\" rand\nfn main\n////> kept" |> _assert_eq (head ++ deps)
-    split_wire "///> haskell" |> _assert_eq ("Eunknown Spiral backend \"haskell\", expected " ++ expected ())
-    split_wire "///> rust -dc x" |> _assert_eq "Ebuilder flag -d must be the last flag in -dc"
-    split_wire "///> gleam -l" |> _assert_eq "Eunknown builder flag \"-l\""
-    inspect ("a\tb#{" ++ unicode::char_of 160i32) |> _assert_eq "\"a\\tb\\#{\\u00A0\""
+    one_builder (sample_line ()) |> _assert_eq (Some (sample_builder (), "fn main\n////> kept"))
+    listm::map refusal_of (refused_lines ()) |> _assert_eq (refusals ())
+    inspect (escape_sample ()) |> _assert_eq "\"a\\tb\\#{\\u00A0\""
+
+:~ retired_skip_sample () : string = "///> rust\n:# a =\n    1i32\n  ///>  _ \r\n///> _x\n"
+
+:~ kept_skip_sample () : string = "///> rust\n///> _x\n// ///> _\n"
+
+:~ refused_on_line_four (source : string) : bool =
+    text::starts_with (retired_skip_error "n.spi" source) "n.spi:4: ///> _ is retired"
+
+:~ skip_line_verdicts () : bool * bool * bool =
+    retired_skip_line "\t///>\t_", retired_skip_line "///>_", retired_skip_line "///> __"
 
 ///> gleam
 :# a_retired_skip_line_is_refused_with_its_file_and_line =
-    := ~source = "///> rust\n:# a =\n    1i32\n  ///>  _ \r\n///> _x\n"
-    := found = retired_skip_error "n.spi" source
-    (text::starts_with found "n.spi:4: ///> _ is retired", retired_skip_error "n.spi" "///> rust\n///> _x\n// ///> _\n") |> _assert_eq (!+, "")
-    (retired_skip_line "\t///>\t_", retired_skip_line "///>_", retired_skip_line "///> __") |> _assert_eq (!+, !+, !-)
+    := ~source = retired_skip_sample ()
+    (refused_on_line_four source, retired_skip_error "n.spi" (kept_skip_sample ())) |> _assert_eq (!+, "")
+    skip_line_verdicts () |> _assert_eq (!+, !+, !-)

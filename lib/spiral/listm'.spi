@@ -274,6 +274,12 @@
         | _ => listm::rev acc
     루프 [] xs ys
 
+///> zig
+:# zip_with =
+    ([ 1i32; 2; 3 ], [ 4; 5; 6 ])
+    ||> zip_with (+)
+    |> _assert_eq [ 5; 7; 9 ]
+
 := zip_with_ fn xs ys =
     :~ ^ 루프 acc xs ys =
         ?= xs, ys ?|
@@ -282,23 +288,17 @@
         | _ => listm::rev acc
     루프 [] xs ys
 
-///> zig
-:# zip_with =
-    ([ 1i32; 2; 3 ], [ 4; 5; 6 ])
-    ||> zip_with (+)
-    |> _assert_eq [ 5; 7; 9 ]
-
 := zip xs ys =
     zip_with pair xs ys
-
-:= zip_ xs ys =
-    zip_with_ pair xs ys
 
 ///> zig
 :# zip =
     ([ 1i32; 2; 3 ], [ 4i32; 5; 6 ])
     ||> zip
     |> _assert_eq [ 1, 4; 2, 5; 3, 6 ]
+
+:= zip_ xs ys =
+    zip_with_ pair xs ys
 
 := indexed list =
     (([], 0), list)

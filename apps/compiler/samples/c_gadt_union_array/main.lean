@@ -1,4 +1,5 @@
 set_option linter.all false
+set_option maxHeartbeats 0
 class SpiralToInt (α : Type) where toI : α → Int
 instance : SpiralToInt Int8 := ⟨Int8.toInt⟩
 instance : SpiralToInt Int16 := ⟨Int16.toInt⟩

@@ -1,0 +1,99 @@
+///- --package .
+:# cache_keys static =
+    :< testing
+
+:< strings
+
+:~ step (package : string) (body : string) : memo_key::memo_step =
+    { program = "///- --package " ++ package ++ "\n\n" ++ body; real_code = ""; test_name = None; whole = !- }
+
+:~ keys_in (dir : string) (steps : list memo_key::memo_step) : list string =
+    := options =
+        erlang_term::list_term [
+            erlang_term::pair "memo" (erlang_term::atom "true")
+            erlang_term::pair "memo_dir" (erlang_term::of (erlang_file::joined_path dir "memo"))
+        ]
+    ?= memo_context::context (run_options::read options) steps ?|
+    | Some context => listm::map (\ (s : memo_key::memo_step) => memo_key::memo_key context s []) steps
+    | None => failwith "the memo is off"
+
+:~ package_dir () : string * string =
+    := dir = mount_checks::fresh_dir "cache-keys"
+    := package = erlang_file::joined_path dir "pkg"
+    mount_checks::put_file package
+        "package.spiproj"
+        "packages:\n    |core-\nmodules:\n    listed-\n    sub/\n        inner\n"
+    mount_checks::put_file package "listed.spi" "inl a () = 1i32\n"
+    mount_checks::put_file package "sub/inner.spi" "inl b () = 2i32\n"
+    mount_checks::put_file package "unlisted.spi" "inl c () = 3i32\n"
+    dir, package
+
+:~ main_key (dir : string) (package : string) : string =
+    sm'::concat_list "" (keys_in dir [ step package "inl main () = listed.a () + sub.inner.b ()\n" ])
+
+:~ listed_edits () : list bool =
+    := dir, package = package_dir ()
+    := first = main_key dir package
+    mount_checks::put_file package "unlisted.spi" "inl c () = 4i32\n"
+    := unlisted = main_key dir package
+    mount_checks::put_file package "listed.spi" "inl a () = 5i32\n"
+    := listed = main_key dir package
+    mount_checks::put_file package "sub/inner.spi" "inl b () = 6i32\n"
+    := nested = main_key dir package
+    mount_checks::put_file package "package.spiproj" "packages:\n    |core-\nmodules:\n    listed-\n"
+    := project = main_key dir package
+    [ unlisted = first; listed <> unlisted; nested <> listed; project <> nested ]
+
+:~ notebook_edits () : list bool =
+    := dir, package = package_dir ()
+    := key_with = \ (text_in : string) =>
+        mount_checks::put_file package "listed.spi" text_in
+        main_key dir package
+    := first = key_with "/// # listed\ninl a () = 1i32\n\ntest a =\n    a () |> _assert_eq 2i32\n"
+    := tests_only =
+        key_with "/// # listed, accepted\ninl a () = 1i32\n\ntest a =\n    a () |> _assert_eq 1i32\n\ntest b =\n    a () |> _assert_eq 1i32\n"
+    := changed = key_with "/// # listed\ninl a () = 7i32\n\ntest a =\n    a () |> _assert_eq 1i32\n"
+    [ tests_only = first; changed <> first ]
+
+:~ relative_files (package : string) (project : string) : list string =
+    mount_text::module_files package project
+    |> listm::map (\ (file : string) => text::drop (text::replace file "\\" "/") (text::length package + 1i32))
+
+:~ dependency_dir () : string * string * string =
+    := dir = mount_checks::fresh_dir "cache-deps"
+    := dep, app = erlang_file::joined_path dir "dep", erlang_file::joined_path dir "app"
+    mount_checks::put_file dep "package.spiproj" "packages:\n    |core-\nmodules:\n    used-\n    other-\n"
+    mount_checks::put_file dep "used.spi" "inl u () = 1i32\n"
+    mount_checks::put_file dep "other.spi" "inl o () = 2i32\n"
+    mount_checks::put_file app
+        "package.spiproj"
+        "packageDir: ..\npackages:\n    |core-\n    dep-\nmodules:\n    helper-\n"
+    mount_checks::put_file app "helper.spi" "inl h () = 0i32\n"
+    dir, dep, app
+
+:~ dependency_edits () : list bool =
+    := dir, dep, app = dependency_dir ()
+    := keys = \ () => keys_in dir [ step app "inl main () = used.u ()\n"; step app "inl main () = other.o ()\n" ]
+    := pair_of = \ () => ?= keys () ?| used :: other :: _ => used, other | _ => "", ""
+    := used_first, other_first = pair_of ()
+    mount_checks::put_file dep "used.spi" "inl u () = 4i32\n"
+    := used_second, other_second = pair_of ()
+    mount_checks::put_file dep "other.spi" "inl o () = 5i32\n"
+    := used_third, other_third = pair_of ()
+    [
+        used_first <> other_first
+        used_second <> used_first
+        other_second = other_first
+        used_third = used_second
+        other_third <> other_second
+    ]
+
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
+///- --timeout 900000
+:# every_cache_keys_case_holds =
+    listed_edits () |> _assert_eq [ !+; !+; !+; !+ ]
+    notebook_edits () |> _assert_eq [ !+; !+ ]
+    dependency_edits () |> _assert_eq [ !+; !+; !+; !+; !+ ]
+    := _, package = package_dir ()
+    relative_files package "packages:\n    |core-\nmodules:\n    listed-\n    sub/\n        inner\n"
+    |> _assert_eq [ "listed.spi"; "sub/inner.spi" ]

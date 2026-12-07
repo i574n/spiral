@@ -6,7 +6,8 @@
 
 :! litre = ()
 
-:= times \* u c s1 s2. ((qty q) : qty u s1) ((amount p) : amount c s2) : amount c (type_arith::add s1 s2) = amount (q * p)
+:= times \* u c s1 s2. ((qty q) : qty u s1) ((amount p) : amount c s2) : amount c (type_arith::add s1 s2) =
+    amount (q * p)
 
 :~ ^ pow10 (n : i32) (acc : i64) : i64 = ? n <= 0i32 ?> acc |: pow10 (n - 1i32) (acc * 10i64)
 

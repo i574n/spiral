@@ -1,0 +1,10 @@
+///- --package .
+:# contract_type_error_notebook static =
+    :< testing
+
+
+///> zig
+:# contract_type_error_is_rejected fails "Unification failure" =
+    := program () : i32 =
+        "not-an-integer"
+    program ()

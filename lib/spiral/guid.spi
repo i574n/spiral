@@ -55,39 +55,32 @@
     |> to_string
     |> _assert_eq "6543210f-edcb-a987-6543-210fedcba987"
 
-:= zig_query_counter_global () : () =
-    global """extern "kernel32" fn QueryPerformanceCounter(count: *i64) callconv(.winapi) c_int;"""
+:= xorshift (x : u64) : u64 =
+    := x = x ^^^ (x <<< 13i32)
+    := x = x ^^^ (x >>> 7i32)
+    x ^^^ (x <<< 17i32)
 
-:= zig_random_global () : () =
-    global """
-        var spiral_random_state: u64 = 0;
-        fn spiralRandomU64() u64 {
-            if (spiral_random_state == 0) {
-                var seed: u64 = 0;
-                if (builtin.os.tag == .windows) {
-                    var count: i64 = 0;
-                    _ = QueryPerformanceCounter(&count);
-                    seed = @bitCast(count);
-                } else if (builtin.os.tag == .linux) {
-                    var ts: std.os.linux.timespec = undefined;
-                    _ = std.os.linux.clock_gettime(.MONOTONIC, &ts);
-                    seed = @as(u64, @bitCast(@as(i64, ts.sec))) *% 1000000007 +% @as(u64, @bitCast(@as(i64, ts.nsec)));
-                }
-                spiral_random_state = (seed ^ @intFromPtr(&spiral_random_state)) | 1;
-            }
-            var x = spiral_random_state;
-            x ^= x << 13;
-            x ^= x >> 7;
-            x ^= x << 17;
-            spiral_random_state = x;
-            return x;
-        }
-        """
+:= zig_random_global () : () = global "var spiral_random_state: u64 = 0;"
+
+:= zig_random_state () : u64 =
+    zig_random_global ()
+    $'spiral_random_state' : u64
+
+:= zig_store_random_state (x : u64) : () = $'spiral_random_state = !x' : ()
+
+:= zig_clock_seed () : u64 =
+    file_system_zig::io ()
+    $'@@as(u64, @@truncate(@@as(u96, @@bitCast(std.Io.Timestamp.now(spiral_io_threaded.io(), .awake).nanoseconds))))'
+    : u64
+
+:= zig_state_address () : u64 = $'@@as(u64, @@intFromPtr(&spiral_random_state))' : u64
 
 := zig_random_u64 () : u64 =
-    zig_query_counter_global ()
-    zig_random_global ()
-    $'spiralRandomU64()' : u64
+    := current = zig_random_state ()
+    := seeded = ? current = 0u64 ?> (zig_clock_seed () ^^^ zig_state_address ()) ||| 1u64 |: current
+    := next = xorshift seeded
+    zig_store_random_state next
+    next
 
 :~ ^ guid_hex_digits (left : i32) (rest : u64) (acc : string) : string =
     ? left <= 0i32

@@ -1,0 +1,1587 @@
+///- --package .
+:< sm'_operators
+:< layout_nodes
+:< laid
+
+:# layout_block static =
+    :< testing
+
+:== job = { c : ctx; i : i32; ns : nodes; whole : string; wide : bool }
+
+:~ job_of (c : ctx) (i : i32) (ns : nodes) : job =
+    := whole = complete_text c ns
+    { c = c; i = i; ns = ns; whole = whole; wide = not (fits c i whole) }
+
+:~ ^ first_rule (rules : list (job -> option lines)) (j : job) : option lines =
+    ?= rules ?|
+    | [] => None
+    | rule :: rest => (?= rule j ?| | Some ls => Some ls | None => first_rule rest j)
+
+:~ whole_line (j : job) : lines = [ line j::i j::whole ]
+
+:~ is_binding (n : node) : bool = key tokens::SpecInl n || key tokens::SpecLet n
+
+:~ ^ and_points (at : i32) (ns : nodes) (acc : list i32) : list i32 =
+    ?= ns ?|
+    | [] => listm::rev acc
+    | n :: rest =>
+        := hit = at > 0i32 && key tokens::SpecAnd n && first_is is_binding rest
+        and_points (at + 1i32) rest (? hit ?> at :: acc |: acc)
+
+:~ ^ slices_from (start : i32) (cuts : list i32) (ns : nodes) : list nodes =
+    ?= cuts ?|
+    | [] => [ ns ]
+    | cut :: rest => take (cut - start) ns :: slices_from cut rest (skip (cut - start) ns)
+
+:~ slices (cuts : list i32) (ns : nodes) : list nodes = slices_from 0i32 cuts ns
+
+:~ attach_remark (c : ctx) (i : i32) (remark : string) (ls : lines) : lines =
+    ?= split_last ls ?|
+    | Some (before, last) =>
+        := text = last::text ++# " " ++# remark
+        ? fits c last::indent text ?> listm::append before [ { last ?| text = text } ] |: line i remark :: ls
+    | None => [ line i remark ]
+
+:~ closing_remark (ns : nodes) : option (string * node) =
+    ?= sole_group ns ?|
+    | Some (o, inner, cl) ?& is_round o && not o::inside_macro && nonempty inner =>
+        ?= real_comments cl ?|
+        | [ remark ] ?& sm'::starts_with "//" remark =>
+            Some (remark, Group (o, inner, { cl ?| before = lexed::Whitespace 0i32 }))
+        | _ => None
+    | _ => None
+
+:~ ending_remark (ns : nodes) : option (nodes * string) =
+    ?= split_last ns ?|
+    | Some (before, last) ?& (key tokens::SpecIn last || op "." last) && fit::trailing_remark last =>
+        Some (before, sm'::concat_list " " (real_comments (first_lexeme last)))
+    | _ => None
+
+:~ as_written (c : ctx) (i : i32) (ns : nodes) : option lines =
+    ? not c::has_table
+    ?> None
+    |:
+        := owned =
+            literals::lexemes_of_nodes ns
+            |> listm'::filter \ (l : lexed::lexeme) =>
+                not (ordered_map::has ordered_map::compare_i32 l::from c::at::synthetic)
+        := at = listm::map (\ (l : lexed::lexeme) => aswritten::line_of_from c::source::line_of l::from) owned
+        := v = aswritten::as_written_lines c::tables c::source c::relay i owned at
+        := relaid = c::relaid
+        relaid <- listm::append v::relaid *relaid
+        v::lines
+
+:~ record_opening (c : ctx) (o : lexed::lexeme) (inner : nodes) : string * nodes =
+    ?= fit::index_of_top (key tokens::SpecWith) inner ?|
+    | Some at ?& at > 0i32 => marked c o ++# " " ++# text_of c (take (at + 1i32) inner), skip (at + 1i32) inner
+    | _ => marked c o, inner
+
+:~ unary_name (n : node) : option string =
+    ?= token_of n ?|
+    | Some (tokens::TokUnaryOperator (name, _)) => Some name
+    | _ => None
+
+:~ ticked_group (ns : nodes) : option (lexed::lexeme * lexed::lexeme * nodes * lexed::lexeme) =
+    ?= ns ?|
+    | [ tick; body ] ?& unary_name tick = Some "`" =>
+        ?= body ?|
+        | Group (o, inner, cl) ?& is_round o => Some (first_lexeme tick, o, inner, cl)
+        | _ => None
+    | _ => None
+
+:~ prefix_text (prefix : string) : string = ? prefix = "" ?> "" |: prefix ++# " "
+
+:~ plain_bars (i : i32) (pending : list string) : lines =
+    listm::rev pending |> listm::map (\ (pattern : string) => line i ("| " ++# pattern))
+
+:~ joined_bars (c : ctx) (i : i32) (pending : list string) (laid : lines) : lines =
+    ?= pending, laid ?|
+    | [], _ => laid
+    | _, (first :: others) =>
+        := text = "| " ++# sm'::concat_list " | " (listm::rev pending) ++# " " ++# first::text
+        ? sm'::starts_with "| " first::text && fits c i text
+        ?> { first ?| text = text } :: others
+        |: listm::append (plain_bars i pending) laid
+    | _, [] => plain_bars i pending
+
+:~ is_atom (ns : nodes) : bool =
+    ?= ns ?|
+    | [ n ] =>
+        ?= n ?|
+        | Leaf l => (?= l::token ?| | tokens::TokKeyword _ => !- | tokens::TokOperator _ => !- | _ => !+)
+        | Group _ => !-
+    | _ => !-
+
+:== branch = { word : node; body : nodes }
+
+:~ is_branch_word (n : node) : bool =
+    key tokens::SpecThen n || key tokens::SpecElif n || key tokens::SpecElse n
+
+:~ tests_condition (n : node) : bool = key tokens::SpecIf n || key tokens::SpecElif n
+
+:~ ^ flat_branches (word : node) (current : nodes) (ns : nodes) (acc : list branch) : list branch =
+    := here = { word = word; body = listm::rev current }
+    ?= ns ?|
+    | n :: rest =>
+        ? is_branch_word n
+        ?> flat_branches n [] rest (here :: acc)
+        |: flat_branches word (n :: current) rest acc
+    | [] => listm::rev (here :: acc)
+
+:~ ^ nested_branches (word : node) (current : nodes) (depth : i32) (ns : nodes) (acc : list branch) : list branch =
+    := here = { word = word; body = listm::rev current }
+    ?= ns ?|
+    | n :: rest =>
+        := depth = ? key tokens::SpecIf n ?> depth + 1i32 |: depth
+        ? depth = 0i32 && is_branch_word n
+        ?> nested_branches n [] depth rest (here :: acc)
+        |:
+            nested_branches word
+                (n :: current)
+                (? key tokens::SpecElse n && depth > 0i32 ?> depth - 1i32 |: depth)
+                rest
+                acc
+    | [] => listm::rev (here :: acc)
+
+:~ is_atom_if (j : job) : bool =
+    ?= j::ns ?|
+    | first :: rest ?&
+        key tokens::SpecIf first
+        && not (any (key tokens::SpecIf) rest)
+        && literals::count16 (literals::utf16_length j::whole) <= 40i32
+        =>
+        every (\ (b : branch) => tests_condition b::word || is_atom b::body) (flat_branches first [] rest [])
+    | _ => !-
+
+:~ then_word (text : string) : string = ? text = "?>" || sm'::starts_with "?> " text ?> "?>" |: "then"
+
+:~ is_then_word (text : string) : bool = text = "then" || text = "?>"
+
+:~ starts_with_then (text : string) : bool = sm'::starts_with "then " text || sm'::starts_with "?> " text
+
+:== laid_branch = { word : node; own_line : bool; laid : lines }
+
+:~ cut_text (from : i32) (text : string) : string = sm'::substring from (sm'::length text - from) text
+
+:~ joined_then (c : ctx) (a : laid_branch) (b : laid_branch) : option lines =
+    ?= split_last a::laid, b::laid ?|
+    | (Some (before, last)), (then_line :: body) =>
+        := word = then_word then_line::text
+        := same = tests_condition a::word && key tokens::SpecThen b::word && last::indent = then_line::indent
+        := fused (text : string) : literals::laid_line = { last ?| text = last::text ++# " " ++# text }
+        ? same && is_then_word then_line::text && fits c then_line::indent (last::text ++# " " ++# then_line::text)
+        ?> Some (listm::append before (fused then_line::text :: body))
+        |?
+            same
+            && b::own_line
+            && starts_with_then then_line::text
+            && fits c then_line::indent (last::text ++# " " ++# word)
+        ?>
+            := rest = line (then_line::indent + 4i32) (cut_text (sm'::length word + 1i32) then_line::text)
+            Some (listm::append before (fused word :: rest :: body))
+        |: None
+    | _ => None
+
+:~ ^ merge_then (c : ctx) (pending : list laid_branch) : lines =
+    ?= pending ?|
+    | [] => []
+    | [ a ] => a::laid
+    | a :: b :: rest =>
+        ?= joined_then c a b ?|
+        | Some ls => listm::append ls (merge_then c rest)
+        | None => listm::append a::laid (merge_then c (b :: rest))
+
+:~ starts_on_own_line (c : ctx) (ns : nodes) : bool =
+    ?= ns ?|
+    | n :: _ => breaks_before c (first_lexeme n)
+    | [] => !-
+
+:~ is_other_operator (n : node) : bool =
+    ?= token_of n ?|
+    | Some (tokens::TokOperator (name, _)) =>
+        not (any (\ (x : string) => x = name) [ ","; ":"; "="; "=>"; "|"; "."; ";"; "<-" ])
+    | _ => !-
+
+:~ operator_level (name : string) : option i32 =
+    ? any (\ (x : string) => x = name) [ ","; ":"; "=>"; "|"; "."; ";"; "<-" ]
+    ?> None
+    |? name = "||"
+    ?> Some 20i32
+    |? name = "&&"
+    ?> Some 30i32
+    |? any (\ (x : string) => x = name) [ "="; "=."; "<>."; "<"; "<="; ">"; ">="; "<>" ]
+    ?> Some 40i32
+    |? name = "::"
+    ?> Some 50i32
+    |? sm'::starts_with "+" name || sm'::starts_with "-" name
+    ?> Some 60i32
+    |? sm'::starts_with "*" name || sm'::starts_with "/" name || sm'::starts_with "%" name
+    ?> Some 70i32
+    |: Some 45i32
+
+:~ precedence (n : node) : option i32 =
+    ?= token_of n ?|
+    | Some (tokens::TokOperator (name, _)) => operator_level name
+    | _ => None
+
+:~ ^ levels_from (at : i32) (ns : nodes) (acc : list (i32 * i32)) : list (i32 * i32) =
+    ?= ns ?|
+    | [] => listm::rev acc
+    | n :: rest =>
+        ? is_keyword_leaf n
+        ?> listm::rev acc
+        |:
+            ?= precedence n ?|
+            | Some level ?& at > 0i32 => levels_from (at + 1i32) rest ((at, level) :: acc)
+            | _ => levels_from (at + 1i32) rest acc
+
+:~ ^ pipes_from (at : i32) (ns : nodes) (acc : list i32) : list i32 =
+    ?= ns ?|
+    | n :: rest ?& not (is_keyword_leaf n) => pipes_from (at + 1i32) rest (? opens::is_pipe n ?> at :: acc |: acc)
+    | _ => listm::rev acc
+
+:~ is_literal_part (n : node) : bool = is_name n || is_value n || is_suffixed n
+
+:~ is_pure_application (inner : nodes) : bool =
+    nonempty inner
+    && every
+        \ (n : node) =>
+            ?= n ?|
+            | Leaf _ => is_literal_part n
+            | Group (o, _, _) => is_round o && not o::inside_macro
+        inner
+
+:~ bare_operand (operand : nodes) : option nodes =
+    ?= sole_group operand ?|
+    | Some (o, inner, _) ?&
+        is_round o && not o::inside_macro && is_pure_application inner && not (carries_comment operand)
+        =>
+        Some inner
+    | _ => None
+
+:~ unwrap_application (operand : nodes) : nodes =
+    ?= bare_operand operand ?|
+    | Some inner => inner
+    | None =>
+        ?= operand ?|
+        | first :: rest ?& (?= precedence first ?| | Some _ => !+ | None => !-) && not (carries_comment operand) =>
+            ?= bare_operand rest ?|
+            | Some inner => first :: fit::spaced_first inner
+            | None => operand
+        | _ => operand
+
+:~ closes_at (aligned : i32) (l : literals::laid_line) : bool =
+    := text = sm'::trim_start [ ' ' ] (strip_marks l::text)
+    l::indent = aligned && (sm'::starts_with ")" text || sm'::starts_with "]" text || sm'::starts_with "}" text)
+
+:~ nonempty_lines (ls : lines) : bool =
+    ?= ls ?|
+    | [] => !-
+    | _ => !+
+
+:~ after_operator (i : i32) (operator : string) (closes : bool) (bare : bool) (ls : lines) : lines =
+    := width = sm'::length operator + 1i32
+    := aligned = i + width
+    ?= ls ?|
+    | first :: rest =>
+        := deep (l : literals::laid_line) : bool =
+            l::text = "" || l::indent >= aligned + 4i32 || (closes && closes_at aligned l)
+        := shift = ? not bare && nonempty_lines rest && every deep rest ?> width |: 0i32
+        line i (operator ++# " " ++# first::text) :: listm::map (shifted shift) rest
+    | [] => [ line i operator ]
+
+:~ pulled_back (ls : lines) : lines =
+    listm::map (\ (l : literals::laid_line) => { l ?| indent = (? l::indent > 0i32 ?> l::indent - 1i32 |: 0i32) }) ls
+
+:~ opens_scope_word (text : string) : bool =
+    any (\ (word : string) => sm'::starts_with word text) [ "fun "; "function"; "match "; "typecase "; "if " ]
+    || any (\ (word : string) => text = word) [ "fun"; "match"; "typecase"; "if" ]
+
+:~ keep_lambda_parentheses (item : nodes) (ls : lines) : lines =
+    := scope (n : node) : bool = opens::is_function_word n || opens::opens_scope n
+    ?= ls ?|
+    | first :: _ ?& first_is scope (fit::unwrap_body item) && opens_scope_word first::text =>
+        suffixed ")" (prefixed "(" ls)
+    | _ => ls
+
+:~ comma_items (ns : nodes) : list nodes =
+    := before = opens::words_before_keyword ns []
+    ? not (fit::has_top_comma ns)
+    ?> []
+    |? len before = len ns
+    ?> fields_of "," ns
+    |:
+        ?= last_index_of (op ",") before ?|
+        | Some at => listm::append (fields_of "," (take at ns)) [ skip (at + 1i32) ns ]
+        | None => []
+
+:~ is_plain_part (c : ctx) (part : nodes) : bool =
+    not (opens::opens_layout c part)
+    && every
+        \ (n : node) =>
+            ?= n ?|
+            | Leaf l => not l::inside_macro && not (is_keyword_leaf n) && not (is_operator "=>" l)
+            | Group (o, _, _) => not o::inside_macro
+        part
+
+:== chain = { segments : list string; closers : string; depth : i32 }
+
+:~ whole_chain (c : ctx) (ns : nodes) : option chain = Some { segments = [ text_of c ns ]; closers = ""; depth = 0i32 }
+
+:~ ^ chain_segments (c : ctx) (ns : nodes) : option chain =
+    ?= split_last ns ?|
+    | Some (head, last) =>
+        ?= last ?|
+        | Group (o, inner, cl) ?& is_round o && not o::inside_macro && nonempty inner =>
+            call_segments c ns head o inner cl
+        | _ => ? is_plain_part c ns ?> whole_chain c ns |: None
+    | None => None
+
+:& :~ call_segments
+    (c : ctx) (ns : nodes) (head : nodes) (o : lexed::lexeme) (inner : nodes) (cl : lexed::lexeme)
+    : option chain
+    =
+    ?= split_last (fields_of "," inner) ?|
+    | Some (lead, last) ?& is_plain_part c head && every (is_plain_part c) lead =>
+        ?= chain_segments c last ?|
+        | Some found =>
+            := given = listm::map (text_of c) lead |> sm'::concat_list ", "
+            := first = lead_text c head ++# marked c o ++# (? given = "" ?> "" |: given ++# ", ")
+            Some
+                {
+                    segments = first :: found::segments
+                    closers = found::closers ++# marked c cl
+                    depth = found::depth + 1i32
+                }
+        | None => ? is_plain_part c inner ?> whole_chain c ns |: None
+    | _ => None
+
+:== filling = { done : lines; current : literals::laid_line }
+
+:~ fill_step (c : ctx) (i : i32) (st : filling) (segment : string) : filling =
+    := joined = st::current::text ++# segment
+    ? fits c st::current::indent joined || st::current::text = ""
+    ?> { st ?| current = line st::current::indent joined }
+    |:
+        {
+            done = line st::current::indent (sm'::trim_end [ ' ' ] st::current::text) :: st::done
+            current = line (i + 4i32) segment
+        }
+
+:~ fill_chain (c : ctx) (i : i32) (found : chain) : lines =
+    ?= found::segments ?|
+    | first :: rest =>
+        := st = listm::fold (fill_step c i) { done = []; current = line i first } rest
+        listm::rev (line st::current::indent (st::current::text ++# found::closers) :: st::done)
+    | [] => []
+
+:~ chain_rule (j : job) : option lines =
+    := later_break =
+        ?= literals::lexemes_of_nodes j::ns ?|
+        | _ :: rest => any (breaks_before j::c) rest
+        | [] => !-
+    ? not j::wide || carries_comment j::ns || later_break
+    ?> None
+    |:
+        ?= chain_segments j::c j::ns ?|
+        | Some found ?& found::depth >= 3i32 =>
+            := ls = fill_chain j::c j::i found
+            ? every (\ (l : literals::laid_line) => fits j::c l::indent l::text) ls ?> Some ls |: None
+        | _ => None
+
+:~ literal_rule (j : job) : option lines =
+    ?= j::ns ?|
+    | [ n ] => literals::literal_chain j::c::tables j::i n
+    | _ => None
+
+:~ literal_of (c : ctx) (i : i32) (ns : nodes) : option lines =
+    ?= ns ?|
+    | [ n ] => literals::literal_chain c::tables i n
+    | _ => None
+
+:~ in_parentheses (i : i32) (first : string) (inner : lines) (last : string) : lines =
+    line i first :: listm::append inner [ line i last ]
+
+:~ is_glued (n : node) : bool = marks::glued_gap (first_lexeme n)
+
+:~ is_section (inner : nodes) : bool =
+    ?= inner ?|
+    | [ n ] =>
+        ?= n ?|
+        | Leaf l => (?= l::token ?| | tokens::TokOperator _ => !+ | tokens::TokUnaryOperator _ => !+ | _ => !-)
+        | Group _ => !-
+    | _ => !-
+
+:~ is_simple (n : node) : bool =
+    ?= n ?|
+    | Leaf _ => is_literal_part n || is_unary n || key tokens::SpecExists n
+    | Group (o, inner, _) => is_round o && is_section inner
+
+:~ is_record_call (n : node) : bool =
+    ?= n ?|
+    | Group (_, [ inner ], _) => (?= inner ?| | Group (o, _, _) => is_curly o | Leaf _ => !-)
+    | _ => !-
+
+:~ is_round_group (n : node) : bool =
+    ?= n ?|
+    | Group (o, _, _) => is_round o
+    | Leaf _ => !-
+
+:~ ^ count_head (ns : nodes) (at : i32) : i32 =
+    ?= ns ?|
+    | [] => at
+    | first :: rest =>
+        := third = skip 1i32 rest
+        := intrinsic = is_unary first && sm'::starts_with "!!!!" (first_lexeme first)::text
+        ? intrinsic && first_is is_round_group third && not (first_is is_record_call third)
+        ?> count_head (skip 1i32 third) (at + 3i32)
+        |? is_unary first
+        ?> count_head (skip 1i32 rest) (at + 2i32)
+        |? is_simple first
+        ?> count_head rest (at + 1i32)
+        |: at
+
+:~ ^ extend_head (ns : nodes) (count : i32) : i32 =
+    ?= skip count ns ?|
+    | n :: _ ?& count > 0i32 && is_glued n && not (is_group n) => extend_head ns (count + 1i32)
+    | _ => count
+
+:~ head_count (j : job) : i32 =
+    := counted = count_head j::ns 0i32
+    := counted = extend_head j::ns (? counted > len j::ns ?> len j::ns |: counted)
+    ?
+        counted > 1i32
+        && first_is is_name j::ns
+        && extend_head j::ns 1i32 = 1i32
+        && not (fits j::c j::i (text_of j::c (take counted j::ns)))
+    ?> 1i32
+    |: counted
+
+:~ ^ bind_unary (ns : nodes) : list nodes =
+    ?= ns ?|
+    | unary :: operand :: rest ?& is_unary unary => [ unary; operand ] :: bind_unary rest
+    | n :: rest => [ n ] :: bind_unary rest
+    | [] => []
+
+:~ argument_step (groups : list nodes) (group : nodes) : list nodes =
+    ?= groups ?|
+    | previous :: earlier ?& first_is is_glued group => listm::append previous group :: earlier
+    | _ => group :: groups
+
+:~ is_argument (n : node) : bool = is_group n || is_literal_part n || is_unary n
+
+:~ ^ sole_literal (inner : nodes) : option node =
+    ?= inner ?|
+    | [ n ] =>
+        ?= n ?|
+        | Group (o, nested, _) => ? is_string_open o ?> Some n |? is_round o ?> sole_literal nested |: None
+        | Leaf _ => None
+    | _ => None
+
+:~ intrinsic_literal (j : job) : option lines =
+    ?= j::ns ?|
+    | [ bang; name; call ] ?&
+        j::wide
+        && not (is_group bang)
+        && not (is_group name)
+        && not (is_macro_leaf bang)
+        && sm'::starts_with
+            "!!!!"
+            (first_lexeme bang)::text
+        =>
+            ?= call ?|
+            | Group (o, inner, cl) ?& is_round o =>
+                ?= sole_literal inner ?|
+                | Some literal =>
+                    ?= literals::literal_chain j::c::tables (j::i + 4i32) literal ?|
+                    | Some pieces =>
+                        := gap = ? is_glued call ?> "" |: " "
+                        Some (
+                            in_parentheses j::i
+                                (text_of j::c [ bang; name ] ++# gap ++# marked j::c o)
+                                pieces
+                                (marked j::c cl)
+                        )
+                    | None => None
+                | None => None
+            | _ => None
+    | _ => None
+
+:~ is_intrinsic_tuple (j : job) : bool =
+    := head = len j::ns - 1i32
+    ?= split_last j::ns ?|
+    | Some (before, last) ?& j::wide && first_is is_unary j::ns && (head = 1i32 || head = 2i32) =>
+        ?= last ?|
+        | Group (o, inner, _) => is_round o && fit::has_top_comma inner && not (any is_group before)
+        | Leaf _ => !-
+    | _ => !-
+
+:~ gap_of (n : node) : string = ? is_glued n ?> "" |: " "
+
+:~ literal_argument (n : node) : node =
+    ?= n ?|
+    | Group (o, [ single ], _) ?& is_round o && is_string_group single => single
+    | _ => n
+
+:~ is_text_group (n : node) : bool =
+    ?= n ?|
+    | Group (o, _, _) => (?= o::token ?| | tokens::TokStringOpen => !+ | tokens::TokMacroOpen => !+ | _ => !-)
+    | Leaf _ => !-
+
+:~ ^ layout_block (c : ctx) (i : i32) (ns : nodes) : lines =
+    := parts = fit::statements ns
+    ? len parts > 1i32 ?> listm'::collect (layout_group c i) parts |: layout_group c i ns
+
+:& :~ layout_group (c : ctx) (i : i32) (ns : nodes) : lines =
+    := cuts = and_points 0i32 ns []
+    ? len cuts = 0i32 || not (fit::is_statement ns)
+    ?> layout_statement c i ns
+    |:
+        with_ends !+ (slices cuts ns)
+        |> listm'::collect \ ((first, part, _) : bool * nodes * bool) =>
+            ? first ?> layout_statement c i part |: layout_and c i (skip 1i32 part)
+
+:& :~ layout_and (c : ctx) (i : i32) (part : nodes) : lines =
+    := laid = layout_statement c i part
+    := near = ?= laid ?| | first :: _ => fits c first::indent ("and " ++# first::text) | [] => !-
+    ? near ?> prefixed "and " laid |: prefixed "and " (listm::map (shifted 4i32) (layout_statement c (i + 4i32) part))
+
+:& :~ layout_statement (c : ctx) (i : i32) (wrapped : nodes) : lines =
+    ?= closing_remark wrapped ?|
+    | Some (remark, bare) => attach_remark c i remark (layout_statement c i [ bare ])
+    | None =>
+        := stripped, comments = fit::without_leading_gap (fit::unwrap_body wrapped)
+        ? len comments > 0i32
+        ?> listm::append (comment_lines i comments) (layout_statement c i stripped)
+        |:
+            ?= ending_remark stripped ?|
+            | Some (before, remark) => attach_remark c i remark (layout_statement c i before)
+            | None => layout_bare c i stripped
+
+:& :~ layout_bare (c : ctx) (i : i32) (ns : nodes) : lines =
+    ?= as_written c i ns ?|
+    | Some ls => ls
+    | None =>
+        ?= ns ?|
+        | first :: rest ?& key tokens::SpecAnd first && first_is is_binding rest =>
+            prefixed (text_of c [ first ] ++# " ") (layout_statement c i rest)
+        | _ => ? opens::many ns ?> layout_block c i ns |: layout_declaration (job_of c i ns)
+
+:& :~ layout_declaration (j : job) : lines =
+    ?= first_rule [ union_rule; quoted_type_rule; type_rule; test_rule; binding_rule ] j ?|
+    | Some ls => ls
+    | None => layout_expression j::c j::i j::ns
+
+:& :~ union_rule (j : job) : option lines =
+    := named =
+        first_is (key tokens::SpecUnion) j::ns
+        || (first_is (key tokens::SpecAnd) j::ns && index_of (key tokens::SpecUnion) j::ns = Some 1i32)
+    ?= fit::index_of_top (op "=") j::ns ?|
+    | Some at ?& named =>
+        := cases = fields_of "|" (skip (at + 1i32) j::ns)
+        Some (
+            listm::append (one_or_packed j::c j::i (take (at + 1i32) j::ns)) (
+                listm'::collect (layout_union_case j::c (j::i + 4i32)) cases
+            )
+        )
+    | _ => None
+
+:& :~ names_type (ns : nodes) : bool = first_is (key tokens::SpecType) ns || first_is (key tokens::SpecNominal) ns
+
+:& :~ quoted_type_rule (j : job) : option lines =
+    ?= fit::index_of_top (op "=") j::ns ?|
+    | Some at ?& names_type j::ns =>
+        ?= ticked_group (skip (at + 1i32) j::ns) ?|
+        | Some (tick, o, inner, cl) ?& opens::many inner || j::wide =>
+            := head = line j::i (text_of j::c (take (at + 1i32) j::ns))
+            := body = layout_block j::c (j::i + 8i32) inner
+            Some (head :: in_parentheses (j::i + 4i32) (tick::text ++# marked j::c o) body (marked j::c cl))
+        | _ => None
+    | _ => None
+
+:& :~ type_rule (j : job) : option lines =
+    ?= fit::index_of_top (op "=") j::ns ?|
+    | Some at ?& names_type j::ns =>
+        := body = skip (at + 1i32) j::ns
+        := record = ?= body ?| | [ n ] => opens::is_field_record n | _ => !-
+        ? j::wide || (first_is (key tokens::SpecType) j::ns && record) ?> Some (layout_type_body j at body) |: None
+    | _ => None
+
+:& :~ layout_type_body (j : job) (at : i32) (body : nodes) : lines =
+    := head = take (at + 1i32) j::ns
+    := general () : lines =
+        ? j::wide
+        ?> listm::append (one_or_packed j::c j::i head) (layout_type j::c (j::i + 4i32) "" body)
+        |: whole_line j
+    ?= split_last body ?|
+    | Some (before, last) =>
+        ?= last ?|
+        | Group (o, inner, cl) ?& is_curly o =>
+            := fields = record_fields j::c (j::i + 8i32) inner
+            line j::i (text_of j::c head)
+            :: in_parentheses (j::i + 4i32) (lead_text j::c before ++# marked j::c o) fields (marked j::c cl)
+        | _ => general ()
+    | None => general ()
+
+:& :~ test_rule (j : job) : option lines =
+    := named =
+        ?= j::ns ?|
+        | first :: _ => (?= token_of first ?| | Some (tokens::TokVar (name, _)) => name = "test" | _ => !-)
+        | [] => !-
+    ?= index_of (op "=") j::ns ?|
+    | Some at ?& j::i = 0i32 && named =>
+        := body = layout_block j::c (j::i + 4i32) (fit::unwrap_body (skip (at + 1i32) j::ns))
+        Some (line j::i (text_of j::c (take (at + 1i32) j::ns)) :: body)
+    | _ => None
+
+:& :~ binding_rule (j : job) : option lines =
+    := instance_here = first_is (key tokens::SpecInstance) j::ns
+    ? not (first_is is_binding j::ns || (instance_here && j::i = 0i32))
+    ?> None
+    |:
+        ?= fit::index_of_top (op "=") j::ns ?|
+        | Some at => Some (layout_binding j instance_here at)
+        | None => Some (whole_line j)
+
+:& :~ layout_binding (j : job) (instance_here : bool) (at : i32) : lines =
+    := head = take (at + 1i32) j::ns
+    := body = fit::unwrap_body (skip (at + 1i32) j::ns)
+    := head_text = text_of j::c head
+    := one_line = head_text ++# " " ++# complete_text j::c body
+    := one = opens::single body
+    ? first_is (key tokens::SpecFunction) body && next_is (op "|") 0i32 body
+    ?> line j::i (head_text ++# " function") :: layout_arms j::c (j::i + 4i32) (fit::split_arms (skip 1i32 body))
+    |? one && fits j::c j::i one_line && (j::i > 0i32 || instance_here) && not (opens::opens_layout j::c body)
+    ?> [ line j::i one_line ]
+    |:
+        := lambda =
+            ? j::i > 0i32 && not (any opens::is_pipe body) && fits j::c j::i head_text && one
+            ?> last_argument_lambda j::c j::i head_text body
+            |: None
+        ?= lambda ?|
+        | Some ls ?& opens::trailing_lambda_needs_block j::c body || j::wide => ls
+        | _ => layout_long_binding j at head body head_text
+
+:& :~ layout_long_binding (j : job) (at : i32) (head : nodes) (body : nodes) (head_text : string) : lines =
+    ?= as_written j::c j::i head ?|
+    | Some ls => listm::append ls (layout_block j::c (j::i + 4i32) body)
+    | None =>
+        := rest = layout_block j::c (j::i + 4i32) body
+        ? fits j::c j::i head_text
+        ?> line j::i head_text :: rest
+        |: listm::append (layout_head j::c j::i (take at j::ns)) (line (j::i + 4i32) "=" :: rest)
+
+:& :~ layout_arms (c : ctx) (i : i32) (arms : list (list string * nodes)) : lines = walk_arms c i [] arms
+
+:& :~ walk_arms (c : ctx) (i : i32) (pending : list string) (rest : list (list string * nodes)) : lines =
+    ?= rest ?|
+    | [] => plain_bars i pending
+    | (comments, arm) :: more =>
+        := commented = len comments > 0i32
+        := flushed = ? commented ?> listm::append (plain_bars i pending) (comment_lines i comments) |: []
+        := pending = ? commented ?> [] |: pending
+        := bare = (?= opens::arrow_of arm ?| | None => !+ | Some _ => !-) && not (carries_comment arm)
+        ? bare
+        ?> listm::append flushed (walk_arms c i (text_of c arm :: pending) more)
+        |:
+            := merged = joined_bars c i pending (layout_arm c i arm)
+            listm::append flushed (listm::append merged (walk_arms c i [] more))
+
+:& :~ arm_tail (c : ctx) (i : i32) (body : nodes) : lines =
+    := text = "=> " ++# complete_text c body
+    ? opens::single body && fits c (i + 4i32) text && not (opens::opens_layout c body)
+    ?> [ line (i + 4i32) text ]
+    |: line (i + 4i32) "=>" :: layout_block c (i + 8i32) body
+
+:& :~ layout_arm (c : ctx) (i : i32) (arm : nodes) : lines =
+    ?= opens::arrow_of arm ?|
+    | None => [ line i ("| " ++# text_of c arm) ]
+    | Some at =>
+        := pattern = take (at + 1i32) arm
+        := body = fit::unwrap_body (skip (at + 1i32) arm)
+        := one_line = "| " ++# complete_text c arm
+        := narrow = fits c i ("| " ++# text_of c pattern)
+        ? opens::single body && fits c i one_line && not (opens::opens_layout c body)
+        ?> [ line i one_line ]
+        |:
+            ?= fit::index_of_top (key tokens::SpecWhen) pattern ?|
+            | Some guard ?& not narrow => guarded_arm c i pattern guard body
+            | None ?& not narrow => wide_arm c i (take at arm) pattern body
+            | _ => open_arm c i pattern body
+
+:& :~ guarded_arm (c : ctx) (i : i32) (pattern : nodes) (at : i32) (body : nodes) : lines =
+    := guard = take (len pattern - at - 2i32) (skip (at + 1i32) pattern)
+    line i ("| " ++# text_of c (take (at + 1i32) pattern))
+    :: listm::append (break_long c (i + 4i32) guard) (arm_tail c i body)
+
+:& :~ wide_arm (c : ctx) (i : i32) (left : nodes) (pattern : nodes) (body : nodes) : lines =
+    ? any (op ",") left
+    ?> listm::append (arm_components c i left) (arm_tail c i body)
+    |:
+        ?= split_last left ?|
+        | Some (before, last) =>
+            ?= last ?|
+            | Group (o, inner, cl) ?&
+                nonempty before
+                && is_round o
+                && not o::inside_macro
+                && any (op ",") inner
+                && not (carries_comment inner)
+                =>
+                line i ("| " ++# text_of c before ++# " " ++# marked c o)
+                :: listm::append (pattern_items c (i + 8i32) inner) (
+                    line (i + 4i32) (marked c cl) :: arm_tail c i body
+                )
+            | _ => open_arm c i pattern body
+        | None => open_arm c i pattern body
+
+:& :~ arm_components (c : ctx) (i : i32) (left : nodes) : lines =
+    with_ends !+ (fields_of "," left)
+    |> listm'::collect \ ((first, part, last) : bool * nodes * bool) =>
+        arm_component c i (? first ?> "| " |: "") (? first ?> i |: i + 4i32) (? last ?> "" |: ",") part
+
+:& :~ arm_component (c : ctx) (i : i32) (prefix : string) (at : i32) (comma : string) (part : nodes) : lines =
+    := text = prefix ++# text_of c part ++# comma
+    := plain () : lines = ? prefix = "" ?> layout_pattern_item c at comma part |: [ line at text ]
+    ?= split_last part ?|
+    | Some (before, last) =>
+        ?= last ?|
+        | Group (o, inner, cl) ?& not (fits c at text) && is_round o && any (op ",") inner =>
+            line at (prefix ++# lead_text c before ++# marked c o)
+            :: listm::append (pattern_items c (i + 8i32) inner) [ line (i + 4i32) (marked c cl ++# comma) ]
+        | _ => plain ()
+    | None => plain ()
+
+:& :~ open_arm (c : ctx) (i : i32) (pattern : nodes) (body : nodes) : lines =
+    := head = "| " ++# text_of c pattern
+    ? not (first_is (key tokens::SpecFun) body)
+    ?> line i head :: layout_block c (i + 4i32) body
+    |:
+        ?= layout_expression c i body ?|
+        | first :: rest =>
+            := brace = sm'::ends_with "=> {" first::text
+            := cut = ? brace ?> sm'::substring 0i32 (sm'::length first::text - 2i32) first::text |: first::text
+            := joined = head ++# " " ++# cut
+            ? sm'::ends_with "=>" first::text && fits c i joined
+            ?> line i joined :: rest
+            |? brace && fits c i joined
+            ?> line i joined :: line (i + 4i32) "{" :: listm::map (moved 4i32) rest
+            |: line i head :: layout_expression c (i + 4i32) body
+        | [] => line i head :: layout_expression c (i + 4i32) body
+
+:& :~ moved (by : i32) (l : literals::laid_line) : literals::laid_line = { l ?| indent = l::indent + by }
+
+:& :~ layout_expression (c : ctx) (i : i32) (ns : nodes) : lines =
+    := j = job_of c i ns
+    := rules =
+        [
+            literal_rule
+            chain_rule
+            annotation_rule
+            arrow_rule
+            ticked_rule
+            unary_list_rule
+            function_record_rule
+            collection_rule
+            scoped_rule
+            joined_rule
+            real_rule
+            wrapped_lambda_rule
+            wrapped_scope_rule
+            wide_group_rule
+            match_rule
+            if_rule
+            function_rule
+            lambda_rule
+        ]
+    ?= first_rule rules j ?|
+    | Some ls => ls
+    | None =>
+        := plain =
+            not j::wide
+            && not (opens::long_pipeline ns)
+            && not (carries_comment ns)
+            && not (any opens::is_function_record ns)
+            && not (opens::list_then_lambda ns)
+        ? plain ?> whole_line j |: break_long c i ns
+
+:& :~ annotation_at (j : job) : option i32 =
+    := is_scope_mark (n : node) : bool =
+        ?= token_of n ?|
+        | Some (tokens::TokKeyword _) => !+
+        | Some (tokens::TokOperator (name, _)) => name = "=>"
+        | _ => !-
+    ? any is_scope_mark j::ns
+    ?> None
+    |:
+        ?= fit::index_of_top (op ":") j::ns ?|
+        | Some at ?& at > 0i32 && (j::wide || opens::opens_layout j::c (fit::unwrap_body (take at j::ns))) => Some at
+        | _ => None
+
+:& :~ annotation_rule (j : job) : option lines =
+    ?= annotation_at j ?|
+    | Some at =>
+        := annotation = text_of j::c (skip at j::ns)
+        := laid = layout_expression j::c j::i (take at j::ns)
+        := after = listm::append laid [ line j::i annotation ]
+        ?= laid ?|
+        | [ single ] =>
+            := text = single::text ++# " " ++# annotation
+            ? fits j::c single::indent text ?> Some [ { single ?| text = text } ] |: Some after
+        | _ => Some after
+    | None => None
+
+:& :~ arrow_rule (j : job) : option lines =
+    := blocks (n : node) : bool =
+        opens::is_pipe n
+        || (?= token_of n ?| | Some (tokens::TokKeyword k) => k <> tokens::SpecForall | _ => !-)
+    := starts =
+        first_is (op "|") j::ns
+        || first_is opens::opens_scope j::ns
+        || first_is (key tokens::SpecFunction) j::ns
+    ? not j::wide || starts || any blocks j::ns
+    ?> None
+    |:
+        ?= opens::arrow_of j::ns ?|
+        | Some at =>
+            := head = text_of j::c (take (at + 1i32) j::ns)
+            ? fits j::c j::i head
+            ?> Some (line j::i head :: layout_block j::c (j::i + 4i32) (fit::unwrap_body (skip (at + 1i32) j::ns)))
+            |: None
+        | None => None
+
+:& :~ ticked_rule (j : job) : option lines =
+    ?= ticked_group j::ns ?|
+    | Some (tick, o, inner, cl) ?& j::wide && nonempty inner && not (carries_comment inner) =>
+        Some (
+            in_parentheses j::i
+                (tick::text ++# marked j::c o)
+                (layout_type j::c (j::i + 4i32) "" inner)
+                (marked j::c cl)
+        )
+    | _ => None
+
+:& :~ list_items (c : ctx) (i : i32) (inner : nodes) : lines =
+    listm'::collect (layout_expression c i) (fields_of ";" inner)
+
+:& :~ unary_list_rule (j : job) : option lines =
+    ?= j::ns ?|
+    | [ unary; items ] ?& j::wide && is_unary unary =>
+        ?= items ?|
+        | Group (o, inner, cl) ?& is_square o && nonempty inner =>
+            := first = (first_lexeme unary)::text ++# marked j::c o
+            Some (in_parentheses j::i first (list_items j::c (j::i + 4i32) inner) (marked j::c cl))
+        | _ => None
+    | _ => None
+
+:& :~ record_lines (c : ctx) (i : i32) (lead : string) (o : lexed::lexeme) (inner : nodes) (cl : lexed::lexeme) : lines =
+    := text, fields = record_opening c o inner
+    in_parentheses i (lead ++# text) (layout_fields c (i + 4i32) fields) (marked c cl)
+
+:& :~ function_record_rule (j : job) : option lines =
+    ?= sole_group j::ns ?|
+    | Some (o, inner, cl) ?& is_curly o && any opens::is_function_record j::ns =>
+        Some (record_lines j::c j::i "" o inner cl)
+    | _ => None
+
+:& :~ collection_rule (j : job) : option lines =
+    ?= sole_group j::ns, j::ns ?|
+    | (Some (o, inner, _)), (group :: _) ?&
+        j::wide && (is_curly o || (is_square o && nonempty inner)) && not (fits j::c j::i (text_of j::c j::ns))
+        =>
+        Some (layout_argument j::c j::i group)
+    | _ => None
+
+:& :~ scoped_rule (j : job) : option lines =
+    ?= j::ns ?|
+    | [ first; body ] ?& key tokens::SpecReal first || key tokens::SpecJoin first =>
+        ?= body ?|
+        | Group (o, inner, _) ?& is_round o =>
+            := inner = fit::unwrap_body inner
+            ? j::wide || opens::many inner || fit::is_statement inner || opens::opens_layout j::c inner
+            ?> Some (line j::i (text_of j::c [ first ]) :: layout_block j::c (j::i + 4i32) inner)
+            |: None
+        | _ => None
+    | _ => None
+
+:& :~ joined_rule (j : job) : option lines =
+    ?= j::ns ?|
+    | first :: rest ?& key tokens::SpecJoin first && len rest > 1i32 && j::wide && not (carries_comment j::ns) =>
+        Some (line j::i (text_of j::c [ first ]) :: layout_block j::c (j::i + 4i32) rest)
+    | _ => None
+
+:& :~ real_rule (j : job) : option lines =
+    ?= j::ns ?|
+    | first :: rest ?& key tokens::SpecReal first && nonempty rest && j::wide && not (first_is is_round_group rest) =>
+        Some (line j::i (text_of j::c [ first ]) :: layout_block j::c (j::i + 4i32) rest)
+    | _ => None
+
+:& :~ wrapped_lambda_rule (j : job) : option lines =
+    ?= sole_group j::ns ?|
+    | Some (o, _, _) ?& is_round o =>
+        := inner = opens::unwrap_lambda j::ns
+        ? first_is opens::is_function_word inner && (j::wide || opens::opens_layout j::c inner)
+        ?> Some (layout_expression j::c j::i inner)
+        |: None
+    | _ => None
+
+:& :~ wrapped_scope_rule (j : job) : option lines =
+    ?= sole_group j::ns ?|
+    | Some (o, _, _) ?& is_round o =>
+        := inner = fit::unwrap_body j::ns
+        := scope =
+            first_is opens::opens_scope inner
+            || first_is (key tokens::SpecReal) inner
+            || any (key tokens::SpecFunction) inner
+        ? nonempty inner && scope && (j::wide || opens::opens_layout j::c inner)
+        ?> Some (layout_expression j::c j::i inner)
+        |: None
+    | _ => None
+
+:& :~ wide_group_rule (j : job) : option lines =
+    ?= sole_group j::ns, j::ns ?|
+    | (Some (o, inner, _)), (group :: _) ?& is_round o && nonempty inner && j::wide =>
+        := lambda = first_is (key tokens::SpecFun) (opens::unwrap_lambda j::ns)
+        := needs =
+            fit::has_top_comma inner || not (fits j::c j::i (text_of j::c j::ns)) || carries_comment j::ns
+        ? not lambda && needs ?> Some (layout_argument j::c j::i group) |: None
+    | _ => None
+
+:& :~ match_rule (j : job) : option lines =
+    ? not (first_is (key tokens::SpecMatch) j::ns || first_is (key tokens::SpecTypecase) j::ns)
+    ?> None
+    |:
+        ?= fit::index_of_top (key tokens::SpecWith) j::ns ?|
+        | None => Some (whole_line j)
+        | Some at =>
+            := head = take (at + 1i32) j::ns
+            := text = text_of j::c head
+            := head_lines =
+                ? fits j::c j::i text || at < 2i32
+                ?> [ line j::i text ]
+                |:
+                    := subject = take (at - 1i32) (skip 1i32 head)
+                    in_parentheses j::i (text_of j::c (take 1i32 head)) (layout_expression j::c (j::i + 4i32) subject) (
+                        text_of j::c (skip at head)
+                    )
+            Some (listm::append head_lines (layout_arms j::c j::i (fit::split_arms (skip (at + 1i32) j::ns))))
+
+:& :~ if_rule (j : job) : option lines =
+    ?= j::ns ?|
+    | first :: rest ?& key tokens::SpecIf first =>
+        ? is_atom_if j && opens::single j::ns && not j::wide && not (opens::opens_layout j::c j::ns)
+        ?> Some (whole_line j)
+        |: Some (
+            nested_branches first [] 0i32 rest [] |> listm::map (layout_branch j::c j::i) |> merge_then j::c
+        )
+    | _ => None
+
+:& :~ layout_branch (c : ctx) (i : i32) (b : branch) : laid_branch =
+    := word = text_of c [ b::word ]
+    := body = ? tests_condition b::word ?> b::body |: fit::unwrap_body b::body
+    := one_line = word ++# " " ++# complete_text c body
+    := else_if = key tokens::SpecElse b::word && first_is (key tokens::SpecIf) body
+    := laid =
+        ? opens::single body && fits c i one_line && not (opens::opens_layout c body) && not else_if
+        ?> [ line i one_line ]
+        |:
+            ?= (? else_if && opens::single body ?> else_if_chain c i body |: None) ?|
+            | Some ls => ls
+            | None => line i word :: layout_block c (i + 4i32) body
+    := comments = ? is_group b::word ?> [] |: comment_rows i (real_comments (first_lexeme b::word))
+    { word = b::word; own_line = starts_on_own_line c body; laid = listm::append comments laid }
+
+:& :~ comment_rows (i : i32) (comments : list string) : lines = listm::map (line i) comments
+
+:& :~ starts_with_if (i : i32) (l : literals::laid_line) : bool =
+    l::indent = i && (l::text = "if" || sm'::starts_with "if " l::text)
+
+:& :~ as_elif (c : ctx) (i : i32) (shift : i32) (ls : lines) : option lines =
+    ?= listm::map (shifted shift) ls ?|
+    | head :: rest ?& starts_with_if i head && fits c i ("el" ++# head::text) =>
+        Some ({ head ?| text = "el" ++# head::text } :: rest)
+    | _ => None
+
+:& :~ else_if_chain (c : ctx) (i : i32) (body : nodes) : option lines =
+    := laid = layout_expression c i body
+    ?= laid ?|
+    | head :: _ ?& starts_with_if i head && not (fits c i ("el" ++# head::text)) =>
+        as_elif c i 2i32 (layout_expression c (i + 2i32) body)
+    | _ => as_elif c i 0i32 laid
+
+:& :~ function_rule (j : job) : option lines =
+    := found =
+        ?= last_index_of (key tokens::SpecFunction) j::ns ?|
+        | Some at ?& at = len j::ns - 1i32 || next_is (op "|") at j::ns => Some at
+        | _ => None
+    ?= found ?|
+    | Some at =>
+        := head = take (at + 1i32) j::ns
+        := text = text_of j::c head
+        := arms = fit::split_arms (skip (at + 1i32) j::ns)
+        ? len arms = 0i32
+        ?> Some (whole_line j)
+        |:
+            := head_lines = ? fits j::c j::i text ?> [ line j::i text ] |: break_long j::c j::i head
+            Some (listm::append head_lines (layout_arms j::c (j::i + 4i32) arms))
+    | None =>
+        ? j::wide || not (opens::trailing_lambda_needs_block j::c j::ns)
+        ?> None
+        |? any opens::is_pipe j::ns
+        ?> Some (break_long j::c j::i j::ns)
+        |:
+            ?= last_argument_lambda j::c j::i "" j::ns ?|
+            | Some ls => Some ls
+            | None => Some (break_long j::c j::i j::ns)
+
+:& :~ lambda_rule (j : job) : option lines =
+    ?= index_of (key tokens::SpecFun) j::ns, last_index_of (key tokens::SpecFun) j::ns ?|
+    | (Some first), (Some last) =>
+        := breaks (n : node) : bool = opens::is_pipe n || is_other_operator n
+        := piped = any breaks (take first j::ns)
+        ? piped && (j::wide || opens::opens_layout j::c (skip first j::ns))
+        ?> Some (break_long j::c j::i j::ns)
+        |:
+            ?= opens::arrow_of (skip last j::ns) ?|
+            | Some arrow => layout_lambda j last (last + arrow + 1i32)
+            | None => None
+    | _ => None
+
+:& :~ layout_lambda (j : job) (at : i32) (until : i32) : option lines =
+    := head = text_of j::c (take until j::ns)
+    := body = fit::unwrap_body (skip until j::ns)
+    ? not (opens::many body || opens::opens_layout j::c body || j::wide)
+    ?> None
+    |? opens::list_then_lambda j::ns
+    ?> Some (break_long j::c j::i j::ns)
+    |:
+        := record =
+            ?= sole_group body ?|
+            | Some (o, inner, cl) ?& is_curly o && not o::inside_macro && any opens::is_field_record body =>
+                ? fits j::c j::i (head ++# " " ++# fst (record_opening j::c o inner))
+                ?> Some (record_lines j::c j::i (head ++# " ") o inner cl)
+                |: None
+            | _ => None
+        ?= record ?|
+        | Some ls => Some ls
+        | None =>
+            ? fits j::c j::i head || at = 0i32
+            ?> Some (line j::i head :: layout_block j::c (j::i + 4i32) body)
+            |: Some (break_long j::c j::i j::ns)
+
+:& :~ break_long (c : ctx) (i : i32) (ns : nodes) : lines =
+    := items = comma_items ns
+    := pipes = pipes_from 0i32 ns []
+    := levels = levels_from 0i32 ns []
+    ? len items > 1i32
+    ?> layout_comma_items c i items
+    |? len pipes > 0i32
+    ?> layout_pipes c i (slices pipes ns)
+    |? len levels > 0i32
+    ?> layout_operators c i levels ns
+    |: layout_application c i ns
+
+:& :~ comma_item (c : ctx) (i : i32) (last : bool) (item : nodes) : lines =
+    := laid = layout_expression c i item
+    := laid =
+        ?= laid ?|
+        | [ single ] ?& not last && not (fits c single::indent (single::text ++# ",")) =>
+            pulled_back (layout_expression c (i + 1i32) item)
+        | _ => laid
+    ? last ?> laid |: suffixed "," (keep_lambda_parentheses item laid)
+
+:& :~ is_wrapped_if (item : nodes) : bool =
+    ?= sole_group item ?|
+    | Some (o, _, _) => is_round o && not o::inside_macro && first_is (key tokens::SpecIf) (fit::unwrap_body item)
+    | None => !-
+
+:& :~ layout_comma_items (c : ctx) (i : i32) (items : list nodes) : lines =
+    with_ends !+ items
+    |> listm'::collect \ ((_, item, last) : bool * nodes * bool) =>
+        := text = text_of c item
+        ? is_wrapped_if item && fits c i (text ++# ",") && not (carries_comment item)
+        ?> (? last ?> [ line i text ] |: suffixed "," (keep_lambda_parentheses item [ line i text ]))
+        |: comma_item c i last item
+
+:& :~ layout_operators (c : ctx) (i : i32) (levels : list (i32 * i32)) (ns : nodes) : lines =
+    := lowest = listm::fold (\ (m : i32) ((_, level) : i32 * i32) => ? level < m ?> level |: m) 1000i32 levels
+    := cuts = levels |> listm'::filter (\ ((_, level) : i32 * i32) => level = lowest) |> listm::map fst
+    with_ends !+ (slices cuts ns)
+    |> listm'::collect \ ((first, part, last) : bool * nodes * bool) =>
+        := part = unwrap_application part
+        ? first ?> first_operand c i lowest part |: next_operand c i last part
+
+:& :~ first_operand (c : ctx) (i : i32) (lowest : i32) (part : nodes) : lines =
+    ?= (? lowest >= 45i32 ?> literal_of c (i + 4i32) part |: None) ?|
+    | Some pieces => in_parentheses i "(" pieces ")"
+    | None =>
+        ?= sole_group part ?|
+        | Some (o, _, cl) ?&
+            is_round o
+            && not o::inside_macro
+            && not (carries_comment part)
+            && not (fits c i (text_of c part))
+            && first_is opens::opens_scope (fit::unwrap_body part)
+            =>
+            := laid = layout_expression c (i + 4i32) (fit::unwrap_body part)
+            ?= laid ?|
+            | first :: rest => suffixed (marked c cl) (line i (marked c o ++# first::text) :: rest)
+            | [] => layout_expression c i part
+        | _ => layout_expression c i part
+
+:& :~ next_operand (c : ctx) (i : i32) (last : bool) (with_gap : nodes) : lines =
+    := segment, comments = fit::without_leading_gap with_gap
+    := operator = text_of c (take 1i32 segment)
+    listm::append (comment_lines i comments) (layout_operand c i last operator (skip 1i32 segment))
+
+:& :~ lambda_operand (last : bool) (operand : nodes) : option nodes =
+    := unwrapped = opens::unwrap_lambda operand
+    ? first_is (key tokens::SpecFun) operand
+    ?> Some operand
+    |? last && len operand = 1i32 && first_is is_group operand && first_is (key tokens::SpecFun) unwrapped
+    ?> Some unwrapped
+    |: None
+
+:& :~ layout_operand (c : ctx) (i : i32) (last : bool) (operator : string) (operand : nodes) : lines =
+    := text = operator ++# " " ++# complete_text c operand
+    := commented = carries_comment operand
+    := narrow = fits c i text
+    ? narrow && not commented
+    ?> [ line i text ]
+    |:
+        ?= (? commented ?> None |: lambda_operand last operand) ?|
+        | Some lambda =>
+            ?= layout_expression c i lambda ?|
+            | first :: rest => line i (operator ++# " " ++# first::text) :: rest
+            | [] => [ line i text ]
+        | None =>
+            ?= literal_of c (i + 4i32) operand ?|
+            | Some pieces => in_parentheses i (operator ++# " (") pieces ")"
+            | None =>
+                ?= sole_group operand ?|
+                | Some (o, inner, _) ?& is_round o && nonempty inner && not (fit::has_top_comma inner) && not narrow =>
+                    in_parentheses i (operator ++# " (") (layout_block c (i + 4i32) (fit::unwrap_body inner)) ")"
+                | _ => after_operator i operator !+ !- (layout_expression c (i + sm'::length operator + 1i32) operand)
+
+:& :~ layout_pipes (c : ctx) (i : i32) (segments : list nodes) : lines =
+    with_ends !+ segments
+    |> listm'::collect \ ((first, part, last) : bool * nodes * bool) =>
+        ? first ?> first_stage c i part |: next_stage c i last part
+
+:& :~ first_stage (c : ctx) (i : i32) (part : nodes) : lines =
+    ?= split_last part ?|
+    | Some (_, last) ?& opens::is_lambda_group last =>
+        := text = text_of c part
+        ?
+            fits c i text
+            && not (carries_comment part)
+            && not (opens::list_then_lambda part)
+            && not (opens::opens_layout c (opens::unwrap_lambda [ last ]))
+        ?> [ line i text ]
+        |? len part = 1i32
+        ?> layout_expression c i part
+        |: break_long c i part
+    | _ => layout_expression c i part
+
+:& :~ next_stage (c : ctx) (i : i32) (last : bool) (with_gap : nodes) : lines =
+    := segment, comments = fit::without_leading_gap with_gap
+    := operator = text_of c (take 1i32 segment)
+    := stage = skip 1i32 segment
+    := text = operator ++# " " ++# (? last ?> complete_text c stage |: text_of c stage)
+    := lambda_opens =
+        ?= index_of (key tokens::SpecFun) stage ?|
+        | Some at => opens::opens_layout c (skip at stage)
+        | None => !-
+    := plain =
+        fits c i text
+        && not (opens::opens_layout c stage)
+        && not (opens::trailing_lambda_needs_block c stage)
+        && not lambda_opens
+    listm::append (comment_lines i comments) (? plain ?> [ line i text ] |: long_stage c i last operator stage)
+
+:& :~ long_stage (c : ctx) (i : i32) (last : bool) (operator : string) (stage : nodes) : lines =
+    ?= last_argument_lambda c i operator stage ?|
+    | Some ls => ls
+    | None =>
+        ?= middle_lambda c i operator stage ?|
+        | Some ls => ls
+        | None =>
+            := unwrapped = opens::unwrap_lambda stage
+            := wrapped = last && len stage = 1i32 && first_is is_group stage && first_is (key tokens::SpecFun) unwrapped
+            := bare = wrapped || any (key tokens::SpecFun) stage
+            := at = ? bare ?> i |: i + sm'::length operator + 1i32
+            after_operator i operator (operator = "|>") bare (layout_expression c at (? wrapped ?> unwrapped |: stage))
+
+:& :~ middle_lambda (c : ctx) (i : i32) (operator : string) (stage : nodes) : option lines =
+    := is_lambda (n : node) : bool = is_round_group n && not (first_lexeme n)::inside_macro && opens::is_lambda_group n
+    ?= index_of is_lambda stage ?|
+    | Some at ?&
+        at > 0i32
+        && at < len stage - 1i32
+        && laid::len (listm'::filter is_lambda stage) = 1i32
+        && not (carries_comment stage)
+        =>
+        := lambda = opens::unwrap_lambda (take 1i32 (skip at stage))
+        ?= opens::arrow_of lambda ?|
+        | Some arrow =>
+            := head = operator ++# " " ++# text_of c (take at stage) ++# " " ++# text_of c (take (arrow + 1i32) lambda)
+            := body = fit::unwrap_body (skip (arrow + 1i32) lambda)
+            := rest = skip (at + 1i32) stage
+            ? fits c i head && nonempty body
+            ?> Some (
+                line i head
+                :: listm::append (layout_block c (i + 8i32) body) (listm'::collect (layout_argument c (i + 4i32)) rest)
+            )
+            |: None
+        | None => None
+    | _ => None
+
+:& :~ layout_application (c : ctx) (i : i32) (ns : nodes) : lines =
+    := whole = text_of c ns
+    := j = { c = c; i = i; ns = ns; whole = whole; wide = not (fits c i whole) }
+    := tuple = is_intrinsic_tuple j
+    := found =
+        ? tuple
+        ?> None
+        |: first_rule [ intrinsic_literal; list_lambda_rule; last_lambda_rule ] j
+    ?= found ?|
+    | Some ls => ls
+    | None =>
+        ?= first_rule [ trailing_unary_list_rule; trailing_record_rule; trailing_list_rule ] j ?|
+        | Some ls => ls
+        | None => ? tuple ?> intrinsic_tuple j |: layout_call j
+
+:& :~ list_lambda_rule (j : job) : option lines =
+    ?= opens::split_list_lambda j::ns ?|
+    | Some found =>
+        := simple (n : node) : bool = is_group n || is_name n || is_value n || is_unary n
+        := head = text_of j::c found::before ++# " " ++# marked j::c found::opening
+        ?= opens::arrow_of found::lambda ?|
+        | Some arrow ?& every simple found::before && fits j::c j::i head =>
+            := tail = marked j::c found::closing ++# " " ++# text_of j::c (take (arrow + 1i32) found::lambda)
+            := body = layout_block j::c (j::i + 4i32) (fit::unwrap_body (skip (arrow + 1i32) found::lambda))
+            Some (
+                listm::append (in_parentheses j::i head (list_items j::c (j::i + 4i32) found::inner) tail) body
+            )
+        | _ => None
+    | None => None
+
+:& :~ last_lambda_rule (j : job) : option lines = last_argument_lambda j::c j::i "" j::ns
+
+:& :~ trailing_unary_list_rule (j : job) : option lines =
+    ?= split_last j::ns ?|
+    | Some (rest, last) ?& j::wide =>
+        ?= split_last rest, last ?|
+        | (Some (before, unary)), (Group (o, inner, cl)) ?&
+            nonempty before && is_unary unary && is_square o && nonempty inner && is_glued last
+            =>
+            := head = text_of j::c before ++# " " ++# (first_lexeme unary)::text ++# marked j::c o
+            ? fits j::c j::i head
+            ?> Some (in_parentheses j::i head (list_items j::c (j::i + 4i32) inner) (marked j::c cl))
+            |: None
+        | _ => None
+    | _ => None
+
+:& :~ is_syntax_leaf (n : node) : bool =
+    ?= token_of n ?|
+    | Some (tokens::TokKeyword _) => !+
+    | Some (tokens::TokOperator _) => !+
+    | _ => !-
+
+:& :~ trailing_record_rule (j : job) : option lines =
+    ?= split_last j::ns ?|
+    | Some (before, last) ?& nonempty before =>
+        ?= last ?|
+        | Group (o, inner, cl) ?& is_curly o && not o::inside_macro && (j::wide || opens::is_function_record last) =>
+            := head = text_of j::c before
+            ? fits j::c j::i (head ++# " " ++# marked j::c o) && not (any is_syntax_leaf before)
+            ?> Some (record_lines j::c j::i (head ++# " ") o inner cl)
+            |: None
+        | _ => None
+    | _ => None
+
+:& :~ trailing_list_rule (j : job) : option lines =
+    ?= split_last j::ns ?|
+    | Some (before, last) ?& nonempty before && j::wide =>
+        ?= last ?|
+        | Group (o, inner, cl) ?& is_square o && not o::inside_macro && nonempty inner && not (is_glued last) =>
+            := simple (n : node) : bool = is_group n || is_name n || is_value n
+            := head = text_of j::c before ++# " " ++# marked j::c o
+            ? fits j::c j::i head && every simple before
+            ?> Some (in_parentheses j::i head (list_items j::c (j::i + 4i32) inner) (marked j::c cl))
+            |: None
+        | _ => None
+    | _ => None
+
+:& :~ intrinsic_tuple (j : job) : lines =
+    ?= split_last j::ns ?|
+    | Some (before, last) => prefixed (text_of j::c before ++# gap_of last) (layout_tuple j::c j::i last)
+    | None => whole_line j
+
+:& :~ layout_call (j : job) : lines =
+    := count = head_count j
+    := head = take count j::ns
+    := rest = skip count j::ns
+    := arguments = count > 0i32 && nonempty rest && not (every is_unary head) && every is_argument rest
+    ?= (? arguments ?> call_with j (text_of j::c head) rest |: None) ?|
+    | Some ls => ls
+    | None => ? arguments ?> call_arguments j (text_of j::c head) rest |: call_without_arguments j count
+
+:& :~ call_with (j : job) (head : string) (rest : nodes) : option lines =
+    ?= rest ?|
+    | [ argument ] =>
+        ?= argument ?|
+        | Group (o, inner, cl) => call_with_group j head argument o inner cl
+        | Leaf _ => None
+    | _ => None
+
+:& :~ call_with_group
+    (j : job) (head : string) (argument : node) (o : lexed::lexeme) (inner : nodes) (cl : lexed::lexeme)
+    : option lines
+    =
+    := record = is_round o && is_record_call argument
+    := opened = fits j::c j::i (head ++# " (")
+    := lambda = first_is opens::is_function_word (opens::unwrap_lambda [ argument ])
+    ? is_round o && fit::has_top_comma inner && j::wide && fits j::c j::i (head ++# " " ++# marked j::c o)
+    ?> Some (prefixed (head ++# " ") (layout_tuple j::c j::i argument))
+    |?
+        not record
+        && j::wide
+        && opened
+        && is_round o
+        && not o::inside_macro
+        && nonempty inner
+        && not (carries_comment [ argument ])
+        && not lambda
+    ?>
+        := body =
+            ? fit::has_top_comma inner
+            ?> skip 1i32 (layout_tuple j::c j::i argument)
+            |: listm::append (layout_block j::c (j::i + 4i32) (fit::unwrap_body inner)) [ line j::i (marked j::c cl) ]
+        Some (line j::i (head ++# " (") :: body)
+    |? record
+    ?> call_with_record j head o inner cl
+    |? is_curly o
+    ?> Some (record_lines j::c j::i (head ++# " ") o inner cl)
+    |:
+        ?= literals::literal_chain j::c::tables (j::i + 4i32) (literal_argument argument) ?|
+        | Some pieces => Some (in_parentheses j::i (head ++# " (") pieces ")")
+        | None =>
+            ? is_text_group argument && not (fits j::c (j::i + 4i32) (text_of j::c [ argument ]))
+            ?> Some (whole_line j)
+            |: None
+
+:& :~ call_with_record
+    (j : job) (head : string) (o : lexed::lexeme) (inner : nodes) (cl : lexed::lexeme)
+    : option lines
+    =
+    ?= sole_group inner ?|
+    | Some (io, fields, ic) =>
+        Some (
+            in_parentheses j::i (head ++# " " ++# marked j::c o ++# marked j::c io) (
+                layout_fields j::c (j::i + 4i32) fields
+            ) (marked j::c ic ++# marked j::c cl)
+        )
+    | None => None
+
+:& :~ call_arguments (j : job) (head : string) (rest : nodes) : lines =
+    := groups = listm::rev (listm::fold argument_step [] (bind_unary rest))
+    line j::i head :: listm'::collect (call_argument j::c (j::i + 4i32)) groups
+
+:& :~ call_argument (c : ctx) (i : i32) (with_gap : nodes) : lines =
+    := argument, comments = fit::without_leading_gap with_gap
+    listm::append (comment_lines i comments) (bound_argument c i argument)
+
+:& :~ bound_argument (c : ctx) (i : i32) (argument : nodes) : lines =
+    := complete = complete_text c argument
+    ?= argument ?|
+    | [ single ] =>
+        ?= (? fits c i (text_of c argument) ?> None |: literals::literal_chain c::tables (i + 4i32) single) ?|
+        | Some pieces => in_parentheses i "(" pieces ")"
+        | None => layout_argument c i single
+    | [ unary; items ] ?& not (fits c i complete) && is_square_group items =>
+        prefixed (text_of c [ unary ]) (layout_argument c i items)
+    | _ => [ line i complete ]
+
+:& :~ is_square_group (n : node) : bool =
+    ?= n ?|
+    | Group (o, _, _) => is_square o
+    | Leaf _ => !-
+
+:& :~ call_without_arguments (j : job) (count : i32) : lines =
+    := word (n : node) : bool = is_group n || is_literal_part n || is_unary n || op "." n
+    := words = literals::glued_words j::ns
+    ? count = len j::ns && j::wide && every word j::ns && len words >= 2i32 ?>
+        ?= words ?|
+        | callee :: more =>
+            line j::i (text_of j::c callee) :: listm::map (\ (w : nodes) => line (j::i + 4i32) (text_of j::c w)) more
+        | [] => whole_line j
+    |:
+        ?= split_last j::ns ?|
+        | Some (before, last) ?& nonempty before && j::wide && is_tuple_group last =>
+            := simple (n : node) : bool = is_group n || is_name n || is_unary n
+            := head = text_of j::c before
+            ? every simple before && fits j::c j::i (head ++# " (")
+            ?> prefixed (head ++# gap_of last) (layout_tuple j::c j::i last)
+            |: whole_line j
+        | _ => whole_line j
+
+:& :~ is_tuple_group (n : node) : bool =
+    ?= n ?|
+    | Group (o, inner, _) =>
+        is_round o && not o::inside_macro && fit::has_top_comma inner && not (carries_comment inner)
+    | Leaf _ => !-
+
+:& :~ last_argument_lambda (c : ctx) (i : i32) (prefix : string) (ns : nodes) : option lines =
+    ?= split_last ns ?|
+    | Some (before, last) ?& nonempty before && not (any opens::is_lambda_group before) =>
+        := lambda = opens::unwrap_lambda [ last ]
+        := head = prefix_text prefix ++# text_of c before ++# " "
+        ? first_is (key tokens::SpecFunction) lambda && next_is (op "|") 0i32 lambda ?>
+            := text = head ++# text_of c (take 1i32 lambda)
+            ? fits c i text
+            ?> Some (line i text :: layout_arms c (i + 4i32) (fit::split_arms (skip 1i32 lambda)))
+            |: None
+        |? first_is (key tokens::SpecFun) lambda ?>
+            ?= opens::arrow_of lambda ?|
+            | Some arrow =>
+                trailing_lambda c i (head ++# text_of c (take (arrow + 1i32) lambda)) (
+                    fit::unwrap_body (skip (arrow + 1i32) lambda)
+                )
+            | None => None
+        |: None
+    | _ => None
+
+:& :~ trailing_lambda (c : ctx) (i : i32) (head : string) (body : nodes) : option lines =
+    := general () : option lines = ? fits c i head ?> Some (line i head :: layout_block c (i + 4i32) body) |: None
+    ?= sole_group body ?|
+    | Some (o, inner, cl) ?& is_curly o && not o::inside_macro && c::has_table && not (breaks_before c o) =>
+        ? fits c i (head ++# " " ++# fst (record_opening c o inner))
+        ?> Some (record_lines c i (head ++# " ") o inner cl)
+        |: general ()
+    | _ => general ()
+
+:& :~ layout_argument (c : ctx) (i : i32) (argument : node) : lines =
+    := narrow = fits c i (text_of c [ argument ])
+    := plain () : lines = layout_expression c i (opens::unwrap_lambda [ argument ])
+    ?= argument ?|
+    | Leaf _ => plain ()
+    | Group (o, inner, cl) =>
+        := lambda = first_is (key tokens::SpecFun) (opens::unwrap_lambda [ argument ])
+        := comma = fit::has_top_comma inner
+        ? is_square o && nonempty inner && not narrow
+        ?> in_parentheses i (marked c o) (list_items c (i + 4i32) inner) (marked c cl)
+        |? is_round o && nonempty inner && not comma && not lambda && (not narrow || carries_comment [ argument ]) ?>
+            := body = layout_block c (i + 4i32) (fit::unwrap_body inner)
+            := comments = comment_rows (i + 4i32) (real_comments cl)
+            in_parentheses i (marked c o) (listm::append body comments) (marked c cl)
+        |? is_round o && comma && not narrow
+        ?> layout_tuple c i argument
+        |? is_curly o && not narrow
+        ?> record_lines c i "" o inner cl
+        |: plain ()
+
+:& :~ layout_tuple (c : ctx) (i : i32) (argument : node) : lines =
+    ?= argument ?|
+    | Group (o, inner, cl) =>
+        := items =
+            with_ends !+ (fields_of "," inner)
+            |> listm'::collect \ ((_, item, last) : bool * nodes * bool) => comma_item c (i + 4i32) last item
+        in_parentheses i (marked c o) items (marked c cl)
+    | Leaf _ => layout_expression c i [ argument ]
+
+:& :~ layout_fields (c : ctx) (i : i32) (inner : nodes) : lines =
+    listm'::collect (layout_field c i) (fields_of ";" inner)
+
+:& :~ layout_field (c : ctx) (i : i32) (field : nodes) : lines =
+    := text = complete_text c field
+    ?= fit::index_of_top (op "=") field ?|
+    | None => [ line i text ]
+    | Some at =>
+        := body = fit::unwrap_body (skip (at + 1i32) field)
+        := head = text_of c (take (at + 1i32) field)
+        ? fits c i text && not (opens::opens_layout c body) && not (opens::many body)
+        ?> [ line i text ]
+        |:
+            ?= (? first_is (key tokens::SpecFun) body ?> opens::arrow_of body |: None) ?|
+            | Some arrow =>
+                line i (head ++# " " ++# text_of c (take (arrow + 1i32) body))
+                :: layout_block c (i + 4i32) (fit::unwrap_body (skip (arrow + 1i32) body))
+            | None => line i head :: layout_block c (i + 4i32) body
+
+:~ ^ merge_all (ns : nodes) : nodes =
+    := merged =
+        listm::map
+            \ (n : node) =>
+                ?= n ?|
+                | Group (o, inner, cl) ?& not (is_text_group n) => Group (o, merge_all inner, cl)
+                | _ => n
+            ns
+    merge_concatenations merged
+
+:~ ctx_of
+    (t : width::tables) (m : marks::marking) (sources : list flat::source_line) (relay : option (list i32))
+    : ctx
+    =
+    := sets = marks::sets_of m
+    := table = ?= m ?| | marks::Aligned _ => sources | marks::Unaligned => []
+    {
+        tables = t
+        at = marks::positions_of sets
+        source = aswritten::mark_index_of sets table
+        has_table = laid::len table > 0i32
+        relay = relay
+        relaid = mut []
+    }
+
+:~ shown_line (l : literals::laid_line) : string = sm'::format l::indent ++# ":" ++# literals::escaped l::text
+
+:~ joined_rows
+    (t : width::tables) (prefix : string) (pieces : list flat::piece) (starts : list flat::line_start)
+    (sources : list flat::source_line)
+    : list string
+    =
+    := shape, _ = lexed::lex_line (tokens::lex_state_init ()) (flat::render pieces)
+    ?= shape ?|
+    | lexed::Code (indent, lexemes, tail) ?& indent = 0 && sm'::trim tail = "" =>
+        := m = marks::mark_authored_breaks lexemes starts sources
+        := raw, _ = nodes_of lexemes
+        := ns = merge_all raw
+        := kept = layout_block (ctx_of t m sources None) 0i32 ns
+        := free = layout_block (ctx_of t marks::Unaligned [] None) 0i32 ns
+        [
+            prefix ++# "kept\t" ++# sm'::concat_list "|" (listm::map shown_line kept)
+            prefix ++# "free\t" ++# sm'::concat_list "|" (listm::map shown_line free)
+        ]
+    | _ => []
+
+:~ line_rows (t : width::tables) (prefix : string) (j : i32) (l : flat::flat_line) : list string =
+    ?= l ?|
+    | flat::Kept _ => []
+    | flat::Joined (pieces, starts, sources) => joined_rows t (prefix ++# sm'::format j ++# "\t") pieces starts sources
+
+:~ block_rows (t : width::tables) (prefix : string) (b : flat::flat_block) : list string =
+    ?= b ?|
+    | flat::Refused _ => []
+    | flat::Flattened (flat_lines, _) =>
+        := step =
+            \ ((j, acc) : i32 * list string) (l : flat::flat_line) => j + 1, marks::pushed acc (line_rows t prefix j l)
+        listm::rev (snd (listm::fold step (0, []) flat_lines))
+
+:~ file_rows (t : width::tables) (root : string) (rel : string) : list string =
+    := blocks = flat_build::flatten_text (file_system::read_all_text (root ++# "/" ++# rel))
+    := step =
+        \ ((i, acc) : i32 * list string) (b : flat::flat_block) =>
+            i + 1, marks::pushed acc (block_rows t (rel ++# "\t" ++# sm'::format i ++# "\t") b)
+    listm::rev (snd (listm::fold step (0, []) blocks))
+
+:~ dump_block (root : string) (list_path : string) (out_path : string) : i32 =
+    := t = width::load_tables ()
+    := listed =
+        file_system::read_all_text list_path
+        |> sm'::replace "\r\n" "\n"
+        |> sm'::split_list "\n"
+        |> listm'::filter \ (x : string) => x <> ""
+    := rows = listed |> listm'::collect (file_rows t root)
+    file_system::write_all_text out_path (sm'::concat_list "\n" rows ++# "\n")
+    listm::length rows : i32

@@ -1,0 +1,115 @@
+///- --package .
+:# link_prebuild static =
+    :< testing
+
+:< strings
+
+:~ manifest_text (dir : string) : string =
+    ?= manifest::manifest_path dir ?|
+    | Some path =>
+        := raw = erlang_file::file_text path
+        ? manifest::ends_with path ".toml" ?> manifest::from_toml raw |: raw
+    | None => ""
+
+:~ lines_of (s : string) : list string = mount_text::lines_of (text::replace s "\r\n" "\n") 0i32 []
+
+:~ indented (line : string) : bool = text::starts_with line " " || text::starts_with line "\t"
+
+:~ ^ items_after (lines : list string) (acc : list string) : list string =
+    ?= lines ?|
+    | l :: rest ?& indented l || text::trim l = "" =>
+        := item = text::trim l
+        items_after rest (? item = "" ?> acc |: item :: acc)
+    | _ => listm::rev acc
+
+:~ ^ section_items (lines : list string) (header : string) : list string =
+    ?= lines ?|
+    | [] => []
+    | l :: rest => ? text::trim l = header ?> items_after rest [] |: section_items rest header
+
+:~ ^ package_dir_line (lines : list string) : string =
+    ?= lines ?|
+    | [] => ""
+    | l :: rest => ? text::starts_with l "packageDir:" ?> text::trim (text::drop l 11i32) |: package_dir_line rest
+
+:~ links_of (dir : string) : list string =
+    := lines = lines_of (manifest_text dir)
+    := declared = package_dir_line lines
+    := root =
+        ? declared = ""
+        ?> erlang_file::dir_name dir
+        |: erlang_file::absolute_path (erlang_file::joined_path dir declared)
+    listm::map (\ name => erlang_file::joined_path root name) (section_items lines "link:")
+
+:~ ^ member (x : string) (xs : list string) : bool = ?= xs ?| [] => !- | y :: rest => y = x || member x rest
+
+:~ cycle_text (path : list string) (dir : string) : string =
+    "link cycle: " ++ sm'::concat_list " -> " (listm::map erlang_file::base_name (listm::rev (dir :: path)))
+
+:~ ^ visited (dir : string) (path : list string) (done : list string) : result (list string) string =
+    ? member dir done
+    ?> Ok done
+    |? member dir path
+    ?> Error (cycle_text path dir)
+    |: visited_links (links_of dir) (dir :: path) done dir
+
+:& :~ visited_links
+    (links : list string) (path : list string) (done : list string) (dir : string)
+    : result (list string) string
+    =
+    ?= links ?|
+    | [] => Ok (listm::append done [ dir ])
+    | l :: rest =>
+        ?= visited l path done ?|
+        | Ok more => visited_links rest path more dir
+        | Error why => Error why
+
+:~ link_order (root : string) : result (list string) string =
+    ?= visited root [] [] ?|
+    | Ok order =>
+        Ok (listm::rev order |> listm::fold (\ (acc : list string) (d : string) => ? d = root ?> acc |: d :: acc) [])
+    | Error why => Error why
+
+:~ fixture_root (name : string) : string = erlang_file::dir_name (erlang_file::test_cache_file (name ++ "/x"))
+
+:~ package (root : string) (name : string) (links : list string) : () =
+    := dir = erlang_file::joined_path root name
+    erlang_file::make_dir_all dir |> ignore
+    := link_part =
+        ? links = []
+        ?> ""
+        |: "link:\n" ++ text::concat_map (\ l => "    " ++ l ++ "\n") links
+    erlang_file::file_written
+        (erlang_file::joined_path dir "package.spiproj")
+        ("packages:\n    |core-\n" ++ link_part ++ "modules:\n    " ++ name ++ "\n")
+    |> ignore
+
+:~ names (r : result (list string) string) : result (list string) string =
+    ?= r ?| Ok dirs => Ok (listm::map erlang_file::base_name dirs) | Error why => Error why
+
+///> gleam
+:# a_link_closure_is_walked_depth_first_in_post_order_without_the_root =
+    := root = fixture_root "link-prebuild-order"
+    package root "a" [ "b"; "c" ]
+    package root "b" [ "c" ]
+    package root "c" []
+    names (link_order (erlang_file::joined_path root "a")) |> _assert_eq (Ok [ "c"; "b" ])
+
+///> gleam
+:# a_link_cycle_is_refused_with_its_path =
+    := root = fixture_root "link-prebuild-cycle"
+    package root "x" [ "y" ]
+    package root "y" [ "x" ]
+    link_order (erlang_file::joined_path root "x") |> _assert_eq (Error "link cycle: x -> y -> x")
+
+///> gleam
+:# a_spiral_toml_link_section_is_read_like_a_spiproj =
+    := root = fixture_root "link-prebuild-toml"
+    package root "q" []
+    := dir = erlang_file::joined_path root "p"
+    erlang_file::make_dir_all dir |> ignore
+    erlang_file::file_written
+        (erlang_file::joined_path dir "spiral.toml")
+        "packages = [\"|core-\"]\nlink = [\"q\"]\nmodules = [\"p\"]\n"
+    |> ignore
+    names (link_order dir) |> _assert_eq (Ok [ "q" ])

@@ -2,7 +2,8 @@
     ? flag ?> "a" |: "b"
 
 :~ ^ grow (n : i32) (acc : string) : string =
-    ? n <= 0i32 ?> acc
+    ? n <= 0i32
+    ?> acc
     |:
         := x = label ((=.) (!!!!Mod(n, 2i32)) 0i32)
         := y = sm::concat (sm::concat acc x) "-"

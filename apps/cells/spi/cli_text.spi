@@ -3,48 +3,75 @@
 :# cli_text static =
     :< testing
 
-:= (++) (left : string) (right : string) : string = left ^^ right
+:< strings
 
-:~ str (s : string) : term = erlang_term::of s
+:~ ends_with (s : string) (p : string) : bool =
+    text::length s >= text::length p && text::drop s (text::length s - text::length p) = p
 
-:~ texts (t : term) : list string = listm::map erlang_file::text_of (erlang_term::items_of t)
-
-:~ ends_with (s : string) (p : string) : bool = text::length s >= text::length p && text::drop s (text::length s - text::length p) = p
-
-:~ ^ trim_tail_slash (s : string) : string = ? text::length s > 1i32 && ends_with s "/" ?> trim_tail_slash (text::take s (text::length s - 1i32)) |: s
+:~ ^ trim_tail_slash (s : string) : string =
+    ? text::length s > 1i32 && ends_with s "/"
+    ?> trim_tail_slash (text::take s (text::length s - 1i32))
+    |: s
 
 :~ ^ trim_head_slash (s : string) : string = ? text::starts_with s "/" ?> trim_head_slash (text::drop s 1i32) |: s
 
-:~ path_join (left : string) (right : string) : string = ? left = "" ?> right |: trim_tail_slash left ++ "/" ++ trim_head_slash right
+:~ path_join (left : string) (right : string) : string =
+    ? left = ""
+    ?> right
+    |: trim_tail_slash left ++ "/" ++ trim_head_slash right
 
-:~ rootname (p : string) : string = erlang_file::text_of (erlang_term::apply "filename" "rootname" [ str p ])
+:~ rootname (p : string) : string =
+    erlang_file::text_of (erlang_term::apply "filename" "rootname" [ erlang_term::of p ])
 
-:~ basename (p : string) : string = erlang_file::text_of (erlang_term::apply "filename" "basename" [ str p ])
+:~ basename (p : string) : string =
+    erlang_file::text_of (erlang_term::apply "filename" "basename" [ erlang_term::of p ])
 
 :~ livemd_target (path : string) (livemd : bool) (out_path : string) (out_dir : string) : string =
-    ? not livemd ?> "" |? out_path <> "" ?> rootname out_path ++ ".livemd" |? out_dir <> "" ?> path_join out_dir (basename path ++ ".livemd") |: path ++ ".livemd"
+    ? not livemd
+    ?> ""
+    |? out_path <> ""
+    ?> rootname out_path ++ ".livemd"
+    |? out_dir <> ""
+    ?> path_join out_dir (basename path ++ ".livemd")
+    |: path ++ ".livemd"
 
 :~ output_path (path : string) (out_path : string) (out_dir : string) : string =
     ? out_path <> "" ?> out_path |? out_dir <> "" ?> path_join out_dir (basename path ++ ".ipynb") |: ""
 
 ///> gleam
 :# livemd_and_ipynb_targets_follow_the_cli_flags =
-    (livemd_target "lib/math.spi" !+ "" "", livemd_target "lib/math.spi" !+ "t/math.spi.ipynb" "", livemd_target "lib/m.spi" !- "" "out")
+    (
+        livemd_target "lib/math.spi" !+ "" "",
+        livemd_target "lib/math.spi" !+ "t/math.spi.ipynb" "",
+        livemd_target "lib/m.spi" !- "" "out"
+    )
     |> _assert_eq ("lib/math.spi.livemd", "t/math.spi.livemd", "")
 
 ///> gleam
 :# an_output_dir_joins_the_basename =
-    (output_path "C:/x/geometry.spi" "" "C:/out", output_path "C:/x/a.spi" "C:/o.ipynb" "C:/out", output_path "a.spi" "" "") |> _assert_eq ("C:/out/geometry.spi.ipynb", "C:/o.ipynb", "")
+    (
+        output_path "C:/x/geometry.spi" "" "C:/out",
+        output_path "C:/x/a.spi" "C:/o.ipynb" "C:/out",
+        output_path "a.spi" "" ""
+    )
+    |> _assert_eq ("C:/out/geometry.spi.ipynb", "C:/o.ipynb", "")
 
 :~ directive_of (target : string) : string = "///> " ++ text::lowercase target ++ "\n"
 
-:~ ^ trim_tail_newlines (s : string) : string = ? ends_with s "\n" ?> trim_tail_newlines (text::take s (text::length s - 1i32)) |: s
+:~ ^ trim_tail_newlines (s : string) : string =
+    ? ends_with s "\n"
+    ?> trim_tail_newlines (text::take s (text::length s - 1i32))
+    |: s
 
 :~ trial_notebook (main : string) (targets : list string) : string =
-    trim_tail_newlines main ++ "\n\n" ++ sm'::concat_list "" (listm::map directive_of targets) ++ "test trial =\n    main ()\n"
+    trim_tail_newlines main
+    ++ "\n\n"
+    ++ text::concat_map directive_of targets
+    ++ "test trial =\n    main ()\n"
 
 :~ test_names (values : list string) : list string =
-    memo::keep (\ (s : string) => s <> "") (listm::map text::trim (listm::concat (listm::map (\ (v : string) => sm'::split_list "," v) values)))
+    memo::keep (\ (s : string) => s <> "") (listm::map text::trim (listm::concat (
+        listm::map (\ (v : string) => sm'::split_list "," v) values)))
 
 ///> gleam
 :# test_flags_split_on_commas_and_drop_blanks =
@@ -57,7 +84,8 @@
     | [] => !+
     | p :: rest => part_from s (text::find_from s p at) p rest
 
-:& :~ part_from (s : string) (found : i32) (p : string) (rest : list string) : bool = found >= 0i32 && parts_in s (found + text::length p) rest
+:& :~ part_from (s : string) (found : i32) (p : string) (rest : list string) : bool =
+    found >= 0i32 && parts_in s (found + text::length p) rest
 
 :~ fits (name : string) (first : string) (last : string) : bool =
     text::length first + text::length last <= text::length name && text::starts_with name first && ends_with name last
@@ -69,7 +97,10 @@
 :== ends = { middle : list string; last : string }
 
 :~ ^ split_ends (parts : list string) (middle : list string) : ends =
-    ?= parts ?| p :: [] => { middle = listm::rev middle; last = p } | p :: rest => split_ends rest (p :: middle) | [] => { middle = listm::rev middle; last = "" }
+    ?= parts ?|
+    | p :: [] => { middle = listm::rev middle; last = p }
+    | p :: rest => split_ends rest (p :: middle)
+    | [] => { middle = listm::rev middle; last = "" }
 
 :~ glob_with (name : string) (first : string) (e : ends) : bool = glob_ok name first e::last e::middle
 
@@ -80,29 +111,50 @@
 
 ///> gleam
 :# a_star_matches_any_run_and_anchors_both_ends =
-    (test_matches "show*" "show_floats", test_matches "show_*" "show", test_matches "a*c*e" "abcde", test_matches "a*a" "a", test_matches "x" "x") |> _assert_eq (!+, !-, !+, !-, !+)
+    (
+        test_matches "show*" "show_floats",
+        test_matches "show_*" "show",
+        test_matches "a*c*e" "abcde",
+        test_matches "a*a" "a",
+        test_matches "x" "x"
+    )
+    |> _assert_eq (!+, !-, !+, !-, !+)
 
 :== known = { path : string; names : list string }
 
-:~ known_of (t : term) : known = { path = erlang_file::text_of (erlang_term::element_at 1i32 t); names = texts (erlang_term::element_at 2i32 t) }
-
-:~ has_test (ks : list known) (test : string) : bool = memo::any (\ (k : known) => memo::any (test_matches test) k::names) ks
+:~ has_test (ks : list known) (test : string) : bool =
+    memo::any (\ (k : known) => memo::any (test_matches test) k::names) ks
 
 :~ wanted (tests : list string) (name : string) : bool = memo::any (\ (t : string) => test_matches t name) tests
 
-:~ kept_names (tests : list string) (k : known) : term = erlang_term::tuple [ str k::path; erlang_term::list_term (listm::map str (memo::keep (wanted tests) k::names)) ]
+:~ kept_names (tests : list string) (k : known) : known = { k with names = memo::keep (wanted tests) k::names }
 
-:~ selected (tests : list string) (ks : list known) : term =
-    erlang_term::tuple [ erlang_term::atom "ok"; erlang_term::apply "maps" "from_list" [ erlang_term::list_term (listm::map (kept_names tests) ks) ] ]
-
-:~ unknown_text (unknown : list string) : string = "unknown test " ++ sm'::concat_list ", " unknown ++ ": no --path has it"
+:~ unknown_text (unknown : list string) : string =
+    "unknown test " ++ sm'::concat_list ", " unknown ++ ": no --path has it"
 
 :~ unknown_of (ks : list known) (ts : list string) : list string = memo::keep (\ (t : string) => not (has_test ks t)) ts
 
-:~ failed_with (unknown : list string) : term = erlang_term::tuple [ erlang_term::atom "error"; str (unknown_text unknown) ]
+:~ select_tests (ks : list known) (tests : list string) : result (list known) string =
+    ?= unknown_of ks tests ?|
+    | [] => Ok (listm::map (kept_names tests) ks)
+    | unknown => Error (unknown_text unknown)
 
-:~ select_tests (known : term) (tests : term) : term =
-    := ks = listm::map known_of (erlang_term::items_of known)
-    := ts = texts tests
-    := unknown = unknown_of ks ts
-    ? listm::length unknown = 0i32 ?> selected ts ks |: failed_with unknown
+:~ names_for (ks : list known) (path : string) : list string =
+    listm::fold (\ (found : list string) (k : known) => ? k::path = path ?> k::names |: found) [] ks
+
+:~ picked (tests : list string) (path : string) : list string =
+    := known : list known = [ { path = "a.spi"; names = [ "one"; "two" ] }; { path = "b.spi"; names = [ "three" ] } ]
+    ?= select_tests known tests ?|
+    | Ok ks => names_for ks path
+    | Error why => [ why ]
+
+///> gleam
+:# test_names_are_matched_per_file_and_fail_only_when_no_file_has_them =
+    (picked [ "two"; "three" ] "a.spi", picked [ "two"; "three" ] "b.spi", picked [ "one" ] "b.spi")
+    |> _assert_eq ([ "two" ], [ "three" ], [])
+    (picked [ "one"; "nope" ] "a.spi", picked [ "zz*" ] "a.spi")
+    |> _assert_eq ([ "unknown test nope: no --path has it" ], [ "unknown test zz*: no --path has it" ])
+
+///> gleam
+:# a_star_selects_every_matching_name_in_each_file =
+    (picked [ "t*" ] "a.spi", picked [ "t*" ] "b.spi") |> _assert_eq ([ "two" ], [ "three" ])

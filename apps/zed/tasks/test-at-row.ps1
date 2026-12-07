@@ -1,7 +1,7 @@
 param([Parameter(Mandatory)] [string] $File, [int] $Row = 0, [switch] $DryRun, [switch] $ImpactTable)
 $ErrorActionPreference = 'Stop'
 $lines = [IO.File]::ReadAllLines($File)
-$runner = Join-Path $PSScriptRoot '../../cells/spi/run_notebook.ps1'
+$runner = @('../../../../rig/apps/cells/run_notebook.ps1', '../../../../rig/apps/cells/spi/run_notebook.ps1', '../../cells/spi/run_notebook.ps1' | ForEach-Object { Join-Path $PSScriptRoot $_ } | Where-Object { Test-Path $_ } | Select-Object -First 1 -OutVariable cellsRunner)[0]
 $output = Join-Path ([IO.Path]::GetTempPath()) ("spiral-zed-" + [IO.Path]::GetFileNameWithoutExtension($File) + ".ipynb")
 
 . (Join-Path $PSScriptRoot '../../compiler/scripts/env.ps1')

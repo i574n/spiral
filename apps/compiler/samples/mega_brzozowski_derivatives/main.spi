@@ -542,7 +542,8 @@
     ?= values ?|
     | InputListNil => InputListNil
     | InputListCons (head, tail) =>
-        ? input_equal needle head ?> input_list_remove needle tail
+        ? input_equal needle head
+        ?> input_list_remove needle tail
         |: InputListCons (head, input_list_remove needle tail)
 
 :~ ^ input_list_append \* alphabet.
@@ -559,7 +560,8 @@
     ?= candidates ?|
     | InputListNil => seen, pending
     | InputListCons (head, tail) =>
-        ? input_list_contains head seen ?> input_list_enqueue_new tail seen pending
+        ? input_list_contains head seen
+        ?> input_list_enqueue_new tail seen pending
         |: input_list_enqueue_new tail (InputListCons (head, seen)) (InputListCons (head, pending))
 
 :~ ^ language_remainders \* alphabet {symbol_compare}.
@@ -1302,7 +1304,8 @@
     ?= tail ?|
     | RegexListNil => !+
     | RegexListCons (state, rest) =>
-        ? dfa_state_signature_same head state symbols ?> !-
+        ? dfa_state_signature_same head state symbols
+        ?> !-
         |: dfa_state_signature_against head rest symbols
 
 :~ ^ dfa_partition_one_distinct \* alphabet {symbol_compare}.
@@ -1328,8 +1331,10 @@
     : bool =
     ?= left, right ?|
     | dfa_state_pair (left_a, left_b), dfa_state_pair (right_a, right_b) =>
-        ? regex_equal left_a right_a ?> regex_equal left_b right_b
-        |? regex_equal left_a right_b ?> regex_equal left_b right_a
+        ? regex_equal left_a right_a
+        ?> regex_equal left_b right_b
+        |? regex_equal left_a right_b
+        ?> regex_equal left_b right_a
         |: !-
 
 :~ ^ dfa_state_pair_list_contains \* alphabet {symbol_compare}.
@@ -1339,7 +1344,8 @@
     ?= values ?|
     | DfaStatePairNil => !-
     | DfaStatePairCons (head, tail) =>
-        ? dfa_state_pair_same needle head ?> !+
+        ? dfa_state_pair_same needle head
+        ?> !+
         |: dfa_state_pair_list_contains needle tail
 
 :~ ^ dfa_state_pair_enqueue_symbols \* alphabet {symbol_compare}.
@@ -1366,8 +1372,10 @@
     | DfaStatePairCons (pair, rest) =>
         ?= pair ?|
         | dfa_state_pair (left, right) =>
-            ? regex_equal left right ?> dfa_bisimulation_work symbols rest seen
-            |? dfa_state_pair_list_contains pair seen ?> dfa_bisimulation_work symbols rest seen
+            ? regex_equal left right
+            ?> dfa_bisimulation_work symbols rest seen
+            |? dfa_state_pair_list_contains pair seen
+            ?> dfa_bisimulation_work symbols rest seen
             |? nullable_evidence_same (nullable left) (nullable right) ?>
                 := pending' = dfa_state_pair_enqueue_symbols left right symbols rest
                 dfa_bisimulation_work symbols pending' (DfaStatePairCons (pair, seen))
@@ -1389,7 +1397,8 @@
     ?= tail ?|
     | RegexListNil => !+
     | RegexListCons (state, rest) =>
-        ? dfa_states_bisimilar head state symbols ?> !-
+        ? dfa_states_bisimilar head state symbols
+        ?> !-
         |: dfa_state_behaviorally_distinct_against head rest symbols
 
 :~ ^ dfa_minimal_by_bisimulation \* alphabet {symbol_compare}.
@@ -1513,7 +1522,8 @@
     ?= representatives ?|
     | RegexListNil => DfaRepresentativeMissing
     | RegexListCons (head, tail) =>
-        ? dfa_states_bisimilar state head symbols ?> DfaRepresentativeFound head
+        ? dfa_states_bisimilar state head symbols
+        ?> DfaRepresentativeFound head
         |: dfa_find_bisimilar_representative state tail symbols
 
 :~ ^ dfa_minimize_states_loop \* alphabet {symbol_compare}.
@@ -1579,8 +1589,10 @@
     (left : dfa_state_pair alphabet) (right : dfa_state_pair alphabet) : bool =
     ?= left, right ?|
     | dfa_state_pair (left_a, left_b), dfa_state_pair (right_a, right_b) =>
-        ? static_regex_equal left_a right_a ?> static_regex_equal left_b right_b
-        |? static_regex_equal left_a right_b ?> static_regex_equal left_b right_a
+        ? static_regex_equal left_a right_a
+        ?> static_regex_equal left_b right_b
+        |? static_regex_equal left_a right_b
+        ?> static_regex_equal left_b right_a
         |: !-
 
 := ^ static_state_pair_list_contains \* alphabet {symbol_compare}.
@@ -1588,7 +1600,8 @@
     ?= values ?|
     | DfaStatePairNil => !-
     | DfaStatePairCons (head, tail) =>
-        ? static_state_pair_same needle head ?> !+
+        ? static_state_pair_same needle head
+        ?> !+
         |: static_state_pair_list_contains needle tail
 
 := ^ static_state_pair_enqueue_symbols \* alphabet {symbol_compare}.
@@ -1613,8 +1626,10 @@
     | DfaStatePairCons (pair, rest) =>
         ?= pair ?|
         | dfa_state_pair (left, right) =>
-            ? static_regex_equal left right ?> static_bisimulation_work symbols rest seen
-            |? static_state_pair_list_contains pair seen ?> static_bisimulation_work symbols rest seen
+            ? static_regex_equal left right
+            ?> static_bisimulation_work symbols rest seen
+            |? static_state_pair_list_contains pair seen
+            ?> static_bisimulation_work symbols rest seen
             |? static_nullable_same left right ?>
                 := pending' = static_state_pair_enqueue_symbols left right symbols rest
                 static_bisimulation_work symbols pending' (DfaStatePairCons (pair, seen))
@@ -1631,7 +1646,8 @@
     ?= representatives ?|
     | RegexListNil => DfaRepresentativeMissing
     | RegexListCons (head, tail) =>
-        ? static_states_bisimilar state head symbols ?> DfaRepresentativeFound head
+        ? static_states_bisimilar state head symbols
+        ?> DfaRepresentativeFound head
         |: static_find_bisimilar_representative state tail symbols
 
 := ^ static_minimize_states_loop \* alphabet {symbol_compare}.
@@ -1662,7 +1678,8 @@
     ?= tail ?|
     | RegexListNil => !+
     | RegexListCons (state, rest) =>
-        ? static_states_bisimilar head state symbols ?> !-
+        ? static_states_bisimilar head state symbols
+        ?> !-
         |: static_state_behaviorally_distinct_against head rest symbols
 
 := ^ static_minimal_by_bisimulation \* alphabet {symbol_compare}.
@@ -1670,7 +1687,8 @@
     ?= states ?|
     | RegexListNil => !+
     | RegexListCons (head, tail) =>
-        ? static_state_behaviorally_distinct_against head tail symbols ?> static_minimal_by_bisimulation tail symbols
+        ? static_state_behaviorally_distinct_against head tail symbols
+        ?> static_minimal_by_bisimulation tail symbols
         |: !-
 
 := ^ static_quotient_state_closed \* alphabet {symbol_compare}.
@@ -1736,8 +1754,7 @@
                 ?> static_constructive_distinguishing_work symbols rest seen
                 |? static_state_pair_list_contains pair seen
                 ?> static_constructive_distinguishing_work symbols rest seen
-                |? static_nullable_same left right
-                ?>
+                |? static_nullable_same left right ?>
                     := pending' = static_constructive_pair_trace_enqueue_symbols left right path symbols rest
                     static_constructive_distinguishing_work symbols pending' (DfaStatePairCons (pair, seen))
                 |: DfaConstructiveDistinguished path
@@ -1787,7 +1804,8 @@
     ?= candidates ?|
     | InputListNil => seen, pending
     | InputListCons (head, tail) =>
-        ? static_input_list_contains head seen ?> static_input_list_enqueue_new tail seen pending
+        ? static_input_list_contains head seen
+        ?> static_input_list_enqueue_new tail seen pending
         |: static_input_list_enqueue_new tail (InputListCons (head, seen)) (InputListCons (head, pending))
 
 := ^ static_language_remainders \* alphabet {symbol_compare}.
@@ -1864,8 +1882,7 @@
     | RegexAlt (left, right) =>
         RegexAlt (static_reference_derivative left symbol, static_reference_derivative right symbol)
     | RegexCat (left, right) =>
-        ? static_nullable left
-        ?>
+        ? static_nullable left ?>
             RegexAlt (
                 RegexCat (static_reference_derivative left symbol, right),
                 static_reference_derivative right symbol
@@ -1890,7 +1907,8 @@
     | SymbolListNil => seen, pending
     | SymbolListCons (symbol, rest) =>
         := next = static_canonical_derivative source symbol
-        ? static_contains next seen ?> static_dfa_enqueue_symbols source rest seen pending
+        ? static_contains next seen
+        ?> static_dfa_enqueue_symbols source rest seen pending
         |: static_dfa_enqueue_symbols source rest (RegexListCons (next, seen)) (RegexListCons (next, pending))
 
 := ^ static_dfa_closure_loop \* alphabet {symbol_compare}.
@@ -2235,7 +2253,8 @@
     | DfaTransitionNil => DfaTransitionMissing
     | DfaTransitionCons (dfa_transition (source, edge_symbol, target), rest) =>
         ? regex_equal state source ?>
-            ? symbol_equal symbol edge_symbol ?> DfaTransitionFound target
+            ? symbol_equal symbol edge_symbol
+            ?> DfaTransitionFound target
             |: dfa_transition_lookup_value state symbol rest
         |: dfa_transition_lookup_value state symbol rest
 
@@ -2248,7 +2267,8 @@
     | DfaTransitionNil => !-
     | DfaTransitionCons (dfa_transition (edge_source, edge_symbol, _), rest) =>
         ? regex_equal source edge_source ?>
-            ? symbol_equal symbol edge_symbol ?> !+
+            ? symbol_equal symbol edge_symbol
+            ?> !+
             |: dfa_transition_key_present source symbol rest
         |: dfa_transition_key_present source symbol rest
 
@@ -2257,7 +2277,8 @@
     ?= transitions ?|
     | DfaTransitionNil => !+
     | DfaTransitionCons (dfa_transition (source, symbol, _), rest) =>
-        ? dfa_transition_key_present source symbol rest ?> !-
+        ? dfa_transition_key_present source symbol rest
+        ?> !-
         |: dfa_transition_keys_distinct rest
 
 :~ ^ dfa_state_transition_total \* alphabet {symbol_compare}.
@@ -2443,8 +2464,7 @@
     : sealed_dfa_surface
     =
     := normalized = normalize start
-    ? certified_alphabet_inventory_valid inventory
-    ?>
+    ? certified_alphabet_inventory_valid inventory ?>
         := symbols = certified_alphabet_inventory_symbols inventory
         := closure_result = dfa_closure_bounded_with_inventory normalized symbols
         := closure = dfa_closure_result_states closure_result

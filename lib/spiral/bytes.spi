@@ -55,6 +55,29 @@
             : ()
         | _ => \ () => copy_from out at part 0
 
+:~ ^ copy_range_up (out : array u8) (from : array u8) (i : i32) (stop : i32) (shift : i32) : () =
+    ? i < stop ?>
+        set out (i + shift) (index from i)
+        copy_range_up out from (i + 1) stop shift
+
+:~ ^ copy_range_down (out : array u8) (from : array u8) (start : i32) (i : i32) (shift : i32) : () =
+    ? i >= start ?>
+        set out (i + shift) (index from i)
+        copy_range_down out from start (i - 1) shift
+
+:= copy_range_into (out : array u8) (at : i32) (from : array u8) (start : i32) (stop : i32) : () =
+    run_target \|
+        | Rust => \ () =>
+            $'{ let (s, e, a) = ((!start) as usize, (!stop) as usize, (!at) as usize); \
+                if Rc::ptr_eq(&(!out), &(!from)) { (!out).borrow_mut().copy_within(s..e, a); \
+                } else { let src = (!from).borrow(); (!out).borrow_mut()[a..a + e - s].copy_from_slice(&src[s..e]); \
+                } }'
+            : ()
+        | _ => \ () =>
+            ? at > start
+            ?> copy_range_down out from start (stop - 1) (at - start)
+            |: copy_range_up out from start stop (at - start)
+
 := placed (out : array u8) (at : i32) (part : array u8) : i32 =
     copy_into out at part
     at + length part
@@ -89,6 +112,21 @@
 := le_facts (x : u64) : string * u64 * u64 = le_u64 x |> hex, le_word (le_u64 x) 0, le_word (counting 10) 1
 
 := sample_concat (two : i32) : string = concat [ counting two; repeated 0i32 9u8; utf8 "Az"; repeated two 255u8 ] |> hex
+
+:= range_facts (six : i32) : string * string * string =
+    := out = repeated six 0u8
+    copy_range_into out 1 (counting (six + 2)) 2 5
+    := up = counting six
+    copy_range_into up 2 up 0 3
+    := down = counting six
+    copy_range_into down 0 down 2 5
+    hex out, hex up, hex down
+
+///> c
+///> rust
+:# a_byte_range_copies_into_place_and_overlaps_like_memmove =
+    := ~six = 6i32
+    range_facts six |> _assert_eq ("000203040000", "000100010205", "020304030405")
 
 ///> c
 ///> rust

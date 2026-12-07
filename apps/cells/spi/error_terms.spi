@@ -5,31 +5,68 @@
 
 :== trm = erlang_term::term
 
-:~ exc (name : string) (fields : list trm) : trm =
-    map_of (pair "__struct__" (erlang_term::atom name) :: pair "__exception__" (erlang_term::atom "true") :: fields)
+:| kind =
+    | ProcessFailure
+    | TimeLimit
+    | SpiralFailure
+    | BadArgument
+
+:~ kind_name (k : kind) : string =
+    ?= k ?|
+    | ProcessFailure => "process_error"
+    | TimeLimit => "timeout_error"
+    | SpiralFailure => "spiral_error"
+    | BadArgument => "argument_error"
+
+:~ exc (k : kind) (fields : list trm) : trm = map_of (pair "error_kind" (erlang_term::atom (kind_name k)) :: fields)
+
+:~ kind_of (e : trm) : option kind =
+    := none = erlang_term::atom "none"
+    := tag = ? is_map e ?> field_or "error_kind" e none |: none
+    listm::fold (\ (found : option kind) (k : kind) => ? is_atom (kind_name k) tag ?> Some k |: found) None [
+        ProcessFailure
+        TimeLimit
+        SpiralFailure
+        BadArgument
+    ]
+
+:~ bad_argument (message : trm) : trm = exc BadArgument [ pair "message" message ]
 
 :~ process_error (message : trm) (exit_status : trm) (output : trm) (reason : trm) : trm =
-    exc "Elixir.Spiral.Cells.ProcessError" [ pair "message" message; pair "exit_status" exit_status; pair "output" output; pair "reason" reason ]
+    exc ProcessFailure [
+        pair "message" message
+        pair "exit_status" exit_status
+        pair "output" output
+        pair "reason" reason
+    ]
 
 :~ timeout_error (message : trm) (timeout : trm) (output : trm) : trm =
-    exc "Elixir.Spiral.Cells.TimeoutError" [ pair "message" message; pair "timeout" timeout; pair "output" output ]
+    exc TimeLimit [ pair "message" message; pair "timeout" timeout; pair "output" output ]
 
 :~ spiral_error (message : trm) (details : trm) (result : trm) : trm =
-    exc "Elixir.Spiral.Cells.SpiralError" [ pair "message" message; pair "details" details; pair "result" result ]
-
-:~ field_is (key : string) (m : trm) (name : string) : bool = is_atom name (field_or key m (erlang_term::atom "none"))
-
-:~ key_count (m : trm) : i32 = count_of (erlang_term::apply "maps" "keys" [ m ])
+    exc SpiralFailure [ pair "message" message; pair "details" details; pair "result" result ]
 
 ///> gleam
-:# a_process_error_is_an_elixir_exception_struct =
-    := e = process_error (erlang_term::of "boom") (erlang_term::of 3i32) (erlang_term::of "out") (erlang_term::atom "tool_missing")
-    (field_is "__struct__" e "Elixir.Spiral.Cells.ProcessError", field_is "__exception__" e "true", field_is "reason" e "tool_missing", key_count e)
-    |> _assert_eq (!+, !+, !+, 6i32)
+:# a_process_error_carries_its_kind_and_every_field =
+    := e = process_error (of "boom") (of 3i32) (of "out") (erlang_term::atom "tool_missing")
+    := want = [
+        pair "error_kind" (erlang_term::atom "process_error")
+        pair "message" (of "boom")
+        pair "exit_status" (of 3i32)
+        pair "output" (of "out")
+        pair "reason" (erlang_term::atom "tool_missing")
+    ]
+    equal e (map_of want) |> _assert_eq !+
 
 ///> gleam
-:# timeout_and_spiral_errors_carry_their_own_fields =
-    := t = timeout_error (erlang_term::of "late") (erlang_term::of 5i32) (erlang_term::of "")
-    := s = spiral_error (erlang_term::of "m") (erlang_term::of "d") (erlang_term::atom "nil")
-    (field_is "__struct__" t "Elixir.Spiral.Cells.TimeoutError", key_count t, equal (field_or "details" s (erlang_term::atom "none")) (erlang_term::of "d"), key_count s)
-    |> _assert_eq (!+, 5i32, !+, 5i32)
+:# every_error_reads_back_as_its_own_kind_and_anything_else_as_none =
+    := nil = erlang_term::atom "nil"
+    listm::map kind_of [
+        process_error nil nil nil nil
+        timeout_error nil nil nil
+        spiral_error nil nil nil
+        bad_argument nil
+        map_of []
+        nil
+    ]
+    |> _assert_eq [ Some ProcessFailure; Some TimeLimit; Some SpiralFailure; Some BadArgument; None; None ]

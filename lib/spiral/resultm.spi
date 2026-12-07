@@ -23,28 +23,30 @@
     | Ok x => x
     | Error x => Error x
 
+:= spiral_from_try \* t. (fn : () -> t) (ex_fn : (() -> exn) -> exn) : result t exn =
+    := caught (ex : exn) : option (result t exn) = Some (Error (ex_fn \ () => ex))
+    try (\ () => Ok (fn ()) : result t exn) caught |> optionm::value
+
+:= python_from_try \* t. (fn : () -> t) (ex_fn : (() -> exn) -> exn) ok error : result t exn =
+    $'fn = !fn '
+    $'ok = !ok '
+    $'error = !error '
+    $'ex_fn = !ex_fn '
+    $'try: x = ok(fn()) '
+    $'except Exception as ex: x = error(ex_fn(lambda: ex))'
+    $'x' : result t exn
+
 := from_try \* t. (fn : () -> t) (ex_fn : (() -> exn) -> exn) : result t exn =
     := ok x = x |> Ok : result t exn
     := error (e : exn) = e |> Error : result t exn
     backend_switch {
-        Lua = \ () =>
-            := caught (ex : exn) : option (result t exn) = Some (Error (ex_fn \ () => ex))
-            try (\ () => Ok (fn ()) : result t exn) caught |> optionm::value
+        Lua = \ () => spiral_from_try fn ex_fn
         Fsharp = \ () =>
             ~~ $'try !fn () |> !ok with ex -> (fun () -> ex) |> !ex_fn |> !error ' : result t exn
-        Python = \ () =>
-            $'fn = !fn '
-            $'ok = !ok '
-            $'error = !error '
-            $'ex_fn = !ex_fn '
-            $'try: x = ok(fn()) '
-            $'except Exception as ex: x = error(ex_fn(lambda: ex))'
-            $'x' : result t exn
+        Python = \ () => python_from_try fn ex_fn ok error
         TypeScript = \ () =>
             $'(() => { try { return !ok(!fn()); } catch (ex) { return !error(!ex_fn(() => ex)); } })()' : result t exn
-        Rust = \ () =>
-            := caught (ex : exn) : option (result t exn) = Some (Error (ex_fn \ () => ex))
-            try (\ () => Ok (fn ()) : result t exn) caught |> optionm::value
+        Rust = \ () => spiral_from_try fn ex_fn
         Zig = \ () => fn () |> ok
         C = \ () => fn () |> ok
     }
@@ -122,23 +124,27 @@
     (rust_debug_message "x: " 5i32, rust_debug_message "s: " "a")
     |> _assert_eq ("x: 5", "s: \"a\"")
 
+:= result'_error_text \* e. (prefix : string) (e : e) : string =
+    $'(std.fmt.allocPrint(spiral_gpa, "{s}{any}", .{ !prefix, !e }) catch @@panic("out of memory"))'
+
+:= shown_failure \* e. (prefix : string) (x : e) : string =
+    backend_switch {
+        Gleam = \ () =>
+            global "import gleam/string"
+            $'!prefix <> string.inspect(!x)' : string
+        Lua = \ () => $'!prefix .. tostring(!x)' : string
+        Fsharp = \ () => $'!prefix + $"{!x}"' : string
+        Python = \ () => $'!prefix + str(!x)' : string
+        TypeScript = \ () => $'!prefix + String(!x)' : string
+        Rust = \ () => rust_debug_message prefix x
+        Zig = \ () => result'_error_text prefix x
+    }
+
 := get \* t e. (source : result t e) : t =
     ?= source ?|
     | Ok x => x
     | Error x =>
-        backend_switch {
-            Gleam = \ () =>
-                global "import gleam/string"
-                $'"resultm.get / Error x: " <> string.inspect(!x)' : string
-            Lua = \ () => $'"resultm.get / Error x: " .. tostring(!x)' : string
-            Fsharp = \ () => $'$"resultm.get / Error x: {!x}"' : string
-            Python = \ () => $'f"resultm.get / Error x: {!x}"' : string
-            TypeScript = \ () => $'"resultm.get / Error x: " + String(!x)' : string
-            Rust = \ () => rust_debug_message "resultm.get / Error x: " x
-            Zig = fun () => $'(std.fmt.allocPrint(spiral_gpa, "resultm.get / Error x: {any}", .{ !x }) catch \
-                \@panic("out of memory"))' : string
-        }
-        |> failwith
+        shown_failure "resultm.get / Error x: " x |> failwith
 
 := map \* t e u. (fn : t -> u) (source : result t e) : result u e =
     ?= source ?|
@@ -168,19 +174,7 @@
 := unwrap_err \* t u. (x : result t u) : u =
     ?= x ?|
     | Ok x =>
-        backend_switch {
-            Gleam = \ () =>
-                global "import gleam/string"
-                $'"resultm.unwrap_err / Ok x: " <> string.inspect(!x)' : string
-            Lua = \ () => $'"resultm.unwrap_err / Ok x: " .. tostring(!x)' : string
-            Fsharp = \ () => $'$"resultm.unwrap_err / Ok x: {!x}"' : string
-            Python = \ () => $'f"resultm.unwrap_err / Ok x: {!x}"' : string
-            TypeScript = \ () => $'"resultm.unwrap_err / Ok x: " + String(!x)' : string
-            Rust = \ () => rust_debug_message "resultm.unwrap_err / Ok x: " x
-            Zig = fun () => $'(std.fmt.allocPrint(spiral_gpa, "resultm.unwrap_err / Ok x: {any}", .{ !x }) catch \
-                \@panic("out of memory"))' : string
-        }
-        |> failwith
+        shown_failure "resultm.unwrap_err / Ok x: " x |> failwith
     | Error x => x
 
 := ok \* t. (x : result t _) : option t =
@@ -220,42 +214,19 @@
         Zig = \ () => !+
     }
 
-:= result'_python () : bool =
-    backend_switch {
-        Gleam = \ () => !-
-        Lua = \ () => !-
-        Fsharp = \ () => !-
-        Python = \ () => !+
-        TypeScript = \ () => !-
-        Cpp = \ () => !-
-        CppHost = \ () => !-
-        Pascal = \ () => !-
-        Cuda = \ () => !-
-        Rust = \ () => !-
-        Zig = \ () => !-
-    }
+:= fsharp_unbox \* t u. (x : result' t u) ok error : result t u =
+    ~>
+        ?: t ?|
+        | () => $'match !x with Ok () -> !ok () | Error x -> !error x' : result t u
+        | _ => $'match !x with Ok x -> !ok x | Error x -> !error x' : result t u
+    : result t u
 
-:= result'_zig () : bool =
-    backend_switch {
-        Gleam = \ () => !-
-        Lua = \ () => !-
-        Fsharp = \ () => !-
-        Python = \ () => !-
-        TypeScript = \ () => !-
-        Cpp = \ () => !-
-        CppHost = \ () => !-
-        Pascal = \ () => !-
-        Cuda = \ () => !-
-        Rust = \ () => !-
-        Zig = \ () => !+
-        Lean = \ () => !-
-        C = \ () => !-
-        Wasm = \ () => !-
-        Bend = \ () => !-
-    }
-
-:= result'_error_text \* e. (prefix : string) (e : e) : string =
-    $'(std.fmt.allocPrint(spiral_gpa, "{s}{any}", .{ !prefix, !e }) catch @@panic("out of memory"))'
+:= rust_unbox \* t u. (x : result' t u) ok error : result t u =
+    ~>
+        ?: t ?|
+        | () => $'match !x { Ok(()) => !ok(), Err(e) => !error(e) }' : result t u
+        | _ => $'match !x { Ok(x) => !ok(x), Err(e) => !error(e) }' : result t u
+    : result t u
 
 := unbox \* t u. (x : result' t u) : result t u =
     ? result'_union ()
@@ -269,19 +240,9 @@
             Gleam = \ () =>
                 $'case !x { Ok(x) -> !ok(x) Error(x) -> !error(x) }' : result t u
 
-            Fsharp = \ () =>
-                ~>
-                    ?: t ?|
-                    | () => $'match !x with Ok () -> !ok () | Error x -> !error x' : result t u
-                    | _ => $'match !x with Ok x -> !ok x | Error x -> !error x' : result t u
-                : result t u
+            Fsharp = \ () => fsharp_unbox x ok error
 
-            Rust = \ () =>
-                ~>
-                    ?: t ?|
-                    | () => $'match !x { Ok(()) => !ok(), Err(e) => !error(e) }' : result t u
-                    | _ => $'match !x { Ok(x) => !ok(x), Err(e) => !error(e) }' : result t u
-                : result t u
+            Rust = \ () => rust_unbox x ok error
         }
 
 := box \* t u. (x : result t u) : result' t u =
@@ -349,13 +310,7 @@
         ?= unbox x ?|
         | Ok x => x
         | Error e =>
-            := msg : string =
-                ? result'_zig ()
-                ?> result'_error_text "resultm.try' / e: " e
-                |? result'_python ()
-                ?> $'f"resultm.try\' / e: {!e}"'
-                |: $'"resultm.try\' / e: " .. tostring(!e)'
-            failwith msg
+            shown_failure "resultm.try' / e: " e |> failwith
     |? is_unit
     ?> (!\\(x, $'"true; $0?"') : bool) |> \ _ => $''
     |: !\\(x, $'"$0?"')
@@ -368,27 +323,22 @@
         ?= unbox x ?|
         | Ok x => x
         | Error e =>
-            := msg : string =
-                ? result'_zig ()
-                ?> result'_error_text "resultm.unwrap' / e: " e
-                |? result'_python ()
-                ?> $'f"resultm.unwrap\' / e: {!e}"'
-                |: $'"resultm.unwrap\' / e: " .. tostring(!e)'
-            failwith msg
+            shown_failure "resultm.unwrap' / e: " e |> failwith
     |: !\\(x, $'"$0.unwrap()"')
+
+///> lua
+///> typescript
+:# unwrap_of_a_value_compiles_where_failures_are_shown =
+    := ~n = 5i32
+    := r : result i32 string = Ok n
+    r |> box |> unwrap' |> _assert_eq 5i32
 
 := unwrap'' \* t u. (x : result' t u) : t =
     ? result'_union () ?>
         ?= unbox x ?|
         | Ok x => x
         | Error e =>
-            := msg : string =
-                ? result'_zig ()
-                ?> result'_error_text "resultm.unwrap'' / e: " e
-                |? result'_python ()
-                ?> $'f"resultm.unwrap\'\' / e: {!e}"'
-                |: $'"resultm.unwrap\'\' / e: " .. tostring(!e)'
-            failwith msg
+            shown_failure "resultm.unwrap'' / e: " e |> failwith
     |:
         run_target \|
             | Rust => \ () => x |> unwrap'
@@ -399,13 +349,7 @@
     ? result'_union () ?>
         ?= unbox x ?|
         | Ok x =>
-            := msg : string =
-                ? result'_zig ()
-                ?> result'_error_text "resultm.unwrap_err' / x: " x
-                |? result'_python ()
-                ?> $'f"resultm.unwrap_err\' / x: {!x}"'
-                |: $'"resultm.unwrap_err\' / x: " .. tostring(!x)'
-            failwith msg
+            shown_failure "resultm.unwrap_err' / x: " x |> failwith
         | Error x => x
     |: $'match !x with Ok x -> failwith $"resultm.unwrap_err\' / x: %A{x}" | Error x -> x'
 

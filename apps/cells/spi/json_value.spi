@@ -2,60 +2,102 @@
 :# json_value static =
     :< testing
 
-:= (++) (left : string) (right : string) : string = left ^^ right
+:< strings
 
-:~ eq_hex (n : i32) : string = ? n < 10i32 ?> text::show_i32 n |: text::one "ABCDEF" (n - 10i32)
+:== json = json_tree::json
 
-:~ eq_short (c : i32) : string =
-    ? c = 34i32 ?> "\\\"" |? c = 92i32 ?> "\\\\" |? c = 8i32 ?> "\\b" |? c = 9i32 ?> "\\t" |? c = 10i32 ?> "\\n" |? c = 12i32 ?> "\\f" |? c = 13i32 ?> "\\r" |: ""
+:~ short_escape (c : i32) : string =
+    := slash (letter : string) : string = "\\" ++ letter
+    ? c = 8i32
+    ?> slash "b"
+    |? c = 9i32
+    ?> slash "t"
+    |? c = 10i32
+    ?> slash "n"
+    |? c = 12i32
+    ?> slash "f"
+    |? c = 13i32
+    ?> slash "r"
+    |: slash "u00" ++ text::one "0123456789ABCDEF" (c / 16i32) ++ text::one "0123456789ABCDEF" (c % 16i32)
 
-:~ eq_esc_at (s : string) (i : i32) : string =
-    := c = text::byte_at s i
-    := short = eq_short c
-    ? short <> "" ?> short |? c < 32i32 ?> "\\u00" ++ eq_hex (c / 16i32) ++ eq_hex (c % 16i32) |: text::slice_len s i 1i32
+:~ ^ quoted_from (s : string) (i : i32) (start : i32) (acc : string) : string =
+    := c = ? i < text::length s ?> text::byte_at s i |: -1i32
+    := chunk = text::slice_len s start (i - start)
+    ? c < 0i32
+    ?> acc ++ chunk
+    |? c = 34i32 || c = 92i32
+    ?> quoted_from s (i + 1i32) (i + 1i32) (acc ++ chunk ++ "\\" ++ text::one s i)
+    |? c < 32i32
+    ?> quoted_from s (i + 1i32) (i + 1i32) (acc ++ chunk ++ short_escape c)
+    |: quoted_from s (i + 1i32) start acc
 
-:~ ^ eq_esc_go (s : string) (i : i32) (acc : string) : string =
-    ? i >= text::length s ?> acc |: eq_esc_go s (i + 1i32) (acc ++ eq_esc_at s i)
-
-:~ elixir_quoted (s : string) : string = "\"" ++ eq_esc_go s 0i32 "" ++ "\""
+:~ json_quoted (s : string) : string = "\"" ++ quoted_from s 0i32 0i32 "" ++ "\""
 
 ///> gleam
-:# elixir_quoted_matches_elixir_json_escaping =
-    (elixir_quoted "a\tb\nc", elixir_quoted (unicode::char_of 11i32), elixir_quoted "q\"\\/")
+:# json_quoted_escapes_control_characters =
+    (json_quoted "a\tb\nc", json_quoted (unicode::char_of 11i32), json_quoted "q\"\\/")
     |> _assert_eq ("\"a\\tb\\nc\"", "\"\\u000B\"", "\"q\\\"\\\\/\"")
 
-:~ ejson_is (f : string) (t : erlang_term::term) : bool = erlang_term::apply "erlang" f [ t ] |> erlang_term::cast
+:~ valid_text (s : string) : string = erlang_term::binary_text (erlang_term::json_safe (erlang_term::of s))
 
-:~ eq_atom (t : erlang_term::term) (name : string) : bool = erlang_term::equal t (erlang_term::atom name)
+:~ text_json (s : string) : json = json_tree::JStr s
 
-:~ ejson_atom (t : erlang_term::term) : string =
-    ? eq_atom t "nil" ?> "null" |? eq_atom t "true" ?> "true" |? eq_atom t "false" ?> "false" |: elixir_quoted (erlang_term::apply "erlang" "atom_to_binary" [ t ] |> erlang_term::cast)
+:~ int_json (n : i32) : json = json_tree::JNum (text::show_i32 n)
 
-:~ ejson_float (t : erlang_term::term) : string = erlang_term::apply "erlang" "float_to_binary" [ t; erlang_term::list_term [ erlang_term::atom "short" ] ] |> erlang_term::cast
+:~ texts_json (xs : list string) : json = json_tree::JArr (listm::map text_json xs)
 
-:~ ejson_int (t : erlang_term::term) : string = erlang_term::apply "erlang" "integer_to_binary" [ t ] |> erlang_term::cast
+:~ ^ text_before_from (a : string) (b : string) (i : i32) : bool =
+    ? i >= text::length a
+    ?> i < text::length b
+    |? i >= text::length b
+    ?> !-
+    |? text::byte_at a i <> text::byte_at b i
+    ?> text::byte_at a i < text::byte_at b i
+    |: text_before_from a b (i + 1i32)
 
-:~ ejson_key (k : erlang_term::term) : string = ? ejson_is "is_binary" k ?> (erlang_term::cast k : string) |: (erlang_term::apply "erlang" "atom_to_binary" [ k ] |> erlang_term::cast)
+:~ key_before ((ka, _) : string * json) ((kb, _) : string * json) : bool = text_before_from ka kb 0i32
 
-:~ ejson_scalar (t : erlang_term::term) : string =
-    ? ejson_is "is_binary" t ?> elixir_quoted (erlang_term::cast t)
-    |? ejson_is "is_integer" t ?> ejson_int t
-    |? ejson_is "is_float" t ?> ejson_float t
-    |: ejson_atom t
+:~ ^ sorted_json (v : json) : json =
+    ?= v ?|
+    | json_tree::JObj members =>
+        json_tree::JObj (list_sort::sorted_by key_before (listm::map (\ (k, x) => (k, sorted_json x)) members))
+    | json_tree::JArr items => json_tree::JArr (listm::map sorted_json items)
+    | other => other
 
-:~ ^ ejson (t : erlang_term::term) : string =
-    ? ejson_is "is_list" t ?> ejson_list t
-    |? ejson_is "is_map" t ?> ejson_map t
-    |? ejson_is "is_tuple" t ?> failwith "json_value.ejson: unsupported term"
-    |: ejson_scalar t
+:~ ^ json_render (v : json) : string =
+    ?= v ?|
+    | json_tree::JStr t => json_quoted (valid_text t)
+    | json_tree::JArr items => "[" ++ sm'::concat_list "," (listm::map json_render items) ++ "]"
+    | json_tree::JObj members =>
+        "{" ++ sm'::concat_list "," (listm::map (\ (k, x) => json_quoted k ++ ":" ++ json_render x) members) ++ "}"
+    | other => json_tree::render other
 
-:& :~ ejson_list (t : erlang_term::term) : string = "[" ++ sm'::concat_list "," (listm::map ejson (erlang_term::items_of t)) ++ "]"
+:~ printed (v : json) : string = json_render (sorted_json v)
 
-:& :~ ejson_map (t : erlang_term::term) : string = "{" ++ sm'::concat_list "," (listm::map ejson_entry (erlang_term::items_of (erlang_term::apply "maps" "to_list" [ t ]))) ++ "}"
+:~ ^ term_of (v : json) : erlang_term::term =
+    ?= v ?|
+    | json_tree::JNull => erlang_term::atom "nil"
+    | json_tree::JBool b => erlang_term::of b
+    | json_tree::JNum n => erlang_term::apply "erlang" "binary_to_integer" [ erlang_term::of n ]
+    | json_tree::JStr t => erlang_term::of t
+    | json_tree::JArr items => erlang_term::list_term (listm::map term_of items)
+    | json_tree::JObj members =>
+        erlang_term::map_of (listm::map (\ (k, x) => erlang_term::tuple [ erlang_term::of k; term_of x ]) members)
 
-:& :~ ejson_entry (pair : erlang_term::term) : string =
-    elixir_quoted (ejson_key (erlang_term::element_at 1i32 pair)) ++ ":" ++ ejson (erlang_term::element_at 2i32 pair)
+:~ sample () : json =
+    json_tree::JObj [
+        ("b", int_json 1i32)
+        ("a", texts_json [ "x"; "y\n" ])
+        ("ab", json_tree::JNull)
+    ]
 
-:~ term_json (t : erlang_term::term) : string = ejson t
+///> gleam
+:# an_object_prints_with_its_keys_in_order =
+    printed (sample ()) |> _assert_eq "{\"a\":[\"x\",\"y\\n\"],\"ab\":null,\"b\":1}"
 
-:~ otp_json (t : erlang_term::term) : string = erlang_term::apply "erlang" "iolist_to_binary" [ erlang_term::apply "json" "encode" [ t ] ] |> erlang_term::cast
+///> gleam
+:# an_object_leaves_as_a_map_with_text_keys =
+    := m = term_of (sample ())
+    := at = \ (key : string) => erlang_term::apply "maps" "get" [ erlang_term::of key; m ]
+    (erlang_term::cast (at "b") : i32, erlang_term::is_atom "nil" (at "ab"), erlang_term::count_of (at "a"))
+    |> _assert_eq (1i32, !+, 2i32)

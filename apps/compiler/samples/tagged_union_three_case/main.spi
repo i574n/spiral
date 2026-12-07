@@ -12,7 +12,9 @@
 := main () =
     := ~selector = 2i32
     := value =
-        ? selector =. 0i32 ?> Idle
-        |? selector =. 1i32 ?> Hit 7i32
+        ? selector =. 0i32
+        ?> Idle
+        |? selector =. 1i32
+        ?> Hit 7i32
         |: Flag !+
     score value -. 11i32

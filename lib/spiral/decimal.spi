@@ -66,12 +66,17 @@
 := digits_done (acc : i64) (scale : i32) (digits : i32) : option decimal =
     ? digits = 0i32 ?> None |: Some { units = acc; scale = scale }
 
-:= digit_step (s : string) (i : i32) (acc : i64) (scale : i32) (seen_point : bool) (digits : i32) : option (i64 * i32 * bool * i32) =
+:= digit_step
+    (s : string) (i : i32) (acc : i64) (scale : i32) (seen_point : bool) (digits : i32)
+    : option (i64 * i32 * bool * i32)
+    =
     := c = sm'::substring i 1i32 s
     ? c = "."
-    ?> (? seen_point ?> None |: Some (acc, scale, !+, digits))
-    |? is_digit c
-    ?> (? overflows acc c ?> None |: Some (acc * 10i64 + digit_value c, scale_after seen_point scale, seen_point, digits + 1i32))
+    ?> ? seen_point ?> None |: Some (acc, scale, !+, digits)
+    |? is_digit c ?>
+        ? overflows acc c
+        ?> None
+        |: Some (acc * 10i64 + digit_value c, scale_after seen_point scale, seen_point, digits + 1i32)
     |: None
 
 :~ ^ digits_from
@@ -123,6 +128,16 @@
     | Some x => x
     | None => failwith ("parses " ++# s)
 
+///> rust
+:# compare_orders_by_value =
+    ? compare (parsed "2.50") (parsed "2.5") <> 0i32 || compare (parsed "-1") (parsed "0.5") <> -1i32
+    ?> failwith "compare"
+
+///> rust
+:# the_two_place_rounding_idiom_holds =
+    := cents = round (multiply (parsed "12.345") (parsed "100"))
+    ? text (divide 2i32 cents (parsed "100")) <> "12.35" ?> failwith "the EN 16931 two-place idiom"
+
 :| binary_op =
     | Add
     | Subtract
@@ -139,7 +154,8 @@
     | Divide places => divide places a b
 
 := expect_binary (cases : list (binary_op * string * string * string * string)) : () =
-    cases |> listm::iter (\ (op, a, b, want, why) => ? text (apply_binary op (parsed a) (parsed b)) <> want ?> failwith why)
+    cases
+    |> listm::iter \ (op, a, b, want, why) => ? text (apply_binary op (parsed a) (parsed b)) <> want ?> failwith why
 
 := expect_text (cases : list (string * string * string)) : () =
     cases |> listm::iter (\ (input, want, why) => ? text (parsed input) <> want ?> failwith why)
@@ -201,18 +217,10 @@
     expect_text (normal_text_cases ())
 
 ///> rust
-:# compare_orders_by_value =
-    ? compare (parsed "2.50") (parsed "2.5") <> 0i32 || compare (parsed "-1") (parsed "0.5") <> -1i32 ?> failwith "compare"
-
-///> rust
 :# round_follows_xpath =
-    round_cases () |> listm::iter (\ (places, input, want, why) => ? text (round_to places (parsed input)) <> want ?> failwith why)
+    round_cases ()
+    |> listm::iter \ (places, input, want, why) => ? text (round_to places (parsed input)) <> want ?> failwith why
     ? text (round (parsed "2.5")) <> "3" ?> failwith "2.5 rounds up"
-
-///> rust
-:# the_two_place_rounding_idiom_holds =
-    := cents = round (multiply (parsed "12.345") (parsed "100"))
-    ? text (divide 2i32 cents (parsed "100")) <> "12.35" ?> failwith "the EN 16931 two-place idiom"
 
 ///> rust
 :# rejects_malformed_numbers =

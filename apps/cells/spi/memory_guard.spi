@@ -9,25 +9,72 @@
 
 :~ guard_name () : term = atom "spiral_cells_memory_guard"
 
+:~ read_file (path : string) : term =
+    erlang_term_imports ()
+    global "@external(erlang, \"file\", \"read_file\") fn memory_guard_read_file(p: String) -> Dynamic"
+    $'memory_guard_read_file(!path)'
+
 :~ available_kb () : i64 =
-    := r = apply "file" "read_file" [ erlang_term::of "/proc/meminfo" ]
+    := r = read_file "/proc/meminfo"
     ? is_ok r ?> (conv (host_text::mem_available_kb (nth 2i32 r |> erlang_term::cast)) : i64) |: -1i64
 
 :~ guard_limit () : i64 = daemon_pool::guard_limit_bytes (toolchain::beam_env "SPIRAL_CELLS_MAX_MB") (available_kb ())
 
-:~ vm_total () : i64 = apply "erlang" "memory" [ atom "total" ] |> erlang_term::cast
+:~ vm_total () : i64 =
+    erlang_term_imports ()
+    global "@external(erlang, \"erlang\", \"memory\") fn memory_guard_memory_total(k: atom.Atom) -> Int"
+    $'memory_guard_memory_total(atom.create("total"))'
+
+:~ memory_of (kinds : term) : term =
+    erlang_term_imports ()
+    global "@external(erlang, \"erlang\", \"memory\") fn memory_guard_memory_of(k: Dynamic) -> Dynamic"
+    $'memory_guard_memory_of(!kinds)'
 
 :~ mb_text (bytes : i64) : string = erlang_term::integer_text (erlang_term::of (bytes / daemon_pool::mib ()))
 
-:~ formatted (pattern : string) (args : list term) : string =
-    := chars = apply "io_lib" "format" [ erlang_term::charlist pattern; erlang_term::list_term args ]
-    apply "unicode" "characters_to_binary" [ chars ] |> erlang_term::cast
+:~ format_external () : () =
+    erlang_term_imports ()
+    global "@external(erlang, \"io_lib\", \"format\") fn memory_guard_format(p: Dynamic, a: Dynamic) -> Dynamic"
 
-:~ held_bytes (pid : term) : term =
-    := source =
-        "case erlang:process_info(P, [binary, memory]) of [{binary, B}, {memory, M}] -> M + lists:sum([S || {_, S, "
-        ^^ "_} <- B]); _ -> 0 end."
-    evaluated source [ ("P", pid) ]
+:~ binary_external () : () =
+    erlang_term_imports ()
+    global "@external(erlang, \"unicode\", \"characters_to_binary\") fn memory_guard_binary(c: Dynamic) -> String"
+
+:~ format_externals () : () =
+    format_external ()
+    binary_external ()
+
+:~ formatted (pattern : string) (args : list term) : string =
+    format_externals ()
+    := p = erlang_term::charlist pattern
+    := a = erlang_term::list_term args
+    $'memory_guard_binary(memory_guard_format(!p, !a))'
+
+:~ process_info (pid : term) (keys : term) : term =
+    erlang_term_imports ()
+    global "@external(erlang, \"erlang\", \"process_info\") fn memory_guard_process_info(p: Dynamic, k: Dynamic) -> Dynamic"
+    $'memory_guard_process_info(!pid, !keys)'
+
+:~ processes () : list term =
+    erlang_term_imports ()
+    global "@external(erlang, \"erlang\", \"processes\") fn memory_guard_processes() -> Dynamic"
+    ($'memory_guard_processes()' : term) |> erlang_term::items_of
+
+:~ list_externals () : () =
+    erlang_term_imports ()
+    global "@external(erlang, \"lists\", \"sort\") fn memory_guard_sort(l: Dynamic) -> Dynamic"
+    global "@external(erlang, \"lists\", \"reverse\") fn memory_guard_reverse(l: Dynamic) -> Dynamic"
+
+:~ sorted_down (pairs : term) : term =
+    list_externals ()
+    $'memory_guard_reverse(memory_guard_sort(!pairs))'
+
+:~ first_of (items : term) (n : i32) : list term =
+    erlang_term_imports ()
+    global "@external(erlang, \"lists\", \"sublist\") fn memory_guard_sublist(l: Dynamic, n: Int) -> Dynamic"
+    ($'memory_guard_sublist(!items, !n)' : term) |> erlang_term::items_of
+
+:~ held_bytes (pid : term) : term = erlang_term::of (file_lock::held_bytes pid)
 
 :~ holder_keys () : term =
     erlang_term::list_term (
@@ -40,16 +87,14 @@
     formatted "  ~p ~s MB (heap + binaries) ~p" [
         pid
         erlang_term::of mb
-        apply "erlang" "process_info" [ pid; holder_keys () ]
+        process_info pid (holder_keys ())
     ]
 
 :~ ranked_pairs () : term =
-    := pids = apply "erlang" "processes" [] |> erlang_term::items_of
-    := pairs = erlang_term::list_term (listm::map (\ p => erlang_term::tuple [ held_bytes p; p ]) pids)
-    apply "lists" "reverse" [ apply "lists" "sort" [ pairs ] ]
+    := pairs = erlang_term::list_term (listm::map (\ p => erlang_term::tuple [ held_bytes p; p ]) (processes ()))
+    sorted_down pairs
 
-:~ top_holders () : list term =
-    apply "lists" "sublist" [ ranked_pairs (); erlang_term::of 5i32 ] |> erlang_term::items_of
+:~ top_holders () : list term = first_of (ranked_pairs ()) 5i32
 
 :~ kind_mb (row : term) : term =
     erlang_term::tuple [ nth 1i32 row; erlang_term::of (mb_text (nth 2i32 row |> erlang_term::cast)) ]
@@ -57,7 +102,7 @@
 :~ kind_keys () : term = erlang_term::list_term (listm::map atom [ "processes"; "binary"; "ets"; "code"; "system" ])
 
 :~ kinds_text () : string =
-    := rows = apply "erlang" "memory" [ kind_keys () ] |> erlang_term::items_of
+    := rows = memory_of (kind_keys ()) |> erlang_term::items_of
     formatted "~p" [ erlang_term::list_term (listm::map kind_mb rows) ]
 
 :~ report_head (total : i64) (limit : i64) : string =
@@ -71,16 +116,21 @@
     := head = report_head total limit ++# " MB by kind " ++# kinds_text () ++# "; top holders (heap + binaries):"
     listm::fold with_line head lines
 
+:~ halt_vm () : () =
+    erlang_term_imports ()
+    global "@external(erlang, \"erlang\", \"halt\") fn memory_guard_halt(code: Int) -> Dynamic"
+    ($'memory_guard_halt(137)' : term) |> ignore
+
 :~ halted (total : i64) (limit : i64) : () =
     erlang_file::put_error_text (report total limit ++# "\n")
-    apply "erlang" "halt" [ erlang_term::of 137i32 ] |> ignore
+    halt_vm ()
 
 :~ ^ watch (limit : i64) : () =
     := total = vm_total ()
     ? daemon_pool::over_limit total limit
     ?> halted total limit
     |:
-        apply "timer" "sleep" [ erlang_term::of 100i32 ] |> ignore
+        erlang_process::pause 100i32
         watch limit
 
 :~ guard_address () : erlang_process::name () = erlang_process::fixed_name "spiral_cells_memory_guard"
@@ -92,7 +142,13 @@
         erlang_process::kill pid
         "running"
 
-:~ running () : bool = not (erlang_term::equal (apply "erlang" "whereis" [ guard_name () ]) (atom "undefined"))
+:~ guard_pid () : term =
+    erlang_term_imports ()
+    global "@external(erlang, \"erlang\", \"whereis\") fn memory_guard_whereis(n: Dynamic) -> Dynamic"
+    := name = guard_name ()
+    $'memory_guard_whereis(!name)'
+
+:~ running () : bool = not (erlang_term::equal (guard_pid ()) (atom "undefined"))
 
 :~ guard_start () : string =
     := limit = guard_limit ()
@@ -104,7 +160,11 @@
 
 :~ with_max_mb (value : string) : () = env::set_environment_variable "SPIRAL_CELLS_MAX_MB" value
 
-:~ stop_guard () : () = apply "erlang" "exit" [ apply "erlang" "whereis" [ guard_name () ]; atom "kill" ] |> ignore
+:~ stop_guard () : () =
+    erlang_term_imports ()
+    global "@external(erlang, \"erlang\", \"exit\") fn memory_guard_exit(p: Dynamic, r: atom.Atom) -> Dynamic"
+    := pid = guard_pid ()
+    ($'memory_guard_exit(!pid, atom.create("kill"))' : term) |> ignore
 
 ///> gleam
 :# a_zero_limit_disables_the_guard =

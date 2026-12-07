@@ -46,12 +46,21 @@
     | s :: more ?& s::text = l::text => started st s more n l::from
     | _ => unmatched st l::from
 
-:~ ^ counts_from (line_of : list (i32 * i32)) (k : i32) (n : i32) (acc : list i32) : list i32 =
-    := here = line_of |> listm'::filter (\ ((_, line) : i32 * i32) => line = k) |> listm::length
-    ? k >= n ?> listm::rev acc |: counts_from line_of (k + 1i32) n (here :: acc)
+:~ counted (line_of : list (i32 * i32)) : ordered_map::tree i32 i32 =
+    line_of
+    |> listm::fold
+        \ (m : ordered_map::tree i32 i32) ((_, line) : i32 * i32) =>
+            := now = ?= ordered_map::find ordered_map::compare_i32 line m ?| | Some k => k | None => 0i32
+            ordered_map::insert ordered_map::compare_i32 line (now + 1i32) m
+        (ordered_map::empty ())
+
+:~ ^ counts_from (counts : ordered_map::tree i32 i32) (k : i32) (n : i32) (acc : list i32) : list i32 =
+    ? k >= n ?> listm::rev acc |:
+        := here = ?= ordered_map::find ordered_map::compare_i32 k counts ?| | Some c => c | None => 0i32
+        counts_from counts (k + 1i32) n (here :: acc)
 
 :~ sets_from (f : mark_found) (n : i32) : mark_sets =
-    := counts = counts_from f::line_of 0i32 n []
+    := counts = counts_from (counted f::line_of) 0i32 n []
     := breaks = listm::rev f::breaks
     { breaks = breaks; synthetic = listm::rev f::synthetic; line_of = listm::rev f::line_of; counts = counts }
 
@@ -108,25 +117,36 @@
         := head = listm::append (gap_step first o) (Lex o :: pad)
         listm::append head (listm::append (visits inner !+ []) (listm::append pad [ Lex c ]))
 
-:~ appended (sets : mark_sets) (e : emitted) (l : lexed::lexeme) : emitted =
-    := breaking = e::len > 0i32 && listm'::contains l::from sets::breaks
+:== mark_positions = { breaks : ordered_map::tree i32 bool; synthetic : ordered_map::tree i32 bool }
+
+:~ position_set (xs : list i32) : ordered_map::tree i32 bool =
+    listm::fold
+        \ (m : ordered_map::tree i32 bool) (x : i32) => ordered_map::insert ordered_map::compare_i32 x !+ m
+        (ordered_map::empty ())
+        xs
+
+:~ positions_of (sets : mark_sets) : mark_positions =
+    { breaks = position_set sets::breaks; synthetic = position_set sets::synthetic }
+
+:~ appended (at : mark_positions) (e : emitted) (l : lexed::lexeme) : emitted =
+    := breaking = e::len > 0i32 && ordered_map::has ordered_map::compare_i32 l::from at::breaks
     := with_break = ? breaking ?> { pieces = AuthoredBreak :: e::pieces; len = e::len + 1i32 } |: e
-    := synthetic = listm'::contains l::from sets::synthetic
+    := synthetic = ordered_map::has ordered_map::compare_i32 l::from at::synthetic
     := marked = { pieces = Synthetic :: with_break::pieces; len = with_break::len + 1i32 }
     := with_mark = ? synthetic ?> marked |: with_break
     { pieces = Plain l::text :: with_mark::pieces; len = with_mark::len + sm'::length l::text }
 
-:~ ^ emitting (sets : mark_sets) (steps : list emit_step) (e : emitted) : list mark_piece =
+:~ ^ emitting (at : mark_positions) (steps : list emit_step) (e : emitted) : list mark_piece =
     ?= steps ?|
     | [] => listm::rev e::pieces
     | step :: rest =>
         ?= step ?|
-        | Visit (n, first) => emitting sets (listm::append (expanded n first) rest) e
-        | Lex l => emitting sets rest (appended sets e l)
-        | Text s => emitting sets rest { pieces = Plain s :: e::pieces; len = e::len + sm'::length s }
+        | Visit (n, first) => emitting at (listm::append (expanded n first) rest) e
+        | Lex l => emitting at rest (appended at e l)
+        | Text s => emitting at rest { pieces = Plain s :: e::pieces; len = e::len + sm'::length s }
 
 :~ inline_pieces (sets : mark_sets) (raw : list layout_nodes::node) : list mark_piece =
-    emitting sets (visits (layout_nodes::simplify raw) !+ []) { pieces = []; len = 0i32 }
+    emitting (positions_of sets) (visits (layout_nodes::simplify raw) !+ []) { pieces = []; len = 0i32 }
 
 :~ piece_text (p : mark_piece) : string =
     ?= p ?|
@@ -157,22 +177,29 @@
 
 :~ drop_synthetic_parentheses (ps : list mark_piece) : string = dropped_from (listm'::filter is_nonempty_piece ps) []
 
-:~ ^ index_from (lexemes : list lexed::lexeme) (from : i32) (i : i32) : i32 =
-    ?= lexemes ?|
-    | [] => 0i32 - 1i32
-    | l :: rest => ? l::from = from ?> i |: index_from rest from (i + 1i32)
+:~ index_map (lexemes : list lexed::lexeme) : ordered_map::tree i32 i32 =
+    lexemes
+    |> listm::fold
+        \ ((i, m) : i32 * ordered_map::tree i32 i32) (l : lexed::lexeme) =>
+            i + 1i32, ordered_map::insert ordered_map::compare_i32 l::from i m
+        (0i32, ordered_map::empty ())
+    |> snd
+
+:~ index_at (at : ordered_map::tree i32 i32) (from : i32) : i32 =
+    ?= ordered_map::find ordered_map::compare_i32 from at ?| | Some i => i | None => -1i32
 
 :~ ints_text (xs : list i32) : string = xs |> listm::map (\ (x : i32) => sm'::format x) |> sm'::concat_list ","
 
-:~ line_text (lexemes : list lexed::lexeme) ((from, line) : i32 * i32) : string =
-    sm'::format (index_from lexemes from 0i32) ++# ":" ++# sm'::format line
+:~ line_text (at : ordered_map::tree i32 i32) ((from, line) : i32 * i32) : string =
+    sm'::format (index_at at from) ++# ":" ++# sm'::format line
 
 :~ aligned_rows (prefix : string) (lexemes : list lexed::lexeme) (s : mark_sets) : list string =
-    := at = \ (from : i32) => index_from lexemes from 0i32
+    := positions = index_map lexemes
+    := at = \ (from : i32) => index_at positions from
     := a = prefix ++# "aligned\tTrue"
     := b = prefix ++# "breaks\t" ++# ints_text (listm::map at s::breaks)
     := c = prefix ++# "synthetic\t" ++# ints_text (listm::map at s::synthetic)
-    := d = prefix ++# "lines\t" ++# sm'::concat_list "," (listm::map (line_text lexemes) s::line_of)
+    := d = prefix ++# "lines\t" ++# sm'::concat_list "," (listm::map (line_text positions) s::line_of)
     := e = prefix ++# "counts\t" ++# ints_text s::counts
     [ a; b; c; d; e ]
 
@@ -202,23 +229,25 @@
     | flat::Kept _ => []
     | flat::Joined (pieces, starts, sources) => joined_rows (prefix ++# sm'::format j ++# "\t") pieces starts sources
 
+:~ pushed (acc : list string) (rows : list string) : list string =
+    listm::fold (\ (a : list string) (row : string) => row :: a) acc rows
+
 :~ block_rows (prefix : string) (b : flat::flat_block) : list string =
     ?= b ?|
     | flat::Refused _ => []
     | flat::Flattened (lines, _) =>
-        := step = \ ((j, acc) : i32 * list string) (l : flat::flat_line) =>
-            j + 1i32, listm::append acc (line_rows prefix j l)
-        snd (listm::fold step (0i32, []) lines)
+        := step = \ ((j, acc) : i32 * list string) (l : flat::flat_line) => j + 1i32, pushed acc (line_rows prefix j l)
+        listm::rev (snd (listm::fold step (0i32, []) lines))
 
 :~ file_rows (root : string) (rel : string) : list string =
     := blocks = flat_build::flatten_text (file_system::read_all_text (root ++# "/" ++# rel))
     := step = \ ((i, acc) : i32 * list string) (b : flat::flat_block) =>
-        i + 1i32, listm::append acc (block_rows (rel ++# "\t" ++# sm'::format i ++# "\t") b)
-    snd (listm::fold step (0i32, []) blocks)
+        i + 1i32, pushed acc (block_rows (rel ++# "\t" ++# sm'::format i ++# "\t") b)
+    listm::rev (snd (listm::fold step (0i32, []) blocks))
 
 :~ dump_marks (root : string) (list_path : string) (out_path : string) : i32 =
     := lines = file_system::read_all_text list_path |> sm'::replace "\r\n" "\n" |> sm'::split_list "\n"
     := listed = lines |> listm'::filter (\ (x : string) => x <> "")
-    := rows = listed |> listm::map (file_rows root) |> listm::fold listm::append []
+    := rows = listed |> listm'::collect (file_rows root)
     file_system::write_all_text out_path (sm'::concat_list "\n" rows ++# "\n")
     (listm::length rows : i32)

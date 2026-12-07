@@ -1,0 +1,106 @@
+///- --package .
+:# abi_family static =
+    :< testing
+
+:< sm'_operators
+
+///> c
+:# abi_external_returns_42 =
+    := program () : i32 = ~>
+        := ~negative_input = -42i32
+        $"spiral_abi_libc_abs(!negative_input)" : i32
+    program () |> _assert_eq 42i32
+
+///> c
+:# abi_external_i64_returns_zero =
+    := program () : i32 = ~>
+        := ~x = -5000000000i64
+        := y = $"spiral_abi_libc_llabs(!x)" : i64
+        := ok = $"!y == 5000000000" : bool
+        ? ok ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+///> c
+:# abi_external_callback_returns_123 =
+    := program () : i32 = ~>
+        $"spiral_abi_libc_qsort3_pack(3,1,2)" : i32
+    program () |> _assert_eq 123i32
+
+///> c
+:# abi_external_const_buffer_returns_zero =
+    := program () : i32 =
+        := ~n = 4i32
+        := ~lhs : array u8 = create n
+        := ~rhs : array u8 = create n
+        set lhs 0i32 65u8
+        set lhs 1i32 66u8
+        set lhs 2i32 67u8
+        set lhs 3i32 68u8
+        set rhs 0i32 65u8
+        set rhs 1i32 66u8
+        set rhs 2i32 67u8
+        set rhs 3i32 69u8
+        := ~prefix_count = 3i32
+        := ~full_count = 4i32
+        := ~prefix_order = $"spiral_abi_libc_memcmp(!lhs,!rhs,!prefix_count)" : i32
+        := ~full_order = $"spiral_abi_libc_memcmp(!lhs,!rhs,!full_count)" : i32
+        ? (=.) prefix_order 0i32 ?>
+            ? (=.) full_order 0i32
+            ?> 2i32
+            |? (=.) (index lhs 3i32) 68u8 ?>
+                ? (=.) (index rhs 3i32) 69u8 ?> 0i32 |: 4i32
+            |: 3i32
+        |: 1i32
+    program () |> _assert_eq 0i32
+
+///> c
+:# abi_external_mutable_buffer_returns_zero =
+    := program () : i32 =
+        := ~n = 4i32
+        := ~buffer : array u8 = create n
+        set buffer 0i32 0
+        set buffer 1i32 0
+        set buffer 2i32 0
+        set buffer 3i32 0
+        := ~byte_value = 65i32
+        := ~count = 3i32
+        := ~written = $"spiral_abi_libc_memset(!buffer,!byte_value,!count)" : i32
+        ? (=.) written 3i32 ?>
+            ? (=.) (index buffer 0i32) 65 ?>
+                ? (=.) (index buffer 1i32) 65 ?>
+                    ? (=.) (index buffer 2i32) 65 ?>
+                        ? (=.) (index buffer 3i32) 0 ?> 0i32 |: 4i32
+                    |: 3i32
+                |: 2i32
+            |: 1i32
+        |: 5i32
+    program () |> _assert_eq 0i32
+
+///> c
+:# abi_external_string_returns_6 =
+    := program () : i32 = ~>
+        := ~value = "spiral"
+        $"spiral_abi_libc_strlen(!value)" : i32
+    program () |> _assert_eq 6i32
+
+///> c
+:# abi_external_struct_argument_returns_5 =
+    := program () : i32 = ~>
+        $"spiral_abi_libm_cabs_pack(3,4)" : i32
+    program () |> _assert_eq 5i32
+
+///> c
+:# abi_external_struct_return_returns_32 =
+    := program () : i32 = ~>
+        $"spiral_abi_libc_div_pack(17,5)" : i32
+    program () |> _assert_eq 32i32
+
+///> c
+:# abi_external_struct_return_i64_returns_zero =
+    := program () : i32 = ~>
+        := ~numerator = 5000000007i64
+        := ~denominator = 1000i64
+        := reconstructed = $"spiral_abi_libc_lldiv_pack(!numerator,!denominator)" : i64
+        := numerator_reconstructed = $"!reconstructed == 5000000007" : bool
+        ? numerator_reconstructed ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32

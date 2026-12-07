@@ -1,0 +1,267 @@
+///- --package .
+:# rust_family static =
+    :< testing
+
+:< sm'_operators
+
+:! rust_box_dyn_moves_box t = $'Box<`t>'
+:! rust_box_dyn_moves_dynfn = $'dyn Fn() -> i32'
+
+:= rust_box_dyn_moves_rust_box_dyn_moved_into_join (k : i32) : i32 =
+    := f : rust_box_dyn_moves_box rust_box_dyn_moves_dynfn = $'Box::new(move || !k * 3) as Box<dyn Fn() -> i32>'
+    := r = ~~ $'(!f)()' : i32
+    r + 1
+
+///> rust
+///> c
+:# rust_box_dyn_moves_returns_22 =
+    := program () : i32 =
+        := ~k = 7i32
+        !!!!BackendSwitch({
+            C = \ () => 22i32 : i32
+            Rust = \ () => rust_box_dyn_moves_rust_box_dyn_moved_into_join k : i32
+            Bend = \ () => 22i32 : i32
+        })
+    program () |> _assert_eq 22i32
+
+:= rust_consuming_json_native (k : i32) : i32 =
+    global (
+        "#[derive(Clone)] struct Outcome(i32); impl Outcome { fn json(self) -> i32 { self.0 + 1 } fn borsh(self) "
+        ^^ "-> i32 { self.0 * 2 } }"
+    )
+    := o : $'Outcome' = $'Outcome(!k)'
+    := a : i32 = $'!o.json()'
+    := b : i32 = $'!o.borsh()'
+    a + b
+
+///> rust
+///> c
+:# rust_consuming_json_returns_22 =
+    := program () : i32 =
+        := ~k = 7i32
+        !!!!BackendSwitch({
+            C = \ () => 22i32 : i32
+            Rust = \ () => rust_consuming_json_native k : i32
+            Bend = \ () => 22i32 : i32
+        })
+    program () |> _assert_eq 22i32
+
+///> wasm
+///> lua
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# rust_emit_expr_macro_returns_43 =
+    := program () : i32 =
+        := ~left = 20i32
+        := ~right = 2i32
+        left *. right +. 3i32
+    program () |> _assert_eq 43i32
+
+:= rust_emit_tuple_args_emit \* a t. (args : a) (code : string) : t =
+    $'__spiral_emit_rust !args !code '
+
+:= rust_emit_tuple_args_portable (a : i32) (b : i32) (c : i32) : i32 =
+    (a +. b +. c) +. (c -. a -. b) +. a *. b
+
+:= rust_emit_tuple_args_native (a : i32) (b : i32) (c : i32) : i32 =
+    := leading : i32 = rust_emit_tuple_args_emit ((a, b), c) ($'"{ let (x, y) = $0; x + y + $1 }"' : string)
+    := trailing : i32 = rust_emit_tuple_args_emit (c, (a, b)) ($'"{ let (x, y) = $1; $0 - x - y }"' : string)
+    := whole : i32 = rust_emit_tuple_args_emit (a, b) ($'"{ let (x, y) = $0; x * y }"' : string)
+    leading +. trailing +. whole
+
+///> rust
+///> c
+:# rust_emit_tuple_args_returns_82 =
+    := program () : i32 =
+        := ~a = 1i32
+        := ~b = 2i32
+        := ~c = 40i32
+        !!!!BackendSwitch({
+            C = \ () => rust_emit_tuple_args_portable a b c : i32
+            Rust = \ () => rust_emit_tuple_args_native a b c : i32
+            Bend = \ () => rust_emit_tuple_args_portable a b c : i32
+        })
+    program () |> _assert_eq 82i32
+
+:= rust_host_move_only_branch_builder (url : i32) : $'ureq::RequestBuilder<i32>' =
+    !!!!Global("mod ureq { pub struct RequestBuilder<T>(pub T); }")
+    $"ureq::RequestBuilder(!url)" : $'ureq::RequestBuilder<i32>'
+
+:= rust_host_move_only_branch_unwrap (b : $'ureq::RequestBuilder<i32>') : i32 = $"!b.0" : i32
+
+:= rust_host_move_only_branch_label_length (label : string) : i32 = $"!label.len() as i32" : i32
+
+:= rust_host_move_only_branch_rust_branch () : i32 =
+    := ~label = "xc_requests"
+    := ~flag = !+
+    := b = ? flag ?> rust_host_move_only_branch_builder 40i32 |: rust_host_move_only_branch_builder 41i32
+    rust_host_move_only_branch_unwrap b +. rust_host_move_only_branch_label_length label -. 51i32
+
+///> pascal
+///> fsharp
+///> rust
+///> c
+:# rust_host_move_only_branch_returns_zero =
+    := program () : i32 =
+        !!!!BackendSwitch({
+            Rust = \ () => rust_host_move_only_branch_rust_branch ()
+            C = \ () => 0i32
+            Fsharp = \ () => 0i32
+            Zig = \ () => 0i32
+            Lean = \ () => 0i32
+            Pascal = \ () => 0i32
+        })
+    program () |> _assert_eq 0i32
+
+:! rust_macro_reuse_clone_vec = $'Vec<i32>'
+:! rust_macro_reuse_clone_opt = $'Option<Vec<i32>>'
+
+:= rust_macro_reuse_clone_emit \* a t. (args : a) (code : string) : t =
+    $'__spiral_emit_rust !args !code '
+
+:~ ^ rust_macro_reuse_clone_count_loop (i : i32) (acc : i32) (v : rust_macro_reuse_clone_vec) : i32 =
+    ? i < 3i32
+    ?> rust_macro_reuse_clone_count_loop (i +. 1i32) (acc +. ($'!v.into_iter().count() as i32' : i32)) v
+    |: acc
+
+:= rust_macro_reuse_clone_native (n : i32) : i32 =
+    := v : rust_macro_reuse_clone_vec = $'vec\![1i32, 2, !n]'
+    := total : i32 = $'!v.into_iter().sum::<i32>()'
+    := o : rust_macro_reuse_clone_opt = $'Some(vec\![!n])'
+    := m : i32 = $'match !o { Some(x) => x.len() as i32, None => 0 }'
+    := m2 : i32 = $'!o.map(|x| x[0]).unwrap_or(0)'
+    := d : i32 = $'std::convert::identity(!v).len() as i32'
+    := e : i32 = rust_macro_reuse_clone_emit v ($'"$0.into_iter().count() as i32"' : string)
+    := w : rust_macro_reuse_clone_vec = $'Vec::new()'
+    $'!w.push(4)' : ()
+    := wl : i32 = $'!w.len() as i32'
+    := ~f = \ () => $'!v.into_iter().count() as i32' : i32
+    := c = f () +. f ()
+    := l = rust_macro_reuse_clone_count_loop 0i32 0i32 v
+    total +. m +. m2 +. d +. e +. wl +. c +. l +. ($'!v.len() as i32' : i32)
+
+///> rust
+///> c
+:# rust_macro_reuse_clone_returns_35 =
+    := program () : i32 =
+        := ~n = 3i32
+        !!!!BackendSwitch({
+            C = \ () => 35i32 : i32
+            Rust = \ () => rust_macro_reuse_clone_native n : i32
+            Bend = \ () => 35i32 : i32
+        })
+    program () |> _assert_eq 35i32
+
+:! rust_near_store_moves_vector t = $'SpiralNearVec<`t>'
+:! rust_near_store_moves_lookup_map k v = $'near_sdk::store::LookupMap<`k, `v>'
+
+:== rust_near_store_moves_state =
+    {
+        version : u32
+        seeds : rust_near_store_moves_vector u8
+        owners : rust_near_store_moves_lookup_map u32 u8
+    }
+
+:= rust_near_store_moves_new_state (k : u32) : rust_near_store_moves_state =
+    global """
+        struct SpiralNearVec<T>(std::vec::Vec<T>);
+        mod near_sdk { pub mod store { pub struct LookupMap<K, V>(pub std::collections::BTreeMap<K, V>); } }
+        """
+    {
+        version = k
+        seeds = $'SpiralNearVec(vec\![1u8, 2, 3])'
+        owners = $'near_sdk::store::LookupMap(std::collections::BTreeMap::from([(1u32, 4u8)]))'
+    }
+
+:= rust_near_store_moves_total (s : rust_near_store_moves_state) : i32 =
+    := { version seeds owners } = s
+    $'(!version as i32) + (!seeds.0.len() as i32) + (*!owners.0.get(&1u32).unwrap() as i32)'
+
+:= rust_near_store_moves_native (k : u32) : i32 =
+    := s = ~~ rust_near_store_moves_new_state k
+    ~~ rust_near_store_moves_total s
+
+///> rust
+///> c
+:# rust_near_store_moves_returns_14 =
+    := program () : i32 =
+        := ~k = 7u32
+        !!!!BackendSwitch({
+            C = \ () => 14i32 : i32
+            Rust = \ () => rust_near_store_moves_native k : i32
+            Bend = \ () => 14i32 : i32
+        })
+    program () |> _assert_eq 14i32
+
+:= rust_string_literal_path_native (n : i32) : i32 =
+    := a : string = $'std::rc::Rc::<str>::from("abc")'
+    := b : string = $'::std::rc::Rc::<str>::from("de")'
+    := c : string = $'crate::Rc::<str>::from("fgh")'
+    := d : string = $'Rc::<str>::from("ijkl")'
+    := ~e = "mnopq"
+    := o : string = $'None::<std::rc::Rc<str>>.unwrap_or_else(|| std::rc::Rc::<str>::from(""))'
+    := len (s : string) : i32 = $'!s.len() as i32'
+    len a +. len b +. len c +. len d +. len e +. len o +. n
+
+///> rust
+///> c
+:# rust_string_literal_path_returns_20 =
+    := program () : i32 =
+        := ~n = 3i32
+        !!!!BackendSwitch({
+            C = \ () => 20i32 : i32
+            Rust = \ () => rust_string_literal_path_native n : i32
+            Bend = \ () => 20i32 : i32
+        })
+    program () |> _assert_eq 20i32
+
+:! rust_union_non_clone_payload_boxed = $'Box<dyn Fn() -> i32>'
+
+:| rust_union_non_clone_payload_stack_u =
+    | RustUnionNonClonePayloadSBoxed : rust_union_non_clone_payload_boxed
+    | RustUnionNonClonePayloadSEmpty
+
+:| ^ rust_union_non_clone_payload_heap_u =
+    | RustUnionNonClonePayloadHBoxed : rust_union_non_clone_payload_boxed
+    | RustUnionNonClonePayloadHEmpty
+
+:= rust_union_non_clone_payload_native (k : i32) (flag : bool) : i32 =
+    := f : rust_union_non_clone_payload_boxed = $'Box::new(move || !k * 6) as Box<dyn Fn() -> i32>'
+    := s = ? flag ?> RustUnionNonClonePayloadSBoxed f |: RustUnionNonClonePayloadSEmpty
+    := r1 = ?= s ?| RustUnionNonClonePayloadSBoxed f => $'(!f)()' : i32 | RustUnionNonClonePayloadSEmpty => 0i32
+    := g : rust_union_non_clone_payload_boxed = $'Box::new(|| 7i32) as Box<dyn Fn() -> i32>'
+    := h = ? flag ?> RustUnionNonClonePayloadHBoxed g |: RustUnionNonClonePayloadHEmpty
+    := r2 = ?= h ?| RustUnionNonClonePayloadHBoxed g => $'(!g)()' : i32 | RustUnionNonClonePayloadHEmpty => 0i32
+    r1 +. r2
+
+///> rust
+///> c
+:# rust_union_non_clone_payload_returns_49 =
+    := program () : i32 =
+        := ~k = 7i32
+        := ~flag = !+
+        !!!!BackendSwitch({
+            C = \ () => 49i32 : i32
+            Rust = \ () => rust_union_non_clone_payload_native k flag : i32
+            Bend = \ () => 49i32 : i32
+        })
+    program () |> _assert_eq 49i32
+
+:= rust_closure_release_on_panic_native (z : i32) : i32 * i32 * bool * i32 =
+    := s : string = $'std::rc::Rc::<str>::from(String::from("abc"))'
+    := f (x : i32) : i32 = ? x =. 39i32 ?> failwith "package-owned managed closure failure" |: x +. sm'::length s
+    := ~g = f
+    := held : i32 = $'std::rc::Rc::strong_count(&!s) as i32'
+    := panicked : bool = $'std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || (!g)(!z))).is_err()'
+    := released : i32 = $'std::rc::Rc::strong_count(&!s) as i32'
+    held, released, panicked, sm'::length s
+
+///> rust
+:# rust_closure_release_on_panic_drops_the_capture =
+    := ~z = 39i32
+    rust_closure_release_on_panic_native z |> _assert_eq (2i32, 1i32, !+, 3i32)

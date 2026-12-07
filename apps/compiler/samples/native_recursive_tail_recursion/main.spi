@@ -3,7 +3,8 @@
     | Box : i32 * int_box
 
 := ^ keep ~n (left : int_box) (right : int_box) : int_box =
-    ? n =. 0i32 ?> left
+    ? n =. 0i32
+    ?> left
     |: ~~ keep (n -. 1i32) right left
 
 := main () : i32 =

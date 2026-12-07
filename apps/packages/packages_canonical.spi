@@ -146,7 +146,7 @@
     := b = build_of ()
     {
         identity = identity_of "pdf2md"
-        build = { b with targets = ts }
+        build = { b ?| targets = ts }
         requires = qs
         rust_crates = []
         capabilities = cs

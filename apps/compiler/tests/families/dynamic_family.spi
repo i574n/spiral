@@ -1,0 +1,417 @@
+///- --package .
+:# dynamic_family static =
+    :< testing
+
+:< sm'_operators
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# dynamic_array_bool_returns_zero =
+    := program () : i32 =
+        := ~n = 2i32
+        := ~xs : array bool = create n
+        set xs 0i32 !+
+        set xs 1i32 !-
+        := ~i = 0i32
+        ? index xs i ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# dynamic_array_f64_returns_zero =
+    := program () : i32 =
+        := ~n = 2i32
+        := ~xs : array f64 = create n
+        set xs 0i32 1.5f64
+        set xs 1i32 2.5f64
+        := ~i = 1i32
+        ? index xs i >= 2.0f64 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:= dynamic_array_mutable_alias_write_at ~xs ~index' ~value = set xs index' value
+:= dynamic_array_mutable_alias_read_at ~xs ~index' = index xs index'
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# dynamic_array_mutable_alias_returns_zero =
+    := program () : i32 =
+        := ~n = 2i32
+        := ~xs : array i32 = create n
+        set xs 0i32 1i32
+        set xs 1i32 2i32
+        ~~ dynamic_array_mutable_alias_write_at xs 1i32 9i32
+        := ~a = ~~ dynamic_array_mutable_alias_read_at xs 0i32
+        := ~b = ~~ dynamic_array_mutable_alias_read_at xs 1i32
+        a +. b -. 10i32
+    program () |> _assert_eq 0i32
+
+:= dynamic_array_record_make_state ~n =
+    := ~xs : array i32 = create n
+    set xs 0i32 4i32
+    set xs 1i32 5i32
+    { items = xs; bias = 1i32 }
+
+:= dynamic_array_record_score ~{ items bias } : i32 =
+    index items 0i32 +. index items 1i32 +. bias -. 10i32
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# dynamic_array_record_returns_zero =
+    := program () : i32 =
+        := state = ~~ dynamic_array_record_make_state 2i32
+        ~~ dynamic_array_record_score state
+    program () |> _assert_eq 0i32
+
+:= dynamic_array_record_shared_alias_make_state ~n =
+    := ~xs : array i32 = create n
+    set xs 0i32 3i32
+    set xs 1i32 4i32
+    { items = xs; bias = 1i32 }
+
+:= dynamic_array_record_shared_alias_first ~{ items bias } : i32 = index items 0i32 +. bias -. 1i32
+:= dynamic_array_record_shared_alias_total ~{ items bias } : i32 = index items 0i32 +. index items 1i32 +. bias
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# dynamic_array_record_shared_alias_returns_zero =
+    := program () : i32 =
+        := state = ~~ dynamic_array_record_shared_alias_make_state 2i32
+        := ~a = ~~ dynamic_array_record_shared_alias_first state
+        := ~b = ~~ dynamic_array_record_shared_alias_total state
+        a +. b -. 11i32
+    program () |> _assert_eq 0i32
+
+:= dynamic_array_return_make_dynamic ~n =
+    := ~xs : array i32 = create n
+    set xs 0i32 3i32
+    set xs 1i32 4i32
+    set xs 2i32 8i32
+    xs
+
+:= dynamic_array_return_consume_dynamic ~xs ~i =
+    index xs i +. length xs
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# dynamic_array_return_returns_zero =
+    := program () : i32 =
+        := ~n = 3i32
+        := ~xs = ~~ dynamic_array_return_make_dynamic n
+        := ~i = 2i32
+        ~~ dynamic_array_return_consume_dynamic xs i -. 11i32
+    program () |> _assert_eq 0i32
+
+:= dynamic_array_runtime_length_sum_dynamic ~n =
+    := ~xs : array i32 = create n
+    set xs 0i32 2i32
+    set xs 1i32 3i32
+    set xs 2i32 5i32
+    set xs 3i32 7i32
+    := ~i = 2i32
+    := ~result = index xs i +. length xs
+    result
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# dynamic_array_runtime_length_returns_zero =
+    := program () : i32 =
+        := ~n = 4i32
+        ~~ dynamic_array_runtime_length_sum_dynamic n -. 9i32
+    program () |> _assert_eq 0i32
+
+:= dynamic_array_shared_alias_read_first ~xs = index xs 0i32
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# dynamic_array_shared_alias_returns_zero =
+    := program () : i32 =
+        := ~n = 2i32
+        := ~xs : array i32 = create n
+        set xs 0i32 3i32
+        set xs 1i32 4i32
+        := ~a = ~~ dynamic_array_shared_alias_read_first xs
+        := ~b = ~~ dynamic_array_shared_alias_read_first xs
+        a +. b -. 6i32
+    program () |> _assert_eq 0i32
+
+:| dynamic_array_union_payload =
+    | DynamicArrayUnionEmpty
+    | DynamicArrayUnionValues : array i32
+
+:~ dynamic_array_union_score x : i32 =
+    ?= x ?|
+    | DynamicArrayUnionEmpty => 0i32
+    | DynamicArrayUnionValues values => length values +. index values 0i32 +. index values 1i32
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# dynamic_array_union_returns_zero =
+    := program () : i32 =
+        := ~n = 2i32
+        := ~values : array i32 = create n
+        set values 0i32 4i32
+        set values 1i32 5i32
+        := wrapped = DynamicArrayUnionValues values
+        dynamic_array_union_score wrapped -. 11i32
+    program () |> _assert_eq 0i32
+
+:| dynamic_array_union_nested_payload =
+    | DynamicArrayUnionNestedEmpty
+    | DynamicArrayUnionNestedNested : array (array i32)
+
+:~ dynamic_array_union_nested_score x : i32 =
+    ?= x ?|
+    | DynamicArrayUnionNestedEmpty => 0i32
+    | DynamicArrayUnionNestedNested outer =>
+        := ~a = index outer 0i32
+        := ~b = index outer 1i32
+        length outer +. index a 0i32 +. index a 1i32 +. index b 0i32 +. index b 1i32
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# dynamic_array_union_nested_returns_zero =
+    := program () : i32 =
+        := ~n = 2i32
+        := ~outer : array (array i32) = create n
+        := ~left : array i32 = create n
+        := ~right : array i32 = create n
+        set left 0i32 3i32
+        set left 1i32 4i32
+        set right 0i32 5i32
+        set right 1i32 6i32
+        set outer 0i32 left
+        set outer 1i32 right
+        := wrapped = DynamicArrayUnionNestedNested outer
+        dynamic_array_union_nested_score wrapped -. 20i32
+    program () |> _assert_eq 0i32
+
+:| dynamic_array_union_nested_shared_alias_payload =
+    | DynamicArrayUnionNestedSharedAliasEmpty
+    | DynamicArrayUnionNestedSharedAliasNested : array (array i32)
+
+:~ dynamic_array_union_nested_shared_alias_bump x : i32 =
+    ?= x ?|
+    | DynamicArrayUnionNestedSharedAliasEmpty => 0i32
+    | DynamicArrayUnionNestedSharedAliasNested outer =>
+        := ~inner = index outer 0i32
+        := ~value = index inner 0i32
+        set inner 0i32 (value +. 1i32)
+        0i32
+
+:~ dynamic_array_union_nested_shared_alias_score x : i32 =
+    ?= x ?|
+    | DynamicArrayUnionNestedSharedAliasEmpty => 0i32
+    | DynamicArrayUnionNestedSharedAliasNested outer =>
+        := ~a = index outer 0i32
+        := ~b = index outer 1i32
+        index a 0i32 +. index a 1i32 +. index b 0i32 +. index b 1i32
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# dynamic_array_union_nested_shared_alias_returns_zero =
+    := program () : i32 =
+        := ~n = 2i32
+        := ~outer : array (array i32) = create n
+        := ~left : array i32 = create n
+        := ~right : array i32 = create n
+        set left 0i32 3i32
+        set left 1i32 4i32
+        set right 0i32 5i32
+        set right 1i32 6i32
+        set outer 0i32 left
+        set outer 1i32 right
+        := first = DynamicArrayUnionNestedSharedAliasNested outer
+        := bump_result = dynamic_array_union_nested_shared_alias_bump first
+        := second = DynamicArrayUnionNestedSharedAliasNested outer
+        dynamic_array_union_nested_shared_alias_score second +. bump_result -. 19i32
+    program () |> _assert_eq 0i32
+
+:| dynamic_array_union_shared_alias_payload =
+    | DynamicArrayUnionSharedAliasEmpty
+    | DynamicArrayUnionSharedAliasValues : array i32
+
+:~ dynamic_array_union_shared_alias_bump x : i32 =
+    ?= x ?|
+    | DynamicArrayUnionSharedAliasEmpty => 0i32
+    | DynamicArrayUnionSharedAliasValues values =>
+        set values 0i32 (index values 0i32 +. 1i32)
+        0i32
+
+:~ dynamic_array_union_shared_alias_score x : i32 =
+    ?= x ?|
+    | DynamicArrayUnionSharedAliasEmpty => 0i32
+    | DynamicArrayUnionSharedAliasValues values => length values +. index values 0i32 +. index values 1i32
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# dynamic_array_union_shared_alias_returns_zero =
+    := program () : i32 =
+        := ~n = 2i32
+        := ~values : array i32 = create n
+        set values 0i32 4i32
+        set values 1i32 5i32
+        := wrapped = DynamicArrayUnionSharedAliasValues values
+        := bumped = dynamic_array_union_shared_alias_bump wrapped
+        dynamic_array_union_shared_alias_score wrapped +. bumped -. 12i32
+    program () |> _assert_eq 0i32
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# dynamic_array_nested_returns_zero =
+    := program () : i32 =
+        := ~n = 2i32
+        := ~outer : array (array i32) = create n
+        := ~left : array i32 = create n
+        := ~right : array i32 = create n
+        set left 0i32 3i32
+        set left 1i32 4i32
+        set right 0i32 5i32
+        set right 1i32 6i32
+        set outer 0i32 left
+        set outer 1i32 right
+        := ~a = index outer 0i32
+        := ~b = index outer 1i32
+        index a 0i32 +. index a 1i32 +. index b 0i32 +. index b 1i32 -. 18i32
+    program () |> _assert_eq 0i32
+
+:= dynamic_array_function_boundary_read ~xs ~i =
+    index xs i +. length xs
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# dynamic_array_function_boundary_returns_zero =
+    := program () : i32 =
+        := ~n = 3i32
+        := ~xs : array i32 = create n
+        set xs 0i32 2i32
+        set xs 1i32 5i32
+        set xs 2i32 7i32
+        := ~i = 2i32
+        ~~ dynamic_array_function_boundary_read xs i -. 10i32
+    program () |> _assert_eq 0i32

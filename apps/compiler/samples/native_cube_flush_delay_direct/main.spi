@@ -80,13 +80,17 @@
     | _ => 0i32
 
 := frame_cell_text (value : i32) : string =
-    ? value =. 35i32 ?> "#"
-    |? value =. 43i32 ?> "+"
-    |? value =. 64i32 ?> "@"
+    ? value =. 35i32
+    ?> "#"
+    |? value =. 43i32
+    ?> "+"
+    |? value =. 64i32
+    ?> "@"
     |: "."
 
 :~ ^ frame_text_loop (frame : array i32) (width : i32) (size : i32) (i : i32) (text : string) : string =
-    ? i =. size ?> text
+    ? i =. size
+    ?> text
     |:
         := text = sm::concat text (frame_cell_text (index frame i))
         := next = i +. 1i32
@@ -133,8 +137,10 @@
     |: 0i32
 
 := rotation_for_step step =
-    ? step =. 0i32 ?> rotation { a = 0f64; b = 0f64; c = 0f64 }
-    |? step =. 1i32 ?> rotation { a = 0.1f64; b = 0.05f64; c = 0.02f64 }
+    ? step =. 0i32
+    ?> rotation { a = 0f64; b = 0f64; c = 0f64 }
+    |? step =. 1i32
+    ?> rotation { a = 0.1f64; b = 0.05f64; c = 0.02f64 }
     |: rotation { a = 0.2f64; b = 0.1f64; c = 0.04f64 }
 
 := main () : i32 =

@@ -88,7 +88,11 @@
     | NoRoute => "not found"
 
 := error_body (e : conduit_error) : string =
-    "{\"errors\":{" ++# json::quote (error_key e) ++# ":[" ++# json::quote (error_message e) ++# "]}}"
+    json_tree::render (
+        json_tree::JObj [
+            ("errors", json_tree::JObj [ (error_key e, json_tree::JArr [ json_tree::JStr (error_message e) ]) ])
+        ]
+    )
 
 := email_shaped (email : string) : bool =
     := at = sm'::index_of "@" email

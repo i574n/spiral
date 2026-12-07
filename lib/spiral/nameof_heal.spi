@@ -37,7 +37,11 @@
 := field_i32 (fields : array string) (i : i32) : i32 = am'::index i fields |> convert::convert_i32
 
 := token_at (source_lines : array string) (fields : array string) (line : i32) (from : i32) (near : i32) : token =
-    { line = line; text = char_slice (am'::index line source_lines) from (near - from); role = class_of (am'::index 3i32 fields) }
+    {
+        line = line
+        text = char_slice (am'::index line source_lines) from (near - from)
+        role = class_of (am'::index 3i32 fields)
+    }
     |> token
 
 := token_in (source_lines : array string) (fields : array string) : option token =
@@ -113,7 +117,10 @@
 := six_token_arm (line : i32) (a : token) (b : token) (c : token) (d : token) (e : token) (f : token) : option arm =
     to_name_arm line a b c d e f |> or_else (\ () => of_name_arm line a b c d e f)
 
-:= seven_token_arm (line : i32) (a : token) (b : token) (c : token) (d : token) (e : token) (f : token) (g : token) : option arm =
+:= seven_token_arm
+    (line : i32) (a : token) (b : token) (c : token) (d : token) (e : token) (f : token) (g : token)
+    : option arm
+    =
     to_name_arm line a b d e f g |> or_else (\ () => of_name_arm line a b c d e g)
 
 :~ arm_of (line : i32) (ts : list token) : option arm =
@@ -270,7 +277,8 @@
 ///> gleam
 :# findings_report_name_and_reverse_mappings_only =
     ?= heal_findings () ?|
-    | (finding a) :: _ :: [] => (a::first_line, a::arms, finding_cases (finding a)) |> _assert_eq (7i32, 3i32, "GadtCase,HostMacro,RcWrap")
+    | (finding a) :: _ :: [] =>
+        (a::first_line, a::arms, finding_cases (finding a)) |> _assert_eq (7i32, 3i32, "GadtCase,HostMacro,RcWrap")
     | _ => _assert_eq 0i32 1i32
 
 ///> rust

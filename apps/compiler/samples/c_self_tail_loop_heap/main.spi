@@ -9,7 +9,8 @@
     := ~bias = 0i32
     := ~n = 1000000i32
     :~ ^ loop (t : tactic) (i : i32) (acc : i32) : i32 =
-        ? !!!!GTE(i, n) ?> acc
+        ? !!!!GTE(i, n)
+        ?> acc
         |:
             := slot = !!!!Mod(i, 4i32)
             := weight : i32 = !!!!ArrayIndex(t::weights, slot)

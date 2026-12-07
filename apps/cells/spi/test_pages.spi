@@ -22,14 +22,18 @@
 
 :~ slashed (path : string) : string = sm'::replace "\\" "/" path
 
-:~ without_spi (path : string) : string = ? sm'::ends_with ".spi" path ?> sm'::slice_or_empty 0i32 (sm'::length path - 4i32) path |: path
+:~ without_spi (path : string) : string =
+    ? sm'::ends_with ".spi" path
+    ?> sm'::slice_or_empty 0i32 (sm'::length path - 4i32) path
+    |: path
 
 :~ page_path (file_rel : string) (symbol : string) : string =
     sm'::concat_list "" [ "_cells/html/"; without_spi (slashed file_rel); "/"; symbol; ".html" ]
 
 :~ indexed_of (line : string) : option indexed_test =
     ?= sm'::split_list "\t" line ?|
-    | at :: _ :: _ :: _ :: symbol :: shown :: _ ?& symbol <> "" => Some { at = position_of at; symbol = symbol; shown = shown }
+    | at :: _ :: _ :: _ :: symbol :: shown :: _ ?& symbol <> "" =>
+        Some { at = position_of at; symbol = symbol; shown = shown }
     | _ => None
 
 :~ ^ indexed_rows (lines : list string) (acc : list indexed_test) : list indexed_test =
@@ -53,7 +57,8 @@
 :~ missing_pages (expected : list string) (present : list string) : list string =
     listm::rev (listm::fold (\ acc page => ? present_in page present ?> acc |: page :: acc) [] expected)
 
-:~ location_text (file_rel : string) (at : u32) : string = sm'::concat_list "" [ slashed file_rel; " cell "; position_text at ]
+:~ location_text (file_rel : string) (at : u32) : string =
+    sm'::concat_list "" [ slashed file_rel; " cell "; position_text at ]
 
 :~ test_page (file_rel : string) (t : indexed_test) (source : string) : string =
     := heading = markup::element "h1" [] (markup::escape t::shown)
@@ -67,14 +72,17 @@
     | s :: rest => ? i = 0u32 ?> s |: source_at rest (i - 1u32)
 
 :~ rendered_pages (file_rel : string) (index_text : string) (sources : list string) : list (string * string) =
-    listm::map (\ (t : indexed_test) => page_path file_rel t::symbol, test_page file_rel t (source_at sources t::at)) (indexed_tests index_text)
+    listm::map
+        \ (t : indexed_test) => page_path file_rel t::symbol, test_page file_rel t (source_at sources t::at)
+        (indexed_tests index_text)
 :~ sample_index () : string =
     sm'::concat_list "\n" [ "3\tadds\tTest\tspi\tadds\tadds two"; "9\tskips\tIgnore\tspi\tskips\tskips <one>"; "junk" ]
 
 ///> gleam
 ///> rust
 :# a_page_path_is_derived_from_the_file_and_the_test_symbol =
-    (page_path "lib\\spiral\\sm'.spi" "trims", page_path "html_ui/ui_dom.spi" "a_click") |> _assert_eq ("_cells/html/lib/spiral/sm'/trims.html", "_cells/html/html_ui/ui_dom/a_click.html")
+    (page_path "lib\\spiral\\sm'.spi" "trims", page_path "html_ui/ui_dom.spi" "a_click")
+    |> _assert_eq ("_cells/html/lib/spiral/sm'/trims.html", "_cells/html/html_ui/ui_dom/a_click.html")
 
 ///> gleam
 ///> rust
@@ -91,7 +99,11 @@
 :# a_test_page_escapes_its_title_and_source =
     := t = { at = 9u32; symbol = "skips"; shown = "skips <one>" }
     := page = test_page "a/b.spi" t "1i32 < 2i32 && !+"
-    (sm'::contains "<h1>skips &lt;one&gt;</h1>" page, sm'::contains "1i32 &lt; 2i32 &amp;&amp; !+" page, sm'::contains "a/b.spi cell 9" page)
+    (
+        sm'::contains "<h1>skips &lt;one&gt;</h1>" page,
+        sm'::contains "1i32 &lt; 2i32 &amp;&amp; !+" page,
+        sm'::contains "a/b.spi cell 9" page
+    )
     |> _assert_eq (!+, !+, !+)
 
 ///> gleam
@@ -99,5 +111,8 @@
 :# each_indexed_test_renders_a_page_with_the_source_of_its_own_cell =
     := sources = [ "c0"; "c1"; "c2"; "adds src"; "c4"; "c5"; "c6"; "c7"; "c8"; "skips src" ]
     := pages = rendered_pages "a/b.spi" (sample_index ()) sources
-    (listm::map (\ ((path, _) : string * string) => path) pages, listm::map (\ ((_, html) : string * string) => sm'::contains "adds src" html) pages)
+    (
+        listm::map (\ ((path, _) : string * string) => path) pages,
+        listm::map (\ ((_, html) : string * string) => sm'::contains "adds src" html) pages
+    )
     |> _assert_eq ([ "_cells/html/a/b/adds.html"; "_cells/html/a/b/skips.html" ], [ !+; !- ])

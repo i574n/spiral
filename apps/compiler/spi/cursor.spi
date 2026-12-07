@@ -22,7 +22,11 @@
 :~ ^ lines_from (line : i32) (lines : list (list tokens::token_row)) (acc : list tok) : list tok =
     ?= lines ?|
     | [] => listm::rev acc
-    | rows :: more => lines_from (line + 1) more (listm::fold (\ (xs : list tok) (row : tokens::token_row) => token_range line row :: xs) acc rows)
+    | rows :: more =>
+        lines_from
+            (line + 1)
+            more
+            (listm::fold (\ (xs : list tok) (row : tokens::token_row) => token_range line row :: xs) acc rows)
 
 :~ ^ firsts_from (line : i32) (lines : list (list tokens::token_row)) (acc : list (i32 * i32)) : list (i32 * i32) =
     ?= lines ?|
@@ -35,7 +39,10 @@
     | (_, tokens::TokComment text) :: before => listm::rev before, Some text
     | _ => rows, None
 
-:~ ^ comments_from (line : i32) (lines : list (list tokens::token_row)) (acc : list (i32 * string)) : list (i32 * string) =
+:~ ^ comments_from
+    (line : i32) (lines : list (list tokens::token_row)) (acc : list (i32 * string))
+    : list (i32 * string)
+    =
     ?= lines ?|
     | [] => acc
     | rows :: more =>
@@ -48,10 +55,17 @@
     ?= lines ?|
     | [] => listm::rev found
     | row :: more =>
-        := next, j = listm::fold (\ ((acc, k) : list indexed * i32) (t : tokens::token_row) => ((k, line, t) :: acc, k + 1)) (found, i) row
+        := next, j =
+            listm::fold
+                \ ((acc, k) : list indexed * i32) (t : tokens::token_row) => (k, line, t) :: acc, k + 1
+                (found, i)
+                row
         indexed_rows more (line + 1) j next
 
-:~ ^ spanning_triples (xs : list indexed) (stack : list indexed) (found : list (indexed * indexed)) : list (indexed * indexed) =
+:~ ^ spanning_triples
+    (xs : list indexed) (stack : list indexed) (found : list (indexed * indexed))
+    : list (indexed * indexed)
+    =
     ?= xs ?|
     | [] => found
     | x :: more =>
@@ -61,7 +75,9 @@
             ?= stack ?|
             | o :: rest =>
                 := (_, open_line, (open_span, _)) = o
-                ? open_line <> line && 3 <= open_span::near_to - open_span::from ?> spanning_triples more rest ((o, x) :: found) |: spanning_triples more rest found
+                ? open_line <> line && 3 <= open_span::near_to - open_span::from
+                ?> spanning_triples more rest ((o, x) :: found)
+                |: spanning_triples more rest found
             | [] => spanning_triples more stack found
         | tokens::TokMacroClose =>
             ?= stack ?|
@@ -83,7 +99,8 @@
         | _ => None
 
 :~ close_width (inside : list indexed) (close_line : i32) (close_from : i32) : i32 =
-    ? close_from = 0 ?> 0
+    ? close_from = 0
+    ?> 0
     |:
         ?= listm::rev inside ?|
         | (_, l, (s, tokens::TokText x)) :: _ ?& l = close_line && s::from = 0 && only_spaces x => (sm'::length x : i32)
@@ -94,16 +111,23 @@
     := (ci, close_line, (close_span, _)) = c
     := inside = listm'::filter (\ ((j, _, _) : indexed) => oi < j && j < ci) xs
     := width = close_width inside close_line close_span::from
-    ? width <= 0 ?> []
+    ? width <= 0
+    ?> []
     |:
         := prefix = sm'::replicate width " "
-        := flagged = \ ((_, l, (s, t)) : indexed) =>
-            ?= t ?|
-            | tokens::TokText x ?& l <> open_line && l <> close_line =>
-                := body = sm'::trim_end [ '\n' ] x
-                ? sm'::starts_with prefix body || only_spaces body ?> None
-                |: Some (({ line = l; character = s::from }, { line = l; character = s::near_to }), ast::RawStringLineUnderIndented)
-            | _ => None
+        := flagged =
+            \ ((_, l, (s, t)) : indexed) =>
+                ?= t ?|
+                | tokens::TokText x ?& l <> open_line && l <> close_line =>
+                    := body = sm'::trim_end [ '\n' ] x
+                    ? sm'::starts_with prefix body || only_spaces body
+                    ?> None
+                    |:
+                        Some (
+                            ({ line = l; character = s::from }, { line = l; character = s::near_to }),
+                            ast::RawStringLineUnderIndented
+                        )
+                | _ => None
         inside |> listm'::choose flagged
 
 :~ dedent_pair (xs : list indexed) ((o, c) : indexed * indexed) : list (i32 * string) =
@@ -111,20 +135,26 @@
     := (ci, close_line, (close_span, _)) = c
     := inside = listm'::filter (\ ((j, _, _) : indexed) => oi < j && j < ci) xs
     := width = close_width inside close_line close_span::from
-    ? width <= 0 ?> []
+    ? width <= 0
+    ?> []
     |:
         := prefix = sm'::replicate width " "
-        := step = \ ((repls, last) : list (i32 * string) * option i32) ((j, l, (_, t)) : indexed) =>
-            ?= t ?|
-            | tokens::TokText x =>
-                ? l = open_line ?> ((? x = "\n" ?> (j, "") :: repls |: repls), Some j)
-                |? l = close_line ?> ((j, "") :: repls, last)
-                |:
-                    := body = sm'::trim_end [ '\n' ] x
-                    ? sm'::starts_with prefix body ?> ((j, sm'::slice_or_empty width (sm'::length x) x) :: repls, Some j)
-                    |? only_spaces body ?> ((j, "\n") :: repls, Some j)
-                    |: (repls, Some j)
-            | _ => (repls, last)
+        := step =
+            \ ((repls, last) : list (i32 * string) * option i32) ((j, l, (_, t)) : indexed) =>
+                ?= t ?|
+                | tokens::TokText x =>
+                    ? l = open_line
+                    ?> (? x = "\n" ?> (j, "") :: repls |: repls), Some j
+                    |? l = close_line
+                    ?> (j, "") :: repls, last
+                    |:
+                        := body = sm'::trim_end [ '\n' ] x
+                        ? sm'::starts_with prefix body
+                        ?> (j, sm'::slice_or_empty width (sm'::length x) x) :: repls, Some j
+                        |? only_spaces body
+                        ?> (j, "\n") :: repls, Some j
+                        |: repls, Some j
+                | _ => repls, last
         := repls, last = listm::fold step ([], None) inside
         ?= last ?|
         | Some j =>
@@ -138,7 +168,11 @@
     ?= spanning_triples xs [] [] ?|
     | [] => lines
     | pairs =>
-        := repls = listm::fold (\ (acc : list (i32 * string)) (p : indexed * indexed) => listm::append (dedent_pair xs p) acc) [] pairs
+        := repls =
+            listm::fold
+                \ (acc : list (i32 * string)) (p : indexed * indexed) => listm::append (dedent_pair xs p) acc
+                []
+                pairs
         := counted = listm::fold (\ ((acc, k) : list (list tokens::token_row) * i32) (row : list tokens::token_row) =>
             := mapped, k2 = listm::fold (\ ((out, n) : list tokens::token_row * i32) ((span, t) : tokens::token_row) =>
                 ?= text_after n repls [] ?|
@@ -156,10 +190,14 @@
 
 :~ layout_step (st : layout_state) ((_, line, (span, t)) : indexed) : layout_state =
     := st = ? line <> st::line ?> { st ?| shifts = (st::line, st::shift) :: st::shifts; line = line; shift = 0 } |: st
-    := close = \ () =>
-        ?= st::stack ?|
-        | (ol, oc) :: rest => ? ol <> line ?> { st ?| stack = rest; shift = oc + shift_of ol st::shifts + 1 } |: { st ?| stack = rest }
-        | [] => st
+    := close =
+        \ () =>
+            ?= st::stack ?|
+            | (ol, oc) :: rest =>
+                ? ol <> line
+                ?> { st ?| stack = rest; shift = oc + shift_of ol st::shifts + 1 }
+                |: { st ?| stack = rest }
+            | [] => st
     ?= t ?|
     | tokens::TokStringClose => close ()
     | tokens::TokMacroClose => close ()
@@ -185,8 +223,15 @@
     spanning_triples xs [] [] |> listm::map (under_indented_pair xs) |> listm::fold listm::append []
 
 :~ of_lines (first_line : i32) (lines : list (list tokens::token_row)) : cursor =
-    := clean = raw_layout (raw_dedent (listm::map (\ (rows : list tokens::token_row) => fst (split_comment rows)) lines))
-    { rest = lines_from first_line clean []; at = 0; last = origin (); firsts = firsts_from first_line clean []; comments = comments_from first_line lines [] }
+    := clean =
+        raw_layout (raw_dedent (listm::map (\ (rows : list tokens::token_row) => fst (split_comment rows)) lines))
+    {
+        rest = lines_from first_line clean []
+        at = 0
+        last = origin ()
+        firsts = firsts_from first_line clean []
+        comments = comments_from first_line lines []
+    }
 
 :~ ^ comment_on (line : i32) (xs : list (i32 * string)) : option string =
     ?= xs ?|
@@ -194,7 +239,8 @@
     | (l, text) :: more => ? l = line ?> Some text |: comment_on line more
 
 :~ ^ comments_above (xs : list (i32 * string)) (line : i32) (acc : list string) : list string =
-    ? line < 0 ?> acc
+    ? line < 0
+    ?> acc
     |:
         ?= comment_on line xs ?|
         | Some text =>
@@ -226,7 +272,10 @@
     := pieces = comments_above c::comments (line_of c - 1) []
     Took (sm'::trim_end [ ' '; '\n' ] (sm'::concat_list "" pieces), c)
 
-:~ take \* t. (c : cursor) (pick : ast::range -> tokens::spiral_token -> option t) (error : ast::parser_error) : step t =
+:~ take \* t.
+    (c : cursor) (pick : ast::range -> tokens::spiral_token -> option t) (error : ast::parser_error)
+    : step t
+    =
     ?= c::rest ?|
     | [] => Failed ([], c)
     | (r, token) :: _ =>
@@ -238,16 +287,25 @@
     := n = (sm'::length x : i32)
     n > 0 && sm'::index 0i32 x >= 'A' && sm'::index 0i32 x <= 'Z'
 
-:~ skip_string_open (c : cursor) : step ast::range = take c (\ r t => ?= t ?| | tokens::TokStringOpen => Some r | _ => None) ast::ExpectedStringOpen
+:~ skip_string_open (c : cursor) : step ast::range =
+    take c (\ r t => ?= t ?| | tokens::TokStringOpen => Some r | _ => None) ast::ExpectedStringOpen
 
-:~ skip_string_close (c : cursor) : step ast::range = take c (\ r t => ?= t ?| | tokens::TokStringClose => Some r | _ => None) ast::ExpectedStringClose
+:~ skip_string_close (c : cursor) : step ast::range =
+    take c (\ r t => ?= t ?| | tokens::TokStringClose => Some r | _ => None) ast::ExpectedStringClose
 
-:~ skip_macro_open (c : cursor) : step ast::range = take c (\ r t => ?= t ?| | tokens::TokMacroOpen => Some r | _ => None) ast::ExpectedMacroOpen
+:~ skip_macro_open (c : cursor) : step ast::range =
+    take c (\ r t => ?= t ?| | tokens::TokMacroOpen => Some r | _ => None) ast::ExpectedMacroOpen
 
-:~ skip_macro_close (c : cursor) : step ast::range = take c (\ r t => ?= t ?| | tokens::TokMacroClose => Some r | _ => None) ast::ExpectedMacroClose
+:~ skip_macro_close (c : cursor) : step ast::range =
+    take c (\ r t => ?= t ?| | tokens::TokMacroClose => Some r | _ => None) ast::ExpectedMacroClose
 
 :~ skip_macro_expression (kind : tokens::macro_kind) (state : tokens::parenthesis_state) (c : cursor) : step () =
-    take c (\ _ t => ?= t ?| | tokens::TokMacroExpression (k, s) ?& k = kind && s = state => Some () | _ => None) (ast::ExpectedMacroExpression (kind, state))
+    take c
+        \ _ t =>
+            ?= t ?|
+            | tokens::TokMacroExpression (k, s) ?& k = kind && s = state => Some ()
+            | _ => None
+        (ast::ExpectedMacroExpression (kind, state))
 
 :~ skip_keyword (k : tokens::token_keyword) (c : cursor) : step tokens::token_keyword =
     take c (\ _ t => ?= t ?| | tokens::TokKeyword k' ?& k' = k => Some k' | _ => None) (ast::ExpectedKeyword k)
@@ -256,7 +314,7 @@
     take c (\ r t => ?= t ?| | tokens::TokKeyword k' ?& k' = k => Some r | _ => None) (ast::ExpectedKeyword k)
 
 :~ read_unary_op (c : cursor) : step ast::named =
-    take c (\ r t => ?= t ?| | tokens::TokUnaryOperator (x, _) => Some (r, x) | _ => None) ast::ExpectedAnyUnaryOperator
+    take c (\ r t => ?= t ?| | tokens::TokUnaryOperator (x, _) => Some (r, x) | _ => None) ast::ExpectedUnaryOperator'
 
 :~ read_op (c : cursor) : step ast::named =
     take c (\ r t => ?= t ?| | tokens::TokOperator (x, _) => Some (r, x) | _ => None) ast::ExpectedAnyOperator
@@ -265,7 +323,12 @@
     take c (\ r t => ?= t ?| | tokens::TokOperator (y, _) ?& y = x => Some r | _ => None) (ast::ExpectedOperator x)
 
 :~ skip_unary_op (x : string) (c : cursor) : step string =
-    take c (\ _ t => ?= t ?| | tokens::TokUnaryOperator (y, _) ?& y = x => Some y | _ => None) (ast::ExpectedUnaryOperator x)
+    take c
+        \ _ t =>
+            ?= t ?|
+            | tokens::TokUnaryOperator (y, _) ?& y = x => Some y
+            | _ => None
+        (ast::ExpectedUnaryOperator x)
 
 :~ read_var (c : cursor) : step ast::named =
     take c (\ r t => ?= t ?| | tokens::TokVar (x, _) => Some (r, x) | _ => None) ast::ExpectedVar
@@ -296,9 +359,12 @@
     | tokens::TokUnescapedChar x => Some (sm'::of_char x)
     | _ => None
 
-:~ ^ text_loop (is_term_macro : bool) (c : cursor) (seen : option ast::range) (acc : string) : step (ast::range * string) =
+:~ ^ text_loop
+    (is_term_macro : bool) (c : cursor) (seen : option ast::range) (acc : string)
+    : step (ast::range * string)
+    =
     ?= c::rest ?|
-    | [] => Failed ([], c)
+    | [] => Failed ([ (c::last, ast::UnexpectedEob) ], c)
     | (r, t) :: _ =>
         ?= text_piece is_term_macro t ?|
         | Some piece =>
@@ -307,7 +373,15 @@
         | None =>
             ?= seen ?|
             | Some a => Took ((a, acc), c)
-            | None => Failed ([ (r, ast::ExpectedText); (r, ast::ExpectedEscapedChar is_term_macro); (r, ast::ExpectedUnescapedChar) ], c)
+            | None =>
+                Failed (
+                    [
+                        (r, ast::ExpectedText)
+                        (r, ast::ExpectedEscapedChar is_term_macro)
+                        (r, ast::ExpectedUnescapedChar)
+                    ],
+                    c
+                )
 
 :~ read_text (is_term_macro : bool) (c : cursor) : step (ast::range * string) = text_loop is_term_macro c None ""
 
@@ -325,9 +399,11 @@
         | Took (v, next) => f v next
         | Failed (e, at) => Failed (e, at)
 
-:= pair_p \* a b. (p : cursor -> step a) (q : cursor -> step b) : cursor -> step (a * b) = bind_p p (\ x => map_p (\ y => x, y) q)
+:= pair_p \* a b. (p : cursor -> step a) (q : cursor -> step b) : cursor -> step (a * b) =
+    bind_p p \ x => map_p (\ y => x, y) q
 
-:= left_p \* a b. (p : cursor -> step a) (q : cursor -> step b) : cursor -> step a = bind_p p (\ x => map_p (\ _ => x) q)
+:= left_p \* a b. (p : cursor -> step a) (q : cursor -> step b) : cursor -> step a =
+    bind_p p \ x => map_p (\ _ => x) q
 
 := right_p \* a b. (p : cursor -> step a) (q : cursor -> step b) : cursor -> step b = bind_p p (\ _ => q)
 
@@ -361,12 +437,16 @@
 
 :~ ^ many_loop \* a. (p : cursor -> step a) (c : cursor) (acc : list a) : step (list a) =
     ?= p c ?|
-    | Took (v, next) => ? consumed c next ?> many_loop p next (v :: acc) |: failwith "many: the parser succeeded without consuming a token"
+    | Took (v, next) =>
+        ? consumed c next
+        ?> many_loop p next (v :: acc)
+        |: failwith "many: the parser succeeded without consuming a token"
     | Failed (e, at) => ? consumed c at ?> Failed (e, at) |: Took (listm::rev acc, c)
 
 := many_p \* a. (p : cursor -> step a) : cursor -> step (list a) = \ c => many_loop p c []
 
-:= many1_p \* a. (p : cursor -> step a) : cursor -> step (list a) = bind_p p (\ x => map_p (\ rest => x :: rest) (many_p p))
+:= many1_p \* a. (p : cursor -> step a) : cursor -> step (list a) =
+    bind_p p \ x => map_p (\ rest => x :: rest) (many_p p)
 
 := sep_by1_p \* a b. (p : cursor -> step a) (separator : cursor -> step b) : cursor -> step (list a) =
     bind_p p (\ x => map_p (\ rest => x :: rest) (many_p (right_p separator p)))
@@ -387,15 +467,24 @@
         | Failed (e, at) => Failed (e, at)
 
 :~ skip_parenthesis (kind : tokens::parenthesis) (state : tokens::parenthesis_state) (c : cursor) : step () =
-    take c (\ _ t => ?= t ?| | tokens::TokParenthesis (k, s) ?& k = kind && s = state => Some () | _ => None) (ast::ExpectedParenthesis (kind, state))
+    take c
+        \ _ t =>
+            ?= t ?|
+            | tokens::TokParenthesis (k, s) ?& k = kind && s = state => Some ()
+            | _ => None
+        (ast::ExpectedParenthesis (kind, state))
 
-:= rounds_p \* a. (p : cursor -> step a) : cursor -> step a = left_p (right_p (skip_parenthesis tokens::Round tokens::Open) p) (skip_parenthesis tokens::Round tokens::Close)
+:= rounds_p \* a. (p : cursor -> step a) : cursor -> step a =
+    left_p (right_p (skip_parenthesis tokens::Round tokens::Open) p) (skip_parenthesis tokens::Round tokens::Close)
 
-:= squares_p \* a. (p : cursor -> step a) : cursor -> step a = left_p (right_p (skip_parenthesis tokens::Square tokens::Open) p) (skip_parenthesis tokens::Square tokens::Close)
+:= squares_p \* a. (p : cursor -> step a) : cursor -> step a =
+    left_p (right_p (skip_parenthesis tokens::Square tokens::Open) p) (skip_parenthesis tokens::Square tokens::Close)
 
-:= curlies_p \* a. (p : cursor -> step a) : cursor -> step a = left_p (right_p (skip_parenthesis tokens::Curly tokens::Open) p) (skip_parenthesis tokens::Curly tokens::Close)
+:= curlies_p \* a. (p : cursor -> step a) : cursor -> step a =
+    left_p (right_p (skip_parenthesis tokens::Curly tokens::Open) p) (skip_parenthesis tokens::Curly tokens::Close)
 
-:~ line_cursor (text : string) : cursor = of_lines 0 [ (tokens::tokenize_line (tokens::lex_state_init ()) text)::tokens ]
+:~ line_cursor (text : string) : cursor =
+    of_lines 0 [ (tokens::tokenize_line (tokens::lex_state_init ()) text)::tokens ]
 
 :~ at0 (from : i32) (near_to : i32) : ast::range = { line = 0; character = from }, { line = 0; character = near_to }
 
@@ -458,9 +547,15 @@
 ///> fsharp
 ///> gleam
 :# many_and_sep_by_stop_at_the_first_unconsumed_failure =
-    := names = took_value (many_p (map_p snd read_var) (line_cursor "a b c (")) |> optionm::map (\ (xs : list string) => sm'::concat_list "," xs)
-    := sep = took_value (sep_by_p (map_p snd read_var) (skip_op ",") (line_cursor "a, b, c")) |> optionm::map (\ (xs : list string) => sm'::concat_list "," xs)
-    := empty = took_value (sep_by_p (map_p snd read_var) (skip_op ",") (line_cursor "(")) |> optionm::map (\ (xs : list string) => (listm::length xs : i32))
+    := names =
+        took_value (many_p (map_p snd read_var) (line_cursor "a b c ("))
+        |> optionm::map \ (xs : list string) => sm'::concat_list "," xs
+    := sep =
+        took_value (sep_by_p (map_p snd read_var) (skip_op ",") (line_cursor "a, b, c"))
+        |> optionm::map \ (xs : list string) => sm'::concat_list "," xs
+    := empty =
+        took_value (sep_by_p (map_p snd read_var) (skip_op ",") (line_cursor "("))
+        |> optionm::map \ (xs : list string) => listm::length xs : i32
     (names, sep, empty) |> _assert_eq (Some "a,b,c", Some "a,b,c", Some 0i32)
 
 ///> rust
@@ -482,4 +577,5 @@
 :# comment_rows_leave_the_stream_and_join_above_the_next_statement =
     := c = of_lines 0i32 [ comment_row "first"; comment_row "second"; value_row () ]
     := text = ?= read_comments c ?| | Took (t, _) => t | Failed _ => "failed"
-    (text, (listm::length c::rest : i32), (listm::length c::comments : i32), line_of c) |> _assert_eq ("first second", 1i32, 2i32, 2i32)
+    (text, (listm::length c::rest : i32), (listm::length c::comments : i32), line_of c)
+    |> _assert_eq ("first second", 1i32, 2i32, 2i32)

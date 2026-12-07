@@ -72,7 +72,8 @@
     ?= values ?|
     | RegexListNil => !+
     | RegexListCons (value, rest) =>
-        ? canonical_regex_form (normalize value) ?> normalized_corpus_is_canonical rest
+        ? canonical_regex_form (normalize value)
+        ?> normalized_corpus_is_canonical rest
         |: !-
 
 :~ ^ canonical_derivatives_are_canonical_symbols \* alphabet {symbol_compare}.

@@ -9,36 +9,41 @@
 
 :~ is_ok (t : erlang_term::term) : bool = erlang_term::is_tuple t && equal (nth 1i32 t) (atom "ok")
 
-:~ error_of (reason : erlang_term::term) : erlang_term::term = erlang_term::tuple [ atom "error"; reason ]
+:| refusal =
+    | LockTimeout
+    | LockFailed : string
 
-:~ now_ms () : i64 = (apply "erlang" "monotonic_time" [ atom "millisecond" ] |> erlang_term::cast : i64)
+:== lock_file = erlang_term::term
+
+:| opened =
+    | Opened : lock_file
+    | Busy
+    | NotOpened : string
+
+:~ refusal_text (r : refusal) : string = ?= r ?| LockTimeout => "the wait for the lock ended" | LockFailed why => why
+
+:~ now_ms () : i64 = erlang_process::monotonic_ms ()
 
 :~ now_s () : i64 = (apply "os" "system_time" [ atom "second" ] |> erlang_term::cast : i64)
 
-:~ os_pid () : string = erlang_file::text_of_call "os" "getpid" []
+:~ os_pid () : string = erlang_file::os_process_id ()
 
-:~ is_int (t : erlang_term::term) : bool = (apply "erlang" "is_integer" [ t ] |> erlang_term::cast : bool)
-
-:~ digits_only (s : string) : bool =
-    := r = apply "string" "to_integer" [ erlang_term::of s ]
-    erlang_term::is_tuple r && equal (nth 2i32 r) (erlang_term::of "") && is_int (nth 1i32 r)
+:~ digits_only (s : string) : bool = text::length s > 0i32 && json_tree::digits_end s 0i32 = text::length s
 
 ///> gleam -d exception=">= 2.0.0 and < 3.0.0"
 :# only_a_whole_integer_reads_as_a_pid =
     (digits_only "1234", digits_only "12x", digits_only "", digits_only "abc") |> _assert_eq (!+, !-, !-, !-)
 
-:~ tasklist_out (pid : string) : string = (process::captured_by "tasklist" [ "/FI"; "PID eq " ++# pid; "/NH"; "/FO"; "CSV" ] !+)::stdout
+:~ tasklist_out (pid : string) : string =
+    (process::captured_by "tasklist" [ "/FI"; "PID eq " ++# pid; "/NH"; "/FO"; "CSV" ] !+)::stdout
 
 :~ kill_zero (pid : string) : bool = (process::captured_by "kill" [ "-0"; pid ] !+)::code = 0i32
 
 :~ pid_alive (pid : string) : bool =
     ? toolchain::on_windows () ?> sm'::contains ("\"" ++# pid ++# "\"") (tasklist_out pid) |: kill_zero pid
 
-:~ mtime_s (path : string) : option i64 =
-    := r = apply "file" "read_file_info" [ erlang_term::of path; toolchain::posix_opts () ]
-    ? is_ok r ?> Some (nth 6i32 (nth 2i32 r) |> erlang_term::cast) |: None
-
-:~ older_than_grace (path : string) : bool = ?= mtime_s path ?| Some m => now_s () - m > 5i64 | None => !-
+:~ older_than_grace (path : string) : bool =
+    ?= files::facts_of path ?| Some f => now_s () - f::mtime > 5i64 | None => !-
 
 :~ dead_pid (text : string) : bool = text <> os_pid () && not (pid_alive text)
 
@@ -51,93 +56,91 @@
     | Some text => ? digits_only text ?> dead_pid text |: older_than_grace path
     | None => !-
 
-:~ removed (path : string) : () = apply "file" "delete" [ erlang_term::of path ] |> ignore
+:~ removed (path : string) : () = erlang_file::delete_file path |> ignore
 
-:~ released (io : erlang_term::term) (path : string) : erlang_term::term =
-    apply "file" "close" [ io ] |> ignore
+:~ released (path : string) (file : lock_file) : () =
+    apply "file" "close" [ file ] |> ignore
     removed path
-    atom "ok"
 
-:~ busy (r : erlang_term::term) : bool = erlang_term::is_tuple r && (equal (nth 2i32 r) (atom "eexist") || equal (nth 2i32 r) (atom "eacces"))
+:~ binary_bytes (b : erlang_term::term) : i64 = ? erlang_term::is_tuple b ?> erlang_term::cast (nth 2i32 b) |: 0i64
 
-:~ parsed (source : string) : erlang_term::term =
-    := tokens = nth 2i32 (apply "erl_scan" "string" [ erlang_term::charlist source ])
-    nth 2i32 (apply "erl_parse" "parse_exprs" [ tokens ])
+:~ held_bytes (pid : erlang_term::term) : i64 =
+    := info = apply "erlang" "process_info" [ pid; erlang_term::list_term [ atom "binary"; atom "memory" ] ]
+    := items = ? erlang_term::is_atom "undefined" info ?> [] |: erlang_term::items_of info
+    ?= items ?|
+    | binaries :: memory :: [] =>
+        := shared =
+            listm::fold
+                \ (n : i64) (b : erlang_term::term) => n + binary_bytes b
+                0i64
+                (erlang_term::items_of (nth 2i32 binaries))
+        erlang_term::cast (nth 2i32 memory) + shared
+    | _ => 0i64
 
-:~ with_binding (acc : erlang_term::term) ((n, v) : string * erlang_term::term) : erlang_term::term = apply "erl_eval" "add_binding" [ atom n; v; acc ]
-
-:~ bound (names : list (string * erlang_term::term)) : erlang_term::term = listm::fold with_binding (apply "erl_eval" "new_bindings" []) names
-
-:~ evaluated (source : string) (names : list (string * erlang_term::term)) : erlang_term::term =
-    nth 2i32 (apply "erl_eval" "exprs" [ parsed source; bound names ])
-
-:~ guarded (body : erlang_term::term) (cleanup : erlang_term::term) : erlang_term::term =
-    := out = mut (atom "nil")
-    try_finally (\ () => out <- erlang_term::call_host body []) (\ () => erlang_term::call_host cleanup [ atom "nil" ] |> ignore)
-    *out
-
-:~ nullary (f : erlang_term::term) : erlang_term::term = erlang_term::zero_arity_fun (\ () => erlang_term::call_host f [ atom "nil" ])
-
-:~ probe_key () : erlang_term::term = atom "file_lock_guarded_probe"
-
-:~ probe_cleanup () : erlang_term::term = erlang_term::of (\ () => apply "erlang" "put" [ probe_key (); atom "cleaned" ])
-
-:~ ran_body () : erlang_term::term = nullary (erlang_term::of (\ () => atom "ran"))
-
-///> gleam -d exception=">= 2.0.0 and < 3.0.0"
-:# guarded_returns_the_body_value =
-    equal (guarded (ran_body ()) (probe_cleanup ())) (atom "ran") |> _assert_eq !+
-
-///> gleam -d exception=">= 2.0.0 and < 3.0.0"
-:# guarded_runs_the_cleanup_in_this_process =
-    guarded (ran_body ()) (probe_cleanup ()) |> ignore
-    equal (apply "erlang" "get" [ probe_key () ]) (atom "cleaned") |> _assert_eq !+
-
-:~ write_opts () : erlang_term::term = erlang_term::list_term [ atom "write"; atom "exclusive" ]
-
-:~ held_run (path : string) (body : erlang_term::term) (io : erlang_term::term) : erlang_term::term =
-    apply "file" "write" [ io; erlang_term::of (os_pid ()) ] |> ignore
-    guarded body (erlang_term::of (\ () => released io path))
+///> gleam
+:# a_live_process_holds_memory_and_a_dead_one_holds_none =
+    := dead = erlang_term::of (erlang_process::spawn_unlinked (\ () => ()))
+    erlang_process::pause 50i32
+    (held_bytes (apply "erlang" "self" []) > 0i64, held_bytes dead) |> _assert_eq (!+, 0i64)
 
 :~ next_due (check : bool) (now : i64) (next_check : i64) : i64 = ? check ?> now + 2000i64 |: next_check
 
-:~ open_lock (path : string) : erlang_term::term = apply "file" "open" [ erlang_term::of path; write_opts () ]
+:~ open_lock (path : string) : opened =
+    := r = apply "file" "open" [ erlang_term::of path; erlang_term::list_term [ atom "write"; atom "exclusive" ] ]
+    := value = nth 2i32 r
+    ? is_ok r
+    ?> Opened value
+    |? is_atom "eexist" value || is_atom "eacces" value
+    ?> Busy
+    |: NotOpened (erlang_term::inspect value)
 
-:~ lock_timeout () : erlang_term::term = error_of (atom "lock_timeout")
+:== attempt = { path : string; deadline : i64 }
 
-:== attempt = { path : string; body : erlang_term::term; deadline : i64 }
+:~ ^ claim (a : attempt) (next_check : i64) : result lock_file refusal =
+    ?= open_lock a::path ?|
+    | Opened file => Ok file
+    | Busy => waited a next_check
+    | NotOpened why => Error (LockFailed why)
 
-:~ ^ claim (a : attempt) (next_check : i64) : erlang_term::term =
-    := opened = open_lock a::path
-    ? is_ok opened ?> held_run a::path a::body (nth 2i32 opened)
-    |? busy opened ?> waited a next_check
-    |: error_of (nth 2i32 opened)
-
-:& :~ waited (a : attempt) (next_check : i64) : erlang_term::term =
+:& :~ waited (a : attempt) (next_check : i64) : result lock_file refusal =
     := now = now_ms ()
     := check = now >= next_check
-    ? check && holder_dead a::path ?> taken_over a now
-    |? now > a::deadline ?> lock_timeout ()
+    ? check && holder_dead a::path
+    ?> taken_over a now
+    |? now > a::deadline
+    ?> Error LockTimeout
     |: slept a (next_due check now next_check)
 
-:& :~ taken_over (a : attempt) (now : i64) : erlang_term::term =
+:& :~ taken_over (a : attempt) (now : i64) : result lock_file refusal =
     removed a::path
     claim a now
 
-:& :~ slept (a : attempt) (next_check : i64) : erlang_term::term =
-    apply "timer" "sleep" [ erlang_term::of 50i32 ] |> ignore
+:& :~ slept (a : attempt) (next_check : i64) : result lock_file refusal =
+    erlang_process::pause 50i32
     claim a next_check
 
-:~ with_lock (path : string) (body : erlang_term::term) (timeout_ms : i64) : erlang_term::term =
-    apply "filelib" "ensure_dir" [ erlang_term::of path ] |> ignore
-    claim { path = path; body = body; deadline = now_ms () + timeout_ms } (now_ms ())
+:~ signed (file : lock_file) : () = apply "file" "write" [ file; erlang_term::of (os_pid ()) ] |> ignore
 
-:~ locked (path : string) (f : () -> erlang_term::term) (timeout_ms : i64) : erlang_term::term = with_lock path (nullary (erlang_term::of f)) timeout_ms
+:~ acquired (path : string) (timeout_ms : i64) : result lock_file refusal =
+    erlang_file::make_dir_all (erlang_file::dir_name path) |> ignore
+    := r = claim { path = path; deadline = now_ms () + timeout_ms } (now_ms ())
+    ?= r ?| Ok file => signed file | Error _ => ()
+    r
+
+:= locked \* t. (path : string) (work : () -> t) (timeout_ms : i64) : result t refusal =
+    ?= acquired path timeout_ms ?|
+    | Error why => Error why
+    | Ok file =>
+        := out : mut (option t) = mut None
+        try_finally (\ () => out <- Some (work ())) (\ () => released path file)
+        ?= *out ?|
+        | Some v => Ok v
+        | None => failwith "file_lock: the locked work returned no value"
 
 :~ lock_path (name : string) : string =
     := path = erlang_file::joined_path (erlang_file::test_cache_directory ()) ("file_lock/" ++# name)
+    erlang_file::make_dir_all (erlang_file::dir_name path) |> ignore
     removed path
-    apply "filelib" "ensure_dir" [ erlang_term::of path ] |> ignore
     path
 
 :~ test_lock (name : string) (holder : string) : string =
@@ -146,27 +149,23 @@
     path
 
 ///> gleam -d exception=">= 2.0.0 and < 3.0.0"
-:# a_free_lock_runs_the_body_while_held =
+:# a_free_lock_runs_the_work_while_held_and_is_gone_afterwards =
     := path = test_lock "free.lock" ""
-    equal (locked path (\ () => erlang_term::of (erlang_file::regular_file path)) 1000i64) (erlang_term::of !+) |> _assert_eq !+
+    (locked path (\ () => erlang_file::regular_file path) 1000i64, erlang_file::regular_file path)
+    |> _assert_eq (Ok !+, !-)
 
 ///> gleam -d exception=">= 2.0.0 and < 3.0.0"
-:# a_free_lock_is_gone_afterwards =
-    := path = test_lock "after.lock" ""
-    locked path (\ () => atom "ran") 1000i64 |> ignore
-    erlang_file::regular_file path |> _assert_eq !-
-
-///> gleam -d exception=">= 2.0.0 and < 3.0.0"
-:# a_lock_held_by_this_os_process_times_out =
-    equal (locked (test_lock "mine.lock" (os_pid ())) (\ () => atom "ran") 0i64) (error_of (atom "lock_timeout")) |> _assert_eq !+
-
-///> gleam -d exception=">= 2.0.0 and < 3.0.0"
-:# a_timed_out_lock_keeps_the_holder_file =
-    := path = test_lock "kept.lock" (os_pid ())
-    locked path (\ () => atom "ran") 0i64 |> ignore
-    erlang_file::regular_file path |> _assert_eq !+
+:# a_lock_held_by_this_os_process_times_out_and_keeps_its_file =
+    := path = test_lock "mine.lock" (os_pid ())
+    (locked path (\ () => "ran") 0i64, erlang_file::regular_file path) |> _assert_eq (Error LockTimeout, !+)
 
 ///> gleam -d exception=">= 2.0.0 and < 3.0.0"
 :# a_lock_left_by_a_dead_pid_is_taken_over =
     := path = test_lock "dead.lock" "999999999"
-    (equal (locked path (\ () => atom "ran") 5000i64) (atom "ran"), erlang_file::regular_file path) |> _assert_eq (!+, !-)
+    (locked path (\ () => "ran") 5000i64, erlang_file::regular_file path) |> _assert_eq (Ok "ran", !-)
+
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
+:# a_lock_is_released_when_its_work_fails =
+    := path = test_lock "fails.lock" ""
+    := r = erlang_term::try_term \ () => erlang_term::of (locked path (\ () => (failwith "boom" : string)) 1000i64)
+    (erlang_term::has_tag "error" r, erlang_file::regular_file path) |> _assert_eq (!+, !-)

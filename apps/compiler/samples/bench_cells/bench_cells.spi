@@ -5,7 +5,8 @@
 := failwith \* t. (msg : string) : t = !!!!FailWith(`t, msg)
 
 :~ ^ mark_from (marks : array_base i32) (n : i32) (j : i32) (step : i32) : () =
-    ? j >= n ?> ()
+    ? j >= n
+    ?> ()
     |:
         !!!!ArrayIndexSet(marks, j, 1i32)
         mark_from marks n (j + step) step
@@ -25,7 +26,8 @@
     scan_from marks n 2 0
 
 :~ ^ sieve_repeat (n : i32) (rounds : i32) (r : i32) (last : i32) : i32 =
-    ? r >= rounds ?> last
+    ? r >= rounds
+    ?> last
     |:
         := found = sieve_count (n + last / 2147483647i32)
         ? !!!!EQ(found, 148933i32) ?> sieve_repeat n rounds (r + 1) found |: failwith "bench-sieve-wrong-prime-count"
@@ -37,7 +39,8 @@
     | Node : tree * tree
 
 :~ ^ build (depth : i32) (seed : i32) : tree =
-    ? depth <= 0 ?> Leaf seed
+    ? depth <= 0
+    ?> Leaf seed
     |: Node (build (depth - 1) (seed * 2), build (depth - 1) (seed * 2 + 1))
 
 :~ ^ leaves (t : tree) : i32 =
@@ -70,7 +73,10 @@
 
 := fnv1a (s : string) : u32 = fnv_from s !!!!StringLength(`i32, s) 0 2166136261u32
 
-:~ ^ copies_of (unit : string) (k : i32) (acc : string) : string = ? k <= 0 ?> acc |: copies_of unit (k - 1) (acc ^^ unit)
+:~ ^ copies_of (unit : string) (k : i32) (acc : string) : string =
+    ? k <= 0
+    ?> acc
+    |: copies_of unit (k - 1) (acc ^^ unit)
 
 :~ ^ suffixes (text : string) (n : i32) (k : i32) (acc : u32) : u32 =
     ? k >= n ?> acc |: suffixes text n (k + 1) (!!!!BitwiseXor(acc, fnv1a !!!!StringSlice(text, k, n - 1)))
@@ -105,9 +111,15 @@
 :~ ^ rows (width : i32) (height : i32) (limit : i32) (y : i32) (acc : i32) : i32 =
     ? y >= height
     ?> acc
-    |: rows width height limit (y + 1) (acc + cols width (!!!!Conv(`f64, y) * 2.4 / !!!!Conv(`f64, height) - 1.2) limit 0 0)
+    |:
+        rows width height limit
+            (y + 1)
+            (acc + cols width (!!!!Conv(`f64, y) * 2.4 / !!!!Conv(`f64, height) - 1.2) limit 0 0)
 
-:~ ^ float_repeat (width : i32) (height : i32) (limit : i32) (rounds : i32) (first : i32) (r : i32) (last : i32) : bool =
+:~ ^ float_repeat
+    (width : i32) (height : i32) (limit : i32) (rounds : i32) (first : i32) (r : i32) (last : i32)
+    : bool
+    =
     ? r >= rounds
     ?> !+
     |:

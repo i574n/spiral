@@ -7,7 +7,10 @@
 
 := origin \* (msg : * -> * -> *) st. () : state_ref msg st = state_ref { trail = [] }
 
-:= send \* (msg : * -> * -> *) from to. ((state_ref r) : state_ref msg from) (m : msg from to) (label : msg from to -> string) : state_ref msg to =
+:= send \* (msg : * -> * -> *) from to.
+    ((state_ref r) : state_ref msg from) (m : msg from to) (label : msg from to -> string)
+    : state_ref msg to
+    =
     state_ref { trail = label m :: r::trail }
 
 := trail_of \* (msg : * -> * -> *) st. ((state_ref r) : state_ref msg st) : list string = listm::rev r::trail

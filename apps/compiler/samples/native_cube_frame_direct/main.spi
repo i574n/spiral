@@ -84,13 +84,17 @@
     | _ => 0i32
 
 := frame_cell_text (value : i32) : string =
-    ? value =. 35i32 ?> "#"
-    |? value =. 43i32 ?> "+"
-    |? value =. 64i32 ?> "@"
+    ? value =. 35i32
+    ?> "#"
+    |? value =. 43i32
+    ?> "+"
+    |? value =. 64i32
+    ?> "@"
     |: "."
 
 :~ ^ frame_text_loop (frame : array i32) (width : i32) (size : i32) (i : i32) (text : string) : string =
-    ? i =. size ?> text
+    ? i =. size
+    ?> text
     |:
         := text = sm::concat text (frame_cell_text (index frame i))
         := next = i +. 1i32

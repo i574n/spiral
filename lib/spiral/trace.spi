@@ -232,6 +232,51 @@
             | Critical => !-
         | _ => \ () => !-
 
+:= near_logged () : u64 =
+    $'SPIRAL_TRACE_NEAR_LOGGED.load(std::sync::atomic::Ordering::Relaxed) as u64' : u64
+
+:= near_set_logged (n : u64) : () =
+    $'SPIRAL_TRACE_NEAR_LOGGED.store(!n as usize, std::sync::atomic::Ordering::Relaxed)' : ()
+
+:= near_log_text (text : string) : () =
+    $'{ ##[cfg(target_arch = "wasm32")] near_sdk::env::log_str(&*!text); }' : ()
+
+:= text_bytes (text : string) : u64 =
+    $'(&*!text).len() as u64' : u64
+
+:= text_boundary (text : string) (i : u64) : bool =
+    $'(&*!text).is_char_boundary(!i as usize)' : bool
+
+:= text_slice (text : string) (a : u64) (b : u64) : string =
+    $'(&*!text)[!a as usize..!b as usize].into()' : string
+
+:= text_slice_truncated (text : string) (a : u64) (b : u64) : string =
+    $'format\!("{} [truncated]", &(&*!text)[!a as usize..!b as usize]).into()' : string
+
+:= near_log_body (text : string) : () =
+    := length = text_bytes text
+    := s = mut { at = 0u64; going = !+ }
+    loop::while' (\ () => s::going && s::at < length) \ () =>
+        := used = near_logged ()
+        := budget = ? used >= 16000u64 ?> 0u64 |: 16000u64 - used
+        ? budget < 13u64
+        ?> s <- { at = s::at; going = !- }
+        |:
+            := e = mut { end = ? length - s::at < 15000u64 ?> length |: s::at + 15000u64 }
+            loop::while' (\ () => text_boundary text e::end |> not) \ () =>
+                e <- { end = e::end - 1u64 }
+            ? e::end - s::at <= budget ?>
+                near_set_logged (used + (e::end - s::at))
+                text_slice text s::at e::end |> near_log_text
+                s <- { at = e::end; going = !+ }
+            |:
+                := c = mut { cut = s::at + budget - 12u64 }
+                loop::while' (\ () => text_boundary text c::cut |> not) \ () =>
+                    c <- { cut = c::cut - 1u64 }
+                near_set_logged (used + (c::cut - s::at) + 12u64)
+                text_slice_truncated text s::at c::cut |> near_log_text
+                s <- { at = s::at; going = !- }
+
 := trace_raw level fn =
     \ () =>
         := trace_state =
@@ -247,42 +292,12 @@
                 run_target_args (\ () => text, console::write_line) \|
                     | Zig => \ _ => text |> console::write_line
                     | Rust => \ text, _ =>
-                        global """
-                            #[cfg(target_arch = "wasm32")]
-                            fn spiral_trace_near_log(text: &str) {
-                                use std::sync::atomic::{AtomicUsize, Ordering};
-                                static LOGGED: AtomicUsize = AtomicUsize::new(0);
-                                let mut rest = text;
-                                while !rest.is_empty() {
-                                    let used = LOGGED.load(Ordering::Relaxed);
-                                    let budget = 16000usize.saturating_sub(used);
-                                    if budget < 13 {
-                                        break;
-                                    }
-                                    let mut end = rest.len().min(15000);
-                                    while !rest.is_char_boundary(end) {
-                                        end -= 1;
-                                    }
-                                    let (chunk, tail) = rest.split_at(end);
-                                    if chunk.len() <= budget {
-                                        LOGGED.store(used + chunk.len(), Ordering::Relaxed);
-                                        near_sdk::env::log_str(chunk);
-                                        rest = tail;
-                                    } else {
-                                        let mut cut = budget - 12;
-                                        while !chunk.is_char_boundary(cut) {
-                                            cut -= 1;
-                                        }
-                                        let s = format!("{} [truncated]", &chunk[..cut]);
-                                        LOGGED.store(used + s.len(), Ordering::Relaxed);
-                                        near_sdk::env::log_str(&s);
-                                        break;
-                                    }
-                                }
-                            }
-                            """
-                        ? $'cfg\!(target_arch = "wasm32")' : bool
-                        ?>
+                        global (
+                            "static SPIRAL_TRACE_NEAR_LOGGED: std::sync::atomic::AtomicUsize = "
+                            ^^ "std::sync::atomic::AtomicUsize::new(0);"
+                        )
+                        := near_log = dyn near_log_body
+                        ? $'cfg\!(target_arch = "wasm32")' : bool ?>
                             := new_acc =
                                 ? *acc = ""
                                 ?> text
@@ -295,7 +310,7 @@
                             ?> acc <- new_acc
                             |:
                                 acc <- ""
-                                !\\(new_acc, $'"{ ##[cfg(target_arch = \\\"wasm32\\\")] spiral_trace_near_log(&$0); }"')
+                                near_log new_acc
                         |: !\\(text, $'"println\!(\\\"{}\\\", $0)"')
                     | _ => \ text, write_line =>
                         text |> write_line
@@ -476,9 +491,6 @@
                         |> sm'::trim_end [ ' '; '/' ]
     |> trace_raw level
 
-:= trace_flush () : () =
-    trace Critical (\ () => "") id
-
 ///> gleam
 ///> lua
 ///> cuda
@@ -490,6 +502,9 @@
     get_trace_state_or_init None ::count
     |> \ x => *x
     |> _assert_eq 3
+
+:= trace_flush () : () =
+    trace Critical (\ () => "") id
 
 := trace_format level fn obj =
     := text, locals = fn obj

@@ -7,44 +7,49 @@ typedef struct {
     int tag;
     union {
     };
-} US0;
-static inline void USIncrefBody0(US0 * x){
+} US_compass;
+static inline void US_compass_incref_body(US_compass * x){
     switch (x->tag) {
     }
 }
-static inline void USDecrefBody0(US0 * x){
+static inline void US_compass_decref_body(US_compass * x){
     switch (x->tag) {
     }
 }
-void USIncref0(US0 * x){ USIncrefBody0(x); }
-void USDecref0(US0 * x){ USDecrefBody0(x); }
-US0 US0_Northward() { // Northward
-    US0 x;
+void US_compass_incref(US_compass * x){ US_compass_incref_body(x); }
+void US_compass_decref(US_compass * x){ US_compass_decref_body(x); }
+US_compass US_compass_Northward() { // Northward
+    US_compass x;
     x.tag = 0;
     return x;
 }
-US0 US0_Eastward() { // Eastward
-    US0 x;
+US_compass US_compass_Eastward() { // Eastward
+    US_compass x;
     x.tag = 1;
     return x;
 }
-US0 US0_Southward() { // Southward
-    US0 x;
+US_compass US_compass_Southward() { // Southward
+    US_compass x;
     x.tag = 2;
     return x;
 }
-US0 US0_Westward() { // Westward
-    US0 x;
+US_compass US_compass_Westward() { // Westward
+    US_compass x;
     x.tag = 3;
     return x;
 }
-int32_t main(){
-    US0 v0 = US0_Southward();
-    int32_t v1 = v0.tag;
-    bool v2 = v1 == 2l;
+static int32_t spiral_int_main(void){
+    US_compass d_v0 = US_compass_Southward();
+    int32_t t_v1 = d_v0.tag;
+    bool v2 = t_v1 == 2l;
     if (v2){
         return 0l;
     } else {
         return 1l;
     }
+}
+int32_t main(){
+    int32_t spiral_result = spiral_int_main();
+    if (fflush(stdout) != 0 || ferror(stdout)) { return 1; }
+    return spiral_result;
 }

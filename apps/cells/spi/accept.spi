@@ -2,7 +2,7 @@
 :# accept static =
     :< testing
 
-:= (++) (left : string) (right : string) : string = left ^^ right
+:< strings
 
 :~ len (s : string) : i32 = text::length s
 
@@ -21,7 +21,11 @@
 :~ boundary (s : string) (q : i32) : bool = word (byte s (q - 1i32)) <> word (byte s q)
 
 :~ width_end (s : string) (q : i32) : i32 =
-    ? text::starts_at s q "8" ?> q + 1i32 |? text::starts_at s q "16" || text::starts_at s q "32" || text::starts_at s q "64" ?> q + 2i32 |: -1i32
+    ? text::starts_at s q "8"
+    ?> q + 1i32
+    |? text::starts_at s q "16" || text::starts_at s q "32" || text::starts_at s q "64"
+    ?> q + 2i32
+    |: -1i32
 
 :~ suffix_end (s : string) (q : i32) : i32 =
     := b = byte s q
@@ -31,6 +35,12 @@
     | WordBoundary
     | TextEnd
     | NoSuffixEnd
+
+:== span = i32 * i32
+
+:== items = list (string * string)
+
+:~ no_span () : span = (-1i32, -1i32)
 
 :~ tail_ok (rule : tail_rule) (s : string) (q : i32) : bool =
     ?= rule ?|
@@ -44,56 +54,68 @@
     | NoSuffixEnd => ? tail_ok rule s q ?> q |: -1i32
     | _ => ? e >= 0i32 && tail_ok rule s e ?> e |? tail_ok rule s q ?> q |: -1i32
 
-:~ ^ exponent_try (rule : tail_rule) (s : string) (fe : i32) (ee : i32) (start : i32) : i32 * i32 =
+:~ ^ exponent_try (rule : tail_rule) (s : string) (fe : i32) (ee : i32) (start : i32) : span =
     := r = suffixed rule s ee
-    ? ee < start ?> (-1i32, -1i32) |? r >= 0i32 ?> (ee, r) |: exponent_try rule s fe (ee - 1i32) start
+    ? ee < start ?> no_span () |? r >= 0i32 ?> (ee, r) |: exponent_try rule s fe (ee - 1i32) start
 
 :~ exponent_start (s : string) (fe : i32) : i32 = ? byte s (fe + 1i32) = 45i32 ?> fe + 2i32 |: fe + 1i32
 
-:~ exponent_ends (rule : tail_rule) (s : string) (fe : i32) : i32 * i32 =
+:~ exponent_with (rule : tail_rule) (s : string) (fe : i32) : span =
     := ds = exponent_start s fe
     := de = digits_to s ds
-    := with_e = ? byte s fe = 101i32 && de > ds ?> exponent_try rule s fe de (ds + 1i32) |: (-1i32, -1i32)
-    := lit, _ = with_e
-    ? lit >= 0i32 ?> with_e |: (fe, suffixed rule s fe)
+    ? byte s fe = 101i32 && de > ds ?> exponent_try rule s fe de (ds + 1i32) |: no_span ()
 
-:~ ^ fraction_try (rule : tail_rule) (s : string) (fe : i32) (start : i32) : i32 * i32 =
+:~ exponent_ends (rule : tail_rule) (s : string) (fe : i32) : span =
+    := with_e = exponent_with rule s fe
+    ? fst with_e >= 0i32 ?> with_e |: (fe, suffixed rule s fe)
+
+:~ ^ fraction_try (rule : tail_rule) (s : string) (fe : i32) (start : i32) : span =
     := lit, r = exponent_ends rule s fe
-    ? fe < start ?> (-1i32, -1i32) |? r >= 0i32 ?> (lit, r) |: fraction_try rule s (fe - 1i32) start
+    ? fe < start ?> no_span () |? r >= 0i32 ?> (lit, r) |: fraction_try rule s (fe - 1i32) start
 
-:~ fraction_ends (rule : tail_rule) (s : string) (de : i32) : i32 * i32 =
+:~ fraction_with (rule : tail_rule) (s : string) (de : i32) : span =
     := fd = digits_to s (de + 1i32)
-    := with_f = ? byte s de = 46i32 && fd > de + 1i32 ?> fraction_try rule s fd (de + 2i32) |: (-1i32, -1i32)
-    := lit, _ = with_f
-    ? lit >= 0i32 ?> with_f |: exponent_ends rule s de
+    ? byte s de = 46i32 && fd > de + 1i32 ?> fraction_try rule s fd (de + 2i32) |: no_span ()
 
-:~ ^ digits_try (rule : tail_rule) (s : string) (de : i32) (start : i32) : i32 * i32 =
+:~ fraction_ends (rule : tail_rule) (s : string) (de : i32) : span =
+    := with_f = fraction_with rule s de
+    ? fst with_f >= 0i32 ?> with_f |: exponent_ends rule s de
+
+:~ ^ digits_try (rule : tail_rule) (s : string) (de : i32) (start : i32) : span =
     := lit, r = fraction_ends rule s de
-    ? de < start ?> (-1i32, -1i32) |? r >= 0i32 ?> (lit, r) |: digits_try rule s (de - 1i32) start
+    ? de < start ?> no_span () |? r >= 0i32 ?> (lit, r) |: digits_try rule s (de - 1i32) start
 
 :~ ^ string_end (s : string) (i : i32) : i32 =
     := b = byte s i
-    ? b < 0i32 ?> -1i32 |? b = 34i32 ?> i + 1i32 |? b = 92i32 ?> (? byte s (i + 1i32) >= 0i32 ?> string_end s (i + 2i32) |: -1i32) |: string_end s (i + 1i32)
+    ? b < 0i32
+    ?> -1i32
+    |? b = 34i32
+    ?> i + 1i32
+    |? b = 92i32
+    ?> ? byte s (i + 1i32) >= 0i32 ?> string_end s (i + 2i32) |: -1i32
+    |: string_end s (i + 1i32)
 
-:~ number_at (rule : tail_rule) (s : string) (i : i32) : i32 * i32 =
+:~ number_at (rule : tail_rule) (s : string) (i : i32) : span =
     := ds = ? byte s i = 45i32 ?> i + 1i32 |: i
     := de = digits_to s ds
-    ? de > ds ?> digits_try rule s de (ds + 1i32) |: (-1i32, -1i32)
+    ? de > ds ?> digits_try rule s de (ds + 1i32) |: no_span ()
 
-:~ string_lit_at (rule : tail_rule) (s : string) (i : i32) : i32 * i32 =
+:~ string_lit_at (rule : tail_rule) (s : string) (i : i32) : span =
     := se = ? byte s i = 34i32 ?> string_end s (i + 1i32) |: -1i32
     (se, ? se >= 0i32 ?> suffixed rule s se |: -1i32)
 
-:~ bool_at (rule : tail_rule) (s : string) (i : i32) : i32 * i32 =
+:~ bool_at (rule : tail_rule) (s : string) (i : i32) : span =
     := te = ? text::starts_at s i "true" ?> i + 4i32 |? text::starts_at s i "false" ?> i + 5i32 |: -1i32
     (te, ? te >= 0i32 ?> suffixed rule s te |: -1i32)
 
-:~ literal_at (rule : tail_rule) (s : string) (i : i32) : i32 * i32 =
-    := number = number_at rule s i
-    := nl, _ = number
+:~ other_literal (rule : tail_rule) (s : string) (i : i32) : span =
     := se, sr = string_lit_at rule s i
     := te, tr = bool_at rule s i
-    ? nl >= 0i32 ?> number |? sr >= 0i32 ?> (se, sr) |? tr >= 0i32 ?> (te, tr) |: (-1i32, -1i32)
+    ? sr >= 0i32 ?> (se, sr) |? tr >= 0i32 ?> (te, tr) |: no_span ()
+
+:~ literal_at (rule : tail_rule) (s : string) (i : i32) : span =
+    := number = number_at rule s i
+    ? fst number >= 0i32 ?> number |: other_literal rule s i
 
 :~ plain_value (s : string) : bool =
     := lit, _ = literal_at NoSuffixEnd s 0i32
@@ -117,27 +139,31 @@
     ?> listm::rev acc
     |: ?= item_step s i b ?| Some (next, item) => items_from s next (item :: acc) | None => items_from s (i + 1i32) acc
 
-:~ ^ parsed_items (items : list string) (acc : list (string * string)) : option (list (string * string)) =
-    ?= items ?|
-    | [] => Some (listm::rev acc)
-    | item :: rest =>
-        := lit, e = literal_at TextEnd item 0i32
-        ? lit >= 0i32 ?> parsed_items rest ((text::take item lit, text::drop item lit) :: acc) |: None
+:~ item_parts (item : string) : option (string * string) =
+    := lit, _ = literal_at TextEnd item 0i32
+    ? lit >= 0i32 ?> Some (text::take item lit, text::drop item lit) |: None
 
-:~ tuple_items (s : string) : option (list (string * string)) =
+:~ ^ parsed_items (xs : list string) (acc : items) : option items =
+    ?= xs ?|
+    | [] => Some (listm::rev acc)
+    | item :: rest => ?= item_parts item ?| Some part => parsed_items rest (part :: acc) | None => None
+
+:~ parenthesized (s : string) : bool =
     := n = len s
-    ? n >= 2i32 && text::starts_with s "(" && text::starts_at s (n - 1i32) ")"
-    ?>
-        := items = items_from (text::slice_len s 1i32 (n - 2i32)) 0i32 []
-        ? listm::length items >= 2i32 ?> parsed_items items [] |: None
-    |: None
+    n >= 2i32 && text::starts_with s "(" && text::starts_at s (n - 1i32) ")"
+
+:~ inner_items (s : string) : option items =
+    := xs = items_from (text::slice_len s 1i32 (len s - 2i32)) 0i32 []
+    ? listm::length xs >= 2i32 ?> parsed_items xs [] |: None
+
+:~ tuple_items (s : string) : option items = ? parenthesized s ?> inner_items s |: None
 
 :~ ^ mismatch_close (s : string) (from : i32) (pat : string) : i32 =
     := k = text::find_from s pat from
     := nl = text::find_from s "\n" from
     ? k < 0i32 || (nl >= 0i32 && nl < k) ?> -1i32 |: k
 
-:~ mismatch_ends (s : string) (k : i32) (a : i32) : i32 * i32 =
+:~ mismatch_ends (s : string) (k : i32) (a : i32) : span =
     := m = ? k >= 0i32 ?> mismatch_close s a "; expected = " |: -1i32
     (m, ? m >= 0i32 ?> mismatch_close s (m + 13i32) " }" |: -1i32)
 
@@ -178,27 +204,43 @@
 :~ ^ body_count (lines : list string) (n : i32) : i32 =
     ?= lines ?|
     | [] => n
-    | line :: rest => ? line = "" || text::starts_with line " " || text::starts_with line "\t" ?> body_count rest (n + 1i32) |: n
+    | line :: rest =>
+        ? line = "" || text::starts_with line " " || text::starts_with line "\t"
+        ?> body_count rest (n + 1i32)
+        |: n
 
 :~ quote_word (b : i32) : bool = word b || b = 39i32
 
+:~ unquoted_site (line : string) (k : i32) : bool =
+    k >= 0i32 && not (quote_word (byte line (k - 1i32))) && not (quote_word (byte line (k + 10i32)))
+
 :~ ^ sites_in (line : string) (at : i32) (acc : list i32) : list i32 =
     := k = text::find_from line "_assert_eq" at
-    := ok = k >= 0i32 && not (quote_word (byte line (k - 1i32))) && not (quote_word (byte line (k + 10i32)))
-    ? k < 0i32 ?> listm::rev acc |? ok ?> sites_in line (k + 10i32) (k :: acc) |: sites_in line (k + 1i32) acc
+    ? k < 0i32
+    ?> listm::rev acc
+    |? unquoted_site line k
+    ?> sites_in line (k + 10i32) (k :: acc)
+    |: sites_in line (k + 1i32) acc
 
-:~ ^ sites_from (lines : list string) (i : i32) (first : i32) (last : i32) (acc : list (i32 * i32)) : list (i32 * i32) =
+:~ sites_on (line : string) (i : i32) (first : i32) (last : i32) : list i32 =
+    ? i >= first && i <= last ?> sites_in line 0i32 [] |: []
+
+:~ with_sites (i : i32) (found : list i32) (acc : list span) : list span =
+    listm::fold (\ (a : list span) (at : i32) => (i, at) :: a) acc found
+
+:~ ^ sites_from (lines : list string) (i : i32) (first : i32) (last : i32) (acc : list span) : list span =
     ?= lines ?|
     | [] => listm::rev acc
-    | line :: rest =>
-        := found = ? i >= first && i <= last ?> sites_in line 0i32 [] |: []
-        sites_from rest (i + 1i32) first last (listm::fold (\ (a : list (i32 * i32)) (at : i32) => (i, at) :: a) acc found)
+    | line :: rest => sites_from rest (i + 1i32) first last (with_sites i (sites_on line i first last) acc)
 
-:~ ^ dropped (xs : list string) (n : i32) : list string = ?= xs ?| [] => [] | _ :: rest => ? n <= 0i32 ?> xs |: dropped rest (n - 1i32)
+:~ ^ dropped (xs : list string) (n : i32) : list string =
+    ?= xs ?|
+    | [] => []
+    | _ :: rest => ? n <= 0i32 ?> xs |: dropped rest (n - 1i32)
 
 :~ ^ nth (xs : list string) (i : i32) : string = ?= xs ?| [] => "" | x :: rest => ? i = 0i32 ?> x |: nth rest (i - 1i32)
 
-:~ ^ nth_site (xs : list (i32 * i32)) (i : i32) : option (i32 * i32) =
+:~ ^ nth_site (xs : list span) (i : i32) : option span =
     ?= xs ?| [] => None | x :: rest => ? i = 0i32 ?> Some x |: nth_site rest (i - 1i32)
 
 :~ ^ replaced_at (xs : list string) (i : i32) (line : string) : list string =
@@ -206,119 +248,212 @@
 
 :~ ^ paren_end (s : string) (i : i32) : i32 =
     := b = byte s i
-    ? b < 0i32 || b = 40i32 ?> -1i32
-    |? b = 41i32 ?> i + 1i32
-    |? b = 34i32 ?> (?= string_end s (i + 1i32) ?| -1i32 => -1i32 | e => paren_end s e)
+    ? b < 0i32 || b = 40i32
+    ?> -1i32
+    |? b = 41i32
+    ?> i + 1i32
+    |? b = 34i32
+    ?> (?= string_end s (i + 1i32) ?| -1i32 => -1i32 | e => paren_end s e)
     |: paren_end s (i + 1i32)
 
-:~ values_of (items : list (string * string)) : list string = listm::map (\ ((v, _) : string * string) => v) items
+:~ values_of (xs : items) : list string = listm::map (\ ((v, _) : string * string) => v) xs
 
-:~ suffixes_of (items : list (string * string)) : list string = listm::map (\ ((_, x) : string * string) => x) items
+:~ suffixes_of (xs : items) : list string = listm::map (\ ((_, x) : string * string) => x) xs
 
 :~ ^ zipped (values : list string) (suffixes : list string) (acc : list string) : list string =
     ?= values, suffixes ?|
     | (v :: vs), (x :: xs) => zipped vs xs ((v ++ x) :: acc)
     | _ => listm::rev acc
 
-:~ flat_tuple (tuple : option (list (string * string))) : bool =
-    ?= tuple ?| Some items => listm::fold (\ (ok : bool) ((_, x) : string * string) => ok && x = "") !+ items | None => !-
+:~ flat_tuple (tuple : option items) : bool =
+    ?= tuple ?|
+    | Some xs => listm::fold (\ (ok : bool) ((_, x) : string * string) => ok && x = "") !+ xs
+    | None => !-
+
+:~ tuple_refusal () : string =
+    " is not a flat tuple of plain literals (nested tuples print flattened, so they are pinned by hand)"
 
 :~ not_literal (actual : string) : string =
     ? text::starts_with actual "("
-    ?> "Ethe actual value " ++ actual ++ " is not a flat tuple of plain literals (nested tuples print flattened, so they are pinned by hand)"
+    ?> "Ethe actual value " ++ actual ++ tuple_refusal ()
     |: "Ethe actual value " ++ actual ++ " is not a plain literal"
 
-:~ pin_line (lines : list string) (index : i32) (line : string) (at : i32) (whole : i32) (shown : string) : string =
-    "K" ++ sm'::concat_list "\n" (replaced_at lines index (text::take line at ++ "_assert_eq " ++ shown ++ text::drop line (at + whole)))
+:== place = { lines : list string; index : i32; line : string; at : i32 }
+
+:~ pin_line (p : place) (whole : i32) (shown : string) : string =
+    := pinned = text::take p::line p::at ++ "_assert_eq " ++ shown ++ text::drop p::line (p::at + whole)
+    "K" ++ sm'::concat_list "\n" (replaced_at p::lines p::index pinned)
 
 :~ not_written (passed : i32) (what : string) (expected : string) : string =
-    "Ethe failing _assert_eq (number " ++ text::show_i32 (passed + 1i32) ++ " in the test body) is not the " ++ what ++ " " ++ expected
+    "Ethe failing _assert_eq (number "
+    ++ text::show_i32 (passed + 1i32)
+    ++ " in the test body) is not the "
+    ++ what
+    ++ " "
+    ++ expected
 
-:~ literal_end (rest : string) (expected : string) : i32 * i32 =
+:~ literal_written (rest : string) (lit_start : i32) (lit : i32) (expected : string) : bool =
+    lit_start > 10i32 && lit >= 0i32 && text::slice_len rest lit_start (lit - lit_start) = expected
+
+:~ literal_end (rest : string) (expected : string) : span =
     := lit_start = spaces_to rest 10i32
     := lit, e = literal_at WordBoundary rest lit_start
-    ? lit_start > 10i32 && lit >= 0i32 && text::slice_len rest lit_start (lit - lit_start) = expected ?> (lit, e) |: (-1i32, -1i32)
+    ? literal_written rest lit_start lit expected ?> (lit, e) |: no_span ()
 
-:~ scalar_pin (lines : list string) (index : i32) (line : string) (at : i32) (expected : string) (actual : string) (passed : i32) : string =
-    := rest = text::drop line at
-    := lit, e = literal_end rest expected
-    ? lit >= 0i32 ?> pin_line lines index line at e (actual ++ text::slice_len rest lit (e - lit)) |: not_written passed "literal" expected
+:== asked = { expected : string; actual : string; passed : i32 }
 
-:~ written_tuple (rest : string) : i32 * option (list (string * string)) =
+:~ actual_tuple (actual : string) : option items = ? plain_value actual ?> None |: tuple_items actual
+
+:~ scalar_pin (p : place) (a : asked) : string =
+    := rest = text::drop p::line p::at
+    := lit, e = literal_end rest a::expected
+    ? lit >= 0i32
+    ?> pin_line p e (a::actual ++ text::slice_len rest lit (e - lit))
+    |: not_written a::passed "literal" a::expected
+
+:~ tuple_end (rest : string) (t_start : i32) : i32 =
+    ? t_start > 10i32 && byte rest t_start = 40i32 ?> paren_end rest (t_start + 1i32) |: -1i32
+
+:~ written_tuple (rest : string) : i32 * option items =
     := t_start = spaces_to rest 10i32
-    := t_end = ? t_start > 10i32 && byte rest t_start = 40i32 ?> paren_end rest (t_start + 1i32) |: -1i32
+    := t_end = tuple_end rest t_start
     (t_end, ? t_end >= 0i32 ?> tuple_items (text::slice_len rest t_start (t_end - t_start)) |: None)
 
-:~ items_match (site_items : list (string * string)) (expected_items : list (string * string)) (values : list string) : bool =
+:~ items_match (site_items : items) (expected_items : items) (values : list string) : bool =
     (listm::length site_items : i32) = (listm::length values : i32) && values_of site_items = values_of expected_items
 
-:~ tuple_values (tuple : option (list (string * string))) : list string = ?= tuple ?| Some items => values_of items | None => []
+:~ tuple_values (tuple : option items) : list string =
+    ?= tuple ?|
+    | Some xs => values_of xs
+    | None => []
 
-:~ tuple_text (values : list string) (site_items : list (string * string)) : string = "(" ++ sm'::concat_list ", " (zipped values (suffixes_of site_items) []) ++ ")"
+:~ tuple_text (values : list string) (site_items : items) : string =
+    "(" ++ sm'::concat_list ", " (zipped values (suffixes_of site_items) []) ++ ")"
 
-:~ matched_sites (written : option (list (string * string))) (expected : string) (values : list string) : option (list (string * string)) =
+:~ matched_sites (written : option items) (expected : string) (values : list string) : option items =
     ?= written, tuple_items expected ?|
     | Some site_items, Some expected_items ?& items_match site_items expected_items values => Some site_items
     | _ => None
 
-:~ tuple_pin (lines : list string) (index : i32) (line : string) (at : i32) (expected : string) (tuple : option (list (string * string))) (passed : i32) : string =
-    := t_end, written = written_tuple (text::drop line at)
-    ?= matched_sites written expected (tuple_values tuple) ?|
-    | Some site_items => pin_line lines index line at t_end (tuple_text (tuple_values tuple) site_items)
-    | None => not_written passed "tuple" expected
+:~ tuple_pinned (p : place) (a : asked) (t_end : i32) (found : option items) (values : list string) : string =
+    ?= found ?| Some xs => pin_line p t_end (tuple_text values xs) | None => not_written a::passed "tuple" a::expected
 
-:~ ambiguous_site (passed : i32) (sites : list (i32 * i32)) : string =
-    "Ethe failing _assert_eq is number " ++ text::show_i32 (passed + 1i32) ++ " but the test body writes " ++ text::show_i32 (listm::length sites) ++ "; it ran more often than it is written (a loop or helper), so its literal is ambiguous"
+:~ tuple_pin (p : place) (a : asked) : string =
+    := values = tuple_values (actual_tuple a::actual)
+    := t_end, written = written_tuple (text::drop p::line p::at)
+    tuple_pinned p a t_end (matched_sites written a::expected values) values
 
-:~ site_pin (lines : list string) (sites : list (i32 * i32)) (passed : i32) (expected : string) (actual : string) (tuple : option (list (string * string))) : string =
-    ?= nth_site sites passed ?|
-    | None => ambiguous_site passed sites
-    | Some (index, at) => ? plain_value actual ?> scalar_pin lines index (nth lines index) at expected actual passed |: tuple_pin lines index (nth lines index) at expected tuple passed
+:~ ambiguous_tail () : string = "; it ran more often than it is written (a loop or helper), so its literal is ambiguous"
 
-:~ actual_tuple (actual : string) : option (list (string * string)) = ? plain_value actual ?> None |: tuple_items actual
+:~ ambiguous_site (passed : i32) (sites : list span) : string =
+    := count = text::show_i32 (listm::length sites)
+    "Ethe failing _assert_eq is number "
+    ++ text::show_i32 (passed + 1i32)
+    ++ " but the test body writes "
+    ++ count
+    ++ ambiguous_tail ()
 
-:~ body_sites (lines : list string) (h : i32) : list (i32 * i32) = sites_from lines 0i32 (h + 1i32) (h + body_count (dropped lines (h + 1i32)) 0i32) []
+:~ pinned_at (p : place) (a : asked) : string = ? plain_value a::actual ?> scalar_pin p a |: tuple_pin p a
 
-:~ refusal (h : i32) (name : string) (actual : string) (tuple : option (list (string * string))) : string =
-    ? h < 0i32 ?> "Eno test block named " ++ name |? not (plain_value actual || flat_tuple tuple) ?> not_literal actual |: ""
+:~ place_at (lines : list string) (index : i32) (at : i32) : place =
+    { lines = lines; index = index; line = nth lines index; at = at }
+
+:~ site_pin (lines : list string) (sites : list span) (a : asked) : string =
+    ?= nth_site sites a::passed ?|
+    | None => ambiguous_site a::passed sites
+    | Some (index, at) => pinned_at (place_at lines index at) a
+
+:~ body_sites (lines : list string) (h : i32) : list span =
+    sites_from lines 0i32 (h + 1i32) (h + body_count (dropped lines (h + 1i32)) 0i32) []
+
+:~ refusal (h : i32) (name : string) (actual : string) : string =
+    ? h < 0i32
+    ?> "Eno test block named " ++ name
+    |? not (plain_value actual || flat_tuple (actual_tuple actual))
+    ?> not_literal actual
+    |: ""
+
+:~ header_of (src : string) (name : string) : list string * i32 =
+    := lines = sm'::split_list "\n" src
+    lines, find_header lines name 0i32
+
+:~ pin_or_refuse (lines : list string) (h : i32) (name : string) (a : asked) : string =
+    := refused = refusal h name a::actual
+    ? refused <> "" ?> refused |: site_pin lines (body_sites lines h) a
 
 :~ rewrite (src : string) (name : string) (expected : string) (actual : string) (passed : i32) : string =
-    := lines = sm'::split_list "\n" src
-    := h = find_header lines name 0i32
-    := tuple = actual_tuple actual
-    := refused = refusal h name actual tuple
-    ? refused <> "" ?> refused |: site_pin lines (body_sites lines h) passed expected actual tuple
+    := lines, h = header_of src name
+    pin_or_refuse lines h name { expected = expected; actual = actual; passed = passed }
+
+:~ fixture_spi () : string =
+    "///> rust\ninl one () = 1i32\n\n///> rust\ntest one =\n    one ()\n    |> _assert_eq 2i32\n\n///> rust\n"
+    ^^ "test other =\n    one () |> _assert_eq 2i32\n"
+
+:~ pinned_fixture () : string =
+    "K///> rust\ninl one () = 1i32\n\n///> rust\ntest one =\n    one ()\n    |> _assert_eq 1i32\n\n///> rust\n"
+    ^^ "test other =\n    one () |> _assert_eq 2i32\n"
 
 ///> gleam
-:# accept_rewrites_one_literal_and_refuses_what_it_cannot_pin =
-    := ~spi = "///> rust\ninl one () = 1i32\n\n///> rust\ntest one =\n    one ()\n    |> _assert_eq 2i32\n\n///> rust\ntest other =\n    one () |> _assert_eq 2i32\n"
-    := pinned = "K///> rust\ninl one () = 1i32\n\n///> rust\ntest one =\n    one ()\n    |> _assert_eq 1i32\n\n///> rust\ntest other =\n    one () |> _assert_eq 2i32\n"
-    rewrite spi "one" "2" "1" 0i32 |> _assert_eq pinned
-    (rewrite spi "nope" "2" "1" 0i32, rewrite spi "one" "3" "1" 0i32) |> _assert_eq ("Eno test block named nope", "Ethe failing _assert_eq (number 1 in the test body) is not the literal 3")
-    rewrite spi "one" "2" "{ a = 1 }" 0i32 |> _assert_eq "Ethe actual value { a = 1 } is not a plain literal"
-    text::starts_with (rewrite spi "one" "2" "1" 2i32) "Ethe failing _assert_eq is number 3 but the test body writes 1" |> _assert_eq !+
-    := m = "cell exited 101\n__assert_eq { actual = 1; expected = 2 }\n"
-    (mismatch m, mismatch "cell exited 1", passed_before ("__assert_eq { expected = 2 }\n__assert_eq { expected = 2 }\n" ++ m)) |> _assert_eq ("1\n2", "", 2i32)
+:# accept_rewrites_one_literal =
+    rewrite (fixture_spi ()) "one" "2" "1" 0i32 |> _assert_eq (pinned_fixture ())
+
+///> gleam
+:# accept_refuses_a_missing_test_block =
+    rewrite (fixture_spi ()) "nope" "2" "1" 0i32 |> _assert_eq "Eno test block named nope"
+
+///> gleam
+:# accept_refuses_a_site_that_does_not_write_the_expected_literal =
+    rewrite (fixture_spi ()) "one" "3" "1" 0i32
+    |> _assert_eq "Ethe failing _assert_eq (number 1 in the test body) is not the literal 3"
+
+///> gleam
+:# accept_refuses_a_value_that_is_not_a_literal =
+    rewrite (fixture_spi ()) "one" "2" "{ a = 1 }" 0i32
+    |> _assert_eq "Ethe actual value { a = 1 } is not a plain literal"
+
+///> gleam
+:# accept_refuses_a_failure_that_ran_more_often_than_written =
+    text::starts_with
+        (rewrite (fixture_spi ()) "one" "2" "1" 2i32)
+        "Ethe failing _assert_eq is number 3 but the test body writes 1"
+    |> _assert_eq !+
+
+///> gleam
+:# a_mismatch_gives_actual_then_expected =
+    (mismatch "cell exited 101\n__assert_eq { actual = 1; expected = 2 }\n", mismatch "cell exited 1")
+    |> _assert_eq ("1\n2", "")
+
+///> gleam
+:# passed_asserts_before_the_failure_are_counted =
+    passed_before
+        "__assert_eq { expected = 2 }\n__assert_eq { expected = 2 }\n__assert_eq { actual = 1; expected = 2 }\n"
+    |> _assert_eq 2i32
+
+:~ claims_spi () : string = "///> rust\ntest claims =\n    (a, b, c, d) |> _assert_eq (0i32, 0u32, \"x, y\", false)\n"
+
+:~ pinned_claims () : string =
+    "K///> rust\ntest claims =\n    (a, b, c, d) |> _assert_eq (3i32, 4u32, \"x, z\", true)\n"
 
 ///> gleam
 :# accept_pins_a_flat_tuple_element_by_element_keeping_suffixes =
-    := ~spi = "///> rust\ntest claims =\n    (a, b, c, d) |> _assert_eq (0i32, 0u32, \"x, y\", false)\n"
-    := pinned = "K///> rust\ntest claims =\n    (a, b, c, d) |> _assert_eq (3i32, 4u32, \"x, z\", true)\n"
-    rewrite spi "claims" "(0, 0, \"x, y\", false)" "(3, 4, \"x, z\", true)" 0i32 |> _assert_eq pinned
-    rewrite spi "claims" "(0, 1, \"x, y\", false)" "(3, 4, \"x, z\", true)" 0i32 |> _assert_eq "Ethe failing _assert_eq (number 1 in the test body) is not the tuple (0, 1, \"x, y\", false)"
-    text::starts_with (rewrite spi "claims" "(0, 0, \"x, y\", false)" "((1, 2), 3)" 0i32) "Ethe actual value ((1, 2), 3) is not a flat tuple" |> _assert_eq !+
+    rewrite (claims_spi ()) "claims" "(0, 0, \"x, y\", false)" "(3, 4, \"x, z\", true)" 0i32
+    |> _assert_eq (pinned_claims ())
+
+///> gleam
+:# accept_refuses_a_tuple_the_site_does_not_write =
+    rewrite (claims_spi ()) "claims" "(0, 1, \"x, y\", false)" "(3, 4, \"x, z\", true)" 0i32
+    |> _assert_eq "Ethe failing _assert_eq (number 1 in the test body) is not the tuple (0, 1, \"x, y\", false)"
+
+///> gleam
+:# accept_refuses_a_nested_tuple =
+    text::starts_with
+        (rewrite (claims_spi ()) "claims" "(0, 0, \"x, y\", false)" "((1, 2), 3)" 0i32)
+        "Ethe actual value ((1, 2), 3) is not a flat tuple"
+    |> _assert_eq !+
 
 :~ split_first_nl (s : string) : string * string =
     := k = text::find_from s "\n" 0i32
     ? k < 0i32 ?> (s, "") |: (text::take s k, text::drop s (k + 1i32))
-
-:~ mismatch_ok (m : string) : erlang_term::term =
-    := actual, expected = split_first_nl m
-    erlang_term::tuple [ erlang_term::atom "ok"; erlang_term::of actual; erlang_term::of expected ]
-
-:~ mismatch_term (message : string) : erlang_term::term =
-    := m = mismatch message
-    ? m = "" ?> erlang_term::atom "none" |: mismatch_ok m
 
 :~ ^ first_diff (a : list string) (b : list string) : string * string =
     ?= a, b ?|
@@ -328,75 +463,58 @@
 :~ changed_line (src : string) (rewritten : string) : string * string =
     first_diff (sm'::split_list "\n" src) (sm'::split_list "\n" rewritten)
 
-:~ result_ok (name : string) (before : string) (after : string) : erlang_term::term =
-    erlang_term::tuple [ erlang_term::of name; erlang_term::tuple [ erlang_term::atom "ok"; erlang_term::of before; erlang_term::of after ] ]
+:== outcome = result (string * string) string
 
-:~ result_error (name : string) (reason : string) : erlang_term::term =
-    erlang_term::tuple [ erlang_term::of name; erlang_term::tuple [ erlang_term::atom "error"; erlang_term::of reason ] ]
+:== site = string * outcome
 
-:~ applied_rewrite (src : string) (name : string) (rewritten : string) : string * bool * erlang_term::term =
-    := before, after = changed_line src rewritten
-    (rewritten, !+, result_ok name before after)
+:~ rewritten_site (src : string) (r : string) : string * outcome =
+    := rest = text::drop r 1i32
+    ? text::starts_with r "K" ?> (rest, Ok (changed_line src rest)) |: (src, Error rest)
 
-:~ site_error (src : string) (name : string) (reason : string) : string * bool * erlang_term::term =
-    (src, !-, result_error name reason)
-
-:~ site_result (src : string) (name : string) (actual : string) (expected : string) (passed : i32) : string * bool * erlang_term::term =
-    := r = rewrite src name expected actual passed
-    ? text::starts_with r "K" ?> applied_rewrite src name (text::drop r 1i32) |: site_error src name (text::drop r 1i32)
-
-:~ one_site_hit (src : string) (name : string) (message : string) (m : string) : string * bool * erlang_term::term =
+:~ site_result (src : string) (name : string) (message : string) (m : string) : string * outcome =
     := actual, expected = split_first_nl m
-    site_result src name actual expected (passed_before message)
+    rewritten_site src (rewrite src name expected actual (passed_before message))
 
-:~ one_site (src : string) (name : string) (message : string) : string * bool * erlang_term::term =
+:~ one_site (src : string) (name : string) (message : string) : string * outcome =
     := m = mismatch message
-    ? m = "" ?> site_error src name "no __assert_eq mismatch in its output" |: one_site_hit src name message m
+    ? m = "" ?> (src, Error "no __assert_eq mismatch in its output") |: site_result src name message m
 
-:~ decode_failures (failures : erlang_term::term) : list (string * string) =
-    listm::map
-        (\ t => ((erlang_term::element_at 1i32 t |> erlang_term::cast : string), (erlang_term::element_at 2i32 t |> erlang_term::cast : string)))
-        (erlang_term::items_of failures)
-
-:~ ^ fold_failures (src : string) (fs : list (string * string)) (acc : list erlang_term::term) (any : bool) : string * list erlang_term::term * bool =
+:~ ^ folded (src : string) (fs : items) (acc : list site) : string * list site =
     ?= fs ?|
-    | [] => (src, listm::rev acc, any)
+    | [] => src, listm::rev acc
     | (name, message) :: rest =>
-        := next, is_ok, r = one_site src name message
-        fold_failures next rest (r :: acc) (any || is_ok)
+        := next, found = one_site src name message
+        folded next rest ((name, found) :: acc)
 
-:~ accept_sites_run (path : string) (failures : erlang_term::term) : erlang_term::term =
-    := text0 = erlang_file::file_text path
-    := final_text, results, any = fold_failures text0 (decode_failures failures) [] !-
-    := _ = ? any ?> erlang_file::file_written path final_text |: !-
-    erlang_term::list_term results
+:~ accept_sites_run (path : string) (failures : items) : list site =
+    := before = erlang_file::file_text path
+    := after, sites = folded before failures []
+    ? after <> before ?> erlang_file::file_written path after |> ignore |: ()
+    sites
 
-:~ accept_sites (path : string) (failures : erlang_term::term) : erlang_term::term =
-    file_lock::locked (path ++ ".accept.lock") (\ () => accept_sites_run path failures) 30000i64
+:~ all_refused (failures : items) (why : string) : list site =
+    listm::map (\ (f : string * string) => fst f, Error why) failures
 
-:~ accept_uniq () : string =
-    erlang_term::integer_text (erlang_term::apply "erlang" "unique_integer" [ erlang_term::list_term [ erlang_term::atom "positive" ] ])
-
-:~ fixture_spi () : string = "///> rust\ninl one () = 1i32\n\n///> rust\ntest one =\n    one ()\n    |> _assert_eq 2i32\n\n///> rust\ntest other =\n    one () |> _assert_eq 2i32\n"
+:~ accept_sites (path : string) (failures : items) : list site =
+    ?= file_lock::locked (path ++ ".accept.lock") (\ () => accept_sites_run path failures) 30000i64 ?|
+    | Ok sites => sites
+    | Error why => all_refused failures (file_lock::refusal_text why)
 
 :~ fixture_path () : string =
-    erlang_file::joined_path (erlang_file::test_cache_directory ()) ("accept-sites-" ++ accept_uniq () ++ ".spi")
+    erlang_file::joined_path (erlang_file::test_cache_directory ()) ("accept-sites-" ++ unique_name::fresh () ++ ".spi")
 
-:~ fixture_failures () : erlang_term::term =
-    erlang_term::list_term [ erlang_term::tuple [ erlang_term::of "one"; erlang_term::of "__assert_eq { actual = 1; expected = 2 }" ] ]
-
-:~ accept_fixture () : erlang_term::term * string =
+:~ accepted_fixture () : list site * string =
     := path = fixture_path ()
-    := _ = erlang_file::file_written path (fixture_spi ())
-    := results = accept_sites_run path (fixture_failures ())
-    (results, erlang_file::file_text path)
-
-:~ expected_sites () : erlang_term::term = erlang_term::list_term [ result_ok "one" "|> _assert_eq 2i32" "|> _assert_eq 1i32" ]
-
-:~ fixture_checks (results : erlang_term::term) (rewritten : string) : bool * bool * bool =
-    (erlang_term::equal results (expected_sites ()), text::contains rewritten "    |> _assert_eq 1i32", text::contains rewritten "    one () |> _assert_eq 2i32")
+    erlang_file::file_written path (fixture_spi ()) |> ignore
+    := sites = accept_sites_run path [ "one", "__assert_eq { actual = 1; expected = 2 }" ]
+    sites, erlang_file::file_text path
 
 ///> gleam
-:# accept_sites_run_rewrites_the_failing_literal_names_the_line_and_leaves_the_rest =
-    := results, rewritten = accept_fixture ()
-    fixture_checks results rewritten |> _assert_eq (!+, !+, !+)
+:# accept_sites_run_names_the_rewritten_line =
+    fst (accepted_fixture ()) |> _assert_eq [ "one", Ok ("|> _assert_eq 2i32", "|> _assert_eq 1i32") ]
+
+///> gleam
+:# accept_sites_run_rewrites_the_failing_literal_and_leaves_the_rest =
+    := rewritten = snd (accepted_fixture ())
+    (text::contains rewritten "    |> _assert_eq 1i32", text::contains rewritten "    one () |> _assert_eq 2i32")
+    |> _assert_eq (!+, !+)

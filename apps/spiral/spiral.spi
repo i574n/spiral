@@ -100,9 +100,14 @@
     ++\# "path = \"spiral.rs\""
 
 /// ### process_rust
-:~ ^ rust_build_result { runtime environment_variables command exit_code new_code_path cleanup cargo_result result' new_code workspace_dir_name hash workspace_root } =
+:~ ^ rust_build_result
+    { runtime environment_variables command exit_code new_code_path cleanup cargo_result result' new_code workspace_dir_name hash workspace_root }
+    =
     :< process
-    := result' : { extension : option string; code : option string; code_path : option string; output : option string } = result'
+    := result'
+        : { extension : option string; code : option string; code_path : option string; output : option string }
+        =
+        result'
 
     ? runtime = None ?>
         := external_command =
@@ -383,7 +388,10 @@
         }
         |> execute_with_options
 
-    := result, error = rust_build_result { runtime environment_variables command exit_code new_code_path cleanup cargo_result result' new_code workspace_dir_name hash workspace_root }
+    := result, error =
+        rust_build_result {
+            runtime environment_variables command exit_code new_code_path cleanup cargo_result result' new_code workspace_dir_name hash workspace_root
+        }
 
     := ci = "CI" |> env.get_environment_variable
 
@@ -1030,20 +1038,14 @@
             "type mlua_LuaMultiValue = obj"
     )
 
-:= lua_values_debug (values : lua_multi_value) : am'.vec string =
-    run_target_args (\ () => values) \|
-        | Rust => \ values =>
-            $'!values.iter().map(|x| Rc::<str>::from(format\!("{:?}", x))).collect::<Vec<_>>()' : am'.vec string
-        | _ => \ values =>
-            := values : am'.vec (rust.ref lua_value) = !\\(values, $'$"$0.iter().collect()"')
-            values |> am'.vec_map (rust.deref >> sm'.format_debug)
-
 := lua_values_text (values : lua_multi_value) : am'.vec string =
     run_target_args (\ () => values) \|
         | Rust => \ values =>
             $'!values.iter().map(|x| Rc::<str>::from(x.to_string().unwrap_or_else(|_| format\!("{:?}", \
                 x)))).collect::<Vec<_>>()' : am'.vec string
-        | _ => \ values => lua_values_debug values
+        | _ => \ values =>
+            := values : am'.vec (rust.ref lua_value) = !\\(values, $'$"$0.iter().collect()"')
+            values |> am'.vec_map (rust.deref >> sm'.format_debug)
 
 :~ ^ process_lua { lua_path } =
     := extension = "lua"
@@ -1349,8 +1351,7 @@
         }
         |> process.execute_with_options
 
-    ? exit_code = 0
-    ?>
+    ? exit_code = 0 ?>
         {
             extension = Some extension
             code = Some new_code
@@ -1742,16 +1743,15 @@
                 |> optionm'.unbox
                 |> optionm.map (\ (entries : am'.vec sm'.std_string) =>
                     entries
-                    |> \ x =>
-                        !\\(x, $'$"$0.chunks_exact(2).map(|chunk| chunk.to_vec()).collect()"')
-                        : am'.vec (am'.vec sm'.std_string)
-                    |> am'.vec_map \ chunk =>
+                    |> rust.clone
+                    |> am'.from_vec_base
+                    |> am'.to_list_base'
+                    |> listm'.unbox
+                    |> listm'.chunks_ 2i32
+                    |> listm.map \ chunk =>
                         := exts () =
                             reflection.get_union_fields_untag () : _ (_ * export_output)
                         chunk
-                        |> am'.from_vec_base
-                        |> am'.to_list_base'
-                        |> listm'.unbox
                         |> \|
                             | [ path; ext ] =>
                                 ?= ext |> sm'.from_std_string |> reflection.union_try_pick ?|
@@ -1761,9 +1761,6 @@
                                 "spiral.run / invalid entries / " ++#? { entries = entries |> rust.clone; exts }
                                 |> Error
                             |> resultm.get
-                    |> am'.from_vec_base
-                    |> am'.to_list_base'
-                    |> listm'.unbox
                 )
                 |> optionm'.default_value []
                 |> listm'.box

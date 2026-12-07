@@ -3,26 +3,22 @@
 :# mount_plan static =
     :< testing
 
-:= (++) (left : string) (right : string) : string = left ^^ right
-
-:~ str (s : string) : term = erlang_term::of s
-
-:~ kv (k : string) (v : term) : term = erlang_term::tuple [ atom k; v ]
-
-:~ el (t : term) (n : i32) : string = erlang_file::text_of (erlang_term::element_at n t)
-
-:~ texts (t : term) : list string = listm::map erlang_file::text_of (erlang_term::items_of t)
+:< strings
 
 :~ replace_first (s : string) (old : string) (new : string) : string =
     := at = text::find_from s old 0i32
     ? at < 0i32 ?> s |: text::take s at ++ new ++ text::drop s (at + text::length old)
 
-:~ import_lines (imports : list string) : string = sm'::concat_list "" (listm::map (\ (i : string) => "    " ++ i ++ "\n") imports)
+:~ import_lines (imports : list string) : string =
+    text::concat_map (\ (i : string) => "    " ++ i ++ "\n") imports
 
 :~ with_imports (text : string) (imports : list string) : string =
     ? listm::length imports = 0i32 ?> text |: replace_first text "modules:\n" (import_lines imports ++ "modules:\n")
 
-:~ with_dir (text : string) (dir : string) : string = ? dir = "" ?> text |: replace_first text "packageDir: ." ("packageDir: " ++ dir)
+:~ with_dir (text : string) (dir : string) : string =
+    ? dir = ""
+    ?> text
+    |: replace_first text "packageDir: ." ("packageDir: " ++ dir)
 
 :~ notebook_package_text (names : list string) (imports : list string) (package_dir : string) : string =
     with_dir (with_imports (cell::package_project (sm'::concat_list "\n" names)) imports) package_dir
@@ -31,22 +27,32 @@
 
 :~ manifest_of (t : tools) (target : string) : string = mount_text::manifest_text target t::dotnet t::dll
 
-:~ mounted_name (dep : string) : string = mount_text::mount_dir_name dep
+:~ all_in (names : list string) (siblings : list string) : bool =
+    not (memo::any (\ (n : string) => not (memo::has_text siblings n)) names)
 
-:~ all_in (names : list string) (siblings : list string) : bool = not (memo::any (\ (n : string) => not (memo::has_text siblings n)) names)
+:~ row_name (known : list mount_text::mounted) (row : mount_text::dependency) : string =
+    mount_text::named_for known row::target row::name
 
-:~ deps_of (text : string) : list string = listm::map mounted_name (mount_text::package_items text)
+:~ renamed (known : list mount_text::mounted) (row : mount_text::dependency) : bool = row_name known row <> row::name
 
-:~ shares_text (text : string) (siblings : list string) : bool =
-    mount_text::package_dir_value text <> "" && listm::length (deps_of text) > 0i32 && all_in (deps_of text) siblings
+:~ shares_text (known : list mount_text::mounted) (dir : string) (text : string) (siblings : list string) : bool =
+    := rows = mount_text::dependencies_in dir text
+    := names = listm::map (row_name known) rows
+    := own_dir = mount_text::package_dir_value text <> ""
+    (own_dir && listm::length names > 0i32 && all_in names siblings) || (not own_dir && memo::any (renamed known) rows)
 
-:~ shares_deps (t : tools) (target : string) (siblings : list string) : bool = shares_text (manifest_of t target) siblings
+:~ shares_deps (known : list mount_text::mounted) (t : tools) (target : string) (siblings : list string) : bool =
+    shares_text known target (manifest_of t target) siblings
 
-:~ ^ trim_slashes (s : string) : string = ? text::length s > 0i32 && text::slice_len s (text::length s - 1i32) 1i32 = "/" ?> trim_slashes (text::take s (text::length s - 1i32)) |: s
+:~ ^ trim_slashes (s : string) : string =
+    ? text::length s > 0i32 && text::slice_len s (text::length s - 1i32) 1i32 = "/"
+    ?> trim_slashes (text::take s (text::length s - 1i32))
+    |: s
 
 :~ normalized (dir : string) : string = trim_slashes (text::replace dir "\\" "/")
 
-:~ is_relative (dir : string) : bool = erlang_term::equal (erlang_term::apply "filename" "pathtype" [ str dir ]) (atom "relative")
+:~ is_relative (dir : string) : bool =
+    erlang_term::equal (erlang_term::apply "filename" "pathtype" [ erlang_term::of dir ]) (atom "relative")
 
 :~ escapes_link (t : tools) (target : string) : bool =
     := dir = mount_text::package_dir_value (manifest_of t target)
@@ -54,52 +60,63 @@
 
 :~ expanded (p : string) : string = mount_text::expanded p (mount_text::cwd ())
 
-:~ dirname (p : string) : string = erlang_file::text_of (erlang_term::apply "filename" "dirname" [ str p ])
+:~ dirname (p : string) : string = erlang_file::text_of (erlang_term::apply "filename" "dirname" [ erlang_term::of p ])
 
-:~ patch_for (file : string) (patch : term) : term =
-    erlang_term::tuple [ str (mount_text::basename file); erlang_term::element_at 2i32 patch; erlang_term::element_at 3i32 patch ]
+:~ own_patch (target : string) (p : mount_text::file_patch) : list mount_text::file_patch =
+    ? expanded (dirname p::file) = expanded target
+    ?> [ { file = mount_text::basename p::file; before = p::before; after = p::after } ]
+    |: []
 
-:~ own_patch (target : string) (patch : term) : list term =
-    := file = el patch 1i32
-    ? expanded (dirname file) = expanded target ?> [ patch_for file patch ] |: []
+:~ own_patches (target : string) (patches : list mount_text::file_patch) : list mount_text::file_patch =
+    listm::concat (listm::map (own_patch target) patches)
 
-:~ own_patches (target : string) (patches : list term) : list term = listm::concat (listm::map (own_patch target) patches)
+:~ entry
+    (name : string) (target : string) (kind : mount_text::mount_kind) (patches : list mount_text::file_patch)
+    (absolute : bool)
+    : mount_text::mount_entry
+    =
+    { name; kind; target; patches; absolute }
 
-:~ entry (name : string) (target : string) (kind : string) (extra : list term) : term =
-    erlang_term::apply "maps" "from_list" [ erlang_term::list_term (kv "name" (str name) :: kv "target" (str target) :: kv "kind" (atom kind) :: extra) ]
+:== plan =
+    {
+        t : tools
+        known : list mount_text::mounted
+        siblings : list string
+        patches : list mount_text::file_patch
+    }
 
-:~ patched (name : string) (target : string) (own : list term) (dir : string) : term =
-    entry name target "patched" [ kv "patches" (erlang_term::list_term own); kv "package_dir" (atom dir) ]
+:~ unpatched (p : plan) (name : string) (target : string) (shared : bool) : mount_text::mount_entry =
+    ? shared
+    ?> entry name target mount_text::ShadowKind [] !-
+    |? escapes_link p::t target
+    ?> entry name target mount_text::PatchedKind [] !+
+    |: entry name target mount_text::LinkKind [] !-
 
-:== plan = { t : tools; siblings : list string; patches : list term }
-
-:~ unpatched (p : plan) (name : string) (target : string) (shared : bool) : term =
-    ? shared ?> entry name target "shadow" [] |? escapes_link p::t target ?> patched name target [] "absolute" |: entry name target "link" []
-
-:~ dir_kind (shared : bool) : string = ? shared ?> "siblings" |: "absolute"
-
-:~ entry_for (p : plan) (name : string) (target : string) : term =
-    := shared = shares_deps p::t target p::siblings
+:~ entry_for (p : plan) (name : string) (target : string) : mount_text::mount_entry =
+    := shared = shares_deps p::known p::t target p::siblings
     := own = own_patches target p::patches
-    ? listm::length own > 0i32 ?> patched name target own (dir_kind shared) |: unpatched p name target shared
+    ? listm::length own > 0i32
+    ?> entry name target mount_text::PatchedKind own (not shared)
+    |: unpatched p name target shared
 
-:== kept = { name : string; target : string; entry : term }
+:== kept = { name : string; target : string; entry : mount_text::mount_entry }
 
-:~ entry_of (k : kept) : term = k::entry
-
-:~ ok_entries (acc : list kept) : term = erlang_term::tuple [ atom "ok"; erlang_term::list_term (listm::rev (listm::map entry_of acc)) ]
-
-:~ failed (message : string) : term = erlang_term::tuple [ atom "error"; str message ]
+:~ entry_of (k : kept) : mount_text::mount_entry = k::entry
 
 :~ named_as (name : string) (k : kept) : bool = k::name = name
 
-:~ previous (acc : list kept) (name : string) : option string = ?= memo::keep (named_as name) acc ?| k :: _ => Some k::target | [] => None
+:~ previous (acc : list kept) (name : string) : option string =
+    ?= memo::keep (named_as name) acc ?|
+    | k :: _ => Some k::target
+    | [] => None
 
 :~ reserved (name : string) : bool = memo::has_text [ ""; "console"; "main"; "ready" ] name
 
-:~ clash_text (name : string) : string = "package name " ++ verdict_text::elixir_inspect name ++ " clashes with the cell"
+:~ clash_text (name : string) : string =
+    "package name " ++ verdict_text::text_literal name ++ " clashes with the cell"
 
-:~ twice_text (name : string) (first : string) (target : string) : string = "package " ++ name ++ " is listed twice: " ++ first ++ " and " ++ target
+:~ twice_text (name : string) (first : string) (target : string) : string =
+    "package " ++ name ++ " is listed twice: " ++ first ++ " and " ++ target
 
 :~ missing_problem (target : string) : option string =
     ? mount_text::has_manifest target ?> None |: Some ("Spiral package was not found at " ++ target)
@@ -110,33 +127,44 @@
 :~ problem (acc : list kept) (name : string) (target : string) : option string =
     ? reserved name ?> Some (clash_text name) |: after_clash acc name target
 
-:~ ^ entries_from (p : plan) (targets : list term) (acc : list kept) : term =
+:~ ^ entries_from
+    (p : plan) (targets : list mount_text::mounted) (acc : list kept)
+    : result (list mount_text::mount_entry) string
+    =
     ?= targets ?|
-    | [] => ok_entries acc
-    | t :: rest => checked p (el t 1i32) (el t 2i32) rest acc
+    | [] => Ok (listm::rev (listm::map entry_of acc))
+    | t :: rest =>
+        ?= problem acc t::name t::target ?|
+        | Some why => Error why
+        | None =>
+            entries_from p rest ({ name = t::name; target = t::target; entry = entry_for p t::name t::target } :: acc)
 
-:& :~ checked (p : plan) (target : string) (name : string) (rest : list term) (acc : list kept) : term =
-    ?= problem acc name target ?| Some m => failed m | None => entries_from p rest ({ name; target; entry = entry_for p name target } :: acc)
+:~ mount_entries
+    (known : list mount_text::mounted) (siblings : list string) (patches : list mount_text::file_patch)
+    (dotnet : string) (dll : string)
+    : result (list mount_text::mount_entry) string
+    =
+    entries_from { t = { dotnet; dll }; known; siblings; patches } known []
 
-:~ mount_entries (targets : term) (siblings : term) (patches : term) (dotnet : string) (dll : string) : term =
-    entries_from { t = { dotnet; dll }; siblings = texts siblings; patches = erlang_term::items_of patches } (erlang_term::items_of targets) []
+:~ share_mounted (target : string) (siblings : list string) (dotnet : string) (dll : string) : bool =
+    shares_deps [] { dotnet; dll } target siblings
 
-:~ share_mounted (target : string) (siblings : term) (dotnet : string) (dll : string) : bool = shares_deps { dotnet; dll } target (texts siblings)
+:~ pair (target : string) (name : string) : mount_text::mounted = { target; name }
 
-:~ pair (target : string) (name : string) : term = erlang_term::tuple [ str target; str name ]
-
-:~ shown_entries (targets : list term) : string = erlang_term::inspect (mount_entries (erlang_term::list_term targets) (erlang_term::list_term []) (erlang_term::list_term []) "" "")
+:~ shown_entries (targets : list mount_text::mounted) : string =
+    ?= mount_entries targets [] [] "" "" ?| Ok _ => "mounted" | Error why => why
 
 ///> gleam
 :# a_reserved_name_clashes_with_the_cell =
-    shown_entries [ pair "/x/console" "console" ] |> _assert_eq "Error(\"package name \\\"console\\\" clashes with the cell\")"
+    shown_entries [ pair "/x/console" "console" ]
+    |> _assert_eq (clash_text "console")
 
 ///> gleam
 :# a_target_without_a_manifest_is_not_found =
-    shown_entries [ pair "/no/such/pkg" "pkg" ] |> _assert_eq "Error(\"Spiral package was not found at /no/such/pkg\")"
+    shown_entries [ pair "/no/such/pkg" "pkg" ] |> _assert_eq "Spiral package was not found at /no/such/pkg"
 
 :~ written_in (dir : string) (name : string) (text : string) : () =
-    erlang_term::apply "filelib" "ensure_path" [ erlang_term::charlist dir ] |> ignore
+    erlang_file::make_dir_all dir |> ignore
     erlang_file::file_written (erlang_file::joined_path dir name) text |> ignore
 
 :~ scratch_pkg (sub : string) : string =
@@ -144,7 +172,7 @@
     written_in dir "package.spiproj" "modules:\n    a\n"
     dir
 
-:~ twice_shown (a : string) : string = "Error(\"package dup is listed twice: " ++ a ++ " and /elsewhere\")"
+:~ twice_shown (a : string) : string = "package dup is listed twice: " ++ a ++ " and /elsewhere"
 
 ///> gleam
 :# a_name_listed_twice_names_both_targets =
@@ -163,16 +191,45 @@
     ?= xs ?| [] => -1i32 | x :: rest => ? x = wanted ?> i |: index_of rest wanted (i + 1i32)
 
 :~ package_lines_of () : list string =
-    notebook_package_text [ "spi" ] [ "spiral-"; "client-" ] "../packages" |> sm'::split_list "\n" |> listm::map sm'::trim
+    notebook_package_text [ "spi" ] [ "spiral-"; "client-" ] "../packages"
+    |> sm'::split_list "\n"
+    |> listm::map sm'::trim
 
 ///> gleam
 :# a_notebook_lists_its_own_package_first_and_its_imports_in_declared_order =
     := lines = package_lines_of ()
     := at = \ (w : string) => index_of lines w 0i32
-    (at "|core-" >= 0i32 && at "|core-" < at "spi-", at "spi-" < at "spiral-", at "spiral-" < at "client-", at "client-" < at "modules:")
+    (
+        at "|core-" >= 0i32 && at "|core-" < at "spi-",
+        at "spi-" < at "spiral-",
+        at "spiral-" < at "client-",
+        at "client-" < at "modules:"
+    )
     |> _assert_eq (!+, !+, !+, !+)
 
 ///> gleam
 :# a_mixed_case_dependency_is_shared_under_its_mounted_name =
     := src = "packageDir: x\npackages:\n    ../W43-\n    ../dragon-\n"
-    (shares_text src [ "w43"; "dragon" ], shares_text src [ "W43"; "dragon" ]) |> _assert_eq (!+, !-)
+    (shares_text [] "/r/apps/x" src [ "w43"; "dragon" ], shares_text [] "/r/apps/x" src [ "W43"; "dragon" ])
+    |> _assert_eq (!+, !-)
+
+///> gleam
+:# a_bare_dependency_already_mounted_under_another_spelling_is_shared_under_that_name =
+    := feed = "packageDir: ..\npackages:\n    summary-\n"
+    := known = [ { target = "/r/rig/src/summary"; name = "src_summary" } ]
+    (
+        shares_text known "/r/rig/src/feed" feed [ "src_summary"; "src_feed" ],
+        shares_text [] "/r/rig/src/feed" feed [ "src_summary"; "src_feed" ]
+    )
+    |> _assert_eq (!+, !-)
+
+///> gleam
+:# a_package_without_package_dir_is_shadowed_when_a_bare_dependency_is_mounted_under_another_name =
+    := feed = "packages:\n    |core-\n    spiral-\n    summary-\nmodules:\n    feed\n"
+    := known = [ { target = "/r/rig/src/summary"; name = "src_summary" } ]
+    (
+        shares_text known "/r/rig/src/feed" feed [ "src_summary" ],
+        shares_text [] "/r/rig/src/feed" feed [ "summary"; "spiral" ],
+        shares_text [ { target = "/r/rig/src/summary"; name = "summary" } ] "/r/rig/src/feed" feed [ "summary" ]
+    )
+    |> _assert_eq (!+, !-, !-)

@@ -17,4 +17,12 @@
     := ~dot = Dot
     := ~hello = Hello
     := ~count = Count 3i32
-    ? !!!!EQ(shape_name circle, "Circle") && !!!!EQ(shape_name square, "Square") && !!!!EQ(shape_name dot, "Dot") && !!!!EQ(request_name hello, "Hello") && !!!!EQ(request_name count, "Count") && !!!!EQ(!!!!UnionCaseName(Square 4.0f64), "Square") ?> 42i32 |: 1i32
+    ?
+        !!!!EQ(shape_name circle, "Circle")
+        && !!!!EQ(shape_name square, "Square")
+        && !!!!EQ(shape_name dot, "Dot")
+        && !!!!EQ(request_name hello, "Hello")
+        && !!!!EQ(request_name count, "Count")
+        && !!!!EQ(!!!!UnionCaseName(Square 4.0f64), "Square")
+    ?> 42i32
+    |: 1i32

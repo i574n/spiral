@@ -3,7 +3,8 @@
     := ~multiplier = 6364136223846793005u64
     := ~increment = 1442695040888963407u64
     :~ ^ lcg (n : i32) (s : u64) : u64 =
-        ? n =. 0i32 ?> s
+        ? n =. 0i32
+        ?> s
         |: lcg (n -. 1i32) (s *. multiplier +. increment)
     := ~steps = 1000i32
     := seed = lcg steps seed0

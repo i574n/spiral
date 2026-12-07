@@ -1,0 +1,71 @@
+///- --package .
+:< sm'_operators
+
+:# context static =
+    :< testing
+
+:! parsing = ()
+:! inferring = ()
+:! evaluating = ()
+
+:! !! memo stage v = i32 * i32 * ordered_map::tree string v * ordered_map::tree string v
+
+:= fresh_memo \* stage v. (limit : i32) : memo stage v =
+    memo (limit, 0i32, ordered_map::empty (), ordered_map::empty ())
+
+:= entries \* stage v. ((memo (_, _, hot, cold)) : memo stage v) : i32 = ordered_map::size hot + ordered_map::size cold
+
+:= remember \* stage v.
+    (key : string) (value : v) ((memo (limit, count, hot, cold)) : memo stage v)
+    : memo stage v
+    =
+    ? count < limit
+    ?> memo (limit, count + 1i32, ordered_map::insert ordered_map::compare_string key value hot, cold)
+    |: memo (limit, 1i32, ordered_map::insert ordered_map::compare_string key value (ordered_map::empty ()), hot)
+
+:= recall \* stage v.
+    (key : string) ((memo (limit, count, hot, cold)) : memo stage v)
+    : option v * memo stage v
+    =
+    := found_hot = ordered_map::find ordered_map::compare_string key hot
+    ?= found_hot ?|
+    | Some _ => found_hot, memo (limit, count, hot, cold)
+    | None =>
+        ?= ordered_map::find ordered_map::compare_string key cold ?|
+        | Some value => Some value, remember key value (memo (limit, count, hot, cold))
+        | None => None, memo (limit, count, hot, cold)
+
+:== context parsed inferred =
+    {
+        options : options::options
+        parsed : memo parsing parsed
+        inferred : memo inferring inferred
+    }
+
+:= context_of \* parsed inferred. (o : options::options) (limit : i32) : context parsed inferred =
+    { options = o; parsed = fresh_memo limit; inferred = fresh_memo limit }
+
+:~ ^ filled (limit : i32) (n : i32) (m : memo parsing i32) (largest : i32) : memo parsing i32 * i32 =
+    ? n = 0i32 ?> (m, largest) |:
+        := m = remember (sm'::format n) n m
+        := now = entries m
+        filled limit (n - 1i32) m (? now > largest ?> now |: largest)
+
+///> rust
+///> gleam
+:# a_memo_never_holds_more_than_twice_its_limit =
+    := m, largest = filled 8i32 1000i32 (fresh_memo 8i32) 0i32
+    (largest <= 16i32, entries m <= 16i32) |> _assert_eq (!+, !+)
+
+///> rust
+///> gleam
+:# a_recent_entry_is_still_there_and_an_old_one_was_dropped =
+    := m, _ = filled 8i32 1000i32 (fresh_memo 8i32) 0i32
+    := newest, m = recall "1" m
+    := oldest, _ = recall "900" m
+    (newest, oldest) |> _assert_eq (Some 1i32, None)
+
+///> rust
+:# a_parser_memo_cannot_be_used_by_the_inference_stage fails "Unification" =
+    := c : context i32 i32 = context_of (options::options_of (\ _ => "")) 8i32
+    entries (c::parsed : memo inferring i32) |> _assert_eq 0i32

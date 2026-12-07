@@ -42,7 +42,10 @@
     ?> PortClosed
     |: OtherExit (erlang_term::of (erlang_process::exit_message_reason e))
 
-:= select_port \* u. (p : ewport) (mapping : trm -> u) (choices : erlang_process::selector u) : erlang_process::selector u =
+:= select_port \* u.
+    (p : ewport) (mapping : trm -> u) (choices : erlang_process::selector u)
+    : erlang_process::selector u
+    =
     erlang_watch_imports ()
     $'process.select_record(!choices, !p, 1, !mapping)' : erlang_process::selector u
 

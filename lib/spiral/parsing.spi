@@ -275,6 +275,51 @@
         col : int
     }
 
+///> fsharp
+:# any_char_2 =
+    "abc"
+    |> parse_ (any_char_ ())
+    |> unwrap_format
+    |> _assert_eq' #?*('a', ($'FParsec.Position (null, 0, 1, 2)' : position_))
+
+///> fsharp
+:# p_char_2 =
+    "abc"
+    |> parse_ (p_char_ 'a')
+    |> unwrap_format
+    |> _assert_eq' #?*('a', ($'FParsec.Position (null, 0, 1, 2)' : position_))
+
+///> fsharp
+:# any_string_2 =
+    "abcdef"
+    |> parse_ (any_string__ 3)
+    |> resultm::get
+    |> sm'::obj_to_string
+    |> _assert_eq' (("abc", ($'FParsec.Position (null, 0, 1, 4)' : position_)) |> sm'::obj_to_string)
+
+///> fsharp
+:# skip_many1_4 =
+    "abc"
+    |> parse_ (p_char_ 'a' >>.$ p_char_ 'b')
+    |> resultm::get
+    |> sm'::obj_to_string
+    |> _assert_eq' #?**('b', ($'FParsec.Position (null, 0, 1, 3)' : position_))
+
+///> fsharp
+:# none_of_2 =
+    "abc"
+    |> parse_ (none_of_ [ 'a'; 'b'; 'c' ])
+    |> resultm::unwrap_err
+    |> sm'::obj_to_string
+    |> sm'::replace "\r\n" "\n"
+    |> _assert_eq ($'"(Error in Ln: 1 Col: 1\nabc\n^\nExpecting: any char not in ‘abc’\n, Error in Ln: 1 Col: \
+        1\nExpecting: any char not in ‘abc’\n)"')
+
+    "def"
+    |> parse_ (none_of_ [ 'a'; 'b'; 'c' ])
+    |> unwrap_format
+    |> _assert_eq' #?*('d', ($'FParsec.Position (null, 0, 1, 2)' : position_))
+
 :! parser_state =
     {
         line_start : int
@@ -413,13 +458,6 @@
     |> (resultm::get >> sm'::show)
     |> _assert_eq (sm'::show ('a', "bc", new_parser_state 0 1 2 3))
 
-///> fsharp
-:# any_char_2 =
-    "abc"
-    |> parse_ (any_char_ ())
-    |> unwrap_format
-    |> _assert_eq' #?*('a', ($'FParsec.Position (null, 0, 1, 2)' : position_))
-
 := get_max_context () =
     80
 
@@ -459,13 +497,6 @@
     |> sm'::show
     |> _assert_eq (sm'::show ('a', "bc", new_parser_state 0 1 2 3))
 
-///> fsharp
-:# p_char_2 =
-    "abc"
-    |> parse_ (p_char_ 'a')
-    |> unwrap_format
-    |> _assert_eq' #?*('a', ($'FParsec.Position (null, 0, 1, 2)' : position_))
-
 := any_string len : parser string = \ t, i, (parser_state s' &= s) =>
     ? s'::text_length - i >= len
     ?> Ok (t |> slice i (i + len), i + len, s |> update_span t i len)
@@ -482,14 +513,6 @@
     |> resultm::get
     |> sm'::show
     |> _assert_eq (sm'::show ("abc", "def", new_parser_state 0 1 4 6))
-
-///> fsharp
-:# any_string_2 =
-    "abcdef"
-    |> parse_ (any_string__ 3)
-    |> resultm::get
-    |> sm'::obj_to_string
-    |> _assert_eq' (("abc", ($'FParsec.Position (null, 0, 1, 4)' : position_)) |> sm'::obj_to_string)
 
 := skip_any_string len : parser () = \ t, i, (parser_state s' &= s) =>
     ? s'::text_length - i >= len
@@ -591,14 +614,6 @@
     |> _assert_eq (sm'::show ('b', "c", new_parser_state 0 1 3 3))
 
 ///> fsharp
-:# skip_many1_4 =
-    "abc"
-    |> parse_ (p_char_ 'a' >>.$ p_char_ 'b')
-    |> resultm::get
-    |> sm'::obj_to_string
-    |> _assert_eq' #?**('b', ($'FParsec.Position (null, 0, 1, 3)' : position_))
-
-///> fsharp
 :# skip_many1_5 =
     "abc\ndef\nghi"
     |> parse_ (skip_any_string_ 5 >>.$ p_char_ 'a')
@@ -645,21 +660,6 @@
     |> resultm::get
     |> sm'::show
     |> _assert_eq (sm'::show ('d', "ef", new_parser_state 0 1 2 3))
-
-///> fsharp
-:# none_of_2 =
-    "abc"
-    |> parse_ (none_of_ [ 'a'; 'b'; 'c' ])
-    |> resultm::unwrap_err
-    |> sm'::obj_to_string
-    |> sm'::replace "\r\n" "\n"
-    |> _assert_eq ($'"(Error in Ln: 1 Col: 1\nabc\n^\nExpecting: any char not in ‘abc’\n, Error in Ln: 1 Col: \
-        1\nExpecting: any char not in ‘abc’\n)"')
-
-    "def"
-    |> parse_ (none_of_ [ 'a'; 'b'; 'c' ])
-    |> unwrap_format
-    |> _assert_eq' #?*('d', ($'FParsec.Position (null, 0, 1, 2)' : position_))
 
 := (<|>) \* t. (a : parser t) (b : parser t) : parser t = \ t, i, s =>
     ?= a (t, i, s) ?|

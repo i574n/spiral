@@ -1,0 +1,264 @@
+///- --package .
+:# cli_tasks static =
+    :< testing
+
+:< strings
+
+:== trm = erlang_term::term
+
+:| outcome =
+    | Said : list string
+    | Failed : string
+    | Ended : i32
+
+:~ ^ value_of (flag : string) (args : list string) : option string =
+    ?= args ?|
+    | name :: value :: _ ?& name = flag => Some value
+    | _ :: rest => value_of flag rest
+    | [] => None
+
+:~ missing (flag : string) : outcome = Failed ("missing " ++ flag)
+
+:~ ^ plain_args (args : list string) (kept : list string) : list string =
+    ?= args ?|
+    | [] => listm::rev kept
+    | name :: rest ?& text::starts_with name "--" =>
+        ?= rest ?|
+        | _ :: more => plain_args more kept
+        | [] => listm::rev kept
+    | name :: rest => plain_args rest (name :: kept)
+
+:~ lf_text (path : string) : string = text::replace (erlang_file::file_text path) "\r\n" "\n"
+
+:~ full_path (path : string) : string = mount_text::expanded path (mount_text::cwd ())
+
+:~ occurrences (part : string) (source : string) : i32 = listm::length (sm'::split_list part source) - 1i32
+
+:~ ^ first_hit (hits : list i32) (at : i32) : i32 =
+    ?= hits ?|
+    | n :: rest => ? n > 0i32 ?> at |: first_hit rest (at + 1i32)
+    | [] => -1i32
+
+:~ replaced_in (part : string) (with_text : string) (cells : notebook_document::cells) : notebook_document::cells =
+    listm::map
+        \ (kind : cells_model::cell_kind), (source : string) => kind, text::replace source part with_text
+        cells
+
+:~ livemd_of (cells : notebook_document::cells) : string =
+    notebook_document::to_livemd (notebook_document::wire (listm::rev cells))
+
+:~ edited_text (part : string) (with_text : string) (document : string) : result (i32 * string) i32 =
+    := cells = notebook_document::load (notebook_document::parse_livemd document)
+    := hits = listm::map (\ (_ : cells_model::cell_kind), (source : string) => occurrences part source) cells
+    := total = listm::fold (\ (sum : i32) (n : i32) => sum + n) 0i32 hits
+    ? total = 1i32 ?>
+        := changed = replaced_in part with_text cells
+        Ok (first_hit hits 0i32, livemd_of changed)
+    |: Error total
+
+:~ edited (path : string) (part : string) (with_text : string) : outcome =
+    ? part = ""
+    ?> Failed "--old is empty"
+    |:
+        ?= edited_text part with_text (erlang_file::file_text path) ?|
+        | Ok (at, changed) =>
+            cell_runner::must_write path changed
+            Said [ path ++ ": cell " ++ text::show_i32 at ++ " edited" ]
+        | Error total =>
+            Failed (
+                sm'::concat_list "" [
+                    path
+                    ": the --old text occurs "
+                    text::show_i32 total
+                    " times across the cells (exactly 1 needed)"
+                ]
+            )
+
+:~ edit (args : list string) : outcome =
+    ?= value_of "--path" args, value_of "--old" args, value_of "--new" args ?|
+    | Some path, Some old, Some new_file => edited path (lf_text old) (lf_text new_file)
+    | None, _, _ => missing "--path"
+    | _, None, _ => missing "--old"
+    | _ => missing "--new"
+
+:~ rendered (out : string) (index : i32) (path : string) : () =
+    := dir = erlang_file::joined_path out (text::show_i32 (index + 1i32))
+    erlang_file::make_dir_all dir |> ignore
+    := name = text::replace (erlang_file::base_name path) ".livemd" "" ++ ".cells"
+    := cells = notebook_document::cell_text (notebook_document::parse_livemd (erlang_file::file_text path))
+    cell_runner::must_write (erlang_file::joined_path dir name) cells
+
+:~ ^ each_rendered (out : string) (index : i32) (paths : list string) : () =
+    ?= paths ?|
+    | path :: rest =>
+        rendered out index path
+        each_rendered out (index + 1i32) rest
+    | [] => ()
+
+:~ rendered_count (out : string) (paths : list string) : outcome =
+    each_rendered out 0i32 paths
+    Said [
+        text::show_i32 (listm::length paths) ++ " notebooks rendered as cell text in " ++ out
+    ]
+
+:~ listed_paths (list_file : string) : list string =
+    sm'::split_list "\n" (lf_text list_file) |> listm'::filter (\ (line : string) => line <> "")
+
+:~ render_cells (args : list string) : outcome =
+    ?= value_of "--out-dir" args, value_of "--list" args ?|
+    | Some out, Some list_file => rendered_count out (listed_paths list_file)
+    | None, _ => missing "--out-dir"
+    | _ => missing "--list"
+
+:~ html_of (path : string) : string =
+    := full = full_path path
+    := tool = \ (name : string) => cell_runner::option_or (cell_runner::tool name (run_options::none ())) ""
+    html::write full (notebook_entry::root_name full ++ ".html") (tool "dotnet") (tool "compiler_dll") |> ignore
+    "spiral.html: " ++ notebook_entry::root_name path ++ ".html"
+
+:~ html_pages (args : list string) : outcome =
+    ?= args ?|
+    | [] => Failed "usage: cells.ps1 html <file.ipynb>..."
+    | paths => Said (cell_pool::in_order html_of paths)
+
+:~ project_lines (path : string) (name : string) (files : list string) : list string =
+    := made = listm::map (\ (file : string) => "spiral.new / " ++ erlang_file::joined_path path file) files
+    listm::append made [
+        "spiral.new / gate: cd " ++ path ++ "; rig run scripts/cells.spi -- gate"
+        "spiral.new / epic: " ++ new_project::epic_command name
+    ]
+
+:~ new_project_at (path : string) (name : string) : outcome =
+    ?= new_project::create path name ?|
+    | new_project::Created files => Said (project_lines path name files)
+    | new_project::Refused why => Failed ("spiral.new / " ++ new_project::refusal_text why)
+
+:~ new_project_task (args : list string) : outcome =
+    ?= plain_args args [] ?|
+    | path :: [] =>
+        new_project_at path (cell_runner::option_or (value_of "--name" args) (erlang_file::base_name (full_path path)))
+    | _ => Failed "usage: cells.ps1 new <path> [--name <project>]"
+
+:~ skipped_dir (name : string) : bool =
+    notebook_run::member name [ "deps"; "target"; "node_modules"; "_build"; "dist"; ".git" ]
+
+:~ notebook_file (path : string) : bool = notebook_run::member (erlang_file::extension path) [ ".spi"; ".livemd" ]
+
+:~ ^ notebooks_under (path : string) : list string =
+    ? erlang_file::regular_file path
+    ?> ? notebook_file path ?> [ path ] |: []
+    |? erlang_file::is_directory path ?>
+        erlang_file::list_dir path
+        |> erlang_term::sorted_texts
+        |> listm'::filter (\ (name : string) => not (skipped_dir name))
+        |> listm::map (\ (name : string) => notebooks_under (erlang_file::joined_path path name))
+        |> listm::fold listm::append []
+    |: []
+
+:~ untargeted_in (file : string) : list (string * list string) =
+    ?= notebook_tools::untargeted file ?|
+    | [] => []
+    | names => [ file, names ]
+
+:~ untargeted_line (row : string * list string) : string =
+    := file, names = row
+    := count = text::show_i32 (listm::length names)
+    file ++ ": " ++ count ++ " untargeted: " ++ sm'::concat_list ", " names
+
+:~ untargeted_tests (args : list string) : outcome =
+    := files =
+        plain_args (listm'::filter (\ (a : string) => a <> "--check") args) []
+        |> listm::map notebooks_under
+        |> listm::fold listm::append []
+    := found = cell_pool::in_order untargeted_in files |> listm::fold listm::append []
+    := total = listm::fold (\ (sum : i32) (row : string * list string) => sum + listm::length (snd row)) 0i32 found
+    := summary =
+        sm'::concat_list "" [
+            "spiral.targets: "
+            text::show_i32 (listm::length files)
+            " notebooks, "
+            text::show_i32 total
+            " untargeted tests in "
+            text::show_i32 (listm::length found)
+            " files"
+        ]
+    := lines = listm::append (listm::map untargeted_line found) [ summary ]
+    ? total > 0i32 && notebook_run::member "--check" args
+    ?> Failed (sm'::concat_list "\n" (listm::append lines [ "untargeted test blocks found" ]))
+    |: Said lines
+
+:~ compiler_daemon (args : list string) : outcome =
+    ?= args ?|
+    | "--list" :: _ => Said [ compiler_ops::live_text () ]
+    | _ =>
+        notebook_service::serve ()
+        Ended 0i32
+
+:~ warm_server () : outcome =
+    cells_boot::guards ()
+    cells_server::serve (erlang_file::app_code_digest "spiral_cells") cells_boot::executed
+    Ended 0i32
+
+:~ phase_scaling (args : list string) : outcome =
+    ?= args ?|
+    | small :: small_rows :: large :: large_rows :: [] =>
+        Said [
+            notebook::phase_scaling_text
+                (text::parse_i32 small)
+                (lf_text small_rows)
+                (text::parse_i32 large)
+                (lf_text large_rows)
+        ]
+    | _ => Failed "usage: cells.ps1 scaling <cells> <rows.tsv> <more cells> <rows.tsv>"
+
+:~ build_cells () : outcome = ?= cells_build::built () ?| Ok () => Ended 0i32 | Error why => Failed why
+
+:~ task (name : string) (argv : trm) : outcome =
+    := args = listm::map erlang_term::binary_text (erlang_term::items_of argv)
+    ?= name ?|
+    | "notebook" => Ended (cells_boot::main args)
+    | "edit" => edit args
+    | "html" => html_pages args
+    | "new" => new_project_task args
+    | "render_cells" => render_cells args
+    | "targets" => untargeted_tests args
+    | "compiler_daemon" => compiler_daemon args
+    | "cells_server" => warm_server ()
+    | "build" => build_cells ()
+    | "scaling" => phase_scaling args
+    | _ => Failed ("no such task: spiral." ++ name)
+
+:~ line_out (line : string) : () = erlang_file::put_text (line ++ "\n")
+
+:~ run (name : string) (argv : trm) : i32 =
+    ?= task name argv ?|
+    | Said lines =>
+        listm::iter line_out lines
+        0i32
+    | Failed why =>
+        line_out why
+        1i32
+    | Ended code => code
+
+:~ sample_cells () : notebook_document::cells =
+    [ cells_model::SpiralCode, "inl x = 1"; cells_model::SpiralCode, "inl y = 1" ]
+
+:~ sources_in (document : string) : list string =
+    listm::map
+        \ (_ : cells_model::cell_kind), (source : string) => source
+        (notebook_document::load (notebook_document::parse_livemd document))
+
+:~ edited_sources (part : string) : i32 * list string =
+    ?= edited_text part "inl x = 2" (livemd_of (sample_cells ())) ?|
+    | Ok (at, changed) => at, sources_in changed
+    | Error total => -1i32 - total, []
+
+///> gleam
+:# an_edit_needs_exactly_one_match_and_keeps_the_order_of_the_cells =
+    (edited_sources "inl x = 1", edited_sources "= 1", edited_sources "absent")
+    |> _assert_eq ((0i32, [ "inl x = 2"; "inl y = 1" ]), (-3i32, []), (-1i32, []))
+
+///> gleam
+:# flags_take_one_value_and_the_rest_are_paths =
+    := args = [ "a"; "--name"; "n"; "b" ]
+    (value_of "--name" args, value_of "--other" args, plain_args args []) |> _assert_eq (Some "n", None, [ "a"; "b" ])

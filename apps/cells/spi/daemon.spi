@@ -2,7 +2,7 @@
 :# daemon static =
     :< testing
 
-:= (++) (left : string) (right : string) : string = left ^^ right
+:< strings
 
 :~ ^ fields_from (line : string) (at : i32) (acc : list string) : list string =
     := tab = text::find_from line "\t" at
@@ -28,7 +28,16 @@
     | WithinMs : i32
 
 :== compile_ask =
-    { backend : string; spi : string; rs : string; wait : compile_wait; mtime : string; client : string; pin : option string; test_name : option string }
+    {
+        backend : string
+        spi : string
+        rs : string
+        wait : compile_wait
+        mtime : string
+        client : string
+        pin : option string
+        test_name : option string
+    }
 
 :| compile_reply =
     | Compiled : string * option i32
@@ -56,7 +65,10 @@
 
 :~ wait_of (s : string) : compile_wait = ? s = "-1" ?> Unbounded |: WithinMs (text::parse_i32 s)
 
-:~ optional (o : option string) (head : list string) : list string = ?= o ?| Some v => listm::append head [ v ] | None => []
+:~ optional (o : option string) (head : list string) : list string =
+    ?= o ?|
+    | Some v => listm::append head [ v ]
+    | None => []
 
 :~ ask_fields (a : compile_ask) : list string =
     := base = [ a::backend; a::spi; a::rs; wait_text a::wait; a::mtime; a::client ]
@@ -71,16 +83,32 @@
 
 :~ ask_of (fields : string * string * string * string * string * string * string * string) : compile_ask =
     := backend, spi, rs, wait, mtime, client, pin, named = fields
-    { backend = backend; spi = spi; rs = rs; wait = wait_of wait; mtime = mtime; client = client; pin = present pin; test_name = present named }
+    {
+        backend = backend
+        spi = spi
+        rs = rs
+        wait = wait_of wait
+        mtime = mtime
+        client = client
+        pin = present pin
+        test_name = present named
+    }
 
 :~ compile_line (fields : string * string * string * string * string * string * string * string) : string =
     request_line (Compile (ask_of fields))
 
 :~ quoted (s : string) : string = "\"" ++ s ++ "\""
 
-:~ daemon_command (elixir : string) (log : string) (err : string) (ebins : string) : string =
-    := start = ? ebins = "" ?> " -S mix spiral.compiler_daemon" |: " -pa " ++ quoted ebins ++ " -e Spiral.Cells.CompilerDaemon.serve_app()"
-    quoted elixir ++ start ++ " 1>" ++ quoted log ++ " 2>" ++ quoted err
+:~ serve_call () : string = "spiral_cells@domain:serve_app()."
+
+:~ daemon_command (erl : string) (log : string) (err : string) : string =
+    quoted erl
+    ++ " -noshell -pa spiral-cells-daemon -eval "
+    ++ quoted (serve_call ())
+    ++ " 1>"
+    ++ quoted log
+    ++ " 2>"
+    ++ quoted err
 
 :~ retiring_text (r : retiring) : string = ?= r ?| NotRetiring => "false" | RetiringSince ms => ms
 
@@ -97,13 +125,15 @@
 
 :~ wire_control (b : i32) : bool = b = 9i32 || b = 10i32 || b = 13i32
 
-:~ ^ control_end (s : string) (i : i32) : i32 = ? i < text::length s && wire_control (text::byte_at s i) ?> control_end s (i + 1i32) |: i
+:~ ^ control_end (s : string) (i : i32) : i32 =
+    ? i < text::length s && wire_control (text::byte_at s i)
+    ?> control_end s (i + 1i32)
+    |: i
 
 :~ ^ clean_runs (s : string) (i : i32) (start : i32) (acc : list string) : list string =
     ? i >= text::length s
     ?> listm::rev (text::slice_len s start (i - start) :: acc)
-    |? wire_control (text::byte_at s i)
-    ?>
+    |? wire_control (text::byte_at s i) ?>
         := j = control_end s i
         clean_runs s j j (" " :: text::slice_len s start (i - start) :: acc)
     |: clean_runs s (i + 1i32) start acc
@@ -121,21 +151,30 @@
 :~ atom_is (name : string) (t : erlang_term::term) : bool = erlang_term::equal t (erlang_term::atom name)
 
 :~ pair_sized (t : erlang_term::term) : bool =
-    ? erlang_term::is_tuple t ?> (erlang_term::apply "erlang" "tuple_size" [ t ] |> erlang_term::cast : i32) = 2i32 |: !-
+    ? erlang_term::is_tuple t
+    ?> (erlang_term::apply "erlang" "tuple_size" [ t ] |> erlang_term::cast : i32) = 2i32
+    |: !-
 
-:~ pair_tagged (tag : string) (t : erlang_term::term) : bool = ? pair_sized t ?> atom_is tag (erlang_term::element_at 1i32 t) |: !-
+:~ pair_tagged (tag : string) (t : erlang_term::term) : bool =
+    ? pair_sized t
+    ?> atom_is tag (erlang_term::element_at 1i32 t)
+    |: !-
 
 :~ error_reply (detail : erlang_term::term) (queue : option i32) (odd : compile_reply) : compile_reply =
-    ? atom_is "timeout" detail ?> CompileTimedOut queue
-    |? erlang_term::is_binary detail ?> CompileFailed (queue, wire_clean (erlang_term::cast detail))
+    ? atom_is "timeout" detail
+    ?> CompileTimedOut queue
+    |? erlang_term::is_binary detail
+    ?> CompileFailed (queue, wire_clean (erlang_term::cast detail))
     |: odd
 
 :~ odd_reply (result : erlang_term::term) (queue : option i32) : compile_reply =
     CompileFailed (queue, wire_clean ("unexpected compile result: " ++ shown_term result))
 
 :~ reply_for (r : erlang_term::term) (q : option i32) : compile_reply =
-    ? pair_tagged "ok" r ?> Compiled (text_term (second_of r), q)
-    |? pair_tagged "error" r ?> error_reply (second_of r) q (odd_reply r q)
+    ? pair_tagged "ok" r
+    ?> Compiled (text_term (second_of r), q)
+    |? pair_tagged "error" r
+    ?> error_reply (second_of r) q (odd_reply r q)
     |: odd_reply r q
 
 :~ compile_reply_term (result : erlang_term::term) (queue_ms : i32) : string =
@@ -162,29 +201,9 @@
 
 :~ ask_from (rest : string) : option compile_ask =
     ?= fields (request_fields rest) ?|
-    | b :: spi :: rs :: wait :: mtime :: client :: pin :: named :: [] => Some (ask_of (b, spi, rs, wait, mtime, client, pin, named))
+    | b :: spi :: rs :: wait :: mtime :: client :: pin :: named :: [] =>
+        Some (ask_of (b, spi, rs, wait, mtime, client, pin, named))
     | _ => None
-
-:~ named_term (key : string) (value : erlang_term::term) : erlang_term::term = erlang_term::tuple [ erlang_term::atom key; value ]
-
-:~ maybe_term (o : option string) : erlang_term::term = ?= o ?| Some v => erlang_term::of v | None => erlang_term::atom "nil"
-
-:~ wait_term (w : compile_wait) : erlang_term::term = ?= w ?| Unbounded => erlang_term::atom "infinity" | WithinMs ms => erlang_term::of ms
-
-:~ text_terms (a : compile_ask) : list erlang_term::term =
-    := pair = \ (k : string) (v : string) => named_term k (erlang_term::of v)
-    [ pair "backend" a::backend; pair "input" a::spi; pair "output" a::rs; pair "client" a::client ]
-
-:~ mtime_term (mtime : string) : erlang_term::term = erlang_term::apply "erlang" "binary_to_integer" [ erlang_term::of mtime ]
-
-:~ late_terms (a : compile_ask) : list erlang_term::term =
-    := pin, named = named_term "pin" (maybe_term a::pin), named_term "test" (maybe_term a::test_name)
-    [ named_term "timeout" (wait_term a::wait); named_term "mtime" (mtime_term a::mtime); pin; named ]
-
-:~ ask_term (a : compile_ask) : erlang_term::term =
-    erlang_term::apply "maps" "from_list" [ erlang_term::list_term (listm::append (text_terms a) (late_terms a)) ]
-
-:~ ask_wire_term (rest : string) : erlang_term::term = ?= ask_from rest ?| Some a => ask_term a | None => erlang_term::atom "nil"
 
 :~ count_or (raw : string) (fallback : i32) : i32 = ?= queue_ms raw ?| Some n => n | None => fallback
 
@@ -194,7 +213,10 @@
     | Some m => Some (m * 60000i32)
     | None => Some (default_min * 60000i32)
 
-:~ idle_wire (raw : string) (default_min : i32) : string = ?= idle_window raw default_min ?| Some ms => text::show_i32 ms | None => ""
+:~ idle_wire (raw : string) (default_min : i32) : string =
+    ?= idle_window raw default_min ?|
+    | Some ms => text::show_i32 ms
+    | None => ""
 
 :~ pressure_window (raw : string) : i32 = count_or raw 5i32 * 60000i32
 
@@ -222,16 +244,22 @@
 
 :~ stamp_shaped (name : string) : bool =
     := dash = digits_to name 0i32
-    dash > 0i32 && dash < text::length name && text::byte_at name dash = 45i32 && digits_to name (dash + 1i32) = text::length name && text::length name > dash + 1i32
+    dash > 0i32
+    && dash < text::length name
+    && text::byte_at name dash = 45i32
+    && digits_to name (dash + 1i32) = text::length name
+    && text::length name > dash + 1i32
 
 :~ prunable (keep : string) (name : string) : bool = name <> keep && stamp_shaped name
 
 :~ forwarded (name : string) : bool = text::starts_with name "SPIRAL_" || text::lowercase name = "path"
 
-:~ cells_module (name : string) : bool = text::starts_with name "Elixir.Spiral.Cells" || text::starts_with name "spiral_cells@"
+:~ cells_module (name : string) : bool = text::starts_with name "spiral_cells@"
 
 :~ session_lost (message : string) : bool =
-    text::contains message "compiler socket" || text::contains message "closed the socket" || text::contains message "compiler stalled"
+    text::contains message "compiler socket"
+    || text::contains message "closed the socket"
+    || text::contains message "compiler stalled"
 
 :~ native_path (path : string) (windows : bool) : string = ? windows ?> text::replace path "/" "\\" |: path
 
@@ -281,7 +309,9 @@
     := a = text::trim_start s i
     := d = digit_end s a
     := b = text::trim_start s d
-    ? a = i || d = a || b = d || not (text::starts_at s b "kB") ?> -1i32 |: text::parse_i32 (text::slice_len s a (d - a))
+    ? a = i || d = a || b = d || not (text::starts_at s b "kB")
+    ?> -1i32
+    |: text::parse_i32 (text::slice_len s a (d - a))
 
 :~ ^ vm_rss_from (s : string) (at : i32) : i32 =
     := p = text::find_from s "VmRSS:" at
@@ -332,7 +362,10 @@
 :~ pool_text (p : pool_reply) : string =
     tabbed [ "pool"; text::show_i32 p::served; text::show_i32 p::refused; text::show_i32 p::peak; free_text p::free_mb ]
 
-:~ status_wire (pid : string) (stamp : string) (idle : string) (queue : string) (retiring : string) (owner : string) : string =
+:~ status_wire
+    (pid : string) (stamp : string) (idle : string) (queue : string) (retiring : string) (owner : string)
+    : string
+    =
     status_text { pid; stamp; idle; queue; retiring = retiring_of retiring; owner }
 
 :~ pool_wire (served : i32) (refused : i32) (peak : i32) (free_mb : i32) : string =
@@ -348,7 +381,11 @@
     | parts => "error\t" ++ sm'::concat_list " " parts
 
 :~ ^ without_bom (raw : string) : string =
-    ? text::length raw >= 3i32 && text::byte_at raw 0i32 = 239i32 && text::byte_at raw 1i32 = 187i32 && text::byte_at raw 2i32 = 191i32
+    ?
+        text::length raw >= 3i32
+        && text::byte_at raw 0i32 = 239i32
+        && text::byte_at raw 1i32 = 187i32
+        && text::byte_at raw 2i32 = 191i32
     ?> without_bom (text::drop raw 3i32)
     |: raw
 
@@ -362,26 +399,50 @@
     | Retire => "retiring"
     | Compile _ => compile_text reply
 
-:~ incoming_tag (tag : string) (rest : list erlang_term::term) : erlang_term::term = erlang_term::tuple (erlang_term::atom tag :: rest)
-
-:~ plain_commands () : list string = [ request_line Hello; request_line Status; request_line Pool ]
-
 :~ payload_of (t : string) (tag : string) : string = text::drop t (text::length tag + 1i32)
 
 :~ prefixed (t : string) (tag : string) : bool = text::starts_with t (tag ++ "\t")
 
-:~ text_payload (t : string) (tag : string) : erlang_term::term = erlang_term::of (payload_of t tag)
+:| incoming =
+    | InHello
+    | InStatus
+    | InPool
+    | InRetire : string
+    | InNotebook : string
+    | InCompile : option compile_ask
+    | InUnknown
 
-:~ framed_command (t : string) : erlang_term::term =
-    ? prefixed t "notebook" ?> incoming_tag "notebook" [ text_payload t "notebook" ]
-    |? prefixed t "compile" ?> incoming_tag "compile" [ ask_wire_term (payload_of t "compile") ]
-    |: incoming_tag "unknown" []
-
-:~ incoming_term (line : string) : erlang_term::term =
+:~ incoming_of (line : string) : incoming =
     := t = text::trim line
-    ? t = request_line Retire ?> incoming_tag t [ erlang_term::of (reply_line Retire ()) ]
-    |? listm::exists' ((=) t) (plain_commands ()) ?> incoming_tag t []
-    |: framed_command t
+    ? t = request_line Retire
+    ?> InRetire (reply_line Retire ())
+    |? t = request_line Hello
+    ?> InHello
+    |? t = request_line Status
+    ?> InStatus
+    |? t = request_line Pool
+    ?> InPool
+    |? prefixed t "notebook"
+    ?> InNotebook (payload_of t "notebook")
+    |? prefixed t "compile"
+    ?> InCompile (ask_from (payload_of t "compile"))
+    |: InUnknown
+
+///> gleam
+:# each_command_line_gets_its_typed_command =
+    := lines = [ "hello\n"; " status"; "pool"; "retire"; "notebook\tx"; "bogus" ]
+    listm::map incoming_of lines
+    |> _assert_eq [ InHello; InStatus; InPool; InRetire "retiring"; InNotebook "x"; InUnknown ]
+
+///> gleam
+:# compile_carries_the_decoded_ask =
+    ?= incoming_of "compile\tgleam\ta.spi\ta.gleam\t-1\t17\t42" ?|
+    | InCompile (Some ask) => (ask::client, ask::spi, ask::wait) |> _assert_eq ("42", "a.spi", Unbounded)
+    | _ => failwith "the compile line did not decode"
+
+///> gleam
+:# a_malformed_compile_line_has_no_ask =
+    incoming_of "compile\tgleam" |> _assert_eq (InCompile None)
 
 :~ failed_of (rest : list string) : compile_reply =
     ?= rest ?|
@@ -433,7 +494,8 @@
 
 :~ hello_row (line : string) : string =
     ?= fields line ?|
-    | "spiral-cells" :: "1" :: pid :: stamp :: tag :: _ ?& counted pid && counted stamp => tabbed [ "banner"; pid; stamp; tag ]
+    | "spiral-cells" :: "1" :: pid :: stamp :: tag :: _ ?& counted pid && counted stamp =>
+        tabbed [ "banner"; pid; stamp; tag ]
     | "spiral-cells" :: "1" :: pid :: stamp :: [] ?& counted pid && counted stamp => tabbed [ "legacy"; pid; stamp; "" ]
     | "spiral-cells" :: "1" :: _ :: _ => tabbed [ "unreadable"; ""; ""; "" ]
     | _ => tabbed [ "other"; ""; ""; "" ]
@@ -447,7 +509,16 @@
     | Compile _ => compile_of line
 
 :~ sample_ask () : compile_ask =
-    { backend = "rust"; spi = "a.spi"; rs = "a.rs"; wait = WithinMs 900000i32; mtime = "17"; client = "42"; pin = None; test_name = None }
+    {
+        backend = "rust"
+        spi = "a.spi"
+        rs = "a.rs"
+        wait = WithinMs 900000i32
+        mtime = "17"
+        client = "42"
+        pin = None
+        test_name = None
+    }
 
 ///> gleam
 :# a_compile_request_is_one_tab_separated_line =
@@ -461,31 +532,24 @@
     := full = { s with wait = Unbounded; pin = Some "p1"; test_name = Some "adds" }
     (decoded s, decoded full, ask_from "rust\ta.spi") |> _assert_eq (Some s, Some full, None)
 
-:~ wire_field (key : string) : erlang_term::term =
-    erlang_term::apply "maps" "get" [ erlang_term::atom key; ask_wire_term "gleam\ta.spi\ta.gleam\t-1\t17\t42\tp1" ]
-
 ///> gleam
-:# a_decoded_ask_crosses_as_a_map =
-    erlang_term::equal (wire_field "timeout") (erlang_term::atom "infinity") |> _assert_eq !+
-    ((wire_field "mtime" |> erlang_term::cast), (wire_field "pin" |> erlang_term::cast)) |> _assert_eq (17i32, "p1")
-
-///> gleam
-:# the_daemon_command_runs_mix_or_the_compiled_ebins =
-    := mix = daemon_command "C:\\e\\elixir.bat" "C:\\r\\k.log" "C:\\r\\k.err.log" ""
-    := ebins = daemon_command "e" "l" "r" "C:/k/_build/dev/lib/*/ebin"
-    (mix, ebins)
+:# the_daemon_starts_with_erl =
+    daemon_command "C:\\e\\erl.exe" "C:\\r\\k.log" "C:\\r\\k.err.log"
     |> _assert_eq (
-        "\"C:\\e\\elixir.bat\" -S mix spiral.compiler_daemon 1>\"C:\\r\\k.log\" 2>\"C:\\r\\k.err.log\"",
-        "\"e\" -pa \"C:/k/_build/dev/lib/*/ebin\" -e Spiral.Cells.CompilerDaemon.serve_app() 1>\"l\" 2>\"r\""
+        "\"C:\\e\\erl.exe\" -noshell -pa spiral-cells-daemon -eval \"spiral_cells@domain:serve_app().\" 1>\"C:\\r\\k.log\" "
+        ^^ "2>\"C:\\r\\k.err.log\""
     )
 
-:~ tagged_term (tag : string) (value : erlang_term::term) : erlang_term::term = erlang_term::tuple [ erlang_term::atom tag; value ]
+:~ tagged_term (tag : string) (value : erlang_term::term) : erlang_term::term =
+    erlang_term::tuple [ erlang_term::atom tag; value ]
 
-:~ replied (tag : string) (value : erlang_term::term) (queue_ms : i32) : string = compile_reply_term (tagged_term tag value) queue_ms
+:~ replied (tag : string) (value : erlang_term::term) (queue_ms : i32) : string =
+    compile_reply_term (tagged_term tag value) queue_ms
 
 ///> gleam
 :# a_result_becomes_its_reply_line =
-    (replied "ok" (erlang_term::of "r7") (-1i32), replied "ok" (erlang_term::of 7i32) 3i32) |> _assert_eq ("ok\tr7", "ok\t7\t3")
+    (replied "ok" (erlang_term::of "r7") (-1i32), replied "ok" (erlang_term::of 7i32) 3i32)
+    |> _assert_eq ("ok\tr7", "ok\t7\t3")
     replied "error" (erlang_term::atom "timeout") 4i32 |> _assert_eq "error\ttimeout\t4"
 
 ///> gleam
@@ -497,36 +561,23 @@
 :# an_odd_result_is_named_in_the_error_line =
     compile_reply_term (erlang_term::atom "weird") (-1i32) |> _assert_eq "error\tunexpected compile result: weird"
 
-:~ incoming_tag_of (line : string) : string =
-    erlang_term::apply "erlang" "atom_to_binary" [ erlang_term::element_at 1i32 (incoming_term line) ] |> erlang_term::cast
-
 ///> gleam
-:# each_command_line_gets_its_tag =
-    := lines = [ "hello\n"; " status"; "pool"; "retire"; "notebook\tx"; "compile\tx"; "bogus" ]
-    listm::map incoming_tag_of lines |> _assert_eq [ "hello"; "status"; "pool"; "retire"; "notebook"; "compile"; "unknown" ]
-
-:~ incoming_payload (line : string) : erlang_term::term = erlang_term::element_at 2i32 (incoming_term line)
-
-///> gleam
-:# retire_and_notebook_carry_their_text =
-    ((incoming_payload "retire" |> erlang_term::cast), (incoming_payload "notebook\t{}" |> erlang_term::cast)) |> _assert_eq ("retiring", "{}")
-
-///> gleam
-:# compile_carries_the_decoded_ask =
-    := ask = incoming_payload "compile\tgleam\ta.spi\ta.gleam\t-1\t17\t42"
-    (erlang_term::apply "maps" "get" [ erlang_term::atom "client"; ask ] |> erlang_term::cast) |> _assert_eq "42"
-
-///> gleam
-:# the_daemon_reads_a_request_like_the_elixir_server =
+:# the_daemon_reads_a_request =
     := plain = request_fields "rust\ta.spi\ta.rs\t-1\t17\n"
     := full = request_fields "  gleam\ta.spi\ta.gleam\t900\t17\t42\tp1\ttest\tadds  "
     := named = request_fields "rust\ta.spi\ta.rs\t5\t1\t2\ttest\tt"
     (plain, full, named, request_fields "rust\ta.spi")
-    |> _assert_eq ("rust\ta.spi\ta.rs\t-1\t17\tanonymous\t\t", "gleam\ta.spi\ta.gleam\t900\t17\t42\tp1\tadds", "rust\ta.spi\ta.rs\t5\t1\t2\t\tt", "")
+    |> _assert_eq (
+        "rust\ta.spi\ta.rs\t-1\t17\tanonymous\t\t",
+        "gleam\ta.spi\ta.gleam\t900\t17\t42\tp1\tadds",
+        "rust\ta.spi\ta.rs\t5\t1\t2\t\tt",
+        ""
+    )
 
 ///> gleam
 :# daemon_limits_read_their_env_and_name_the_recycle_reason =
-    (count_or "12" 4096i32, count_or "" 4096i32, count_or "x" 4096i32, count_or "-3" 4096i32) |> _assert_eq (12i32, 4096i32, 4096i32, 4096i32)
+    (count_or "12" 4096i32, count_or "" 4096i32, count_or "x" 4096i32, count_or "-3" 4096i32)
+    |> _assert_eq (12i32, 4096i32, 4096i32, 4096i32)
     (idle_wire "0" 30i32, idle_wire "2" 30i32, idle_wire "" 30i32, pressure_window "", pressure_window "1")
     |> _assert_eq ("", "120000", "1800000", 300000i32, 60000i32)
     (memory_pressed "100" 4096i32, memory_pressed "9000" 4096i32, memory_pressed "" 4096i32) |> _assert_eq (!+, !-, !-)
@@ -535,13 +586,17 @@
     (recycle_why 50i32 "100" 0i32 50i32, recycle_why 49i32 "9000" 0i32 50i32) |> _assert_eq ("50 compiles", "")
 
 ///> gleam
-:# banner_stamp_slot_owner_and_tool_spelling_match_the_elixir_daemon =
+:# banner_stamp_slot_owner_and_tool_spelling_are_stable =
     banner_text "1" "77" "5" "a~b" |> _assert_eq "spiral-cells\t1\t77\t5\ta~b"
-    (dll_stamp_text 1700000000i32 4i32 (Some (1700000100i32, 7i32)), dll_stamp_text 1700000000i32 4i32 None) |> _assert_eq ("1700000000-4-1700000100-7", "1700000000-4")
-    (slot_of (13905i32 + 8i32 * 11i32) 1i32 13905i32 8i32 12i32, slot_of 13905i32 1i32 13905i32 8i32 12i32) |> _assert_eq (13905i32, 13913i32)
-    (slot_port (13905i32 + 8i32 * 3i32) 1i32, slot_port (13905i32 + 8i32 * 11i32) 1i32, build_port_of 11i32) |> _assert_eq (13937i32, 13905i32, 13993i32)
+    (dll_stamp_text 1700000000i32 4i32 (Some (1700000100i32, 7i32)), dll_stamp_text 1700000000i32 4i32 None)
+    |> _assert_eq ("1700000000-4-1700000100-7", "1700000000-4")
+    (slot_of (13905i32 + 8i32 * 11i32) 1i32 13905i32 8i32 12i32, slot_of 13905i32 1i32 13905i32 8i32 12i32)
+    |> _assert_eq (13905i32, 13913i32)
+    (slot_port (13905i32 + 8i32 * 3i32) 1i32, slot_port (13905i32 + 8i32 * 11i32) 1i32, build_port_of 11i32)
+    |> _assert_eq (13937i32, 13905i32, 13993i32)
     owner_text "x\tlane\r\n" |> _assert_eq "x lane  "
-    (tool_spelling "C:\\Tools\\bun.exe" !+, tool_spelling "C:\\Tools\\bun.exe" !-) |> _assert_eq ("c:/tools/bun.exe", "C:/Tools/bun.exe")
+    (tool_spelling "C:\\Tools\\bun.exe" !+, tool_spelling "C:\\Tools\\bun.exe" !-)
+    |> _assert_eq ("c:/tools/bun.exe", "C:/Tools/bun.exe")
 
 ///> gleam
 :# only_other_stamp_shaped_dirs_prune_and_pins_go_stale_after_a_day =
@@ -549,46 +604,76 @@
     |> _assert_eq (!+, !-, !-, !-)
     (prunable "17-4" "-4", prunable "17-4" "17-", prunable "17-4" "a-1", prunable "17-4" "1-2-3", prunable "17-4" "")
     |> _assert_eq (!-, !-, !-, !-, !-)
-    (pin_stale 100000i32 (Some 13600i32), pin_stale 100000i32 (Some 13599i32), pin_stale 100000i32 None) |> _assert_eq (!-, !+, !+)
+    (pin_stale 100000i32 (Some 13600i32), pin_stale 100000i32 (Some 13599i32), pin_stale 100000i32 None)
+    |> _assert_eq (!-, !+, !+)
 
 ///> gleam
 :# a_server_request_forwards_spiral_vars_and_the_callers_path_only =
-    (forwarded "SPIRAL_BUN", forwarded "SPIRAL_COMPILER_DLL", forwarded "PATH", forwarded "Path") |> _assert_eq (!+, !+, !+, !+)
-    (forwarded "HOME", forwarded "MIX_ENV", forwarded "SPIRAL", forwarded "PATHS", forwarded "spiral_x") |> _assert_eq (!-, !-, !-, !-, !-)
+    (forwarded "SPIRAL_BUN", forwarded "SPIRAL_COMPILER_DLL", forwarded "PATH", forwarded "Path")
+    |> _assert_eq (!+, !+, !+, !+)
+    (forwarded "HOME", forwarded "MIX_ENV", forwarded "SPIRAL", forwarded "PATHS", forwarded "spiral_x")
+    |> _assert_eq (!-, !-, !-, !-, !-)
 
 ///> gleam
-:# session_status_pool_and_pid_files_read_and_write_like_the_elixir_daemon =
+:# session_status_pool_and_pid_files_read_and_write =
     session_line "rust" "a.spi" "a.rs" "" |> _assert_eq "compile\trust\ta.spi\ta.rs"
     session_line "gleam" "a.spi" "a.gleam" "adds" |> _assert_eq "compile\tgleam\ta.spi\ta.gleam\ttest\tadds"
-    (session_reply "spiral-session\tok\t9\t120\tb\tr7\textra\r\n", session_reply "spiral-session\terror\t9\tno\tmain", session_reply "garbage here", session_reply "spiral-session\tok\t9")
+    (
+        session_reply "spiral-session\tok\t9\t120\tb\tr7\textra\r\n",
+        session_reply "spiral-session\terror\t9\tno\tmain",
+        session_reply "garbage here",
+        session_reply "spiral-session\tok\t9"
+    )
     |> _assert_eq ("ok\tr7", "error\tno main", "error\tgarbage here", "error\tspiral-session ok 9")
     (status_wire "77" "5" "30" "2" "false" "x lane", pool_wire 0i32 0i32 1i32 -1i32, pool_wire 4i32 1i32 3i32 2048i32)
     |> _assert_eq ("status\t77\t5\t30\t2\tfalse\tx lane", "pool\t0\t0\t1\t-", "pool\t4\t1\t3\t2048")
-    (file_number " 4242\r\n", file_number "", file_number "x1", file_number "12x") |> _assert_eq (4242i32, -1i32, -1i32, -1i32)
+    (file_number " 4242\r\n", file_number "", file_number "x1", file_number "12x")
+    |> _assert_eq (4242i32, -1i32, -1i32, -1i32)
 
 ///> gleam
 :# cells_beams_and_lost_sessions_are_named_by_their_prefix_or_phrase =
-    (cells_module "Elixir.Spiral.Cells.Memo", cells_module "spiral_cells@domain", cells_module "Elixir.Spiral.CellsX", cells_module "Elixir.Enum", cells_module "spiral_cell")
-    |> _assert_eq (!+, !+, !+, !-, !-)
-    (session_lost "compiler socket failed: :econnrefused", session_lost "the compiler closed the socket", session_lost "compiler stalled for 120 s", session_lost "type error")
+    (cells_module "spiral_cells@domain", cells_module "gleam@list", cells_module "spiral_cell") |> _assert_eq (!+, !-, !-)
+    (
+        session_lost "compiler socket failed: :econnrefused",
+        session_lost "the compiler closed the socket",
+        session_lost "compiler stalled for 120 s",
+        session_lost "type error"
+    )
     |> _assert_eq (!+, !+, !+, !-)
 
 ///> gleam
-:# socket_paths_clock_stamps_and_log_tails_match_the_elixir_daemon =
+:# socket_paths_clock_stamps_and_log_tails_have_one_form =
     := ~sock = "C:/Users/x/AppData/Local/Temp/spiral-cells-1-2.sock"
     := ~log = "  boom\n\n"
     := ~hour = 7i32
-    (native_path sock !+, native_path "/tmp/spiral-cells-1-2.sock" !-) |> _assert_eq ("C:\\Users\\x\\AppData\\Local\\Temp\\spiral-cells-1-2.sock", "/tmp/spiral-cells-1-2.sock")
+    (native_path sock !+, native_path "/tmp/spiral-cells-1-2.sock" !-)
+    |> _assert_eq ("C:\\Users\\x\\AppData\\Local\\Temp\\spiral-cells-1-2.sock", "/tmp/spiral-cells-1-2.sock")
     (clock_text hour 5i32 0i32, clock_text 23i32 59i32 10i32) |> _assert_eq ("07:05:00", "23:59:10")
     (log_tail log, log_tail "", log_tail " ") |> _assert_eq ("\nboom", "", "\n")
 
 ///> gleam
 :# working_set_readings_parse_tasklist_csv_and_proc_status =
-    := ~csv = "\"dotnet.exe\",\"4242\",\"Console\",\"1\",\"123,456 K\"\r\n\"other.exe\",\"77\",\"Console\",\"1\",\"1.234 KB\" \r\n"
-    (tasklist_kb csv "4242", tasklist_kb csv "77", tasklist_kb csv "999", tasklist_kb "INFO: No tasks are running" "4242") |> _assert_eq (123456i32, 1234i32, -1i32, -1i32)
-    (tasklist_kb "\"a\",\"5\",\"x\"" "5", tasklist_kb "\"a\",\"5\",\"\"" "5", tasklist_kb "\"a\",\"5\",\"none\"" "5") |> _assert_eq (-1i32, -1i32, -1i32)
+    := ~csv =
+        "\"dotnet.exe\",\"4242\",\"Console\",\"1\",\"123,456 K\"\r\n"
+        ^^ "\"other.exe\",\"77\",\"Console\",\"1\",\"1.234 KB\" \r\n"
+    (
+        tasklist_kb csv "4242",
+        tasklist_kb csv "77",
+        tasklist_kb csv "999",
+        tasklist_kb "INFO: No tasks are running" "4242"
+    )
+    |> _assert_eq (123456i32, 1234i32, -1i32, -1i32)
+    (tasklist_kb "\"a\",\"5\",\"x\"" "5", tasklist_kb "\"a\",\"5\",\"\"" "5", tasklist_kb "\"a\",\"5\",\"none\"" "5")
+    |> _assert_eq (-1i32, -1i32, -1i32)
     := ~status = "Name:\tdotnet\nVmPeak:\t  9 kB\nVmRSS:\t  524288 kB\nThreads: 3\n"
-    (vm_rss_kb status, vm_rss_kb "XVmRSS: 5 kB\nVmRSS: 7 kB", vm_rss_kb "VmRSS: x kB", vm_rss_kb "VmRSS:5 kB", vm_rss_kb "") |> _assert_eq (524288i32, 7i32, -1i32, -1i32, -1i32)
+    (
+        vm_rss_kb status,
+        vm_rss_kb "XVmRSS: 5 kB\nVmRSS: 7 kB",
+        vm_rss_kb "VmRSS: x kB",
+        vm_rss_kb "VmRSS:5 kB",
+        vm_rss_kb ""
+    )
+    |> _assert_eq (524288i32, 7i32, -1i32, -1i32, -1i32)
 
 ///> gleam
 :# a_compile_line_adds_the_pin_and_the_test_name_only_when_given =
@@ -596,7 +681,11 @@
     := both = compile_line ("gleam", "a.spi", "a.gleam", "900", "17", "42", "p1", "adds")
     := named = compile_line ("rust", "a.spi", "a.rs", "5", "1", "2", "", "t")
     (plain, both, named)
-    |> _assert_eq ("compile\trust\ta.spi\ta.rs\t-1\t17\t42", "compile\tgleam\ta.spi\ta.gleam\t900\t17\t42\tp1\ttest\tadds", "compile\trust\ta.spi\ta.rs\t5\t1\t2\ttest\tt")
+    |> _assert_eq (
+        "compile\trust\ta.spi\ta.rs\t-1\t17\t42",
+        "compile\tgleam\ta.spi\ta.gleam\t900\t17\t42\tp1\ttest\tadds",
+        "compile\trust\ta.spi\ta.rs\t5\t1\t2\ttest\tt"
+    )
 
 ///> gleam
 :# compile_replies_round_trip_through_their_line =
@@ -608,7 +697,7 @@
     listm::map (\ c => reply_of q (reply_line q c) = c) all |> _assert_eq [ !+; !+; !+; !+; !+; !+ ]
 
 ///> gleam
-:# compile_lines_read_like_the_elixir_client_did =
+:# compile_lines_read_back =
     := lines =
         [ "ok\tr1\t7\textra"; "error\ttimeout\t3\tx"; "error"; "error\t5\tno\tmain"; "error\tbare text"; "error\t" ]
     := odd = [ unexpected "ok\tr1\t7\textra"; CompileTimedOut None; unexpected "error" ]
@@ -623,7 +712,9 @@
 ///> gleam
 :# a_status_line_reads_its_fields_and_joins_owner_words =
     := lines = [ "status\t9\t1\t0\t2\t123\tx\tlane"; "ok\tr1" ]
-    listm::map status_of lines |> listm::map (\ (r : status_reply) => (r::pid, r::owner, retiring_text r::retiring)) |> _assert_eq [ "9", "x lane", "123"; "", "", "false" ]
+    listm::map status_of lines
+    |> listm::map (\ (r : status_reply) => r::pid, r::owner, retiring_text r::retiring)
+    |> _assert_eq [ "9", "x lane", "123"; "", "", "false" ]
 
 ///> gleam
 :# a_pool_line_round_trips_and_a_dash_is_no_reading =
@@ -637,7 +728,8 @@
 
 ///> gleam
 :# a_hello_row_names_the_banner_kind =
-    := lines = [ "spiral-cells\t1\t77\t5\tbun"; "spiral-cells\t1\t77\t5"; "spiral-cells\t1\t77\tx"; "spiral-cells\t1"; "ok" ]
+    := lines =
+        [ "spiral-cells\t1\t77\t5\tbun"; "spiral-cells\t1\t77\t5"; "spiral-cells\t1\t77\tx"; "spiral-cells\t1"; "ok" ]
     := rows = [ "banner\t77\t5\tbun"; "legacy\t77\t5\t"; "unreadable\t\t\t"; "other\t\t\t"; "other\t\t\t" ]
     listm::map hello_row lines |> _assert_eq rows
 

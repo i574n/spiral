@@ -185,7 +185,9 @@
     tld_chunks () |> listm'::exists' (\ c => sm'::contains key c)
 
 :~ tld_labels () : list string =
-    tld_chunks () |> listm::fold (\ (acc : list string) (c : string) => listm::append acc (sm'::split_list "|" c)) [] |> listm'::filter (\ (s : string) => s <> "")
+    tld_chunks ()
+    |> listm::fold (\ (acc : list string) (c : string) => listm::append acc (sm'::split_list "|" c)) []
+    |> listm'::filter \ (s : string) => s <> ""
 
 ///> rust
 ///> gleam

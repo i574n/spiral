@@ -1,0 +1,304 @@
+///- --package .
+:# test_summary static =
+    :< testing
+
+:< strings
+
+:== json = json_tree::json
+
+:== report = test_report::test_report
+
+:== file_reports = { path : string; reports : list report }
+
+:~ name_of (r : report) : string =
+    := t = r::test
+    t::name
+
+:~ targets_with (s : target_record::status) (r : report) : list string =
+    listm'::filter (\ (x : target_record::row) => x::status = s) r::targets
+    |> listm::map \ (x : target_record::row) => x::target
+
+:~ named (pick : report -> option json) (rows : list report) : json =
+    json_tree::JObj (
+        listm::concat (
+            listm::map (\ (r : report) => ?= pick r ?| Some v => [ (name_of r, v) ] | None => []) rows
+        )
+    )
+
+:~ listed (s : target_record::status) (wanted : report -> bool) (r : report) : option json =
+    ?= targets_with s r ?|
+    | [] => None
+    | targets => ? wanted r ?> Some (json_value::texts_json targets) |: None
+
+:~ passed (r : report) : bool = r::status = cells_model::Passed
+
+:~ failed (r : report) : bool = r::status = cells_model::FailedVerdict
+
+:~ refused_json (r : report) : option json =
+    ?= r::accept ?| Some (test_report::Refused why) => Some (json_value::text_json why) | _ => None
+
+:~ site_json (r : report) : option json =
+    ?= r::accept ?|
+    | Some (test_report::TookActual (before, after)) => Some (test_report::site_json before after)
+    | _ => None
+
+:~ message_json (r : report) : option json =
+    ?= test_report::message_of r ?| Some m ?& failed r => Some (json_value::text_json m) | _ => None
+
+:~ mismatch_json (r : report) : option json =
+    ?= test_report::mismatch_of r ?|
+    | Some (actual, expected) ?& failed r =>
+        Some (
+            json_tree::JObj [
+                ("actual", json_value::text_json actual)
+                ("expected", json_value::text_json expected)
+            ]
+        )
+    | _ => None
+
+:~ detail_members (rows : list report) : list (string * json) =
+    [
+        ("failed_tests", json_value::texts_json (listm::map name_of (listm'::filter failed rows)))
+        ("accept_refused", named refused_json rows)
+        ("failed_targets", named (listed target_record::Failed (\ (r : report) => not (passed r))) rows)
+        ("expected_fail_targets", named (listed target_record::Failed passed) rows)
+        ("failed_messages", named message_json rows)
+        ("mismatches", named mismatch_json rows)
+        ("accepted_sites", named site_json rows)
+        ("unsupported_targets", named (listed target_record::Unsupported (\ _ => !+)) rows)
+    ]
+
+:~ count_members (rows : list report) : list (string * json) =
+    := t = cell_totals::totals_of (listm::map pipeline::counted rows) 0i32
+    := entry = \ (p : string * i32) => fst p, json_value::int_json (snd p)
+    ("no_agree_reasons", json_tree::JObj (listm::map entry t::no_agree))
+    :: listm::map entry (cell_totals::totals_pairs t)
+
+:== headroom = { slowest : i32; timeout : i32 }
+
+:~ headroom_in (r : report) : list headroom =
+    ?= r::budget_ms ?|
+    | Some ms ?& ms > 0i32 => [ { slowest = test_report::slowest_ms r; timeout = ms } ]
+    | _ => []
+
+:~ fuller (best : option headroom) (h : headroom) : option headroom =
+    := share = \ (a : headroom) (b : headroom) => (conv a::slowest : i64) * (conv b::timeout : i64)
+    ?= best ?|
+    | Some b ?& share h b <= share b h => best
+    | _ => Some h
+
+:~ fullest (rows : list report) : option headroom =
+    listm::fold fuller None (listm::concat (listm::map headroom_in rows))
+
+:~ headroom_members (rows : list report) : list (string * json) =
+    ?= fullest rows ?|
+    | Some h =>
+        [
+            ("headroom", json_tree::JNum (run_result::headroom_text h::slowest h::timeout))
+            ("slowest_ms", json_value::int_json h::slowest)
+            ("timeout_ms", json_value::int_json h::timeout)
+        ]
+    | None => []
+
+:~ source_of (path : string) (r : report) : string =
+    := t = r::test
+    ? t::realm = cells_model::RealRealm && sm'::ends_with ".spi" path
+    ?> text::take path (text::length path - 4i32) ++ "_real.spir"
+    |: path
+
+:~ ^ distinct (names : list string) : list string =
+    ?= names ?|
+    | a :: b :: rest => ? a = b ?> distinct (b :: rest) |: a :: distinct (b :: rest)
+    | _ => names
+
+:~ files_of (f : file_reports) : list file_reports =
+    ?= distinct (erlang_term::sorted_texts (listm::map (source_of f::path) f::reports)) ?|
+    | [] => [ f ]
+    | names =>
+        listm::map
+            \ (name : string) =>
+                { path = name; reports = listm'::filter (\ (r : report) => source_of f::path r = name) f::reports }
+            names
+
+:~ file_line (f : file_reports) : string =
+    "spiral-tests file "
+    ++ json_value::printed (
+        json_tree::JObj (
+            ("file", json_value::text_json f::path)
+            :: listm::concat [ count_members f::reports; detail_members f::reports; headroom_members f::reports ]
+        )
+    )
+
+:~ warning_line (warn : string) (f : file_reports) : list string =
+    ?= fullest f::reports ?|
+    | Some h ?& run_result::reaches (run_result::headroom_text h::slowest h::timeout) warn =>
+        := members = ("file", json_value::text_json f::path) :: headroom_members f::reports
+        [ "spiral-tests headroom " ++ json_value::printed (json_tree::JObj members) ]
+    | _ => []
+
+:~ total_line (files : list file_reports) : string =
+    := rows = listm::concat (listm::map (\ (f : file_reports) => f::reports) files)
+    := count = ("files", json_value::int_json (listm::length files))
+    "spiral-tests total " ++ json_value::printed (json_tree::JObj (count :: count_members rows))
+
+:~ summary_lines (given : list file_reports) (warn : string) : list string =
+    := files = listm::concat (listm::map files_of given)
+    listm::concat [
+        listm::map file_line files
+        listm::concat (listm::map (warning_line warn) files)
+        [ total_line files ]
+    ]
+
+:~ ms_text (ms : option i32) : string = ?= ms ?| Some n => text::show_i32 n | None => ""
+
+:~ metric_rows (stem : string) (r : report) : list string =
+    := t = r::test
+    := memo = ?= r::memo ?| Some m => test_report::memo_text m | None => ""
+    := line =
+        \ (x : target_record::row) =>
+            sm'::concat_list "\t" [
+                stem
+                t::name
+                x::target
+                target_record::status_text x::status
+                ms_text x::ms
+                memo
+            ]
+    ? t::mode = cells_model::PlainTest ?> listm::map line r::targets |: []
+
+:~ metrics_tsv (stem : string -> string) (given : list file_reports) : string =
+    := rows = \ (f : file_reports) => listm::concat (listm::map (metric_rows (stem f::path)) f::reports)
+    sm'::concat_list "\n" ("File\tTest\tTarget\tStatus\tMs\tMemo" :: listm::concat (listm::map rows given)) ++ "\n"
+
+:~ late_test (r : report) : list string =
+    ? r::status <> cells_model::TimedOutVerdict
+    ?> []
+    |: [ (?= r::budget_ms ?| Some ms => name_of r ++ " at " ++ text::show_i32 ms ++ " ms" | None => name_of r) ]
+
+:~ void_text (load : string) (f : file_reports) : list string =
+    ?= listm::concat (listm::map late_test f::reports) ?|
+    | [] => []
+    | late =>
+        := detail = sm'::concat_list ", " late ++ (? load = "" ?> "" |: "; " ++ load)
+        [
+            sm'::concat_list "" [
+                f::path
+                ": VOID, "
+                text::show_i32 (listm::length late)
+                " test(s) hit the cell timeout ("
+                detail
+                "), so they are not a verdict; rerun with a wider --timeout"
+            ]
+        ]
+
+:~ sample (name : string) (status : cells_model::verdict_status) : report =
+    := base = test_report::unrun_sample ()
+    := t = base::test
+    { base with test = { t with name = name }; status = status; stopped = None }
+
+:~ two_targets () : list target_record::row =
+    [
+        { target = "rust"; status = target_record::Failed; ms = Some 12i32 }
+        { target = "cuda"; status = target_record::Unsupported; ms = None }
+    ]
+
+:~ object_in (line : string) : json =
+    ?= json_tree::parse (text::drop line (text::find_char line 0i32 '{')) ?| Some v => v | None => json_tree::JNull
+
+:~ field_in (key : string) (line : string) : string = json_tree::field_text key (object_in line) "missing"
+
+///> gleam
+:# a_file_line_names_failed_tests_their_targets_and_the_missing_ones =
+    := a = sample "a" cells_model::FailedVerdict
+    := b = sample "b" cells_model::Passed
+    := line =
+        file_line {
+            path = "f.spi"
+            reports = [ { a with targets = two_targets () }; { b with targets = two_targets () } ]
+        }
+    listm::map
+        (\ (key : string) => field_in key line)
+        [ "failed_tests"; "failed_targets"; "expected_fail_targets"; "unsupported_targets"; "executed" ]
+    |> _assert_eq [ "[\"a\"]"; "{\"a\":[\"rust\"]}"; "{\"b\":[\"rust\"]}"; "{\"a\":[\"cuda\"],\"b\":[\"cuda\"]}"; "2" ]
+
+///> gleam
+:# a_test_failing_on_two_targets_names_both =
+    := a = sample "a" cells_model::FailedVerdict
+    := both =
+        [
+            { target = "rust"; status = target_record::Failed; ms = Some 12i32 }
+            { target = "gleam"; status = target_record::Failed; ms = Some 30i32 }
+        ]
+    field_in "failed_targets" (file_line { path = "f.spi"; reports = [ { a ?| targets = both } ] })
+    |> _assert_eq "{\"a\":[\"rust\",\"gleam\"]}"
+
+///> gleam
+:# tests_of_the_real_file_get_their_own_line =
+    := spi = sample "a" cells_model::Passed
+    := t = spi::test
+    := real_test = { spi with test = { t with realm = cells_model::RealRealm } }
+    := lines = summary_lines [ { path = "d/f.spi"; reports = [ spi; real_test ] } ] "0.5"
+    (listm::map (field_in "file") lines, field_in "files" (sm'::concat_list "" (
+        listm'::filter (\ (l : string) => text::starts_with l "spiral-tests total") lines)))
+    |> _assert_eq ([ "\"d/f.spi\""; "\"d/f_real.spir\""; "missing" ], "2")
+
+///> gleam
+:# the_fullest_test_decides_the_headroom =
+    := late =
+        \ (ms : i32) (slow : i32) =>
+            := r = sample "x" cells_model::Passed
+            { r with
+                budget_ms = Some ms
+                targets = [ { target = "rust"; status = target_record::Passed; ms = Some slow } ]
+            }
+    := f = { path = "f.spi"; reports = [ late 100i32 10i32; late 100i32 80i32; late 1000i32 700i32 ] }
+    (field_in "headroom" (file_line f), listm::length (warning_line "0.5" f), listm::length (warning_line "0.9" f))
+    |> _assert_eq ("0.8", 1i32, 0i32)
+
+///> gleam
+:# the_metrics_list_every_target_of_every_plain_test =
+    := r = sample "g" cells_model::Passed
+    := t = r::test
+    := kept = { r with targets = two_targets (); memo = Some test_report::MemoHit }
+    := prelude = { r with test = { t with mode = cells_model::StaticTest }; targets = two_targets () }
+    metrics_tsv (\ (p : string) => p) [ { path = "s"; reports = [ kept; prelude ] } ]
+    |> _assert_eq "File\tTest\tTarget\tStatus\tMs\tMemo\ns\tg\trust\tfailed\t12\thit\ns\tg\tcuda\tunsupported\t\thit\n"
+
+:~ ran_and_skipped () : list target_record::row =
+    [
+        { target = "rust"; status = target_record::Passed; ms = Some 3i32 }
+        { target = "c"; status = target_record::NotRun; ms = None }
+    ]
+
+///> gleam
+:# a_backend_that_did_not_run_is_never_reported_as_passed =
+    := r = sample "g" cells_model::Passed
+    metrics_tsv (\ (p : string) => p) [ { path = "s"; reports = [ { r with targets = ran_and_skipped () } ] } ]
+    |> _assert_eq "File\tTest\tTarget\tStatus\tMs\tMemo\ns\tg\trust\tpassed\t3\t\ns\tg\tc\tnot_run\t\t\n"
+
+///> gleam
+:# a_skipped_backend_is_named_in_no_verdict_list =
+    := r = sample "g" cells_model::Passed
+    := line = file_line { path = "f.spi"; reports = [ { r with targets = ran_and_skipped () } ] }
+    listm::map (\ (key : string) => field_in key line) [
+        "failed_targets"
+        "expected_fail_targets"
+        "unsupported_targets"
+    ]
+    |> _assert_eq [ "{}"; "{}"; "{}" ]
+
+///> gleam
+:# a_void_names_each_late_test_and_its_budget =
+    := slow = sample "slow" cells_model::TimedOutVerdict
+    := bare = sample "bare" cells_model::TimedOutVerdict
+    := f =
+        {
+            path = "/n/a.spi"
+            reports = [ { slow with budget_ms = Some 600000i32 }; sample "fine" cells_model::Passed; bare ]
+        }
+    void_text "cpu 97%" f
+    |> _assert_eq [
+        "/n/a.spi: VOID, 2 test(s) hit the cell timeout (slow at 600000 ms, bare; cpu 97%), so they are not a "
+        ^^ "verdict; rerun with a wider --timeout"
+    ]
+    void_text "" { path = "f"; reports = [ sample "fine" cells_model::Passed ] } |> _assert_eq []

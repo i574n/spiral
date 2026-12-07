@@ -9,10 +9,10 @@ fn f_c0(mut v0: i32, mut v1: i32) -> Rc<dyn Fn(i32) -> i32> {
     })
 }
 fn spiral_main() -> i32 {
-    let v0: i32 = 1i32;
-    let v1: i32 = 2i32;
-    let mut v2: Rc<dyn Fn(i32) -> i32> = f_c0(v0, v1);
-    v2(39i32)
+    let mut x: i32 = 1i32;
+    let mut y: i32 = 2i32;
+    let mut g: Rc<dyn Fn(i32) -> i32> = f_c0(x, y);
+    g(39i32)
 }
 fn main() { #[cfg(target_arch = "wasm32")] { spiral_main(); return; }
     let main = std::thread::Builder::new().stack_size(1 << 30).spawn(spiral_main).unwrap();

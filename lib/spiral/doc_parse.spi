@@ -32,7 +32,8 @@
 :~ ^ prefix_from (s : string) (prefix : string) (i : i32) : bool =
     ? i >= sm::length prefix ?> !+ |? sm::index s i = sm::index prefix i ?> prefix_from s prefix (i + 1i32) |: !-
 
-:~ starts_with (s : string) (prefix : string) : bool = (sm::length prefix : i32) <= sm::length s && prefix_from s prefix 0i32
+:~ starts_with (s : string) (prefix : string) : bool =
+    (sm::length prefix : i32) <= sm::length s && prefix_from s prefix 0i32
 
 :~ ^ hashes_from (s : string) (i : i32) : i32 =
     ? i < sm::length s && sm::index s i = '#' ?> hashes_from s (i + 1i32) |: i
@@ -205,8 +206,7 @@
     | _ => !-
 
 :~ plain_step (s : string) (l : line) (r : list string) (p : pending) (b : list block) =
-    ? ends_block l
-    ?>
+    ? ends_block l ?>
         ?= ended l r (close p b) ?|
         | Some x => x
         | None => item_step s l r p b
@@ -332,9 +332,18 @@
 :# block_ends_still_close_a_paragraph_from_run_time_text =
     := ~doc = "a\nb\n# H\nc\n---\nd\n\ne\n```\nx\n```"
     parse_markdown doc
-    |> _assert_eq [ Paragraph [ Text "a b" ]; Heading (H1, [ Text "H" ]); Paragraph [ Text "c" ]; Rule; Paragraph [ Text "d" ]; Paragraph [ Text "e" ]; CodeBlock ("", [ "x" ]) ]
+    |> _assert_eq [
+        Paragraph [ Text "a b" ]
+        Heading (H1, [ Text "H" ])
+        Paragraph [ Text "c" ]
+        Rule
+        Paragraph [ Text "d" ]
+        Paragraph [ Text "e" ]
+        CodeBlock ("", [ "x" ])
+    ]
 
 ///> rust
 ///> gleam
 :# quoted_lines_parse_into_one_quote_block =
-    parse_markdown "> a *b*\n> c\n\nd" |> _assert_eq [ Quote [ [ Text "a "; Emph [ Text "b" ] ]; [ Text "c" ] ]; Paragraph [ Text "d" ] ]
+    parse_markdown "> a *b*\n> c\n\nd"
+    |> _assert_eq [ Quote [ [ Text "a "; Emph [ Text "b" ] ]; [ Text "c" ] ]; Paragraph [ Text "d" ] ]

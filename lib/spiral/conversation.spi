@@ -41,41 +41,14 @@
     | NoExchange
     | Exchange : string * string * string * exchanges
 
-:= json_specials () : string = "\\\"\n"
-
-:= json_escape_of (k : i32) : string = ? k = 0i32 ?> "\\\\" |? k = 1i32 ?> "\\\"" |: "\\n"
-
-:~ ^ json_special_index (c : char) (k : i32) : i32 =
-    ? k >= sm::length (json_specials ())
-    ?> -1i32
-    |? sm::index (json_specials ()) k = c
-    ?> k
-    |: json_special_index c (k + 1i32)
-
-:~ ^ json_escape_from (text : string) (start : i32) (i : i32) (acc : string) : string =
-    ? i >= sm::length text
-    ?> acc ++# sm::slice text { from = start; to = i - 1i32 }
-    |:
-        := k = json_special_index (sm::index text i) 0i32
-        ? k < 0i32
-        ?> json_escape_from text start (i + 1i32) acc
-        |:
-            json_escape_from text
-                (i + 1i32)
-                (i + 1i32)
-                (acc ++# sm::slice text { from = start; to = i - 1i32 } ++# json_escape_of k)
-
-:= json_string (text : string) : string =
-    "\"" ++# json_escape_from text 0i32 0i32 "" ++# "\""
-
 := exchange_line (name : string) (arguments : string) (result : string) : string =
-    "{\"name\":"
-    ++# json_string name
-    ++# ",\"arguments\":"
-    ++# json_string arguments
-    ++# ",\"result\":"
-    ++# json_string result
-    ++# "}"
+    json_tree::render (
+        json_tree::JObj [
+            ("name", json_tree::JStr name)
+            ("arguments", json_tree::JStr arguments)
+            ("result", json_tree::JStr result)
+        ]
+    )
 
 := ^ exchange_lines (log : exchanges) : string =
     ?= log ?|
@@ -95,6 +68,17 @@
     exchange_lines log
     |> _assert_eq (
         "{\"name\":\"getLocation\",\"arguments\":\"{}\",\"result\":\"{\\\"location\\\":\\\"Cincinnati\\\"}\"}\n"
-        ^^ "{\"name\":\"getWeather\",\"arguments\":\"{\\\"city\\\":\\\"Cincinnati\\\"}\",\"result\":\"sunny\\nwarm\""
-        ^^ "}\n"
+        ^^ "{\"name\":\"getWeather\",\"arguments\":\"{\\\"city\\\":\\\"Cincinnati\\\"}\",\"result\":\"sunny\\u000aw"
+        ^^ "arm\"}\n"
     )
+
+///> c
+///> rust
+:# a_saved_exchange_with_control_characters_reads_back =
+    := ~result = "a\tb\rc"
+    := text = exchange_line "t" "{}" result
+    := saved =
+        ?= json_tree::parse text ?|
+        | Some v => ?= json_tree::field "result" v ?| Some (json_tree::JStr r) => r | _ => "no result"
+        | None => "not JSON"
+    saved |> _assert_eq "a\tb\rc"

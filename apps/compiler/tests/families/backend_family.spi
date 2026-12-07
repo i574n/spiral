@@ -1,0 +1,49 @@
+///- --package .
+:# backend_family static =
+    :< testing
+
+:< sm'_operators
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# backend_smoke_returns_13 =
+    := program () : i32 =
+        := ~x = 6i32
+        := ~y = 7i32
+        x +. y
+    program () |> _assert_eq 13i32
+
+///> pascal
+///> fsharp
+///> rust
+///> c
+:# backend_switch_validated_gap_returns_zero =
+    := program () : i32 =
+        !!!!BackendSwitch({
+            Gleam = \ () => 0i32
+            Lua = \ () => 0i32
+            Fsharp = \ () => 0i32
+            Python = \ () => 0i32
+            Cpp = \ () => 0i32
+            Rust = \ () => 0i32
+            CppHost = \ () => 0i32
+            Zig = \ () => 0i32
+            Lean = \ () => 0i32
+            TypeScript = \ () => 0i32
+            C = \ () => 0i32
+            Pascal = \ () => 0i32
+            Wasm = \ () => 0i32
+            Kotlin = \ () => 0i32
+            Swift = \ () => 0i32
+            Bend = \ () => $'backend_switch_has_no_Bend_arm_in_lib_spiral' : i32
+        })
+    program () |> _assert_eq 0i32

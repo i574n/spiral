@@ -5,12 +5,16 @@
 :! eur = ()
 :! usd = ()
 :! mxn = ()
+:! huf = ()
+:! clp = ()
 
 :| currency c =
     | Brl :: currency brl
     | Eur :: currency eur
     | Usd :: currency usd
     | Mxn :: currency mxn
+    | Huf :: currency huf
+    | Clp :: currency clp
 
 :! amount c = decimal::decimal
 
@@ -20,15 +24,21 @@
 
 := plus \* c. ((amount a) : amount c) ((amount b) : amount c) : amount c = amount (decimal::add a b)
 
+///> rust
+:# brl_plus_eur_does_not_type fails "Unification" =
+    plus (amount_of Brl (decimal::of_int 1i64)) (amount_of Eur (decimal::of_int 1i64)) |> ignore
+
 :! rate a b = decimal::decimal
 
 := rate_of \* a b. (_ : currency a) (_ : currency b) (value : decimal::decimal) : rate a b = rate value
 
 := rate_value \* a b. ((rate v) : rate a b) : decimal::decimal = v
 
-:| fx_route a b =
+:| ^ fx_route a b =
     | Direct :: \* a b. rate a b -> fx_route a b
     | Via :: \* a b. (\? m. rate a m * rate m b) -> fx_route a b
+    | Inverse :: \* a b. rate b a -> fx_route a b
+    | Chain :: \* a b. (\? m. fx_route a m * fx_route m b) -> fx_route a b
 
 :| rounding =
     | HalfUp
@@ -54,18 +64,61 @@
         := q = decimal::floor_division d::units step
         decimal::normalized { units = rounded_units mode q step ((d::units - q * step) * 2i64); scale = places }
 
-:= via_value \* a m b. (first : rate a m) (second : rate m b) (value : decimal::decimal) : decimal::decimal =
-    decimal::multiply (decimal::multiply value (rate_value first)) (rate_value second)
+:~ ^ common_divisor (a : i64) (b : i64) : i64 = ? b = 0i64 ?> a |: common_divisor b (a % b)
 
-:= route_value \* a b. (route : fx_route a b) (value : decimal::decimal) : decimal::decimal =
+:= lowest_terms (num : i64) (den : i64) : i64 * i64 =
+    := common = common_divisor num den
+    num / common, den / common
+
+:= rate_ratio \* a b. (r : rate a b) : i64 * i64 =
+    := value = rate_value r
+    lowest_terms value::units (decimal::power_of_ten value::scale 1i64)
+
+:= chained_ratio ((n1, d1) : i64 * i64) ((n2, d2) : i64 * i64) : i64 * i64 = lowest_terms (n1 * n2) (d1 * d2)
+
+:= ^ route_ratio \* a b. (route : fx_route a b) : i64 * i64 =
     ?= route ?|
-    | Direct r => decimal::multiply value (rate_value r)
+    | Direct r => rate_ratio r
     | Via packed =>
         := \? m. first, second = packed
-        via_value first second value
+        chained_ratio (rate_ratio first) (rate_ratio second)
+    | Inverse r =>
+        := num, den = rate_ratio r
+        den, num
+    | Chain packed =>
+        := \? m. first, second = packed
+        chained_ratio (route_ratio first) (route_ratio second)
+
+:= ratio_applied (mode : rounding) (places : i32) ((num, den) : i64 * i64) (value : decimal::decimal) : decimal::decimal =
+    := top = value::units * num * decimal::power_of_ten places 1i64
+    := bottom = den * decimal::power_of_ten value::scale 1i64
+    := q = decimal::floor_division top bottom
+    decimal::normalized { units = rounded_units mode q bottom ((top - q * bottom) * 2i64); scale = places }
 
 := converted \* a b. (mode : rounding) (places : i32) (route : fx_route a b) (x : amount a) : amount b =
-    amount (rounded mode places (route_value route (value_of x)))
+    amount (ratio_applied mode places (route_ratio route) (value_of x))
+
+:! !! ratio_certificate a b = i64 * i64
+
+:= certified \* a b. (route : fx_route a b) : ratio_certificate a b = ratio_certificate (route_ratio route)
+
+:= recertified \* a b. (stored : i64 * i64) (route : fx_route a b) : option (ratio_certificate a b) =
+    ? stored = route_ratio route ?> Some (ratio_certificate stored) |: None
+
+:= converted_by \* a b.
+    (mode : rounding) (places : i32) ((ratio_certificate ratio) : ratio_certificate a b) (x : amount a)
+    : amount b
+    =
+    amount (ratio_applied mode places ratio (value_of x))
+
+:! !! dated_route a b p = fx_route a b
+
+:= dated \* a b p. (route : fx_route a b) : dated_route a b p = dated_route route
+
+:= route_in_period \* a b p. ((dated_route route) : dated_route a b p) : fx_route a b = route
+
+:= then_route \* a m b p. (first : dated_route a m p) (second : dated_route m b p) : dated_route a b p =
+    dated_route (Chain (\? (route_in_period first, route_in_period second)))
 
 := same (x : decimal::decimal) (y : decimal::decimal) : bool = decimal::compare x y = 0i32
 
@@ -104,12 +157,8 @@
     ? same (rounded Ceiling 2i32 (thousandths 1651i64)) (cents 166i64) = !-
     ?> failwith "ceiling: 1.651 -> 1.66 where half up gives 1.65"
 
-///> rust
-:# brl_plus_eur_does_not_type fails "Unification" =
-    plus (amount_of Brl (decimal::of_int 1i64)) (amount_of Eur (decimal::of_int 1i64)) |> ignore
-
 :~ ^ holds_over (check : i64 -> bool) (from : i64) (last : i64) : bool =
-    ? from > last ?> true |: check from && holds_over check (from + 1i64) last
+    ? from > last ?> !+ |: check from && holds_over check (from + 1i64) last
 
 := euclidean_bracket (rounder : rounding -> decimal::decimal -> decimal::decimal) (units : i64) : bool =
     := d : decimal::decimal = { units = units; scale = 3i32 }
@@ -127,8 +176,47 @@
 
 ///> rust
 :# every_rounding_mode_obeys_the_euclidean_bracket =
-    ? holds_over (euclidean_bracket (\ mode d => rounded mode 1i32 d)) (0i64 - 2000i64) 2000i64 = !-
-    ?> failwith "floor <= d < floor + 0.1; ceiling is floor or floor + 0.1; half modes pick the neighbour by the distance to the half, ties up or to even"
-    := truncated (_ : rounding) (d : decimal::decimal) : decimal::decimal = decimal::normalized { units = d::units / 100i64; scale = 1i32 }
+    ? holds_over (euclidean_bracket (\ mode d => rounded mode 1i32 d)) (0i64 - 2000i64) 2000i64 = !- ?>
+        failwith (
+            "floor <= d < floor + 0.1; ceiling is floor or floor + 0.1; half modes pick the neighbour by the "
+            ^^ "distance to the half, ties up or to even"
+        )
+    := truncated (_ : rounding) (d : decimal::decimal) : decimal::decimal =
+        decimal::normalized { units = d::units / 100i64; scale = 1i32 }
     ? holds_over (euclidean_bracket truncated) (0i64 - 2000i64) 2000i64
     ?> failwith "truncation toward zero breaks the bracket for negatives, so the law can fail"
+
+:! july = ()
+:! august = ()
+
+///> rust
+:# routes_of_two_periods_do_not_chain fails "Unification" =
+    := first : dated_route brl usd july = dated (Direct (rate_of Brl Usd (cents 18i64)))
+    := second : dated_route usd eur august = dated (Direct (rate_of Usd Eur (cents 92i64)))
+    then_route first second |> ignore
+
+///> rust
+:# an_inverse_a_long_chain_and_a_certificate_stay_exact =
+    := back = Inverse (rate_of Brl Eur (cents 17i64))
+    ? same (value_of (converted HalfUp 2i32 back (amount_of Eur (cents 170i64)))) (decimal::of_int 10i64) = !-
+    ?> failwith "1.70 EUR back through the 0.17 rate is 10 BRL"
+    := third = Inverse (rate_of Brl Eur (decimal::of_int 3i64))
+    := ten_eur = amount_of Eur (decimal::of_int 10i64)
+    ? same (value_of (converted HalfUp 2i32 third ten_eur)) (cents 333i64) = !-
+    ?> failwith "10 / 3 half up is 3.33, from one rounding of the exact fraction"
+    ? same (value_of (converted Ceiling 2i32 third ten_eur)) (cents 334i64) = !- ?> failwith "10 / 3 ceiling is 3.34"
+    := to_usd : dated_route brl usd july = dated (Direct (rate_of Brl Usd (cents 18i64)))
+    := to_eur : dated_route usd eur july = dated (Direct (rate_of Usd Eur (cents 92i64)))
+    := to_mxn : dated_route eur mxn july = dated (Direct (rate_of Eur Mxn (decimal::of_int 20i64)))
+    := two_hops = route_in_period (then_route to_usd to_eur)
+    ? route_ratio two_hops <> (207i64, 1250i64) ?> failwith "0.18 then 0.92 is exactly 207 / 1250"
+    := three_hops = route_in_period (then_route (then_route to_usd to_eur) to_mxn)
+    := ten_brl = amount_of Brl (decimal::of_int 10i64)
+    ? same (value_of (converted HalfUp 2i32 three_hops ten_brl)) (cents 3312i64) = !-
+    ?> failwith "10 BRL through USD, EUR and MXN is 33.12 MXN"
+    := certificate = certified two_hops
+    ? same (value_of (converted_by HalfUp 2i32 certificate ten_brl)) (cents 166i64) = !-
+    ?> failwith "the certificate converts exactly as its route does"
+    := known ratio = ?= recertified ratio two_hops ?| Some _ => !+ | None => !-
+    ? known (207i64, 1250i64) = !- ?> failwith "a stored ratio that matches its route is accepted"
+    ? known (208i64, 1250i64) ?> failwith "a stored ratio that does not match its route is refused"

@@ -1768,8 +1768,7 @@
                             typed_fx_hashed_statement_command_checksum command
                         := checksum_matches : bool =
                             !!!!EQ(stored_checksum, actual_checksum)
-                        ? checksum_matches
-                        ?>
+                        ? checksum_matches ?>
                             ?= command ?|
                             | typed_fx_hashed_statement_command (_, _, _, applied, _) =>
                                 := statements, _, _, debit, credit, mismatch =
@@ -11711,7 +11710,7 @@ inl emit_erp_p2p_lengths () = !!!!Global("""
                             reopened_equal digest_valid prepared_absent cleanup
                     ErpP2PMultiprocessFencedPhysicalAppend
                         (receipt,
-                         "stale-fence-created-no-prepared-file-and-current-fence-committed-the-store-outbox-payload")
+                            "stale-fence-created-no-prepared-file-and-current-fence-committed-the-store-outbox-payload")
 
 := erp_p2p_four_event_multiprocess_fenced_physical_append_terminal () : string =
     := tree = erp_p2p_four_event_commit_tree ()

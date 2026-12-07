@@ -11,7 +11,7 @@ $ErrorActionPreference = "Stop"
 
 $projectName = "spiral_wasm"
 
-$livebook = Join-Path $ScriptDir "../cells/spi/run_notebook.ps1"
+$livebook = @('../../../rig/apps/cells/run_notebook.ps1', '../../../rig/apps/cells/spi/run_notebook.ps1', '../cells/spi/run_notebook.ps1' | ForEach-Object { Join-Path $ScriptDir $_ } | Where-Object { Test-Path $_ } | Select-Object -First 1 -OutVariable cellsRunner)[0]
 if (!$fast -and !$SkipNotebook) {
     { pwsh -NoProfile -File $livebook --path "$ScriptDir/$projectName.spi" --output-path "$ScriptDir/$projectName.spi.ipynb" } | Invoke-Block -Retries 3
 }

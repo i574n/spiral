@@ -1,0 +1,204 @@
+///- --package .
+:< sm'_operators
+
+:# bare_tree static =
+    :< testing
+
+:! tree = ast::top_statement
+
+:~ nowhere () : ast::range = ast::at 0 0 0
+
+:~ name ((_, n) : ast::named) : ast::named = nowhere (), n
+
+:~ names (xs : list ast::named) : list ast::named = listm::map name xs
+
+:~ hovar ((_, x) : ast::hovar) : ast::hovar = nowhere (), x
+
+:~ type_var ((h, cs) : ast::type_var) : ast::type_var = hovar h, names cs
+
+:~ type_vars (xs : list ast::type_var) : list ast::type_var = listm::map type_var xs
+
+:~ ^ expr (x : ast::raw_expr) : ast::raw_expr =
+    := o = nowhere ()
+    ?= shape::folded x ?|
+    | Some text => ast::RawLit (o, tokens::LitString text)
+    | None =>
+        ?= x ?|
+        | ast::RawSeq _ => sequence (shape::sequence_items x [])
+        | ast::RawB _ => ast::RawB o
+        | ast::RawV (_, n, b) => ast::RawV (o, n, b)
+        | ast::RawLit (_, l) => ast::RawLit (o, l)
+        | ast::RawDefaultLit (_, s) => ast::RawDefaultLit (o, s)
+        | ast::RawSymbol (_, s) => ast::RawSymbol (o, s)
+        | ast::RawType (_, t) => ast::RawType (o, texpr t)
+        | ast::RawMatch (_, a, cs) => ast::RawMatch (o, expr a, clauses cs)
+        | ast::RawFun (_, cs) => ast::RawFun (o, clauses cs)
+        | ast::RawForall (_, v, a) => ast::RawForall (o, type_var v, expr a)
+        | ast::RawExists (_, (_, ts), a) => ast::RawExists (o, (o, optional_texprs ts), expr a)
+        | ast::RawRecBlock (_, l, a) => ast::RawRecBlock (o, bindings l, expr a)
+        | ast::RawRecordWith (_, xs, ws, wos) =>
+            ast::RawRecordWith (o, exprs xs, listm::map record_with ws, listm::map record_without wos)
+        | ast::RawOp (_, op, xs) => ast::RawOp (o, op, exprs xs)
+        | ast::RawJoinPoint (_, b, a, n) => ast::RawJoinPoint (o, optionm::map name b, expr a, n)
+        | ast::RawAnnot (_, a, t) => ast::RawAnnot (o, expr a, texpr t)
+        | ast::RawTypecase (_, t, cs) =>
+            ast::RawTypecase (
+                o,
+                texpr t,
+                listm::map (\ ((u, a) : ast::raw_texpr * ast::raw_expr) => texpr u, expr a) cs
+            )
+        | ast::RawOpen (_, n, xs, a) => ast::RawOpen (o, name n, names xs, expr a)
+        | ast::RawApply (_, a, b) => ast::RawApply (o, expr a, expr b)
+        | ast::RawIfThenElse (_, a, b, c) => ast::RawIfThenElse (o, expr a, expr b, expr c)
+        | ast::RawIfThen (_, a, b) => ast::RawIfThen (o, expr a, expr b)
+        | ast::RawTypeIfThenElse (_, a, b, c, d) => ast::RawTypeIfThenElse (o, texpr a, texpr b, expr c, expr d)
+        | ast::RawTypeIfThen (_, a, b, c) => ast::RawTypeIfThen (o, texpr a, texpr b, expr c)
+        | ast::RawPair (_, a, b) => ast::RawPair (o, expr a, expr b)
+        | ast::RawHeapMutableSet (_, a, xs, b) => ast::RawHeapMutableSet (o, expr a, exprs xs, expr b)
+        | ast::RawReal (_, a) => ast::RawReal (o, expr a)
+        | ast::RawMacro (_, l) => ast::RawMacro (o, macros l)
+        | ast::RawArray (_, xs) => ast::RawArray (o, exprs xs)
+        | ast::RawLayoutIndex (_, a) => ast::RawLayoutIndex (o, expr a)
+        | ast::RawMissingBody _ => ast::RawMissingBody o
+        | ast::RawFilledForall (_, s, a) => ast::RawFilledForall (o, s, expr a)
+
+:& :~ sequence (xs : list ast::raw_expr) : ast::raw_expr =
+    ?= xs ?|
+    | x :: [] => expr x
+    | x :: rest => ast::RawSeq (nowhere (), expr x, sequence rest)
+    | [] => ast::RawB (nowhere ())
+
+:& :~ exprs (xs : list ast::raw_expr) : list ast::raw_expr = listm::map expr xs
+
+:& :~ clauses (cs : list (ast::pattern * ast::raw_expr)) : list (ast::pattern * ast::raw_expr) =
+    listm::map (\ ((p, a) : ast::pattern * ast::raw_expr) => pattern p, expr a) cs
+
+:& :~ bindings (l : list (ast::named * ast::raw_expr)) : list (ast::named * ast::raw_expr) =
+    listm::map (\ ((n, a) : ast::named * ast::raw_expr) => name n, expr a) l
+
+:& :~ optional_texprs (ts : option (list ast::raw_texpr)) : option (list ast::raw_texpr) =
+    ?= ts ?|
+    | Some xs => Some (listm::map texpr xs)
+    | None => None
+
+:& :~ record_with (x : ast::raw_record_with) : ast::raw_record_with =
+    ?= x ?|
+    | ast::RawRecordWithSymbol (n, a) => ast::RawRecordWithSymbol (name n, expr a)
+    | ast::RawRecordWithSymbolModify (n, a) => ast::RawRecordWithSymbolModify (name n, expr a)
+    | ast::RawRecordWithInjectVar (n, a) => ast::RawRecordWithInjectVar (name n, expr a)
+    | ast::RawRecordWithInjectVarModify (n, a) => ast::RawRecordWithInjectVarModify (name n, expr a)
+
+:& :~ record_without (x : ast::raw_record_without) : ast::raw_record_without =
+    ?= x ?|
+    | ast::RawRecordWithoutSymbol n => ast::RawRecordWithoutSymbol (name n)
+    | ast::RawRecordWithoutInjectVar n => ast::RawRecordWithoutInjectVar (name n)
+
+:& :~ macros (l : list ast::raw_macro) : list ast::raw_macro =
+    := o = nowhere ()
+    listm::map
+        \ (x : ast::raw_macro) =>
+            ?= x ?|
+            | ast::RawMacroText (_, s) => ast::RawMacroText (o, s)
+            | ast::RawMacroTerm (_, a, m) => ast::RawMacroTerm (o, expr a, m)
+            | ast::RawMacroType (_, t) => ast::RawMacroType (o, texpr t)
+            | ast::RawMacroTypeLit (_, t) => ast::RawMacroTypeLit (o, texpr t)
+        l
+
+:& :~ record_member (x : ast::pat_record_member) : ast::pat_record_member =
+    ?= x ?|
+    | ast::PatRecordMembersSymbol (n, p) => ast::PatRecordMembersSymbol (name n, pattern p)
+    | ast::PatRecordMembersInjectVar (n, p) => ast::PatRecordMembersInjectVar (name n, pattern p)
+
+:& :~ pattern (x : ast::pattern) : ast::pattern =
+    := o = nowhere ()
+    ?= x ?|
+    | ast::PatB _ => ast::PatB o
+    | ast::PatE _ => ast::PatE o
+    | ast::PatVar n => ast::PatVar (name n)
+    | ast::PatDyn (_, p) => ast::PatDyn (o, pattern p)
+    | ast::PatUnbox (_, s, p) => ast::PatUnbox (o, s, pattern p)
+    | ast::PatExists (_, ns, p) => ast::PatExists (o, names ns, pattern p)
+    | ast::PatAnnot (_, p, t) => ast::PatAnnot (o, pattern p, texpr t)
+    | ast::PatPair (_, a, b) => ast::PatPair (o, pattern a, pattern b)
+    | ast::PatSymbol n => ast::PatSymbol (name n)
+    | ast::PatRecordMembers (_, ms) => ast::PatRecordMembers (o, listm::map record_member ms)
+    | ast::PatOr (_, a, b) => ast::PatOr (o, pattern a, pattern b)
+    | ast::PatAnd (_, a, b) => ast::PatAnd (o, pattern a, pattern b)
+    | ast::PatValue (_, l) => ast::PatValue (o, l)
+    | ast::PatDefaultValue n => ast::PatDefaultValue (name n)
+    | ast::PatWhen (_, p, a) => ast::PatWhen (o, pattern p, expr a)
+    | ast::PatNominal (_, n, ns, p) => ast::PatNominal (o, name n, names ns, pattern p)
+    | ast::PatArray (_, ps) => ast::PatArray (o, listm::map pattern ps)
+    | ast::PatFilledDefaultValue (_, s, t) => ast::PatFilledDefaultValue (o, s, texpr t)
+
+:& :~ texpr (x : ast::raw_texpr) : ast::raw_texpr =
+    := o = nowhere ()
+    ?= x ?|
+    | ast::RawTWildcard _ => ast::RawTWildcard o
+    | ast::RawTB _ => ast::RawTB o
+    | ast::RawTMetaVar n => ast::RawTMetaVar (name n)
+    | ast::RawTLit (_, l) => ast::RawTLit (o, l)
+    | ast::RawTVar n => ast::RawTVar (name n)
+    | ast::RawTPair (_, a, b) => ast::RawTPair (o, texpr a, texpr b)
+    | ast::RawTFun (_, a, b, f) => ast::RawTFun (o, texpr a, texpr b, f)
+    | ast::RawTArray (_, a) => ast::RawTArray (o, texpr a)
+    | ast::RawTRecord (_, l) =>
+        ast::RawTRecord (o, listm::map (\ ((k, t) : (i32 * string) * ast::raw_texpr) => k, texpr t) l)
+    | ast::RawTSymbol n => ast::RawTSymbol (name n)
+    | ast::RawTApply (_, a, b) => ast::RawTApply (o, texpr a, texpr b)
+    | ast::RawTForall (_, v, a) => ast::RawTForall (o, type_var v, texpr a)
+    | ast::RawTExists (_, vs, a) => ast::RawTExists (o, type_vars vs, texpr a)
+    | ast::RawTPrim (_, p) => ast::RawTPrim (o, p)
+    | ast::RawTTerm (_, a) => ast::RawTTerm (o, expr a)
+    | ast::RawTMacro (_, l) => ast::RawTMacro (o, macros l)
+    | ast::RawTUnion (_, l, layout, this) =>
+        ast::RawTUnion (
+            o,
+            listm::map (\ ((k, (b, t)) : (i32 * string) * (bool * ast::raw_texpr)) => k, (b, texpr t)) l,
+            layout,
+            texpr this
+        )
+    | ast::RawTLayout (_, a, layout) => ast::RawTLayout (o, texpr a, layout)
+    | ast::RawTTypecase (_, a, cs) =>
+        ast::RawTTypecase (o, texpr a, listm::map (\ ((u, t) : ast::raw_texpr * ast::raw_texpr) => texpr u, texpr t) cs)
+    | ast::RawTFilledNominal (_, g) => ast::RawTFilledNominal (o, g)
+
+:~ ^ statement (x : ast::top_statement) : ast::top_statement =
+    := o = nowhere ()
+    ?= x ?|
+    | ast::TopAnd (_, s) => ast::TopAnd (o, statement s)
+    | ast::TopInl (c, _, n, a, b) => ast::TopInl (c, o, name n, expr a, b)
+    | ast::TopRecInl (c, _, n, a, b) => ast::TopRecInl (c, o, name n, expr a, b)
+    | ast::TopNominal (_, n, hs, t) => ast::TopNominal (o, name n, listm::map hovar hs, texpr t)
+    | ast::TopNominalRec (_, n, hs, t) => ast::TopNominalRec (o, name n, listm::map hovar hs, texpr t)
+    | ast::TopType (_, n, hs, t) => ast::TopType (o, name n, listm::map hovar hs, texpr t)
+    | ast::TopPrototype (c, _, a, b, vs, t) => ast::TopPrototype (c, o, name a, name b, type_vars vs, texpr t)
+    | ast::TopInstance (_, a, b, vs, body) => ast::TopInstance (o, name a, name b, type_vars vs, expr body)
+    | ast::TopOpen (_, n, xs) => ast::TopOpen (o, name n, names xs)
+    | ast::TopStatic (_, xs) => ast::TopStatic (o, listm::map statement xs)
+
+:= of_statement (x : ast::top_statement) : tree = tree (statement x)
+
+:= same ((tree a) : tree) ((tree b) : tree) : bool = a = b
+
+:~ parsed (text : string) : option tree =
+    ?= blocks::block_all (blocks::file_lines text) ?|
+    | b :: _ =>
+        ?= top::top_statement (terms::top_env ()) (cursor::of_lines 0 b::lines) ?|
+        | cursor::Took (s, _) => Some (of_statement s)
+        | cursor::Failed _ => None
+    | [] => None
+
+:~ agree (a : string) (b : string) : bool =
+    ?= parsed a, parsed b ?|
+    | (Some x), (Some y) => same x y
+    | _ => !-
+
+///> rust
+:# trees_agree_when_only_the_layout_differs =
+    (
+        agree ":= f x =\n    g x 1i32" ":=  f  x = g x  1i32",
+        agree ":= f x = g x 1i32" ":= f x = g x 2i32",
+        agree ":= f () = \"ab\" ^^ \"cd\"" ":= f () = \"abcd\""
+    )
+    |> _assert_eq (!+, !-, !+)

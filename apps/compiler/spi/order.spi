@@ -1,4 +1,8 @@
+///- --package .
 :< sm'_operators
+
+:# order static =
+    :< testing
 
 :~ ^ dedup_sorted (l : list string) (acc : list string) : list string =
     ?= l ?|
@@ -25,29 +29,64 @@
         Some (v::manifest::packages |> listm::map dir_of)
     | None => None
 
-:~ ^ closure (env : resolve::env_view) (queue : list string) (seen : list string) (g : list (string * list string)) : list (string * list string) =
+:~ ^ closure
+    (env : resolve::env_view) (queue : list string) (seen : list string) (g : list (string * list string))
+    : list (string * list string)
+    =
     ?= queue ?|
     | [] => listm::rev g
     | d :: rest =>
         ?= deps_of env d ?|
         | Some deps =>
-            := fresh = listm::fold (\ (acc : list string) (x : string) => ? listm'::contains x seen || listm'::contains x acc ?> acc |: listm::append acc [ x ]) [] deps
+            := fresh =
+                listm::fold
+                    \ (acc : list string) (x : string) =>
+                        ? listm'::contains x seen || listm'::contains x acc
+                        ?> acc
+                        |: listm::append acc [ x ]
+                    []
+                    deps
             closure env (listm::append rest fresh) (listm::append seen fresh) ((d, link_set deps) :: g)
         | None => closure env rest seen g
 
 :~ reversed (g : list (string * list string)) : list (string * list string) =
-    := edges = g |> listm::map (\ ((k, vs) : string * list string) => vs |> listm::map (\ (v : string) => (v, k))) |> listm::fold listm::append []
+    := edges =
+        g
+        |> listm::map (\ ((k, vs) : string * list string) => vs |> listm::map (\ (v : string) => v, k))
+        |> listm::fold listm::append []
     := heads = edges |> listm::map fst |> link_set
-    heads |> listm::map (\ (h : string) => (h, edges |> listm'::filter (\ ((v, _) : string * string) => v = h) |> listm::map snd |> link_set))
+    heads
+    |> listm::map \ (h : string) =>
+        h,
+        edges
+        |> listm'::filter (\ ((v, _) : string * string) => v = h)
+        |> listm::map snd
+        |> link_set
 
-:~ ^ post_order (g : list (string * list string)) (a : string) ((visited, order) : list string * list string) : list string * list string =
-    ? listm'::contains a visited ?> visited, order |:
-        := visited, order = listm::fold (\ (s : list string * list string) (b : string) => post_order g b s) (a :: visited, order) (links g a)
+:~ ^ post_order
+    (g : list (string * list string)) (a : string) ((visited, order) : list string * list string)
+    : list string * list string
+    =
+    ? listm'::contains a visited
+    ?> visited, order
+    |:
+        := visited, order =
+            listm::fold
+                \ (s : list string * list string) (b : string) => post_order g b s
+                (a :: visited, order)
+                (links g a)
         visited, a :: order
 
-:~ ^ component (g : list (string * list string)) (within : list string) (a : string) ((visited, sc) : list string * list string) : list string * list string =
+:~ ^ component
+    (g : list (string * list string)) (within : list string) (a : string) ((visited, sc) : list string * list string)
+    : list string * list string
+    =
     ? listm'::contains a within && not (listm'::contains a visited) ?>
-        := visited, sc = listm::fold (\ (s : list string * list string) (b : string) => component g within b s) (a :: visited, sc) (links g a)
+        := visited, sc =
+            listm::fold
+                \ (s : list string * list string) (b : string) => component g within b s
+                (a :: visited, sc)
+                (links g a)
         visited, a :: sc
     |: visited, sc
 
@@ -70,8 +109,13 @@
     := key = resolve::shown env dir
     := g = closure env [ dir ] [ dir ] []
     := ordered = load_order g dir |> listm::map (resolve::shown env)
-    := cycles = circular g dir |> listm::map (\ ((d, c) : string * i32) => (resolve::shown env d, c)) |> list_sort::sorted_by (\ ((a, _) : string * i32) ((b, _) : string * i32) => derived::ordinal_first a b)
-    listm::append (listm::rev (resolve::indexed_rows key "order" ordered 0 [])) (cycles |> listm::map (\ ((d, c) : string * i32) => key ++# "\tcircular\t" ++# d ++# "|" ++# sm'::format c))
+    := cycles =
+        circular g dir
+        |> listm::map (\ ((d, c) : string * i32) => resolve::shown env d, c)
+        |> list_sort::sorted_by \ ((a, _) : string * i32) ((b, _) : string * i32) => derived::ordinal_first a b
+    listm::append
+        (listm::rev (resolve::indexed_rows key "order" ordered 0 []))
+        (cycles |> listm::map (\ ((d, c) : string * i32) => key ++# "\tcircular\t" ++# d ++# "|" ++# sm'::format c))
 
 :~ dump_order (root : string) (roots_text : string) (out_path : string) : i32 =
     := env = resolve::env_of root

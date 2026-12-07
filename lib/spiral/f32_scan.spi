@@ -68,7 +68,10 @@
     add_at g::dc tn (index dy xd * index h (state_at s t d n))
     add_at g::da (d * s::states + n) (total * prev * decay * delta)
 
-:= add_input_grads (s : scan_dims) (p : scan_inputs) (g : scan_grads) (t : i32) (d : i32) (n : i32) (total : f32) (delta : f32) : () =
+:= add_input_grads
+    (s : scan_dims) (p : scan_inputs) (g : scan_grads) (t : i32) (d : i32) (n : i32) (total : f32) (delta : f32)
+    : ()
+    =
     := xd, tn = channel_at s t d, t * s::states + n
     add_at g::db tn (total * delta * index p::x xd)
     add_at g::dx xd (total * delta * index p::b tn)
@@ -84,7 +87,10 @@
 := state_total (s : scan_dims) (p : scan_inputs) (dy : floats) (carry : floats) (t : i32) (d : i32) (n : i32) : f32 =
     index dy (channel_at s t d) * index p::c (t * s::states + n) + index carry (d * s::states + n)
 
-:= delta_part (s : scan_dims) (p : scan_inputs) (t : i32) (d : i32) (n : i32) (total : f32) (prev : f32) (decay : f32) : f32 =
+:= delta_part
+    (s : scan_dims) (p : scan_inputs) (t : i32) (d : i32) (n : i32) (total : f32) (prev : f32) (decay : f32)
+    : f32
+    =
     := xd, dn, tn = channel_at s t d, d * s::states + n, t * s::states + n
     total * (prev * decay * index p::a dn + index p::b tn * index p::x xd)
 
@@ -108,7 +114,10 @@
         := part = state_back s p h dy g carry t d n
         states_back s p h dy g carry t d (n + 1) (acc + part)
 
-:= add_channel_grads (s : scan_dims) (p : scan_inputs) (dy : floats) (g : scan_grads) (t : i32) (d : i32) (d_delta : f32) : () =
+:= add_channel_grads
+    (s : scan_dims) (p : scan_inputs) (dy : floats) (g : scan_grads) (t : i32) (d : i32) (d_delta : f32)
+    : ()
+    =
     := xd = channel_at s t d
     add_at g::ddt xd (d_delta * f32_grads::sigmoid (index p::dt xd))
     add_at g::dx xd (index dy xd * index p::skip d)
@@ -122,7 +131,10 @@
         add_channel_grads s p dy g t d (states_back s p h dy g carry t d 0 0.0f32)
         channels_back s p h dy g carry t (d + 1)
 
-:~ ^ steps_back (s : scan_dims) (p : scan_inputs) (h : floats) (dy : floats) (g : scan_grads) (carry : floats) (t : i32) : () =
+:~ ^ steps_back
+    (s : scan_dims) (p : scan_inputs) (h : floats) (dy : floats) (g : scan_grads) (carry : floats) (t : i32)
+    : ()
+    =
     ? t >= 0 ?>
         channels_back s p h dy g carry t 0
         steps_back s p h dy g carry (t - 1)
@@ -157,7 +169,10 @@
 
 := sc_skip () : list f32 = [ 0.7f32; -0.3f32 ]
 
-:= scan_inputs_of (x : list f32) (dt : list f32) (a : list f32) (b : list f32) (c : list f32) (skip : list f32) : scan_inputs =
+:= scan_inputs_of
+    (x : list f32) (dt : list f32) (a : list f32) (b : list f32) (c : list f32) (skip : list f32)
+    : scan_inputs
+    =
     := f = f32_kernels::floats_of
     { x = f x; dt = f dt; a = f a; b = f b; c = f c; skip = f skip }
 
@@ -180,33 +195,34 @@
 
 := x_numeric (k : i32) : f32 =
     := p = sc_inputs ()
-    sc_numeric (\ e => { p with x = f32_grads::nudged p::x k e })
+    sc_numeric (\ e => { p ?| x = f32_grads::nudged p::x k e })
 
 := dt_numeric (k : i32) : f32 =
     := p = sc_inputs ()
-    sc_numeric (\ e => { p with dt = f32_grads::nudged p::dt k e })
+    sc_numeric (\ e => { p ?| dt = f32_grads::nudged p::dt k e })
 
 := a_numeric (k : i32) : f32 =
     := p = sc_inputs ()
-    sc_numeric (\ e => { p with a = f32_grads::nudged p::a k e })
+    sc_numeric (\ e => { p ?| a = f32_grads::nudged p::a k e })
 
 := b_numeric (k : i32) : f32 =
     := p = sc_inputs ()
-    sc_numeric (\ e => { p with b = f32_grads::nudged p::b k e })
+    sc_numeric (\ e => { p ?| b = f32_grads::nudged p::b k e })
 
 := c_numeric (k : i32) : f32 =
     := p = sc_inputs ()
-    sc_numeric (\ e => { p with c = f32_grads::nudged p::c k e })
+    sc_numeric (\ e => { p ?| c = f32_grads::nudged p::c k e })
 
 := skip_numeric (k : i32) : f32 =
     := p = sc_inputs ()
-    sc_numeric (\ e => { p with skip = f32_grads::nudged p::skip k e })
+    sc_numeric (\ e => { p ?| skip = f32_grads::nudged p::skip k e })
 
 := close_to (grad : floats) (numeric : i32 -> f32) : bool = f32_grads::all_close grad numeric 0
 
 := vanishing_dims () : scan_dims = { steps = 1; channels = 1; states = 1 }
 
-:= vanishing_inputs () : scan_inputs = scan_inputs_of [ 2.0f32 ] [ -40.0f32 ] [ -1.0f32 ] [ 1.0f32 ] [ 1.0f32 ] [ 0.5f32 ]
+:= vanishing_inputs () : scan_inputs =
+    scan_inputs_of [ 2.0f32 ] [ -40.0f32 ] [ -1.0f32 ] [ 1.0f32 ] [ 1.0f32 ] [ 0.5f32 ]
 
 ///> c
 ///> rust

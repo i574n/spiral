@@ -20,7 +20,8 @@
     sm'::split_list "\n" (sm'::replace "\r\n" "\n" text) |> listm::map entry_of |> listm'::choose id
 
 :~ head_verdict_of (log : list witness_entry) (repo : string) (head : string) : head_verdict =
-    := heads = log |> listm'::filter (\ (e : witness_entry) => e::repo = repo) |> listm::map (\ (e : witness_entry) => e::head)
+    := heads =
+        log |> listm'::filter (\ (e : witness_entry) => e::repo = repo) |> listm::map \ (e : witness_entry) => e::head
     ?= heads ?|
     | [] => UnknownRepo
     | _ => ? listm'::contains head heads ?> Witnessed |: ForkedView repo
@@ -31,7 +32,8 @@
     | (o :: os), (n :: ns) => o = n && is_prefix os ns
     | (_ :: _), [] => !-
 
-:~ appends_only (old_text : string) (new_text : string) : bool = is_prefix (witness_log_of old_text) (witness_log_of new_text)
+:~ appends_only (old_text : string) (new_text : string) : bool =
+    is_prefix (witness_log_of old_text) (witness_log_of new_text)
 
 :~ sample_log () : string = "spiral\taaa111\nspiral\tbbb222\nalphabet\tccc333\n"
 
@@ -44,5 +46,9 @@
 ///> rust
 :# the_log_only_grows_at_its_end =
     := old = sample_log ()
-    (appends_only old (old ++# "spiral\tddd444\n"), appends_only old "spiral\taaa111\nspiral\tXXX\nalphabet\tccc333\n", appends_only old "spiral\taaa111\n")
+    (
+        appends_only old (old ++# "spiral\tddd444\n"),
+        appends_only old "spiral\taaa111\nspiral\tXXX\nalphabet\tccc333\n",
+        appends_only old "spiral\taaa111\n"
+    )
     |> _assert_eq (!+, !-, !-)

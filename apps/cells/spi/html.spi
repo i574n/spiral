@@ -2,7 +2,7 @@
 :# html static =
     :< testing
 
-:= (++) (left : string) (right : string) : string = left ^^ right
+:< strings
 
 :~ ^ all_digits (s : string) (i : i32) : bool =
     ? i >= text::length s
@@ -32,12 +32,10 @@
 :~ tmp_base () : string =
     toolchain::first_set [ toolchain::beam_env "TMPDIR"; toolchain::beam_env "TEMP"; toolchain::beam_env "TMP"; "/tmp" ]
 
-:~ uniq () : string =
-    erlang_term::integer_text (erlang_term::apply "erlang" "unique_integer" [ erlang_term::list_term [ erlang_term::atom "positive" ] ])
+:~ tokens_path () : string =
+    erlang_file::joined_path (tmp_base ()) ("spiral-tokens-" ++ unique_name::fresh () ++ ".spi")
 
-:~ tokens_path () : string = erlang_file::joined_path (tmp_base ()) ("spiral-tokens-" ++ uniq () ++ ".spi")
-
-:~ file_deleted (path : string) : () = erlang_term::apply "file" "delete" [ erlang_term::of path ] |> ignore
+:~ file_deleted (path : string) : () = erlang_file::delete_file path |> ignore
 
 :~ tokens_wire (dotnet : string) (dll : string) (has_cap : bool) (source : string) : string =
     ? has_cap = !-
@@ -45,7 +43,7 @@
     |:
         := path = tokens_path ()
         := _ = erlang_file::file_written path source
-        := out = process::captured_by dotnet [ dll; "tokens"; path ] !+
+        := out = toolchain::compiler_captured dotnet dll [ "tokens"; path ] !+
         := _ = file_deleted path
         ? out::ran && out::code = 0i32 ?> token_wire_of out::stdout |: ""
 
@@ -58,13 +56,22 @@
     | Some s =>
         ?= json_tree::str_of s ?|
         | Some one => one
-        | None => sm'::concat_list "" (listm::map (\ x => ?= json_tree::str_of x ?| Some t => t | None => "") (json_tree::arr_of s))
+        | None =>
+            sm'::concat_list
+                ""
+                (listm::map (\ x => ?= json_tree::str_of x ?| Some t => t | None => "") (json_tree::arr_of s))
 
 :~ code_cell_html (dotnet : string) (dll : string) (has_cap : bool) (v : json_tree::json) : string =
     := badge = run_result::cell_head_html (json_tree::field_text "metadata" v "{}")
     := outputs =
-        sm'::concat_list "" (listm::map (\ o => run_result::output_html (json_tree::to_text o)) (json_tree::field_array "outputs" v))
-    badge ++ "<pre class=\"code\"><code>" ++ highlight dotnet dll has_cap (source_text v) ++ "</code></pre>\n" ++ outputs
+        sm'::concat_list
+            ""
+            (listm::map (\ o => run_result::output_html (json_tree::to_text o)) (json_tree::field_array "outputs" v))
+    badge
+    ++ "<pre class=\"code\"><code>"
+    ++ highlight dotnet dll has_cap (source_text v)
+    ++ "</code></pre>\n"
+    ++ outputs
 
 :~ cell_html (dotnet : string) (dll : string) (has_cap : bool) (v : json_tree::json) : string =
     := kind = json_tree::field_string "cell_type" v
@@ -80,7 +87,9 @@
     | None => html_page::html_head title ++ tail
     | Some root =>
         := body =
-            sm'::concat_list "\n" (listm::map (\ c => cell_html dotnet dll has_cap c) (json_tree::field_array "cells" root))
+            sm'::concat_list
+                "\n"
+                (listm::map (\ c => cell_html dotnet dll has_cap c) (json_tree::field_array "cells" root))
         html_page::html_head title ++ body ++ tail
 
 :~ ^ follow (v : option json_tree::json) (keys : list string) : option json_tree::json =
@@ -111,10 +120,16 @@
     out_path
 
 ///> gleam
-:# render_matches_the_elixir_layout_without_a_tokenizer =
-    := ipynb = "{\"cells\":[{\"cell_type\":\"markdown\",\"source\":[\"# Hi\"]},{\"cell_type\":\"code\",\"source\":[\"inl x = 1\"],\"metadata\":{},\"outputs\":[]}]}"
+:# render_lays_out_a_page_without_a_tokenizer =
+    := ipynb =
+        "{\"cells\":[{\"cell_type\":\"markdown\",\"source\":[\"# Hi\"]},{\"cell_type\":\"code\",\"source\":[\"inl "
+        ^^ "x = 1\"],\"metadata\":{},\"outputs\":[]}]}"
     := md = html_markdown::markdown "# Hi"
-    := code = run_result::cell_head_html "{}" ++ "<pre class=\"code\"><code>" ++ html_page::highlighted "inl x = 1" "" ++ "</code></pre>\n"
+    := code =
+        run_result::cell_head_html "{}"
+        ++ "<pre class=\"code\"><code>"
+        ++ html_page::highlighted "inl x = 1" ""
+        ++ "</code></pre>\n"
     := expected = html_page::html_head "demo" ++ md ++ "\n" ++ code ++ "\n</main>\n</body>\n</html>\n"
     render ipynb "demo" "" "" !- |> _assert_eq expected
 
@@ -126,5 +141,9 @@
 
 ///> gleam
 :# token_rows_keep_only_four_fields_with_three_leading_integers =
-    (token_wire_of "1\t2\t3\tkw\nx\ty\tz\tc\n4\t5\t6\top\textra\n7\t8\t9\tid", valid_token_row "0\t0\t1\tk", valid_token_row "a\t0\t1\tk")
+    (
+        token_wire_of "1\t2\t3\tkw\nx\ty\tz\tc\n4\t5\t6\top\textra\n7\t8\t9\tid",
+        valid_token_row "0\t0\t1\tk",
+        valid_token_row "a\t0\t1\tk"
+    )
     |> _assert_eq ("1\t2\t3\tkw\n7\t8\t9\tid", !+, !-)

@@ -41,8 +41,10 @@
 :~ weight_value ((cell_weight w) : cell_weight) : i32 = w
 
 :~ code_weight (c : i32) : i32 =
-    ? c <= 4351i32 || (c >= 8192i32 && c <= 8205i32) ?> 1i32
-    |? (c >= 8208i32 && c <= 8223i32) || (c >= 8242i32 && c <= 8247i32) ?> 1i32
+    ? c <= 4351i32 || (c >= 8192i32 && c <= 8205i32)
+    ?> 1i32
+    |? (c >= 8208i32 && c <= 8223i32) || (c >= 8242i32 && c <= 8247i32)
+    ?> 1i32
     |: 2i32
 
 :~ ^ points_weight (cs : list i32) (n : i32) : i32 =
@@ -101,7 +103,14 @@
 :~ blocks_hashtag (prev : i32) : bool = word_point prev || prev = 38i32 || hash_sign prev
 
 :~ blocks_mention (prev : i32) : bool =
-    word_point prev || at_sign prev || prev = 33i32 || prev = 35i32 || prev = 36i32 || prev = 37i32 || prev = 38i32 || prev = 42i32
+    word_point prev
+    || at_sign prev
+    || prev = 33i32
+    || prev = 35i32
+    || prev = 36i32
+    || prev = 37i32
+    || prev = 38i32
+    || prev = 42i32
 
 :~ blocks_cashtag (prev : i32) : bool = word_point prev || prev = 36i32
 
@@ -121,7 +130,9 @@
 :~ mention_body (s : i32) (rest : list i32) : option split_run =
     := r = run_while handle_point rest []
     := n = listm::length r::run
-    ? n >= 1i32 && n <= 15i32 && handle_ends (first_point r::after) ?> Some { run = s :: r::run; after = r::after } |: None
+    ? n >= 1i32 && n <= 15i32 && handle_ends (first_point r::after)
+    ?> Some { run = s :: r::run; after = r::after }
+    |: None
 
 :~ mention_at (prev : i32) (cps : list i32) : option split_run =
     ?= cps ?|
@@ -134,8 +145,10 @@
 
 :~ cashtag_suffix (head : list i32) (d : i32) (more : list i32) (after : list i32) : option split_run =
     := g = run_while ascii_letter more []
-    ? suffix_fits d g ?> Some { run = listm::append head (d :: g::run); after = g::after }
-    |? word_point d ?> None
+    ? suffix_fits d g
+    ?> Some { run = listm::append head (d :: g::run); after = g::after }
+    |? word_point d
+    ?> None
     |: Some { run = head; after = after }
 
 :~ cashtag_end (head : list i32) (after : list i32) : option split_run =
@@ -192,8 +205,10 @@
     | [] => []
 
 :~ ^ link_end (parts : list (list i32)) (k : i32) (j : i32) (next : i32) : i32 =
-    ? j < 2i32 ?> 0i32
-    |? tld (nth (j - 1i32) parts) && (j < k || wide_word next = !-) ?> j
+    ? j < 2i32
+    ?> 0i32
+    |? tld (nth (j - 1i32) parts) && (j < k || wide_word next = !-)
+    ?> j
     |: link_end parts k (j - 1i32) next
 
 :~ text_of (p : list i32) : string = listm::fold (\ s c => s ++# unicode::char_of (lower c)) "" p
@@ -216,8 +231,10 @@
 
 :~ accepted (tlds : tld_list) (link : list (list i32)) (j : i32) : bool =
     := last = nth (j - 1i32) link
-    ? known tlds last = !- ?> !-
-    |? dotted link = "t" ++# ".co" ?> !+
+    ? known tlds last = !-
+    ?> !-
+    |? dotted link = "t" ++# ".co"
+    ?> !+
     |: listm::length last <> 2i32 || listm::length (nth (j - 2i32) link) > 2i32
 
 :~ link_of (prev : i32) (parts : list (list i32)) (next : i32) : i32 =
@@ -249,7 +266,12 @@
     | x :: more => link_totals_of tlds (stepped tlds c x more)
 
 :~ links_in (tlds : tld_list) (cps : list i32) : link_totals =
-    link_totals_of tlds { prev = 0i32 - 1i32; at = 0i32; rest = cps; counts = { links = 0i32; points = 0i32; found = [] } }
+    link_totals_of tlds {
+        prev = 0i32 - 1i32
+        at = 0i32
+        rest = cps
+        counts = { links = 0i32; points = 0i32; found = [] }
+    }
 
 :~ link_weight () : i32 = 23i32
 
@@ -261,7 +283,10 @@
 :~ marked (row : i32) (at : i32) (m : mark) (cps : list i32) : rewrite =
     { mark = m; line = row; column = at + 1i32; text = written_of cps }
 
-:~ mark_step (row : i32) (prev : i32) (at : i32) (c : i32) (rest : list i32) (cps : list i32) (acc : list rewrite) : i32 * i32 * list i32 * list rewrite =
+:~ mark_step
+    (row : i32) (prev : i32) (at : i32) (c : i32) (rest : list i32) (cps : list i32) (acc : list rewrite)
+    : i32 * i32 * list i32 * list rewrite
+    =
     ?= first_mark prev cps ?|
     | Some (m, s) => (last_point s::run c, at + listm::length s::run, s::after, marked row at m s::run :: acc)
     | None => (c, at + 1i32, rest, acc)
@@ -273,11 +298,13 @@
         := prev2, at2, cps2, acc2 = mark_step row prev at c rest cps acc
         scan_marks row prev2 at2 cps2 acc2
 
-:~ link_rewrite (row : i32) ((at, text) : i32 * string) : rewrite = { mark = Autolink; line = row; column = at + 1i32; text = text }
+:~ link_rewrite (row : i32) ((at, text) : i32 * string) : rewrite =
+    { mark = Autolink; line = row; column = at + 1i32; text = text }
 
 :~ marks_of (row : i32) (cps : list i32) : list rewrite = scan_marks row (0i32 - 1i32) 0i32 cps [] |> listm::rev
 
-:~ links_of (tlds : tld_list) (row : i32) (cps : list i32) : list rewrite = (links_in tlds cps)::found |> listm::rev |> listm::map (link_rewrite row)
+:~ links_of (tlds : tld_list) (row : i32) (cps : list i32) : list rewrite =
+    (links_in tlds cps)::found |> listm::rev |> listm::map (link_rewrite row)
 
 :~ by_column (a : rewrite) (b : rewrite) : bool = a::column < b::column
 
@@ -287,7 +314,8 @@
 
 :~ mark_name (m : mark) : string = sm'::to_lower (reflection::union_to_string m)
 
-:~ autolink_hint () : string = "a renderer shortens what looks like a domain to a " ++# sm'::show (link_weight ()) ++# "-character link"
+:~ autolink_hint () : string =
+    "a renderer shortens what looks like a domain to a " ++# sm'::show (link_weight ()) ++# "-character link"
 
 :~ mark_hint (m : mark) : string =
     ?= m ?|
@@ -305,14 +333,22 @@
     ++# "literal-only template counts its heaviest piece, type declarations and pure literals weigh 0, declared "
     ++# ":! nominals count as constructors); split this body (check bar: granular excess <= baseline)"
 
-:~ located (path : string) (line : i32) (column : i32) : string = path ++# ":" ++# sm'::show line ++# ":" ++# sm'::show column
+:~ located (path : string) (line : i32) (column : i32) : string =
+    path ++# ":" ++# sm'::show line ++# ":" ++# sm'::show column
 
 :~ over_line (path : string) (o : over) (hint : string) : string =
     := weights = "weight " ++# sm'::show (weight_value o::weight) ++# " > " ++# sm'::show (weight_value o::limit)
     located path o::line 1i32 ++# ": over_budget: " ++# weights ++# " (" ++# hint ++# ")"
 
 :~ rewrite_line (path : string) (r : rewrite) : string =
-    located path r::line r::column ++# ": " ++# mark_name r::mark ++# ": " ++# r::text ++# " (" ++# mark_hint r::mark ++# ")"
+    located path r::line r::column
+    ++# ": "
+    ++# mark_name r::mark
+    ++# ": "
+    ++# r::text
+    ++# " ("
+    ++# mark_hint r::mark
+    ++# ")"
 
 :~ finding_line (path : string) (f : any_finding) : string =
     ?= f ?|
@@ -347,9 +383,11 @@
 :~ opens_block (s : scan) (line : string) : bool =
     s::blanks > 0i32 && s::seen && (sm'::starts_with " " line || sm'::starts_with "\t" line) = !-
 
-:~ blank_seen (s : scan) : scan = { done = s::done; cur = s::cur; start = s::start; blanks = s::blanks + 1i32; seen = s::seen }
+:~ blank_seen (s : scan) : scan =
+    { done = s::done; cur = s::cur; start = s::start; blanks = s::blanks + 1i32; seen = s::seen }
 
-:~ new_block (s : scan) (row : i32) (line : string) : scan = { done = finished s; cur = [ line ]; start = row; blanks = 0i32; seen = !+ }
+:~ new_block (s : scan) (row : i32) (line : string) : scan =
+    { done = finished s; cur = [ line ]; start = row; blanks = 0i32; seen = !+ }
 
 :~ grown (s : scan) (row : i32) (line : string) : scan =
     := start = ? s::seen ?> s::start |: row
@@ -386,7 +424,8 @@
     | _ => !-
 
 :~ plain_ident (s : string) : bool =
-    s <> "" && listm::fold (\ (ok : bool) (c : string) => ok && not (sm'::contains c s)) !+ [ " "; "("; ")"; "\\"; "\"" ]
+    s <> ""
+    && listm::fold (\ (ok : bool) (c : string) => ok && not (sm'::contains c s)) !+ [ " "; "("; ")"; "\\"; "\"" ]
 
 :~ drop_front (n : i32) (s : string) : string = sm'::substring n ((sm'::length s : i32) - n) s
 
@@ -408,7 +447,8 @@
 
 :~ declared_block (text : string) : bool = host_global text || export_table text
 
-:~ block_over (tlds : tld_list) (b : block) (k : i32) : over = { line = b::row; weight = text_weight tlds b::text; limit = cell_limit k }
+:~ block_over (tlds : tld_list) (b : block) (k : i32) : over =
+    { line = b::row; weight = text_weight tlds b::text; limit = cell_limit k }
 
 :~ block_finding (tlds : tld_list) (b : block) (k : i32) (a : list any_finding) : list any_finding =
     := o = block_over tlds b k
@@ -453,23 +493,39 @@
 
 :~ spec_halves (spec : string) : string * string =
     := bar : i32 = sm'::index_of "|" spec
-    ? bar < 0i32 ?> ("", "") |: (sm'::substring 0i32 bar spec, sm'::substring (bar + 1i32) ((sm'::length spec : i32) - bar - 1i32) spec)
+    ? bar < 0i32
+    ?> "", ""
+    |: sm'::substring 0i32 bar spec, sm'::substring (bar + 1i32) ((sm'::length spec : i32) - bar - 1i32) spec
 
 :~ base_twin (spec : string) (shown : string) : string =
     := from, to = spec_halves spec
     := cut : i32 = sm'::length from
-    ? from <> "" && sm'::starts_with from shown ?> to ++# sm'::substring cut ((sm'::length shown : i32) - cut) shown |: ""
+    ? from <> "" && sm'::starts_with from shown
+    ?> to ++# sm'::substring cut ((sm'::length shown : i32) - cut) shown
+    |: ""
 
 :~ grew_text (shown : string) (before : i32) (after : i32) : string =
-    ? after > before
-    ?> "cell-budget ratchet: " ++# shown ++# " gained over-budget excess " ++# sm'::obj_to_string before ++# " -> " ++# sm'::obj_to_string after
+    ? after > before ?>
+        "cell-budget ratchet: "
+        ++# shown
+        ++# " gained over-budget excess "
+        ++# sm'::obj_to_string before
+        ++# " -> "
+        ++# sm'::obj_to_string after
     |: ""
 
 :~ granular_base_spec () : string =
-    := found = erlang_term::apply "os" "getenv" [ erlang_term::charlist "SPIRAL_CELLS_GRANULAR_BASE"; erlang_term::charlist "" ]
+    := found =
+        erlang_term::apply "os" "getenv" [
+            erlang_term::charlist "SPIRAL_CELLS_GRANULAR_BASE"
+            erlang_term::charlist ""
+        ]
     erlang_term::apply "unicode" "characters_to_binary" [ found ] |> erlang_term::cast
 
-:~ twin_excess (twin : string) : i32 = ? twin <> "" && erlang_file::regular_file twin ?> over_excess (erlang_file::file_text twin) |: 0i32
+:~ twin_excess (twin : string) : i32 =
+    ? twin <> "" && erlang_file::regular_file twin
+    ?> over_excess (erlang_file::file_text twin)
+    |: 0i32
 
 :~ ratchet_check (shown : string) (source : string) : () =
     := twin = base_twin (granular_base_spec ()) shown
@@ -489,7 +545,11 @@
 ///> rust
 ///> gleam
 :# base_twin_maps_only_paths_under_the_new_prefix =
-    (base_twin "/w/new|/w/base" "/w/new/lib/a.spi", base_twin "/w/new|/w/base" "/elsewhere/a.spi", base_twin "" "/w/new/a.spi")
+    (
+        base_twin "/w/new|/w/base" "/w/new/lib/a.spi",
+        base_twin "/w/new|/w/base" "/elsewhere/a.spi",
+        base_twin "" "/w/new/a.spi"
+    )
     |> _assert_eq ("/w/base/lib/a.spi", "", "")
 
 ///> rust
@@ -508,7 +568,11 @@
     := short = "inl a () = 1" ++# suffix
     := long = "inl b () =\n    \"" ++# sm'::replicate 300i32 "x" ++# "\""
     := text = over_text "p.spi" (short ++# "\n\n" ++# long)
-    (sm'::starts_with "cell-budget p.spi:3:1: over_budget: weight " text, sm'::contains "\n" text, over_text "p.spi" short)
+    (
+        sm'::starts_with "cell-budget p.spi:3:1: over_budget: weight " text,
+        sm'::contains "\n" text,
+        over_text "p.spi" short
+    )
     |> _assert_eq (!+, !-, "")
 
 :~ some_tlds () : tld_list = Listed [ "rs"; "app"; "co"; "com" ]
@@ -538,12 +602,14 @@
 
 ///> rust
 :# the_limit_is_280_less_the_numbered_cell_header =
-    (weight_value (cell_limit 1i32), weight_value (cell_limit 10i32), weight_value (cell_limit 100i32)) |> _assert_eq (273i32, 272i32, 271i32)
+    (weight_value (cell_limit 1i32), weight_value (cell_limit 10i32), weight_value (cell_limit 100i32))
+    |> _assert_eq (273i32, 272i32, 271i32)
 
 ///> gleam
 :# the_weight_wire_reads_newline_joined_tlds_like_the_typed_list =
     := text = "see name" ++# ".rs and x.rs and foo" ++# ".app"
-    (weight_wire "rs\napp\nco\ncom" text, weight_wire "" text, weight_wire "rs\napp\nco\ncom" "plain") |> _assert_eq (64i32, 32i32, 5i32)
+    (weight_wire "rs\napp\nco\ncom" text, weight_wire "" text, weight_wire "rs\napp\nco\ncom" "plain")
+    |> _assert_eq (64i32, 32i32, 5i32)
 
 :~ mark_tlds () : tld_list = Listed [ "io"; "ai" ]
 
@@ -562,7 +628,11 @@
 ///> gleam
 :# rewrites_name_hashtags_mentions_and_cashtags_with_line_and_column =
     rewrite_rows ("inl a = 1\ninl b = x" ++# ".io + #tag @someone $abc\n")
-    |> _assert_eq [ ("hashtag", 2i32, 16i32, "#tag"); ("mention", 2i32, 21i32, "@someone"); ("cashtag", 2i32, 30i32, "$abc") ]
+    |> _assert_eq [
+        ("hashtag", 2i32, 16i32, "#tag")
+        ("mention", 2i32, 21i32, "@someone")
+        ("cashtag", 2i32, 30i32, "$abc")
+    ]
 
 ///> rust
 ///> gleam
@@ -573,11 +643,16 @@
 ///> gleam
 :# long_handles_glued_signs_and_long_cashtags_are_not_rewritten =
     rewrite_rows "@abcdefghijklmnop a#b $abc.de $abcdefg $ab_c #123 #1a"
-    |> _assert_eq [ ("cashtag", 1i32, 23i32, "$abc.de"); ("cashtag", 1i32, 40i32, "$ab_c"); ("hashtag", 1i32, 51i32, "#1a") ]
+    |> _assert_eq [
+        ("cashtag", 1i32, 23i32, "$abc.de")
+        ("cashtag", 1i32, 40i32, "$ab_c")
+        ("hashtag", 1i32, 51i32, "#1a")
+    ]
 
 :~ sample_hashtag () : any_finding = rewrite_finding { mark = Hashtag; line = 1i32; column = 9i32; text = "#tag" }
 
-:~ sample_over () : any_finding = budget_finding { line = 7i32; weight = cell_weight 293i32; limit = cell_weight 273i32 }
+:~ sample_over () : any_finding =
+    budget_finding { line = 7i32; weight = cell_weight 293i32; limit = cell_weight 273i32 }
 
 ///> rust
 ///> gleam
@@ -585,13 +660,17 @@
     := hashtag = sample_hashtag ()
     := over = sample_over ()
     (finding_line "a.spi" hashtag, finding_line "x.spi" over)
-    |> _assert_eq ("a.spi:1:9: hashtag: #tag (" ++# mark_hint Hashtag ++# ")", "x.spi:7:1: over_budget: weight 293 > 273 (" ++# budget_hint () ++# ")")
+    |> _assert_eq (
+        "a.spi:1:9: hashtag: #tag (" ++# mark_hint Hashtag ++# ")",
+        "x.spi:7:1: over_budget: weight 293 > 273 (" ++# budget_hint () ++# ")"
+    )
 
 ///> rust
 ///> gleam
 :# rewrites_of_run_time_text_match_the_literal_case =
     := suffix = env::get_environment_variable "CELLS_CELL_BUDGET_UNSET_SUFFIX"
-    rewrite_rows ("x #tag @me" ++# suffix) |> _assert_eq [ ("hashtag", 1i32, 3i32, "#tag"); ("mention", 1i32, 8i32, "@me") ]
+    rewrite_rows ("x #tag @me" ++# suffix)
+    |> _assert_eq [ ("hashtag", 1i32, 3i32, "#tag"); ("mention", 1i32, 8i32, "@me") ]
 
 :~ written_in (dir : string) (name : string) (text : string) : () =
     erlang_term::apply "filelib" "ensure_path" [ erlang_term::charlist dir ] |> ignore
@@ -611,7 +690,8 @@
 ///> gleam
 :# the_nearest_manifest_decides_the_report_and_only_upstream_opts_out =
     := post = upstream_post ()
-    := upstream = i574n_path post, report_lines !- post, sm'::contains "post.spi:1:11: hashtag: #trending" (report_lines !+ post)
+    := upstream =
+        i574n_path post, report_lines !- post, sm'::contains "post.spi:1:11: hashtag: #trending" (report_lines !+ post)
     written_in (dialect_dir ()) "package.spiproj" "packages: |core-\nmodules:\n    post\n"
     (upstream, i574n_path post) |> _assert_eq ((!-, "", !+), !+)
 
@@ -625,7 +705,10 @@
     |> _assert_eq (0i32, 1i32)
 
 :~ export_main (extra : string) : string =
-    ":= main () : i32 =\n" ++# sm'::replicate 12i32 "    export \"unit_name_long_enough\" some_definition\n" ++# extra ++# "    0i32\n"
+    ":= main () : i32 =\n"
+    ++# sm'::replicate 12i32 "    export \"unit_name_long_enough\" some_definition\n"
+    ++# extra
+    ++# "    0i32\n"
 
 ///> rust
 ///> gleam
@@ -637,4 +720,5 @@
 ///> rust
 ///> gleam
 :# a_main_with_a_lambda_export_or_a_stray_line_is_measured =
-    (over_count (export_main (lambda_export ())), over_count (export_main "    := x = 1i32\n")) |> _assert_eq (1i32, 1i32)
+    (over_count (export_main (lambda_export ())), over_count (export_main "    := x = 1i32\n"))
+    |> _assert_eq (1i32, 1i32)

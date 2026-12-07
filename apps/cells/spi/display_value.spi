@@ -2,7 +2,7 @@
 :# display_value static =
     :< testing
 
-:= (++) (left : string) (right : string) : string = left ^^ right
+:< strings
 
 :| ^ dv =
     | DText : string
@@ -200,33 +200,35 @@
     | DList (x :: xs) ?& listm::fold (\ (ok : bool) (p : dv) => ok && line_plot p) !+ (x :: xs) => x :: xs
     | _ => ? line_plot v ?> [ v ] |: []
 
-:~ number_term (v : dv) : erlang_term::term =
+:~ float_json (t : string) : string =
+    := value = erlang_term::apply "erlang" "binary_to_float" [ erlang_term::of t ]
+    erlang_term::apply "erlang" "iolist_to_binary" [ erlang_term::apply "json" "encode" [ value ] ] |> erlang_term::cast
+
+:~ number_json (v : dv) : json_tree::json =
     ?= v ?|
-    | DInt t => erlang_term::apply "erlang" "binary_to_integer" [ erlang_term::of t ]
-    | DFloat t => erlang_term::apply "erlang" "binary_to_float" [ erlang_term::of t ]
-    | _ => erlang_term::of 0i32
+    | DInt t => json_tree::JNum (? t = "-0" ?> "0" |: t)
+    | DFloat t => json_tree::JNum (float_json t)
+    | _ => json_tree::JNum "0"
 
 :~ text_of (v : dv) : string = ?= v ?| DText t => t | _ => ""
 
 :~ list_of (v : dv) : list dv = ?= v ?| DList xs => xs | DTuple xs => xs | _ => []
 
-:~ numbers_term (v : dv) : erlang_term::term = erlang_term::list_term (listm::map number_term (list_of v))
+:~ numbers_json (v : dv) : json_tree::json = json_tree::JArr (listm::map number_json (list_of v))
 
-:~ series_term (v : dv) : erlang_term::term =
+:~ series_json (v : dv) : json_tree::json =
     ?= list_of v ?|
-    | [ label; xs; ys ] => erlang_term::list_term [ erlang_term::of (text_of label); numbers_term xs; numbers_term ys ]
-    | _ => erlang_term::list_term []
-
-:~ plot_term (v : dv) : erlang_term::term =
-    := t = \ (d : dv) => erlang_term::of (text_of d)
-    := s = \ (ss : dv) => erlang_term::list_term (listm::map series_term (list_of ss))
-    ?= list_of v ?|
-    | [ caption; x_desc; y_desc; ss ] => erlang_term::list_term [ t caption; t x_desc; t y_desc; s ss ]
-    | _ => erlang_term::list_term []
+    | [ label; xs; ys ] => json_tree::JArr [ json_tree::JStr (text_of label); numbers_json xs; numbers_json ys ]
+    | _ => json_tree::JArr []
 
 := plot_json (v : dv) : string =
-    erlang_term::apply "erlang" "iolist_to_binary" [ erlang_term::apply "json" "encode" [ plot_term v ] ]
-    |> erlang_term::cast
+    := t = \ (d : dv) => json_tree::JStr (text_of d)
+    ?= list_of v ?|
+    | [ caption; x_desc; y_desc; ss ] =>
+        json_value::printed (
+            json_tree::JArr [ t caption; t x_desc; t y_desc; json_tree::JArr (listm::map series_json (list_of ss)) ]
+        )
+    | _ => "[]"
 
 :~ float_ok (t : string) : bool =
     := parsed = erlang_term::apply "string" "to_float" [ erlang_term::charlist t ]

@@ -7,14 +7,11 @@
 
 :< file_lock
 
-:~ stat_pair (info : erlang_term::term) : i32 * i32 = (nth 6i32 info |> erlang_term::cast), (nth 2i32 info |> erlang_term::cast)
-
 :~ file_stat (path : string) : option (i32 * i32) =
-    := r = apply "file" "read_file_info" [ erlang_term::of path; toolchain::posix_opts () ]
-    ? is_ok r ?> Some (stat_pair (nth 2i32 r)) |: None
+    ?= files::facts_of path ?| Some f => Some (conv f::mtime, conv f::size) | None => None
 
 :~ core_dll_of (dll : string) : string =
-    erlang_file::joined_path (erlang_file::text_of_call "filename" "dirname" [ erlang_term::of dll ]) "SpiralCompilerCore.dll"
+    erlang_file::joined_path (erlang_file::dir_name dll) "SpiralCompilerCore.dll"
 
 :~ dll_tag (dll : string) : string =
     ?= file_stat dll ?|
@@ -23,9 +20,7 @@
         daemon::dll_stamp_text mtime size (file_stat (core_dll_of dll))
     | None => "none"
 
-:~ text_file (path : string) : option string =
-    := r = apply "file" "read_file" [ erlang_term::of path ]
-    ? is_ok r ?> Some (nth 2i32 r |> erlang_term::cast) |: None
+:~ text_file (path : string) : option string = files::text_at path
 
 :~ tasklist_working_kb (pid : string) : i32 =
     := out = process::captured_by "tasklist" [ "/FI"; "PID eq " ++# pid; "/FO"; "CSV"; "/NH" ] !+
@@ -43,23 +38,17 @@
 
 :~ own_os_pid () : i32 = (apply "erlang" "binary_to_integer" [ erlang_term::of (os_pid ()) ] |> erlang_term::cast)
 
-:~ env_pair (key : string) (value : string) : erlang_term::term = erlang_term::tuple [ erlang_term::charlist key; erlang_term::charlist value ]
-
-:~ quiet_dotnet_env () : list erlang_term::term = [ env_pair "DOTNET_NOLOGO" "1"; env_pair "DOTNET_CLI_TELEMETRY_OPTOUT" "1" ]
-
-:~ server_env () : list erlang_term::term =
-    := parent = env_pair "SPIRAL_SERVER_PARENT_PID" (os_pid ())
-    [ env_pair "SPIRAL_ATTENTION_SERVER" "0"; parent; env_pair "SPIRAL_SERVER_IDLE_EXIT_SECONDS" "600" ]
-
-:~ dotnet_root_env (dotnet : string) : erlang_term::term =
-    env_pair "DOTNET_ROOT" (erlang_file::text_of_call "filename" "dirname" [ erlang_term::of dotnet ])
-
-:~ dir_env (dotnet : string) (workspace : string) (package_dir : string) : list erlang_term::term =
-    [ dotnet_root_env dotnet; env_pair "SPIRAL_WORKSPACE_ROOT" workspace; env_pair "SPIRAL_COMPILER_PACKAGE_DIR" package_dir ]
-
-:~ port_env (dotnet : string) (workspace : string) (package_dir : string) : erlang_term::term =
-    := dirs = dir_env dotnet workspace package_dir
-    erlang_term::list_term (listm::append dirs (listm::append (quiet_dotnet_env ()) (server_env ())))
+:~ port_env (dotnet : string) (workspace : string) (package_dir : string) : list (string * string) =
+    [
+        ("DOTNET_ROOT", erlang_file::dir_name dotnet)
+        ("SPIRAL_WORKSPACE_ROOT", workspace)
+        ("SPIRAL_COMPILER_PACKAGE_DIR", package_dir)
+        ("DOTNET_NOLOGO", "1")
+        ("DOTNET_CLI_TELEMETRY_OPTOUT", "1")
+        ("SPIRAL_ATTENTION_SERVER", "0")
+        ("SPIRAL_SERVER_PARENT_PID", os_pid ())
+        ("SPIRAL_SERVER_IDLE_EXIT_SECONDS", "600")
+    ]
 
 ///> gleam
 :# a_missing_dll_has_no_tag =
@@ -69,21 +58,15 @@
 :# a_live_process_has_a_working_set_and_a_dead_one_has_none =
     (working_set_mb (own_os_pid ()) > 0i32, working_set_mb 999999999i32) |> _assert_eq (!+, -1i32)
 
-:~ env_value (env : erlang_term::term) (i : i32) : string =
-    erlang_file::text_of_call "unicode" "characters_to_binary" [ erlang_term::element_at 2i32 (erlang_term::item_at i env) ]
-
 ///> gleam
 :# the_port_env_sets_eight_variables_from_dotnet_root =
     := env = port_env "/opt/dotnet/dotnet" "/w" "/p"
-    (erlang_term::count_of env, env_value env 0i32) |> _assert_eq (8i32, "/opt/dotnet")
-
-:~ path_term (path : string) : erlang_term::term = erlang_term::of path
+    (listm::length env : i32, (?= env ?| first :: _ => snd first | [] => "")) |> _assert_eq (8i32, "/opt/dotnet")
 
 :~ inside (dir : string) (name : string) : string = erlang_file::joined_path dir name
 
-:~ done (r : erlang_term::term) : bool = equal r (atom "ok") || is_ok r
-
-:~ ok_call (m : string) (f : string) (paths : list string) : bool = done (apply m f (listm::map path_term paths))
+:~ file_copied (src : string) (dst : string) : bool =
+    erlang_term::has_tag "ok" (apply "file" "copy" [ erlang_term::of src; erlang_term::of dst ])
 
 :~ core_hash (mtime : i32) (size : i32) ((cm, cs) : i32 * i32) : i32 =
     := four = erlang_term::tuple (listm::map (\ (n : i32) => erlang_term::of n) [ size; mtime; cs; cm ])
@@ -99,38 +82,42 @@
     | Some (mtime, size) => Some (stamp_with mtime size (file_stat (core_dll_of dll)))
     | None => None
 
-:~ stamp_term (dll : string) : erlang_term::term = ?= dll_stamp dll ?| Some stamp => erlang_term::of stamp | None => atom "nil"
-
 :~ placed (src : string) (dst : string) : bool =
     gleam_project::ensured_dir_of dst
-    ? gleam_project::is_dir src ?> ok_call "filelib" "ensure_dir" [ inside dst "x" ] |: ok_call "file" "copy" [ src; dst ]
+    ? gleam_project::is_dir src
+    ?> erlang_file::make_dir_all dst
+    |: file_copied src dst
 
 :~ entry_copied (from : string) (into : string) (rel : string) : bool = placed (inside from rel) (inside into rel)
 
 :~ tree_copied (from : string) (into : string) : bool =
     listm::fold (\ ok rel => entry_copied from into rel && ok) !+ (gleam_project::relative_entries from)
 
-:~ unique () : string = erlang_term::integer_text (apply "erlang" "unique_integer" [ erlang_term::list_term [ atom "positive" ] ])
-
 :~ tree_stamp (dir : string) : option (i32 * i32) = erlang_file::content_digest_pair dir
 
-:~ content_stamp (dll : string) : option (i32 * i32) = ? erlang_file::regular_file dll ?> tree_stamp (erlang_file::dir_name dll) |: None
+:~ content_stamp (dll : string) : option (i32 * i32) =
+    ? erlang_file::regular_file dll
+    ?> tree_stamp (erlang_file::dir_name dll)
+    |: None
 
 :~ complete_of (dir : string) : string = inside dir ".complete"
 
 :~ sealed (dir : string) : bool = erlang_file::regular_file (complete_of dir)
 
 :~ sealed_into (staging : string) (dir : string) : bool =
-    erlang_file::file_written (complete_of staging) "" && ok_call "file" "rename" [ staging; dir ]
+    erlang_file::file_written (complete_of staging) "" && files::renamed staging dir
 
 :~ staged (dll : string) (staging : string) (dir : string) (stamp : i32 * i32) : bool =
-    ? tree_copied (erlang_file::dir_name dll) staging && tree_stamp staging = Some stamp ?> sealed_into staging dir |: !-
+    ? tree_copied (erlang_file::dir_name dll) staging && tree_stamp staging = Some stamp
+    ?> sealed_into staging dir
+    |: !-
 
 :~ copied (dll : string) (dir : string) (stamp : i32 * i32) : () =
-    := staging = dir ++# "." ++# unique ()
+    := staging = dir ++# "." ++# unique_name::fresh ()
     ? staged dll staging dir stamp ?> () |: gleam_project::removed staging
 
-:~ pin_dir (root : string) (stamp : i32 * i32) : string = inside root (daemon::dll_stamp_text (fst stamp) (snd stamp) None)
+:~ pin_dir (root : string) (stamp : i32 * i32) : string =
+    inside root (daemon::dll_stamp_text (fst stamp) (snd stamp) None)
 
 :~ ensured_pin (dll : string) (dir : string) (stamp : i32 * i32) : bool =
     ? sealed dir ?> () |: copied dll dir stamp
@@ -144,38 +131,42 @@
     | None => None
 
 :~ trashed (old : string) : () =
-    := trash = old ++# ".trash" ++# unique ()
-    ? ok_call "file" "rename" [ old; trash ] ?> gleam_project::removed trash |: ()
+    := trash = old ++# ".trash" ++# unique_name::fresh ()
+    ? files::renamed old trash ?> gleam_project::removed trash |: ()
 
 :~ trashed_if (name : string) (stale : string -> bool) (old : string) : () =
     ? daemon::prunable name (erlang_file::base_name old) && stale old ?> trashed old |: ()
 
-:~ slashed (root : string) : string =
-    erlang_file::text_of_call "string" "replace" [ path_term root; path_term "\\"; path_term "/"; atom "all" ]
+:~ slashed (root : string) : string = sm'::replace "\\" "/" root
 
 :~ pruned (keep : string) (stale : string -> bool) (root : string) : () =
-    erlang_file::matching_paths (inside (slashed root) "*") |> listm::iter (trashed_if (erlang_file::base_name keep) stale)
-
-:~ shadow_dll (dll : string) (root : string) : string =
-    ?= pinned dll root ?|
-    | Some (dir, target) =>
-        pruned dir (\ _ => !+) root
-        target
-    | None => dll
+    erlang_file::matching_paths (inside (slashed root) "*")
+    |> listm::iter (trashed_if (erlang_file::base_name keep) stale)
 
 :~ complete_mtime (dir : string) : option i32 = ?= file_stat (complete_of dir) ?| Some (m, _) => Some m | None => None
 
 :~ pin_stale_at (now : i32) (old : string) : bool = daemon::pin_stale now (complete_mtime old)
 
-:~ touched (path : string) : () = apply "file" "change_time" [ path_term path; apply "calendar" "local_time" [] ] |> ignore
+:~ touched (path : string) : () =
+    apply "file" "change_time" [ erlang_term::of path; apply "calendar" "local_time" [] ] |> ignore
 
-:~ gate_pin (dll : string) (root : string) (now : i32) : erlang_term::term =
+:~ gate_pin (dll : string) (root : string) (now : i32) : option string =
     ?= pinned dll root ?|
     | Some (dir, target) =>
         touched (complete_of dir)
         pruned dir (pin_stale_at now) root
-        path_term target
-    | None => atom "nil"
+        Some target
+    | None => None
+
+:~ wall_seconds () : i32 = apply "os" "system_time" [ atom "second" ] |> erlang_term::cast
+
+:~ shadow_dll (dll : string) (root : string) : string =
+    ?= pinned dll root ?|
+    | Some (dir, target) =>
+        touched (complete_of dir)
+        pruned dir (pin_stale_at (wall_seconds ())) root
+        target
+    | None => dll
 
 :~ written_in (dir : string) (name : string) (content : string) : string =
     erlang_file::file_written (inside dir name) content |> ignore
@@ -192,7 +183,8 @@
 :# a_shadow_copy_is_made_once_and_reused =
     := dll = fake_build "shadow"
     := first = shadow_dll dll (test_dir "shadow-pins")
-    (first <> dll, erlang_file::file_text first, shadow_dll dll (test_dir "shadow-pins") = first) |> _assert_eq (!+, "v1", !+)
+    (first <> dll, erlang_file::file_text first, shadow_dll dll (test_dir "shadow-pins") = first)
+    |> _assert_eq (!+, "v1", !+)
 
 ///> gleam
 :# a_compiler_dir_change_with_the_same_dlls_gets_a_new_pin =
@@ -202,99 +194,137 @@
     := first = shadow_dll dll (test_dir "shadow-content-pins")
     written_in (erlang_file::dir_name dll) "core.lib" "changed" |> ignore
     := second = shadow_dll dll (test_dir "shadow-content-pins")
-    (first <> second, shadow_dll dll (test_dir "shadow-content-pins") = second, erlang_file::file_text (inside (erlang_file::dir_name second) "core.lib")) |> _assert_eq (!+, !+, "changed")
+    (
+        first <> second,
+        shadow_dll dll (test_dir "shadow-content-pins") = second,
+        erlang_file::file_text (inside (erlang_file::dir_name second) "core.lib")
+    )
+    |> _assert_eq (!+, !+, "changed")
+
+///> gleam
+:# a_second_compiler_in_the_same_root_keeps_the_first_compilers_fresh_pin =
+    erlang_file::remove_tree (test_dir "shadow-two") |> ignore
+    erlang_file::remove_tree (test_dir "shadow-two-pins") |> ignore
+    := first_dll = fake_build "shadow-two/a"
+    := second_dll = written_in (erlang_file::dir_name (fake_build "shadow-two/b")) "SpiralCompiler.dll" "v2"
+    := first = shadow_dll first_dll (test_dir "shadow-two-pins")
+    := second = shadow_dll second_dll (test_dir "shadow-two-pins")
+    (first <> second, erlang_file::file_text first, erlang_file::file_text second)
+    |> _assert_eq (!+, "v1", "v2")
 
 ///> gleam
 :# a_missing_dll_keeps_its_path_and_has_no_pin =
     := gone = "/no/such/SpiralCompiler.dll"
-    (shadow_dll gone "/no/such/pins", erlang_term::equal (gate_pin gone "/no/such/pins" 0i32) (atom "nil")) |> _assert_eq (gone, !+)
+    (shadow_dll gone "/no/such/pins", gate_pin gone "/no/such/pins" 0i32) |> _assert_eq (gone, None)
 
-:~ calling (calls : term) (name : string) (args : list term) : term =
-    apply "erlang" "apply" [ apply "maps" "get" [ atom name; calls ]; erlang_term::list_term args ]
+:== daemon_calls =
+    {
+        banner : () -> string
+        status : () -> string
+        pool : () -> string
+        retire : () -> ()
+        notebook : string -> list string * bool
+        compile : daemon::compile_ask -> string
+    }
 
-:~ sent (sock : term) (line : term) : () =
-    apply "gen_tcp" "send" [ sock; erlang_term::list_term [ line; erlang_term::of "\n" ] ] |> ignore
+:~ sent (sock : erlang_tcp::socket) (line : string) : () = erlang_tcp::send_line sock line |> ignore
 
-:~ closed (sock : term) : () = apply "gen_tcp" "close" [ sock ] |> ignore
+:~ owned_by (socket : term) (pid : erlang_process::pid) : option string =
+    := r = apply "gen_tcp" "controlling_process" [ socket; erlang_term::of pid ]
+    ? erlang_term::is_atom "ok" r ?> None |: Some (daemon::shown_term (erlang_term::element_at 2i32 r))
 
-:~ command_tag (cmd : term) : string = erlang_file::text_of_call "erlang" "atom_to_binary" [ nth 1i32 cmd ]
+:~ answered (calls : daemon_calls) (cmd : daemon::incoming) : option string =
+    ?= cmd ?|
+    | (daemon::InHello) => Some (calls::banner ())
+    | (daemon::InStatus) => Some (calls::status ())
+    | (daemon::InPool) => Some (calls::pool ())
+    | _ => None
 
-:~ continuing (tag : string) : bool = tag = "hello" || tag = "status" || tag = "pool"
+:~ notebook_answered (sock : erlang_tcp::socket) (calls : daemon_calls) (request : string) : () =
+    := lines, retire = calls::notebook request
+    listm::iter (sent sock) lines
+    erlang_tcp::close sock
+    ? retire ?> calls::retire () |: ()
 
-:~ answer_name (tag : string) : string = ? tag = "hello" ?> "banner" |: tag
+:~ finished (sock : erlang_tcp::socket) (calls : daemon_calls) (cmd : daemon::incoming) : () =
+    ?= cmd ?|
+    | daemon::InRetire reply =>
+        calls::retire ()
+        sent sock reply
+        erlang_tcp::close sock
+    | daemon::InNotebook request => notebook_answered sock calls request
+    | daemon::InCompile maybe =>
+        ?= maybe ?|
+        | Some ask => sent sock (calls::compile ask)
+        | None => sent sock (daemon::compile_text (daemon::CompileFailed (None, "the compile request is malformed")))
+        erlang_tcp::close sock
+    | _ => erlang_tcp::close sock
 
-:~ retired (sock : term) (calls : term) (cmd : term) : () =
-    calling calls "retire" [] |> ignore
-    sent sock (nth 2i32 cmd)
-    closed sock
+:~ next_command (sock : erlang_tcp::socket) : daemon::incoming =
+    ?= erlang_tcp::receive_chunk_within sock 60000i32 ?|
+    | Ok line => daemon::incoming_of line
+    | Error _ => daemon::InUnknown
 
-:~ retire_after (calls : term) (after : term) : () = ? equal after (atom "retire") ?> calling calls "retire" [] |> ignore |: ()
-
-:~ notebook_answered (sock : term) (calls : term) (cmd : term) : () =
-    := reply = calling calls "notebook" [ nth 2i32 cmd ]
-    erlang_term::items_of (nth 1i32 reply) |> listm::iter (sent sock)
-    closed sock
-    retire_after calls (nth 2i32 reply)
-
-:~ compiled_answer (sock : term) (calls : term) (cmd : term) : () =
-    sent sock (calling calls "compile" [ nth 2i32 cmd ])
-    closed sock
-
-:~ finished (sock : term) (calls : term) (tag : string) (cmd : term) : () =
-    ? tag = "retire" ?> retired sock calls cmd
-    |? tag = "notebook" ?> notebook_answered sock calls cmd
-    |? tag = "compile" ?> compiled_answer sock calls cmd
-    |: closed sock
-
-:~ next_command (sock : term) : term =
-    := r = apply "gen_tcp" "recv" [ sock; erlang_term::of 0i32; erlang_term::of 60000i32 ]
-    ? is_ok r ?> daemon::incoming_term (erlang_file::text_of (nth 2i32 r)) |: daemon::incoming_tag "unknown" []
-
-:~ ^ served (sock : term) (calls : term) : () =
+:~ ^ served (sock : erlang_tcp::socket) (calls : daemon_calls) : () =
     := cmd = next_command sock
-    := tag = command_tag cmd
-    ? continuing tag
-    ?>
-        sent sock (calling calls (answer_name tag) [])
+    ?= answered calls cmd ?|
+    | Some line =>
+        sent sock line
         served sock calls
-    |: finished sock calls tag cmd
+    | None => finished sock calls cmd
 
-:~ gated_handler (sock : term) (calls : term) (ready : erlang_process::subject (erlang_process::subject ())) : () =
+:~ held_handler
+    (sock : erlang_tcp::socket) (calls : daemon_calls) (ready : erlang_process::subject (erlang_process::subject ()))
+    : ()
+    =
     := go : erlang_process::subject () = erlang_process::new_subject ()
     erlang_process::send ready go
     erlang_process::receive_forever go
     served sock calls
 
-:~ hand_over_text (r : term) : string = "could not hand a client socket over: " ++# daemon::shown_term (nth 2i32 r) ++# "\n"
-
-:~ refused_hand_over (sock : term) (pid : term) (r : term) : () =
-    erlang_file::put_text (hand_over_text r)
-    apply "erlang" "exit" [ pid; atom "kill" ] |> ignore
-    closed sock
-
-:~ handed_over (sock : term) (calls : term) : () =
+:~ handed_over (sock : erlang_tcp::socket) (calls : daemon_calls) : () =
     := ready : erlang_process::subject (erlang_process::subject ()) = erlang_process::new_subject ()
-    := pid = erlang_term::of (erlang_process::spawn_unlinked \ () => gated_handler sock calls ready)
+    := pid = erlang_process::spawn_unlinked \ () => held_handler sock calls ready
     := go = erlang_process::receive_forever ready
-    := r = apply "gen_tcp" "controlling_process" [ sock; pid ]
-    ? equal r (atom "ok") ?> erlang_process::send go () |: refused_hand_over sock pid r
+    ?= owned_by (erlang_tcp::raw sock) pid ?|
+    | None => erlang_process::send go ()
+    | Some why =>
+        erlang_file::put_text ("could not hand a client socket over: " ++# why ++# "\n")
+        erlang_process::kill pid
+        erlang_tcp::close sock
 
-:~ ^ accepting (listen : term) (calls : term) : () =
-    := r = apply "gen_tcp" "accept" [ listen ]
-    ? is_ok r
-    ?>
-        handed_over (nth 2i32 r) calls
+:~ ^ accepting (listen : erlang_tcp::listener) (calls : daemon_calls) : () =
+    ?= erlang_tcp::accept_forever listen ?|
+    | Ok sock =>
+        handed_over sock calls
         accepting listen calls
-    |? equal (nth 2i32 r) (atom "closed") ?> ()
-    |: accepting listen calls
+    | Error (erlang_tcp::Closed) => ()
+    | Error _ => accepting listen calls
+
+:~ answer_lines (calls : daemon_calls) (cmd : daemon::incoming) : string =
+    ?= answered calls cmd ?| Some line => line | None => "-"
+
+:~ fixed_calls (log : erlang_process::subject string) : daemon_calls =
+    {
+        banner = \ () => "b"
+        status = \ () => "s"
+        pool = \ () => "p"
+        retire = \ () => erlang_process::send log "retired"
+        notebook = \ request => [ "line\t" ++# request; "end\t0" ], !+
+        compile = \ ask => "ok\t" ++# ask::client
+    }
 
 ///> gleam
-:# hello_status_and_pool_keep_the_connection_open =
-    (continuing "hello", continuing "status", continuing "pool", continuing "retire", continuing "compile") |> _assert_eq (!+, !+, !+, !-, !-)
-
-///> gleam
-:# hello_is_answered_by_the_banner =
-    (answer_name "hello", answer_name "status", answer_name "pool") |> _assert_eq ("banner", "status", "pool")
+:# hello_status_and_pool_are_answered_and_the_rest_end_the_connection =
+    := calls = fixed_calls (erlang_process::new_subject ())
+    listm::map (answer_lines calls) [
+        daemon::InHello
+        daemon::InStatus
+        daemon::InPool
+        daemon::InRetire "retiring"
+        daemon::InUnknown
+    ]
+    |> _assert_eq [ "b"; "s"; "p"; "-"; "-" ]
 
 :| port_wait =
     | PortReady : i32
@@ -307,52 +337,53 @@
 :~ still_waiting (regular : bool) (gone : bool) : port_wait = ? gone && not regular ?> PortFailed "exited" |: PortRetry
 
 :~ port_wait_step (regular : bool) (reading : i32) (left : i32) (gone : bool) : port_wait =
-    ? regular && reading >= 0i32 ?> PortReady reading
-    |? left <= 0i32 ?> exhausted_why regular reading
+    ? regular && reading >= 0i32
+    ?> PortReady reading
+    |? left <= 0i32
+    ?> exhausted_why regular reading
     |: still_waiting regular gone
 
 ///> gleam
 :# a_port_file_number_is_ready_and_a_blank_file_retries =
-    (port_wait_step !+ 4242i32 9i32 !-, port_wait_step !+ -1i32 9i32 !-, port_wait_step !+ -2i32 9i32 !+) |> _assert_eq (PortReady 4242i32, PortRetry, PortRetry)
+    (port_wait_step !+ 4242i32 9i32 !-, port_wait_step !+ -1i32 9i32 !-, port_wait_step !+ -2i32 9i32 !+)
+    |> _assert_eq (PortReady 4242i32, PortRetry, PortRetry)
 
 ///> gleam
 :# an_exhausted_wait_names_why =
-    (port_wait_step !+ -1i32 0i32 !-, port_wait_step !+ -2i32 0i32 !-, port_wait_step !- -2i32 0i32 !+) |> _assert_eq (PortFailed "compiler_port", PortFailed "timeout", PortFailed "timeout")
+    (port_wait_step !+ -1i32 0i32 !-, port_wait_step !+ -2i32 0i32 !-, port_wait_step !- -2i32 0i32 !+)
+    |> _assert_eq (PortFailed "compiler_port", PortFailed "timeout", PortFailed "timeout")
 
 ///> gleam
 :# a_dead_port_without_a_file_stops_waiting =
     (port_wait_step !- -2i32 9i32 !+, port_wait_step !- -2i32 9i32 !-) |> _assert_eq (PortFailed "exited", PortRetry)
 
-:~ port_gone (port : term) : bool = equal (apply "erlang" "port_info" [ port ]) (atom "undefined")
+:~ port_gone (port : erlang_port::port) : bool =
+    erlang_term::is_atom "undefined" (apply "erlang" "port_info" [ erlang_port::term_of port ])
 
 :~ port_reading (port_file : string) : i32 =
     ?= text_file port_file ?|
     | Some text => daemon::file_number text
     | None => -2i32
 
-:~ port_wait_now (port : term) (file : string) (left : i32) : port_wait =
+:~ port_wait_now (port : erlang_port::port) (file : string) (left : i32) : port_wait =
     := regular = erlang_file::regular_file file
     := reading = ? regular ?> port_reading file |: -2i32
     port_wait_step regular reading left (port_gone port)
 
-:~ waited_term (tag : string) (value : term) : term = erlang_term::tuple [ atom tag; value ]
+:~ napped () : () = erlang_process::pause 50i32
 
-:~ napped () : () = apply "timer" "sleep" [ erlang_term::of 50i32 ] |> ignore
+:~ ^ port_ready (p : erlang_port::port) (file : string) (left : i32) : result i32 string =
+    ?= port_wait_now p file left ?|
+    | PortReady n => Ok n
+    | PortFailed why => Error why
+    | (PortRetry) =>
+        napped ()
+        port_ready p file (left - 50i32)
 
-:~ ^ awaited_port (port : term) (file : string) (left : i32) : term =
-    ?= port_wait_now port file left ?|
-    | PortReady n => waited_term "ok" (erlang_term::of n)
-    | PortFailed why => waited_term "error" (atom why)
-    | PortRetry => retried_port port file left
-
-:& :~ retried_port (port : term) (file : string) (left : i32) : term =
-    napped ()
-    awaited_port port file (left - 50i32)
-
-:~ dead_port () : term =
+:~ dead_port () : erlang_port::port =
     := p = erlang_port::erl_halt_port ()
     erlang_port::exit_text_within p 50i32 |> ignore
-    erlang_port::term_of p
+    p
 
 :~ written_port_file () : string =
     := file = erlang_file::test_cache_file "c7b15-port-bridge"
@@ -361,123 +392,161 @@
 
 ///> gleam
 :# a_written_port_file_is_read =
-    daemon::shown_term (awaited_port (dead_port ()) (written_port_file ()) 1000i32) |> _assert_eq "{ok,4242}"
+    port_ready (dead_port ()) (written_port_file ()) 1000i32 |> _assert_eq (Ok 4242i32)
 
 ///> gleam
 :# a_dead_port_without_a_file_ends_the_wait =
-    daemon::shown_term (awaited_port (dead_port ()) "/no/such/c7b15-port" 1000i32) |> _assert_eq "{error,exited}"
+    port_ready (dead_port ()) "/no/such/c7b15-port" 1000i32 |> _assert_eq (Error "exited")
 
-:~ keyed (key : string) (value : term) : term = erlang_term::tuple [ atom key; value ]
+:~ port_options (args : list string) (dir : string) (env : list (string * string)) : list term =
+    := variable =
+        \ (entry : string * string) =>
+            erlang_term::tuple [ erlang_term::charlist (fst entry); erlang_term::charlist (snd entry) ]
+    listm::append (listm::map atom [ "binary"; "exit_status"; "hide"; "stderr_to_stdout" ]) [
+        erlang_term::pair "args" (erlang_term::list_term (listm::map (\ (a : string) => erlang_term::of a) args))
+        erlang_term::pair "cd" (erlang_term::of dir)
+        erlang_term::pair "env" (erlang_term::list_term (listm::map variable env))
+    ]
 
-:~ port_flags () : list term = listm::map atom [ "binary"; "exit_status"; "hide"; "stderr_to_stdout" ]
+:~ compiler_spawned
+    (exe : string) (args : list string) (dir : string) (dotnet : string) (workspace : string) (package_dir : string)
+    : erlang_port::port
+    =
+    erlang_port::open_executable (erlang_term::of exe) (port_options args dir (port_env dotnet workspace package_dir))
 
-:~ argv_term (args : list string) : term = erlang_term::list_term (listm::map erlang_term::of args)
+:~ listening (port : i32) : result erlang_tcp::listener string =
+    := home = erlang_term::tuple (listm::map (\ (n : i32) => erlang_term::of n) [ 127i32; 0i32; 0i32; 1i32 ])
+    := flags =
+        [
+            atom "binary"
+            erlang_term::pair "packet" (atom "line")
+            erlang_term::pair "active" (atom "false")
+            erlang_term::pair "ip" home
+            erlang_term::pair "reuseaddr" (atom "true")
+            erlang_term::pair "backlog" (erlang_term::of 128i32)
+            erlang_term::pair "packet_size" (erlang_term::of 8000000i32)
+        ]
+    := r = apply "gen_tcp" "listen" [ erlang_term::of port; erlang_term::list_term flags ]
+    ? erlang_term::has_tag "ok" r
+    ?> Ok (erlang_tcp::listener (erlang_term::element_at 2i32 r))
+    |: Error (daemon::shown_term (erlang_term::element_at 2i32 r))
 
-:~ port_options (args : list string) (dir : string) (env : term) : list term =
-    listm::append (port_flags ()) [ keyed "args" (argv_term args); keyed "cd" (erlang_term::of dir); keyed "env" env ]
+:~ acceptor
+    (listen : erlang_tcp::listener) (make_calls : (() -> ()) -> daemon_calls)
+    (ready : erlang_process::subject (erlang_process::subject bool))
+    : ()
+    =
+    := go : erlang_process::subject bool = erlang_process::new_subject ()
+    erlang_process::send ready go
+    ? erlang_process::receive_forever go
+    ?> accepting listen (make_calls \ () => erlang_tcp::stop_listening listen)
+    |: ()
 
-:~ sent_to (server : term) (message : term) : () = apply "erlang" "send" [ server; message ] |> ignore
+:~ listen_handed
+    (listen : erlang_tcp::listener) (make_calls : (() -> ()) -> daemon_calls)
+    : result (i32 * (() -> ())) string
+    =
+    := ready : erlang_process::subject (erlang_process::subject bool) = erlang_process::new_subject ()
+    := pid = erlang_process::spawn \ () => acceptor listen make_calls ready
+    := go = erlang_process::receive_forever ready
+    ?= owned_by (erlang_tcp::listener_raw listen) pid ?|
+    | None =>
+        erlang_process::send go !+
+        Ok (erlang_tcp::listener_port listen, \ () => erlang_tcp::stop_listening listen)
+    | Some why =>
+        erlang_process::send go !-
+        erlang_tcp::stop_listening listen
+        Error why
 
-:~ exit_sent (server : term) (token : term) (status : term) : () =
-    sent_to server (erlang_term::tuple [ atom "compiler_exit"; token; status ])
+:~ daemon_listen_typed (port : i32) (make_calls : (() -> ()) -> daemon_calls) : result (i32 * (() -> ())) string =
+    ?= listening port ?| Ok listen => listen_handed listen make_calls | Error why => Error why
 
-:~ event_in (got : erlang_port::received) : term = erlang_port::message_event (erlang_port::received_message got (atom "none"))
-
-:~ port_message (port : term) : option term =
-    := got = erlang_port::receive_within (erlang_port::selector_of (erlang_term::cast port)) 60000i32
-    ? erlang_port::received_some got ?> Some (event_in got) |: None
-
-:~ logged (server : term) (event : term) : () =
-    ? erlang_port::event_kind event = "data" ?> sent_to server (keyed "log" (erlang_port::event_value event)) |: ()
-
-:~ ^ drained (port : term) (server : term) (token : term) : () =
-    ?= port_message port ?|
-    | Some event ?& erlang_term::is_tuple event => drain_event port server token event
-    | _ => drained port server token
-
-:& :~ drain_event (port : term) (server : term) (token : term) (event : term) : () =
-    ? erlang_port::event_kind event = "exit_status" ?> exit_sent server token (erlang_port::event_value event) |:
-        logged server event
-        drained port server token
-
-:~ drainer_of (port : term) (server : term) (token : term) : term =
-    apply "erlang" "spawn_link" [ nullary (erlang_term::of (\ () => drained port server token)) ]
-
-:~ pid_or_nil (port : term) : term =
-    := info = apply "erlang" "port_info" [ port; atom "os_pid" ]
-    ? equal info (atom "undefined") ?> atom "nil" |: nth 2i32 info
-
-///> gleam
-:# a_closed_port_has_no_os_pid =
-    daemon::shown_term (pid_or_nil (dead_port ())) |> _assert_eq "nil"
-
-:~ port_and_pid (p : erlang_port::port) : term = erlang_term::tuple [ erlang_port::term_of p; pid_or_nil (erlang_port::term_of p) ]
-
-:~ drain_connected (p : erlang_port::port) (server : term) (token : term) : () =
-    := port = erlang_port::term_of p
-    apply "erlang" "port_connect" [ port; drainer_of port server token ] |> ignore
-
-:~ compiler_opened (exe : string) (args : list string) (dir : string) (env : term) (server : term) (token : term) : term =
-    := p = erlang_port::open_executable (erlang_term::of exe) (port_options args dir env)
-    drain_connected p server token
-    port_and_pid p
-
-:~ erl_path () : string = erlang_file::text_of (apply "os" "find_executable" [ erlang_term::charlist "erl" ])
-
-:~ erl_opened (expression : string) (token : term) : term =
-    := args = [ "-noshell"; "-eval"; expression ]
-    compiler_opened (erl_path ()) args "." (erlang_term::list_term []) (apply "erlang" "self" []) token
-
-:~ received_by (source : string) : term = apply "erlang" "apply" [ evaluated source []; erlang_term::list_term [] ]
-
-///> gleam
-:# an_opened_compiler_reports_its_exit_to_the_server =
-    erl_opened "halt(3)." (atom "c7b15c") |> ignore
-    received_by "fun() -> receive {compiler_exit, c7b15c, S} -> S after 30000 -> timeout end end." |> daemon::shown_term |> _assert_eq "3"
-
-///> gleam
-:# compiler_output_reaches_the_server_as_log_messages =
-    erl_opened "io:put_chars(\"hi\"), halt(0)." (atom "c7b15d") |> ignore
-    received_by "fun() -> receive {log, D} -> D after 30000 -> timeout end end." |> daemon::shown_term |> _assert_eq "<<\"hi\">>"
-
-:~ loopback () : term = erlang_term::tuple [ erlang_term::of 127i32; erlang_term::of 0i32; erlang_term::of 0i32; erlang_term::of 1i32 ]
-
-:~ socket_flags () : list term = [ atom "binary"; keyed "packet" (atom "line"); keyed "active" (atom "false"); keyed "ip" (loopback ()) ]
-
-:~ listen_limits () : list term =
-    [ keyed "reuseaddr" (atom "true"); keyed "backlog" (erlang_term::of 128i32); keyed "packet_size" (erlang_term::of 8000000i32) ]
-
-:~ listen_flags () : list term = listm::append (socket_flags ()) (listen_limits ())
-
-:~ accept_with (listen : term) (server : term) (make_calls : term) : () =
-    accepting listen (apply "erlang" "apply" [ make_calls; erlang_term::list_term [ server; listen ] ])
-
-:~ acceptor_for (listen : term) (server : term) (make_calls : term) : term =
-    := run = nullary (erlang_term::of (\ () => accept_with listen server make_calls))
-    apply "erlang" "spawn_link" [ evaluated "fun() -> receive go -> A() end end." [ ("A", run) ] ]
-
-:~ listening (listen : term) (acceptor : term) : term =
-    erlang_term::tuple [ atom "ok"; listen; nth 2i32 (apply "inet" "port" [ listen ]); acceptor ]
-
-:~ listen_handed (listen : term) (server : term) (make_calls : term) : term =
-    := acceptor = acceptor_for listen server make_calls
-    := r = apply "gen_tcp" "controlling_process" [ listen; acceptor ]
-    ? equal r (atom "ok") ?> listening listen acceptor |: r
-
-:~ daemon_listened (port : i32) (server : term) (make_calls : term) : term =
-    := r = apply "gen_tcp" "listen" [ erlang_term::of port; erlang_term::list_term (listen_flags ()) ]
-    ? is_ok r ?> listen_handed (nth 2i32 r) server make_calls |: r
-
-:~ dropped (pid : term) : () =
-    apply "erlang" "unlink" [ pid ] |> ignore
-    apply "erlang" "exit" [ pid; atom "kill" ] |> ignore
-
-:~ listened_port (r : term) : i32 =
-    closed (nth 2i32 r)
-    dropped (nth 4i32 r)
-    erlang_term::cast (nth 3i32 r)
+:~ connected_line (port : i32) (line : string) : string =
+    := s = erlang_tcp::sure (erlang_tcp::connect_local port 5000i32)
+    erlang_tcp::send_line s line |> ignore
+    := got = erlang_tcp::receive_line_within s 5000i32
+    erlang_tcp::close s
+    ?= got ?| Ok text => text | Error _ => "-"
 
 ///> gleam
-:# a_daemon_listens_on_a_free_loopback_port =
-    := r = daemon_listened 0i32 (apply "erlang" "self" []) (evaluated "fun(_, _) -> #{} end." [])
-    (listened_port r > 0i32) |> _assert_eq !+
+:# a_daemon_listens_on_a_free_loopback_port_and_answers_typed_calls =
+    := log : erlang_process::subject string = erlang_process::new_subject ()
+    ?= daemon_listen_typed 0i32 (\ _ => fixed_calls log) ?|
+    | Ok (port, close) =>
+        := hello = connected_line port "hello"
+        := compiled = connected_line port "compile\tgleam\ta.spi\ta.gleam\t-1\t17\tc9"
+        := retired = connected_line port "retire"
+        := note = erlang_process::receive_within log 5000i32 |> erlang_process::receipt_value
+        close ()
+        (port > 0i32, hello, compiled, retired, note) |> _assert_eq (!+, "b", "ok\tc9", "retiring", Some "retired")
+    | Error why => failwith why
+
+:~ integer_text (n : i64) : string = erlang_term::integer_text (erlang_term::of n)
+
+:~ local_clock () : string =
+    := hms = erlang_term::element_at 2i32 (apply "calendar" "local_time" [])
+    := part = \ (i : i32) => (erlang_term::cast (erlang_term::element_at i hms) : i32)
+    daemon::clock_text (part 1i32) (part 2i32) (part 3i32)
+
+:~ phash \* t. (value : t) (range : i32) : i32 =
+    apply "erlang" "phash2" [ erlang_term::of value; erlang_term::of range ] |> erlang_term::cast
+
+:~ hex_digit (d : i32) : string = text::take (text::drop "0123456789ABCDEF" d) 1i32
+
+:~ ^ hex_of (n : i32) (acc : string) : string =
+    := digit = hex_digit (n - (n / 16i32) * 16i32)
+    ? n < 16i32 ?> digit ++# acc |: hex_of (n / 16i32) (digit ++# acc)
+
+:~ phash_hex (spelling : string) : string = hex_of (phash spelling 134217728i32) ""
+
+:~ ^ bytes_value (b : string) (i : i32) (n : i32) (acc : i64) : i64 =
+    ? i >= n ?> acc |: bytes_value b (i + 1i32) n (acc * 256i64 + conv (text::byte_at b i))
+
+:~ module_stamp (name : string) : string =
+    ?= erlang_file::module_md5 (erlang_term::atom name) ?|
+    | md5 :: _ => integer_text (bytes_value (erlang_term::cast md5) 0i32 6i32 0i64)
+    | [] => "0"
+
+:~ build_slot (dll : string) (stamp : i32 * i32) (root : string) (slots : i32) : i32 =
+    := mtime, hash = stamp
+    phash (erlang_file::absolute_path dll, hash, mtime, erlang_file::absolute_path root) slots
+
+:~ guarded_run \* t. (work : () -> t) : result t string =
+    := r = erlang_term::try_term \ () => erlang_term::of (work ())
+    ? erlang_term::is_atom "ok" (erlang_term::element_at 1i32 r)
+    ?> Ok (erlang_term::cast (erlang_term::element_at 2i32 r))
+    |: Error (erlang_term::inspect (erlang_term::element_at 2i32 r))
+
+:~ ^ memory_bytes (items : list term) (key : string) : option i64 =
+    ?= items ?|
+    | [] => None
+    | t :: rest =>
+        ? erlang_term::is_tuple t && erlang_term::is_atom key (erlang_term::element_at 1i32 t)
+        ?> Some (erlang_term::cast (erlang_term::element_at 2i32 t))
+        |: memory_bytes rest key
+
+:~ memory_reading () : option i32 =
+    apply "application" "ensure_all_started" [ atom "os_mon" ] |> ignore
+    := items = erlang_term::items_of (apply "memsup" "get_system_memory_data" [])
+    := bytes = ?= memory_bytes items "available_memory" ?| Some b => Some b | None => memory_bytes items "free_memory"
+    ?= bytes ?| Some b => Some (conv (b / 1048576i64)) | None => None
+
+:~ free_memory_mb () : option i32 =
+    := box : erlang_process::subject (option i32) = erlang_process::new_subject ()
+    := pid = erlang_process::spawn_unlinked \ () => erlang_process::send box (memory_reading ())
+    ?= erlang_process::receive_within box 2000i32 |> erlang_process::receipt_value ?|
+    | Some got => got
+    | None =>
+        erlang_process::kill pid
+        None
+
+:~ vm_stop () : () = apply "init" "stop" [ erlang_term::of 0i32 ] |> ignore
+
+///> gleam
+:# hex_and_byte_helpers_read_their_text =
+    (hex_of 255i32 "", hex_of 0i32 "", hex_of 4096i32 "", bytes_value "AB" 0i32 2i32 0i64)
+    |> _assert_eq ("FF", "0", "1000", 16706i64)
+
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
+:# a_failing_run_is_an_error_and_a_good_run_its_value =
+    (guarded_run (\ () => 3i32), guarded_run (\ () => (failwith "no" : i32)) = Ok 0i32) |> _assert_eq (Ok 3i32, !-)

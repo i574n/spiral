@@ -1,0 +1,233 @@
+///- --package .
+:# cache_rules static =
+    :< testing
+
+:< strings
+
+:== trm = erlang_term::term
+
+:~ step (program : string) (whole : bool) : memo_key::memo_step =
+    { program = program; real_code = ""; test_name = None; whole = whole }
+
+:~ options_at (dir : string) (extra : list trm) : run_options::options =
+    := rows =
+        [ erlang_term::pair "memo" (erlang_term::atom "true"); erlang_term::pair "memo_dir" (erlang_term::of dir) ]
+    run_options::read (erlang_term::list_term (listm::append rows extra))
+
+:~ context_at (options : run_options::options) (s : memo_key::memo_step) : memo_key::context =
+    ?= memo_context::context options [ s ] ?| Some context => context | None => failwith "the memo is off"
+
+:~ key_at (dir : string) (extra : list trm) (s : memo_key::memo_step) : string =
+    memo_key::memo_key (context_at (options_at dir extra) s) s []
+
+:~ fresh_key (s : memo_key::memo_step) : string = key_at (mount_checks::fresh_dir "cache-rules") [] s
+
+:~ compiler_folder (dir : string) (core : string) : string =
+    mount_checks::put_file dir "SpiralCompiler.dll" "host"
+    mount_checks::put_file dir "SpiralCompilerCore.dll" core
+    erlang_file::joined_path dir "SpiralCompiler.dll"
+
+:~ compiler_keys () : list bool =
+    := dir = mount_checks::fresh_dir "cache-rules"
+    := keyed =
+        \ (dll : string) =>
+            key_at dir [ erlang_term::pair "compiler_dll" (erlang_term::of dll) ] (step "inl main () = 0i32\n" !-)
+    := first = keyed (compiler_folder (erlang_file::joined_path dir "one") "core")
+    := second = keyed (compiler_folder (erlang_file::joined_path dir "two") "core")
+    := changed = keyed (compiler_folder (erlang_file::joined_path dir "one") "core two")
+    [ first = second; changed <> first ]
+
+:~ helper_program (unused : string) (used : string) : string =
+    "open testing\ninl helper () = "
+    ++ used
+    ++ "\ninl unused () = "
+    ++ unused
+    ++ "\ninl spiral_cells_test () =\n    helper () |> _assert_eq 1i32\nspiral_cells_test ()\n0i32\n"
+
+:~ program_keys () : list bool =
+    := key = \ (unused : string) (used : string) (whole : bool) => fresh_key (step (helper_program unused used) whole)
+    := discarded =
+        \ (body : string) =>
+            fresh_key (
+                step
+                    (
+                        "inl cols () = 1i32\ninl lines () = 2i32\ninl spiral_cells_test () =\n    "
+                        ++ body
+                        ++ "\ninl _ = spiral_cells_test ()\n0i32\n"
+                    )
+                    !-
+            )
+    [
+        key "2i32" "1i32" !- = key "1i32" "1i32" !-
+        key "1i32" "3i32" !- <> key "1i32" "1i32" !-
+        key "2i32" "1i32" !+ <> key "1i32" "1i32" !+
+        discarded "cols () |> console.write_line" <> discarded "lines () |> console.write_line"
+    ]
+
+:~ reached (program : string) : string =
+    := tool = \ (name : string) => cell_runner::option_or (cell_runner::tool name (run_options::none ())) ""
+    := bounds = memo_bounds::rows_of_texts (tool "dotnet") (tool "compiler_dll") [ program ]
+    memo_key::reached program bounds
+
+:~ reached_programs () : list bool =
+    := kept = reached (helper_program "2i32" "1i32")
+    := strings =
+        reached "inl text () =\n    \"\"\"\nnot a statement: inl fake () = 0i32\n\"\"\"\ninl spiral_cells_test () = 1i32\nspiral_cells_test ()\n"
+    := directives =
+        reached "///- --timeout 5000\n// note\ninl unused () = 2i32\ninl spiral_cells_test () = 1i32\nspiral_cells_test ()\n"
+    := instances =
+        reached "instance equable thing = fun a b => true\ninl url () = \"https://x//y\" |> fun _ => helper ()\ninl helper () = 1i32\ninl spiral_cells_test () = url ()\nspiral_cells_test ()\n"
+    [
+        text::contains kept "inl helper" && not (text::contains kept "inl unused")
+        not (text::contains strings "not a statement") && text::contains strings "inl spiral_cells_test"
+        text::contains directives "///- --timeout 5000" && not (text::contains directives "inl unused")
+        text::contains instances "instance equable" && text::contains instances "inl helper"
+    ]
+
+:~ written_package () : string =
+    := dir = mount_checks::fresh_dir "cache-modules"
+    mount_checks::put_file dir "package.spiproj" "packages:\n    |core-\nmodules:\n    listed-\n    other\n    user\n"
+    mount_checks::put_file dir "listed.spi" "inl a () = 1i32\n"
+    mount_checks::put_file dir "other.spi" "inl a () = 1i32\ninl slice () = 1i32\n"
+    mount_checks::put_file dir "user.spi" "open other\ninl through () = slice ()\n"
+    dir
+
+:~ kept_keys (dir : string) (edited : string) (bodies : list string) : list bool =
+    := keys () : list string =
+        listm::map
+            \ (body : string) =>
+                key_at
+                    (erlang_file::joined_path dir "memo")
+                    []
+                    (step ("///- --package " ++ dir ++ "\n\n" ++ body ++ "\n") !-)
+            bodies
+    := before = keys ()
+    mount_checks::put_file dir "other.spi" edited
+    := after = keys ()
+    listm::map2 (\ (b : string) (a : string) => b = a) before after
+
+:~ names_resolve () : list bool =
+    kept_keys (written_package ()) "inl a () = 7i32\ninl slice () = 7i32\n" [
+        "inl main () = a ()"
+        "open other\ninl main () = a ()"
+        "inl main () = other.a ()"
+        "inl main () = record.slice"
+        "inl main () = user.through ()"
+    ]
+
+:~ edition3_names () : list bool =
+    := dir = written_package ()
+    mount_checks::put_file dir "other.spi" ":= a () = 1i32\n:= slice () = 1i32\n"
+    mount_checks::put_file dir "user.spi" ":< other\n:= through () = slice ()\n"
+    kept_keys dir ":= a () = 7i32\n:= slice () = 7i32\n" [
+        ":= main () = a ()"
+        ":< other\n:= main () = a ()"
+        ":= main () = other::a ()"
+        ":= main () = record::slice"
+        ":= main () = user::through ()"
+    ]
+
+:~ inserted_definition () : list bool =
+    := dir = written_package ()
+    := keyed (listed : string) : string =
+        mount_checks::put_file dir "listed.spi" listed
+        key_at
+            (erlang_file::joined_path dir "memo")
+            []
+            (step ("///- --package " ++ dir ++ "\n\ninl main () = z ()\n") !-)
+    := first = keyed "inl a () = 1i32\ninl z () = a ()\n"
+    := inserted = keyed "inl a () = 1i32\ninl inserted () = (\ninl z () = a ()\n"
+    := edited = keyed "inl a () = 2i32\ninl inserted () = (\ninl z () = a ()\n"
+    [ first = inserted; edited <> first ]
+
+:~ reused_runs () : list string * i32 =
+    := dir = mount_checks::fresh_dir "cache-code"
+    := log = stubbed_notebook::log_path ()
+    := off_rows =
+        [ erlang_term::pair "memo" (erlang_term::atom "false"); erlang_term::pair "memo_dir" (erlang_term::of dir) ]
+    := off_options = run_options::read (erlang_term::list_term off_rows)
+    := word (options : run_options::options) (code : string) (answer : result string string) : string =
+        := run () : result string string =
+            stubbed_notebook::appended log "x"
+            answer
+        := worth = \ (r : result string string) => ?= r ?| Ok _ => !+ | Error _ => !-
+        := _, how = memo_context::code_result options [ "rust"; code ] worth run
+        ?= how ?| memo_context::FromStore => "hit" | memo_context::Ran => "miss" | memo_context::NotKept => "off"
+    := on = options_at dir []
+    := first = word on "fn main() {}" (Ok "49")
+    := again = word on "fn main() {}" (Ok "49")
+    := edited = word on "fn main() { 1; }" (Ok "49")
+    := broken = word on "broken" (Error "boom")
+    := still_broken = word on "broken" (Error "boom")
+    := off = word off_options "fn main() {}" (Ok "49")
+    [ first; again; edited; broken; still_broken; off ], text::length (erlang_file::file_text log)
+
+:~ silent_compiler (dir : string) (installed : string) : string =
+    := silent = erlang_file::joined_path dir "silent"
+    mount_checks::put_file silent "keep.txt" ""
+    listm::iter
+        (\ (name : string) =>
+            erlang_term::apply "file" "copy" [
+                erlang_term::of (erlang_file::joined_path (erlang_file::dir_name installed) name)
+                erlang_term::of (erlang_file::joined_path silent name)
+            ]
+            |> ignore)
+        [ "SpiralCompiler.dll"; "SpiralCompilerCore.dll" ]
+    erlang_file::joined_path silent "SpiralCompiler.dll"
+
+:~ bounds_at (memo_dir : string) (dll : string) (program : string) : mount_text::source_rows =
+    := context =
+        context_at (options_at memo_dir [ erlang_term::pair "compiler_dll" (erlang_term::of dll) ]) (step program !-)
+    context::bounds
+
+:~ same_rows (a : mount_text::source_rows) (b : mount_text::source_rows) : bool =
+    erlang_term::equal (erlang_term::of a) (erlang_term::of b)
+
+:~ stored_bounds () : list bool =
+    := dir = mount_checks::fresh_dir "cache-bounds"
+    := kept = erlang_file::joined_path dir "memo"
+    := installed = cell_runner::tool_text "compiler_dll" (run_options::none ())
+    := silent = silent_compiler dir installed
+    := answered = bounds_at kept installed (helper_program "5i32" "1i32")
+    := reused = bounds_at kept silent (helper_program "5i32" "1i32")
+    := fresh = bounds_at kept installed (helper_program "6i32" "1i32")
+    erlang_file::delete_tree kept |> ignore
+    := remembered = bounds_at kept silent (helper_program "6i32" "1i32")
+    [ not (mount_text::no_rows answered); same_rows answered reused; same_rows fresh remembered ]
+
+:~ no_compiler () : bool =
+    := dir = mount_checks::fresh_dir "cache-plain"
+    mount_checks::put_file dir "SpiralCompiler.dll" "not a compiler"
+    := extra =
+        [ erlang_term::pair "compiler_dll" (erlang_term::of (erlang_file::joined_path dir "SpiralCompiler.dll")) ]
+    key_at (erlang_file::joined_path dir "memo") extra (step (helper_program "1i32" "1i32") !-)
+    <> key_at (erlang_file::joined_path dir "memo") extra (step (helper_program "2i32" "1i32") !-)
+
+:~ memo_is_on (s : run_options::stubs) (rows : list trm) : bool =
+    memo_context::enabled (stubbed_run::options_with s rows)
+
+:~ memo_switch () : list bool =
+    erlang_file::drop_environment "SPIRAL_CELLS_MEMO"
+    := plain = run_options::no_stubs ()
+    := compiled = { plain with compile = Some (stubbed_run::always_compiles ()) }
+    := receipt = \ (v : trm) => erlang_term::pair "build_receipt" v
+    [
+        memo_is_on plain [ receipt (erlang_term::atom "nil") ]
+        memo_is_on plain [ receipt (erlang_term::of "receipt.txt") ]
+        memo_is_on compiled []
+        memo_is_on compiled [ erlang_term::pair "memo" (erlang_term::atom "true") ]
+    ]
+
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
+///- --timeout 900000
+:# every_cache_rules_case_holds =
+    compiler_keys () |> _assert_eq [ !+; !+ ]
+    program_keys () |> _assert_eq [ !+; !+; !+; !+ ]
+    reached_programs () |> _assert_eq [ !+; !+; !+; !+ ]
+    names_resolve () |> _assert_eq [ !+; !-; !-; !+; !- ]
+    no_compiler () |> _assert_eq !+
+    memo_switch () |> _assert_eq [ !+; !-; !-; !+ ]
+    edition3_names () |> _assert_eq [ !+; !-; !-; !+; !- ]
+    inserted_definition () |> _assert_eq [ !+; !+ ]
+    reused_runs () |> _assert_eq ([ "miss"; "hit"; "miss"; "miss"; "miss"; "off" ], 5i32)
+    stored_bounds () |> _assert_eq [ !+; !+; !+ ]

@@ -14,8 +14,11 @@
 := main () =
     := ~selector = 3i32
     := value =
-        ? selector =. 0i32 ?> Cold
-        |? selector =. 1i32 ?> Warm
-        |? selector =. 2i32 ?> Hot
+        ? selector =. 0i32
+        ?> Cold
+        |? selector =. 1i32
+        ?> Warm
+        |? selector =. 2i32
+        ?> Hot
         |: Done
     score value -. 4i32

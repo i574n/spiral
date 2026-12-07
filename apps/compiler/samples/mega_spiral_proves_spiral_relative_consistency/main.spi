@@ -12835,7 +12835,7 @@
         (exact_linear_indexed_open_identity_beta_step_witness ())
 
 ///> c
-:# open_identity_beta_cross_wrapper_application_is_refused fails "Got: exact_linear_indexed_term" =
+:# open_identity_beta_cross_wrapper_application_is_refused fails "Got: string" =
     := impossible_open_identity_beta_cross_wrapper_application () :
         exact_linear_indexed_open_identity_beta_step exact_linear_unit_type =
         ExactLinearIndexedOpenIdentityBetaStep (

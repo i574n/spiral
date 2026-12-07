@@ -4,12 +4,12 @@ param(
     [string[]] $Test = @(),
     [string] $Negative = '',
     [switch] $Control,
-    [string] $Lib = (Join-Path $PSScriptRoot '..\..\..\lib\spiral'),
+    [string] $Lib = (Join-Path (& { . (Join-Path $PSScriptRoot 'spiral_root.ps1'); Get-SpiralRoot }) 'lib\spiral'),
     [string] $Kit = (@($env:RIG_EXE) + @('rig.exe', 'kit.exe' | ForEach-Object { Join-Path $env:LOCALAPPDATA "rig\bin\$_" }) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1),
     [string] $Work = (Join-Path ([IO.Path]::GetTempPath()) "lib-program-gate-$PID")
 )
 $ErrorActionPreference = 'Stop'
-$gate = (Resolve-Path (Join-Path $Lib '../../apps/cells/spi/lib_check.ps1')).Path
+$gate = Join-Path $PSScriptRoot 'lib_check.ps1'
 $copy = Join-Path $Work 'lib\spiral'
 function Get-Hash16([string] $Path) { (Get-FileHash -LiteralPath $Path).Hash.Substring(0, 16) }
 function Invoke-Program([string] $Path) {

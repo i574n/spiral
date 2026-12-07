@@ -2,7 +2,7 @@
 :# text static =
     :< testing
 
-:= (++) (left : string) (right : string) : string = left ^^ right
+:< strings
 
 :~ length (text : string) : i32 = unicode.byte_count text
 
@@ -10,7 +10,8 @@
     := part = unicode.byte_part text i 1i32
     $'!part' : char
 
-:~ slice (text : string) { from = (from : i32) to = (to : i32) } : string = unicode.byte_part text from (to - from + 1i32)
+:~ slice (text : string) { from = (from : i32) to = (to : i32) } : string =
+    unicode.byte_part text from (to - from + 1i32)
 
 :~ starts_at (text : string) (i : i32) (pat : string) : bool =
     := n = length pat
@@ -241,7 +242,12 @@
 :~ ^ continued (text : string) (i : i32) (n : i32) (acc : i32) : i32 =
     ? n <= 0i32 ?> acc |: continued text (i + 1i32) (n - 1i32) (acc * 64i32 + continuation text i)
 
-:~ lead_bits (lead : i32) (width : i32) : i32 = ? width = 2i32 ?> lead - 192i32 |? width = 3i32 ?> lead - 224i32 |: lead - 240i32
+:~ lead_bits (lead : i32) (width : i32) : i32 =
+    ? width = 2i32
+    ?> lead - 192i32
+    |? width = 3i32
+    ?> lead - 224i32
+    |: lead - 240i32
 
 :~ code_point (text : string) (i : i32) : i32 =
     := lead = byte_at text i
@@ -333,7 +339,9 @@
     |: -1i32
 
 :~ after_keyword (line : string) (keyword_end : i32) : i32 =
-    ? keyword_end >= 0i32 && keyword_end < length line && index line keyword_end = ' ' ?> skip_spaces line keyword_end |: -1i32
+    ? keyword_end >= 0i32 && keyword_end < length line && index line keyword_end = ' '
+    ?> skip_spaces line keyword_end
+    |: -1i32
 
 :~ is_value_binding (line : string) : bool =
     := after = after_keyword line (keyword_end_at line (binding_origin line))
@@ -343,7 +351,10 @@
     | LineDone
     | LineGot : string * i32
 
-:~ last_line (text : string) (len : i32) : line_step = ? len > 0i32 && index text (len - 1i32) = '\n' ?> LineGot ("", len + 1i32) |: LineDone
+:~ last_line (text : string) (len : i32) : line_step =
+    ? len > 0i32 && index text (len - 1i32) = '\n'
+    ?> LineGot ("", len + 1i32)
+    |: LineDone
 
 :~ inner_line (text : string) (i : i32) (len : i32) : line_step =
     := nl = find_char text i '\n'
@@ -381,8 +392,6 @@
 :~ run_text (run : i32) : string =
     if run >= 3i32 then """
 
-
-
             """ else newlines run
 
 :~ line_stop (text : string) (i : i32) : i32 =
@@ -390,8 +399,10 @@
     ? nl < 0i32 ?> length text |: nl
 
 :~ ^ collapse_at (text : string) (i : i32) (run : i32) (acc : string) : string =
-    ? i >= length text ?> acc ++ run_text run
-    |? index text i = '\n' ?> collapse_at text (i + 1i32) (run + 1i32) acc
+    ? i >= length text
+    ?> acc ++ run_text run
+    |? index text i = '\n'
+    ?> collapse_at text (i + 1i32) (run + 1i32) acc
     |:
         := stop = line_stop text i
         collapse_at text stop 0i32 (acc ++ run_text run ++ slice text { from = i; to = stop - 1i32 })
@@ -404,6 +415,12 @@
     |? index text (length text - 1i32) = '\n'
     ?> text
     |: text ++ "\n"
+
+:~ concat_map \* t. (f : t -> string) (xs : list t) : string = sm'::concat_list "" (listm::map f xs)
+
+///> gleam
+:# concat_map_joins_each_mapped_piece_in_order =
+    concat_map (\ (n : i32) => show_i32 n ++ ";") [ 1i32; 22i32; 3i32 ] |> _assert_eq "1;22;3;"
 
 :~ indent_name (acc : string) (line : string) : string =
     ? line = ""
@@ -420,12 +437,15 @@
 :~ byte_or (text : string) (i : i32) : i32 = ? i >= 0i32 && i < length text ?> byte_at text i |: -1i32
 
 :~ general_space (b1 : i32) (b2 : i32) : bool =
-    (b1 = 128i32 && ((b2 >= 128i32 && b2 <= 138i32) || b2 = 168i32 || b2 = 169i32 || b2 = 175i32)) || (b1 = 129i32 && b2 = 159i32)
+    (b1 = 128i32 && ((b2 >= 128i32 && b2 <= 138i32) || b2 = 168i32 || b2 = 169i32 || b2 = 175i32))
+    || (b1 = 129i32 && b2 = 159i32)
 
 :~ wide_space (b : i32) (b1 : i32) (b2 : i32) : bool =
-    (b = 225i32 && b1 = 154i32 && b2 = 128i32) || (b = 226i32 && general_space b1 b2) || (b = 227i32 && b1 = 128i32 && b2 = 128i32)
+    (b = 225i32 && b1 = 154i32 && b2 = 128i32)
+    || (b = 226i32 && general_space b1 b2)
+    || (b = 227i32 && b1 = 128i32 && b2 = 128i32)
 
-:~ elixir_space_width (text : string) (i : i32) : i32 =
+:~ space_width (text : string) (i : i32) : i32 =
     := b = byte_or text i
     := b1 = byte_or text (i + 1i32)
     ? b = 32i32 || (b >= 9i32 && b <= 13i32)
@@ -437,11 +457,11 @@
     |: 0i32
 
 :~ ^ ucontent_start (text : string) (i : i32) : i32 =
-    := w = elixir_space_width text i
+    := w = space_width text i
     ? w > 0i32 ?> ucontent_start text (i + w) |: i
 
 :~ ^ ucontent_end (text : string) (i : i32) (last : i32) : i32 =
-    := w = elixir_space_width text i
+    := w = space_width text i
     ? i >= length text
     ?> last
     |? w > 0i32
@@ -455,19 +475,45 @@
     slice_len text a (ucontent_end text a a - a)
 
 :~ trimmed_space_codes () : list i32 =
-    [ 9i32; 10i32; 11i32; 12i32; 13i32; 32i32; 133i32; 160i32; 5760i32; 8192i32; 8193i32; 8194i32; 8195i32; 8196i32; 8197i32; 8198i32; 8199i32; 8200i32; 8201i32; 8202i32; 8232i32; 8233i32; 8239i32; 8287i32; 12288i32 ]
+    [
+        9i32
+        10i32
+        11i32
+        12i32
+        13i32
+        32i32
+        133i32
+        160i32
+        5760i32
+        8192i32
+        8193i32
+        8194i32
+        8195i32
+        8196i32
+        8197i32
+        8198i32
+        8199i32
+        8200i32
+        8201i32
+        8202i32
+        8232i32
+        8233i32
+        8239i32
+        8287i32
+        12288i32
+    ]
 
 :~ kept_space_codes () : list i32 = [ 8203i32; 8206i32; 8207i32; 65279i32; 6158i32 ]
 
 :~ wrapped_in (cp : i32) : string = unicode::char_of cp ++ "a b" ++ unicode::char_of cp
 
 ///> gleam
-:# utrim_strips_every_space_elixir_string_trim_strips =
+:# utrim_strips_every_unicode_space =
     listm::map (\ (cp : i32) => utrim (wrapped_in cp)) (trimmed_space_codes ())
     |> _assert_eq (listm::map (\ (_ : i32) => "a b") (trimmed_space_codes ()))
 
 ///> gleam
-:# utrim_keeps_the_codes_elixir_keeps =
+:# utrim_keeps_the_codes_that_are_not_spaces =
     listm::map (\ (cp : i32) => utrim (wrapped_in cp) = wrapped_in cp) (kept_space_codes ())
     |> _assert_eq (listm::map (\ (_ : i32) => !+) (kept_space_codes ()))
 
@@ -491,4 +537,5 @@
 
 ///> gleam
 :# digits_decode_and_other_chars_are_minus_one =
-    (digit_val '0', digit_val '7', digit_val '9', digit_val 'x', digit_val ' ') |> _assert_eq (0i32, 7i32, 9i32, -1i32, -1i32)
+    (digit_val '0', digit_val '7', digit_val '9', digit_val 'x', digit_val ' ')
+    |> _assert_eq (0i32, 7i32, 9i32, -1i32, -1i32)

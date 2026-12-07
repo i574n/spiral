@@ -31,7 +31,8 @@
 :~ subst_check () : bool = every (samples ()) (\ t => same_as (instantiate (lift t 1i32) (value ())) t)
 
 :~ universes_check () : bool =
-    (eq_upto (pi_level (u ()) Zero) Zero 4i32, eq_upto (pi_level (u ()) (Succ Zero)) (Max (u (), Succ Zero)) 4i32) = (!+, !+)
+    (eq_upto (pi_level (u ()) Zero) Zero 4i32, eq_upto (pi_level (u ()) (Succ Zero)) (Max (u (), Succ Zero)) 4i32)
+    = (!+, !+)
 
 :~ types_check () : bool =
     (rule_of (add_one_zero ()), add_steps (add_one_zero ()), rule_of (add_zero_right () : meta_add zero one one))
@@ -47,7 +48,8 @@
 
 :~ strengthening_check () : bool = (removed_depth (tail_plan ()), removed_depth (context_plan ())) = (0i32, 1i32)
 
-:~ variable_strengthening_check () : bool = (slot (vsource (remove_plan ())), slot (vtarget (remove_plan ()))) = (1i32, 0i32)
+:~ variable_strengthening_check () : bool =
+    (slot (vsource (remove_plan ())), slot (vtarget (remove_plan ()))) = (1i32, 0i32)
 
 :~ reduction_check () : bool =
     := step = true_unit_step ()
@@ -63,7 +65,8 @@
     (term_label (osource (var_plan ())), term_label (otarget (var_plan ()))) = ("variable", "constant")
 
 :~ values_check () : bool =
-    (size (value_term (linear_values::pair_value ())), size (value_term (linear_values::lambda_value ()))) = (3i32, 2i32)
+    (size (value_term (linear_values::pair_value ())), size (value_term (linear_values::lambda_value ())))
+    = (3i32, 2i32)
 
 :~ open_betas_check () : bool =
     (term_label (ibeta_source (unit_beta ())), term_label (ibeta_target (unit_beta ()))) = ("elim", "variable")
@@ -73,13 +76,15 @@
     = ((1i32, 4i32, 1i32), (3i32, 6i32, 3i32), (3i32, 6i32, 3i32), (7i32, 10i32, 7i32))
 
 :~ general_reduction_check () : bool =
-    (sizes (identity_step ()), sizes (tensor_step ()), sizes (apply_step ())) = ((4i32, 1i32), (6i32, 3i32), (7i32, 4i32))
+    (sizes (identity_step ()), sizes (tensor_step ()), sizes (apply_step ()))
+    = ((4i32, 1i32), (6i32, 3i32), (7i32, 4i32))
 
 :~ bool_normalization_check () : bool =
     := norm = outer_normal ()
     (size (normal_source norm), normal_truth norm, normal_steps norm) = (7i32, !-, 2i32)
 
-:~ bool_literals_check () : bool = rewritten falsy (mixed_pair ()) = (["true"; "false"], ["false"; "false"], 3i32, 3i32)
+:~ bool_literals_check () : bool =
+    rewritten falsy (mixed_pair ()) = ([ "true"; "false" ], [ "false"; "false" ], 3i32, 3i32)
 
 :~ weakened_check () : bool =
     (pair_slots (linear_weakened::closed_pair ()), size (linear_weakened::closed_pair ())) = ((1i32, 0i32), 3i32)

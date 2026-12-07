@@ -1,0 +1,75 @@
+///- --package .
+:# gadt_family static =
+    :< testing
+
+:< sm'_operators
+
+:! gadt_lazy_payload_case_record t = `( !!!!UnionToRecord(`t, \* r. => `r) )
+:| ^ gadt_lazy_payload_pickler t =
+    | GadtLazyPayloadUnit :: gadt_lazy_payload_pickler ()
+    | GadtLazyPayloadAlt :: \* t. gadt_lazy_payload_case_record t -> gadt_lazy_payload_pickler t
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# gadt_lazy_payload_returns_7 =
+    := program () : i32 =
+        := p : gadt_lazy_payload_pickler () = GadtLazyPayloadUnit
+        ?= p ?|
+        | GadtLazyPayloadUnit => 7i32
+        | _ => 0i32
+    program () |> _assert_eq 7i32
+
+:| ^ gadt_match_loses_constraint_length_zero = | LengthZero
+:! gadt_match_loses_constraint_length_succ n = n
+
+:| ^ gadt_match_loses_constraint_vec a n =
+    | GadtMatchLosesConstraintVecNil :: \* a. gadt_match_loses_constraint_vec a gadt_match_loses_constraint_length_zero
+    | GadtMatchLosesConstraintVecCons :: \* a n.
+        a * gadt_match_loses_constraint_vec a n ->
+        gadt_match_loses_constraint_vec a (gadt_match_loses_constraint_length_succ n)
+
+:? eq_like a : a -> a -> bool
+:! gadt_match_loses_constraint_num = i32
+:+ eq_like gadt_match_loses_constraint_num =
+    \ (gadt_match_loses_constraint_num a) (gadt_match_loses_constraint_num b) => !!!!EQ(a, b)
+
+:= ^ gadt_match_loses_constraint_contains \* a {eq_like} n.
+    (value : a) (values : gadt_match_loses_constraint_vec a n)
+    : bool
+    =
+    ?= values ?|
+    | GadtMatchLosesConstraintVecNil => !-
+    | GadtMatchLosesConstraintVecCons (head, tail) =>
+        ? eq_like value head
+        ?> !+
+        |: gadt_match_loses_constraint_contains value tail
+
+:= gadt_match_loses_constraint_oracle_must_not_record_current_error () = ()
+
+///> wasm
+///> lua
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# gadt_match_loses_constraint_returns_zero =
+    := program () : i32 =
+        := values
+            : gadt_match_loses_constraint_vec gadt_match_loses_constraint_num
+                (gadt_match_loses_constraint_length_succ gadt_match_loses_constraint_length_zero)
+            =
+            GadtMatchLosesConstraintVecCons (gadt_match_loses_constraint_num 1i32, GadtMatchLosesConstraintVecNil)
+        ? gadt_match_loses_constraint_contains (gadt_match_loses_constraint_num 1i32) values ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32

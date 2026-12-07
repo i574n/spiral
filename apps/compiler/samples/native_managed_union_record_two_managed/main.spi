@@ -3,7 +3,8 @@
 := main () : i32 =
     := ~derive =
         (\ seed =>
-            ? seed =. 0i32 ?> Empty
+            ? seed =. 0i32
+            ?> Empty
             |:
                 := values : array i32 = create 2i32
                 set values 0i32 seed

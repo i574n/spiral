@@ -171,7 +171,8 @@
 
 ///> gleam
 :# a_pair_is_an_atom_keyed_two_tuple =
-    (equal (pair "k" (of 1i32)) (tuple [ atom "k"; of 1i32 ]), is_atom "k" (atom "k"), is_atom "k" (of "k")) |> _assert_eq (!+, !+, !-)
+    (equal (pair "k" (of 1i32)) (tuple [ atom "k"; of 1i32 ]), is_atom "k" (atom "k"), is_atom "k" (of "k"))
+    |> _assert_eq (!+, !+, !-)
 
 := field_or (key : string) (m : term) (fallback : term) : term = apply "maps" "get" [ atom key; m; fallback ]
 
@@ -187,7 +188,12 @@
 ///> gleam
 :# a_nil_field_and_a_map_from_pairs =
     := m = map_of [ pair "a" (of 1i32) ]
-    (equal (field_or_nil "a" m) (of 1i32), is_atom "nil" (field_or_nil "b" m), count_of (apply "maps" "keys" [ map_of [] ])) |> _assert_eq (!+, !+, 0i32)
+    (
+        equal (field_or_nil "a" m) (of 1i32),
+        is_atom "nil" (field_or_nil "b" m),
+        count_of (apply "maps" "keys" [ map_of [] ])
+    )
+    |> _assert_eq (!+, !+, 0i32)
 
 := has_tag (tag : string) (t : term) : bool = is_tuple t && is_atom tag (element_at 1i32 t)
 
@@ -195,7 +201,8 @@
 
 ///> gleam
 :# a_tag_is_the_first_element_of_a_tuple =
-    (has_tag "ok" (tuple [ atom "ok"; of 2i32 ]), has_tag "ok" (of 2i32), binary_text (of "x")) |> _assert_eq (!+, !-, "x")
+    (has_tag "ok" (tuple [ atom "ok"; of 2i32 ]), has_tag "ok" (of 2i32), binary_text (of "x"))
+    |> _assert_eq (!+, !-, "x")
 
 := text_at_least (a : string) (b : string) : bool = apply "erlang" ">=" [ of a; of b ] |> cast
 
@@ -217,9 +224,18 @@
 := utf8_size (b : term) : i32 = apply "erlang" "byte_size" [ b ] |> cast
 
 := utf8_tail_len (lead : i32) : i32 =
-    ? lead >= 194i32 && lead <= 223i32 ?> 1i32 |? lead >= 224i32 && lead <= 239i32 ?> 2i32 |? lead >= 240i32 && lead <= 244i32 ?> 3i32 |: 0i32
+    ? lead >= 194i32 && lead <= 223i32
+    ?> 1i32
+    |? lead >= 224i32 && lead <= 239i32
+    ?> 2i32
+    |? lead >= 240i32 && lead <= 244i32
+    ?> 3i32
+    |: 0i32
 
-:= utf8_is_cont (b : term) (i : i32) : bool = ? i < utf8_size b ?> utf8_byte_at b i >= 128i32 && utf8_byte_at b i <= 191i32 |: !-
+:= utf8_is_cont (b : term) (i : i32) : bool =
+    ? i < utf8_size b
+    ?> utf8_byte_at b i >= 128i32 && utf8_byte_at b i <= 191i32
+    |: !-
 
 :~ ^ utf8_cont_end (b : term) (i : i32) (left : i32) : i32 =
     ? left > 0i32 && utf8_is_cont b i ?> utf8_cont_end b (i + 1i32) (left - 1i32) |: i
@@ -238,8 +254,10 @@
 
 :~ ^ utf8_repaired_from (b : term) (acc : list term) : term =
     := r = utf8_decoded b
-    ? is_binary r ?> utf8_joined (r :: acc)
-    |? has_tag "error" r ?> utf8_repaired_from (utf8_skipped (element_at 3i32 r)) (utf8_marked r acc)
+    ? is_binary r
+    ?> utf8_joined (r :: acc)
+    |? has_tag "error" r
+    ?> utf8_repaired_from (utf8_skipped (element_at 3i32 r)) (utf8_marked r acc)
     |: utf8_joined (utf8_marked r acc)
 
 := utf8_repaired (b : term) : term = utf8_repaired_from b []
@@ -261,12 +279,20 @@
 
 := json_plain_map (t : term) : bool = is_map t && not (json_has_key "__struct__" t)
 
-:= json_entries (m : term) : list term = listm::map (\ (e : term) => apply "erlang" "tuple_to_list" [ e ]) (items_of (apply "maps" "to_list" [ m ]))
+:= json_entries (m : term) : list term =
+    listm::map (\ (e : term) => apply "erlang" "tuple_to_list" [ e ]) (items_of (apply "maps" "to_list" [ m ]))
 
-:= json_of_entries (rows : list term) : term = apply "maps" "from_list" [ list_term (listm::map (\ (l : term) => apply "erlang" "list_to_tuple" [ l ]) rows) ]
+:= json_of_entries (rows : list term) : term =
+    apply "maps" "from_list" [ list_term (listm::map (\ (l : term) => apply "erlang" "list_to_tuple" [ l ]) rows) ]
 
 := json_safe_with (walk : list term -> list term) (x : term) : term =
-    ? is_binary x ?> utf8_repaired x |? json_is_list x ?> list_term (walk (items_of x)) |? json_plain_map x ?> json_of_entries (walk (json_entries x)) |: x
+    ? is_binary x
+    ?> utf8_repaired x
+    |? json_is_list x
+    ?> list_term (walk (items_of x))
+    |? json_plain_map x
+    ?> json_of_entries (walk (json_entries x))
+    |: x
 
 :~ ^ json_walked (items : list term) (acc : list term) : list term =
     ?= items ?|
@@ -304,7 +330,11 @@
     erlang_term_imports ()
     global "import exception"
     global "import gleam/erlang/atom"
-    global "fn erlang_term_try(f: fn() -> a) -> b { case exception.rescue(f) { Ok(v) -> erlang_term_coerce(#(atom.create(\"ok\"), v)) Error(exception.Errored(e)) | Error(exception.Thrown(e)) | Error(exception.Exited(e)) -> erlang_term_coerce(#(atom.create(\"error\"), e)) } }"
+    global (
+        "fn erlang_term_try(f: fn() -> a) -> b { case exception.rescue(f) { Ok(v) -> "
+        ^^ "erlang_term_coerce(#(atom.create(\"ok\"), v)) Error(exception.Errored(e)) | Error(exception.Thrown(e)) | "
+        ^^ "Error(exception.Exited(e)) -> erlang_term_coerce(#(atom.create(\"error\"), e)) } }"
+    )
     $'erlang_term_try(fn() { !thunk(Nil) })'
 
 ///> gleam -d exception=">= 2.0.0 and < 3.0.0"
@@ -320,7 +350,10 @@
 ///> gleam
 :# a_zero_arity_fun_has_arity_zero_and_runs_its_thunk =
     := f = zero_arity_fun (\ () => 7i32)
-    (equal (apply "erlang" "fun_info" [ f; atom "arity" ]) (tuple [ atom "arity"; of 0i32 ]), (cast (call_host f []) : i32))
+    (
+        equal (apply "erlang" "fun_info" [ f; atom "arity" ]) (tuple [ atom "arity"; of 0i32 ]),
+        (cast (call_host f []) : i32)
+    )
     |> _assert_eq (!+, 7i32)
 
 := external_bytes (t : term) : string = apply "erlang" "term_to_binary" [ t ] |> cast
@@ -336,7 +369,8 @@
     |> _assert_eq (1i32, "two\n", 2i32)
 
 := has_option (opts : term) (key : string) : bool =
-    ? is_map opts ?> apply "maps" "is_key" [ atom key; opts ] |> cast
+    ? is_map opts
+    ?> apply "maps" "is_key" [ atom key; opts ] |> cast
     |: apply "proplists" "is_defined" [ atom key; opts ] |> cast
 
 ///> gleam
@@ -346,7 +380,8 @@
     (has_option kw "naga", has_option kw "zig", has_option kw "lua", has_option m "naga", has_option m "zig")
     |> _assert_eq (!+, !+, !-, !+, !-)
 
-:= sorted_texts (xs : list string) : list string = listm::map binary_text (items_of (apply "lists" "sort" [ list_term (listm::map of xs) ]))
+:= sorted_texts (xs : list string) : list string =
+    listm::map binary_text (items_of (apply "lists" "sort" [ list_term (listm::map of xs) ]))
 
 := uppercase (s : string) : string = apply "string" "uppercase" [ of s ] |> cast
 

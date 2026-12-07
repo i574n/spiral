@@ -19,5 +19,6 @@
 
 := main () : i32 =
     := ~n = 10i32
-    := plan : stages counter i32 = StagesThen (\? ((\ (c : counter) => fill n c), StagesThen (\? (finish, StagesThen (\? (finish, StagesDone))))))
+    := plan : stages counter i32 =
+        StagesThen (\? ((\ (c : counter) => fill n c), StagesThen (\? (finish, StagesThen (\? (finish, StagesDone))))))
     run_stages plan { count = 0i32; total = 0i32 }

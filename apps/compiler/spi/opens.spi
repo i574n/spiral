@@ -1,0 +1,155 @@
+///- --package .
+:< sm'_operators
+:< layout_nodes
+
+:# opens static =
+    :< testing
+
+:~ is_pipe (n : node) : bool = laid::op "|>" n || laid::op "||>" n || laid::op "|||>" n
+
+:~ is_function_word (n : node) : bool = laid::key tokens::SpecFun n || laid::key tokens::SpecFunction n
+
+:~ ^ unwrap_lambda (ns : list node) : list node =
+    ?= laid::sole_group ns ?|
+    | Some (o, inner, _) ?& laid::is_round o =>
+        ? laid::first_is is_function_word inner
+        ?> inner
+        |? (?= laid::sole_group inner ?| | Some _ => !+ | None => !-) ?>
+            := unwrapped = unwrap_lambda inner
+            ? laid::first_is is_function_word unwrapped ?> unwrapped |: ns
+        |: ns
+    | _ => ns
+
+:~ is_lambda_group (n : node) : bool =
+    laid::is_group n && laid::first_is (laid::key tokens::SpecFun) (unwrap_lambda [ n ])
+
+:~ ^ words_before_keyword (ns : list node) (acc : list node) : list node =
+    ?= ns ?|
+    | n :: rest ?& not (is_keyword_leaf n) => words_before_keyword rest (n :: acc)
+    | _ => listm::rev acc
+
+:~ long_pipeline (ns : list node) : bool =
+    laid::len (listm'::filter is_pipe (words_before_keyword ns [])) >= 3i32
+
+:~ curly_fields (n : node) : list (list node) =
+    ?= n ?|
+    | Group (o, inner, _) ?& laid::is_curly o && not o::inside_macro => laid::fields_of ";" inner
+    | _ => []
+
+:~ is_field_record (n : node) : bool = laid::len (curly_fields n) >= 2i32
+
+:~ has_lambda (part : node) : bool =
+    laid::key tokens::SpecFun part || laid::first_is (laid::key tokens::SpecFun) (unwrap_lambda [ part ])
+
+:~ is_function_field (field : list node) : bool =
+    (?= fit::index_of_top (laid::op "=") field ?| | Some _ => !+ | None => !-) && laid::any has_lambda field
+
+:~ is_function_record (n : node) : bool = laid::any is_function_field (curly_fields n)
+
+:~ arrow_of (ns : list node) : option i32 = fit::index_of_top (laid::op "=>") ns
+
+:== list_lambda =
+    {
+        before : list node
+        opening : lexed::lexeme
+        inner : list node
+        closing : lexed::lexeme
+        lambda : list node
+    }
+
+:~ list_lambda_of (before : list node) (n : node) (lambda : list node) : option list_lambda =
+    ?= n ?|
+    | Group (o, inner, cl) ?& laid::is_square o && not o::inside_macro && nonempty inner =>
+        ? not (laid::first_is (laid::key tokens::SpecFun) lambda)
+        ?> None
+        |:
+            ?= arrow_of lambda ?|
+            | Some _ => Some { before = before; opening = o; inner = inner; closing = cl; lambda = lambda }
+            | None => None
+    | _ => None
+
+:~ is_list_group (n : node) : bool =
+    ?= n ?|
+    | Group (o, inner, _) => laid::is_square o && not o::inside_macro && nonempty inner
+    | Leaf _ => !-
+
+:~ bare_list_lambda (ns : list node) : option list_lambda =
+    ?= laid::index_of (laid::key tokens::SpecFun) ns ?|
+    | Some at ?& at >= 2i32 =>
+        ?= laid::skip (at - 1i32) ns ?|
+        | n :: lambda => list_lambda_of (laid::take (at - 1i32) ns) n lambda
+        | [] => None
+    | _ => None
+
+:~ split_list_lambda (ns : list node) : option list_lambda =
+    ?= laid::split_last ns ?|
+    | Some (rest, last) ?& laid::is_group last =>
+        ?= laid::split_last rest ?|
+        | Some (before, items) ?& nonempty before && is_list_group items =>
+            list_lambda_of before items (unwrap_lambda [ last ])
+        | _ => bare_list_lambda ns
+    | _ => bare_list_lambda ns
+
+:~ list_then_lambda (ns : list node) : bool =
+    ?= split_list_lambda ns ?|
+    | Some _ => !+
+    | None => !-
+
+:~ ^ any_break (c : laid::ctx) (ns : list node) : bool =
+    ?= ns ?|
+    | [] => !-
+    | n :: rest =>
+        := here =
+            ?= n ?|
+            | Leaf l => laid::breaks_before c l
+            | Group (o, inner, cl) => laid::breaks_before c o || any_break c inner || laid::breaks_before c cl
+        here || any_break c rest
+
+:~ many (ns : list node) : bool = laid::len (fit::statements ns) > 1i32
+
+:~ single (ns : list node) : bool = laid::len (fit::statements ns) = 1i32
+
+:~ matches_with_bars (ns : list node) : bool =
+    ?= laid::index_of (laid::key tokens::SpecFunction) ns ?|
+    | Some at => laid::next_is (laid::op "|") at ns
+    | None => !-
+
+:~ opens_scope (n : node) : bool =
+    laid::key tokens::SpecMatch n || laid::key tokens::SpecIf n || laid::key tokens::SpecTypecase n
+
+:~ ^ opens_layout (c : laid::ctx) (ns : list node) : bool =
+    list_then_lambda ns
+    || laid::any is_function_record ns
+    || (laid::len ns > 1i32 && trailing_lambda_needs_block c ns)
+    || long_pipeline ns
+    || laid::carries_comment ns
+    || matches_with_bars ns
+    || opens_by_first c ns
+
+:& :~ opens_by_first (c : laid::ctx) (ns : list node) : bool =
+    ?= ns ?|
+    | [] => !-
+    | first :: rest =>
+        ? laid::key tokens::SpecIf first && c::has_table
+        ?> any_break c rest
+        |? opens_scope first
+        ?> !+
+        |? laid::key tokens::SpecFun first
+        ?> lambda_opens c ns
+        |: !-
+
+:& :~ lambda_opens (c : laid::ctx) (ns : list node) : bool =
+    ?= arrow_of ns ?|
+    | Some arrow =>
+        := body = fit::unwrap_body (laid::skip (arrow + 1i32) ns)
+        many body || fit::is_statement body || opens_layout c body
+    | None => !-
+
+:& :~ trailing_lambda_needs_block (c : laid::ctx) (ns : list node) : bool =
+    ?= laid::split_last ns ?|
+    | Some (_, last) =>
+        := lambda = unwrap_lambda [ last ]
+        ? laid::first_is (laid::key tokens::SpecFun) lambda
+        ?> opens_layout c lambda
+        |: laid::first_is (laid::key tokens::SpecFunction) lambda && laid::next_is (laid::op "|") 0i32 lambda
+    | None => !-

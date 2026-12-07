@@ -1,0 +1,94 @@
+///- --package .
+:# livebook_sim static =
+    :< testing
+
+:== viewer = erlang_process::subject smart_cell::fields
+
+:== session = { cell : smart_cell::cell; viewers : list viewer }
+
+:| request =
+    | ForFields : smart_cell::event smart_cell::fields * erlang_process::subject smart_cell::fields
+    | ForNothing : smart_cell::event () * erlang_process::subject ()
+    | ForCell : smart_cell::event smart_cell::cell * erlang_process::subject smart_cell::cell
+    | ForText : smart_cell::event string * erlang_process::subject string
+    | Joined : viewer * erlang_process::subject ()
+
+:== server = erlang_process::subject request
+
+:= wrapped \* r. (e : smart_cell::event r) (reply : erlang_process::subject r) : request =
+    ?= e ?|
+    | smart_cell::Connected => ForFields (smart_cell::Connected, reply)
+    | smart_cell::Changed x => ForFields (smart_cell::Changed x, reply)
+    | smart_cell::Edited source => ForNothing (smart_cell::Edited source, reply)
+    | smart_cell::Saved => ForCell (smart_cell::Saved, reply)
+    | smart_cell::Generated => ForText (smart_cell::Generated, reply)
+
+:= answered \* r. (s : session) (e : smart_cell::event r) (reply : erlang_process::subject r) : session =
+    := value, next = smart_cell::stepped s::cell e
+    erlang_process::send reply value
+    { cell = next; viewers = s::viewers }
+
+:~ broadcast (s : session) : session =
+    listm::iter (\ (v : viewer) => erlang_process::send v s::cell::fields) s::viewers
+    s
+
+:~ served (s : session) (r : request) : session =
+    ?= r ?|
+    | ForFields (e, reply) =>
+        := next = answered s e reply
+        ? next::cell::fields = s::cell::fields ?> next |: broadcast next
+    | ForNothing (e, reply) => answered s e reply
+    | ForCell (e, reply) => answered s e reply
+    | ForText (e, reply) => answered s e reply
+    | Joined (v, reply) =>
+        erlang_process::send v s::cell::fields
+        erlang_process::send reply ()
+        { cell = s::cell; viewers = v :: s::viewers }
+
+:~ ^ serving (inbox : server) (s : session) : () = serving inbox (served s (erlang_process::receive_forever inbox))
+
+:~ opened (cell : smart_cell::cell) : server =
+    := ready : erlang_process::subject server = erlang_process::new_subject ()
+    := run = \ () =>
+        := inbox : server = erlang_process::new_subject ()
+        erlang_process::send ready inbox
+        serving inbox { cell = cell; viewers = [] }
+    erlang_process::spawn run |> ignore
+    erlang_process::receive_forever ready
+
+:= ask \* r. (to : server) (e : smart_cell::event r) : r = erlang_process::call_forever to (wrapped e)
+
+:~ joined (to : server) : viewer =
+    := v : viewer = erlang_process::new_subject ()
+    erlang_process::call_forever to (\ reply => Joined (v, reply))
+    v
+
+:~ timeout_seen (v : viewer) : option i32 =
+    ?= erlang_process::receive_within v 2000i32 |> erlang_process::receipt_value ?|
+    | Some f => Some f::timeout
+    | None => None
+
+///> gleam
+:# a_new_cell_shows_the_sample_program_to_whoever_joins =
+    := book = opened (smart_cell::new_cell ())
+    := seen = timeout_seen (joined book)
+    (seen, notebook_document::eval_source (ask book smart_cell::Generated))
+    |> _assert_eq (Some 300i32, Some (text::trim (smart_cell::sample_source ())))
+
+///> gleam
+:# two_viewers_see_a_change_that_one_of_them_makes =
+    := book = opened (smart_cell::new_cell ())
+    := first, second = joined book, joined book
+    := at_start = timeout_seen first, timeout_seen second
+    := own = ask book (smart_cell::Changed (smart_cell::TimeoutTyped 42i32))
+    (at_start, own::timeout, timeout_seen first, timeout_seen second)
+    |> _assert_eq ((Some 300i32, Some 300i32), 42i32, Some 42i32, Some 42i32)
+
+///> gleam
+:# a_saved_cell_opens_again_as_it_was =
+    := book = opened (smart_cell::new_cell ())
+    ask book (smart_cell::Edited "2i32")
+    ask book (smart_cell::Changed (smart_cell::PrintCodeSet !+)) |> ignore
+    := saved = ask book smart_cell::Saved
+    := again = opened saved
+    (ask again smart_cell::Generated = ask book smart_cell::Generated, (ask again smart_cell::Saved)::source) |> _assert_eq (!+, "2i32")

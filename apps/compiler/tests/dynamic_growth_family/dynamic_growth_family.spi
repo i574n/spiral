@@ -1,0 +1,126 @@
+///- --package .
+:# dynamic_growth_family static =
+    :< testing
+
+:< sm'_operators
+
+:| dynamic_array_growth_union_managed_payload =
+    | DynamicArrayGrowthUnionManagedEmpty
+    | DynamicArrayGrowthUnionManagedValues : array i32
+
+:= dynamic_array_growth_union_managed_reserve ~(xs : array i32) ~(requested_capacity : i32) : () =
+    $'DynamicArrayReserve0(!xs,!requested_capacity)'
+
+:= dynamic_array_growth_union_managed_capacity ~(xs : array i32) : i32 =
+    $'DynamicArrayCapacity0(!xs)'
+
+:= dynamic_array_growth_union_managed_refcount ~(xs : array i32) : i32 =
+    $'DynamicArrayRefCount0(!xs)'
+
+:~ dynamic_array_growth_union_managed_observe x : i32 =
+    ?= x ?|
+    | DynamicArrayGrowthUnionManagedEmpty => 70i32
+    | DynamicArrayGrowthUnionManagedValues values =>
+        ~~ dynamic_array_growth_union_managed_capacity values +. ~~ dynamic_array_growth_union_managed_refcount values
+
+///> c
+:# dynamic_array_growth_union_managed_returns_zero =
+    := program () : i32 =
+        := ~values : array i32 = create 0i32
+        ~~ dynamic_array_growth_union_managed_reserve values 1i32
+        := ~c1 = ~~ dynamic_array_growth_union_managed_capacity values
+        ~~ dynamic_array_growth_union_managed_reserve values 2i32
+        := ~c2 = ~~ dynamic_array_growth_union_managed_capacity values
+        ~~ dynamic_array_growth_union_managed_reserve values 3i32
+        := ~c3 = ~~ dynamic_array_growth_union_managed_capacity values
+        ~~ dynamic_array_growth_union_managed_reserve values 5i32
+        := ~c4 = ~~ dynamic_array_growth_union_managed_capacity values
+        ~~ dynamic_array_growth_union_managed_reserve values 9i32
+        := ~c5 = ~~ dynamic_array_growth_union_managed_capacity values
+        := ~refs_before = ~~ dynamic_array_growth_union_managed_refcount values
+        := ~alias = values
+        := wrapped = DynamicArrayGrowthUnionManagedValues values
+        := ~observed = dynamic_array_growth_union_managed_observe wrapped
+        := ~refs_after = ~~ dynamic_array_growth_union_managed_refcount alias
+        (c1 -. 1i32)
+        +. (c2 -. 2i32)
+        +. (c3 -. 4i32)
+        +. (c4 -. 8i32)
+        +. (c5 -. 16i32)
+        +. (refs_before -. 2i32)
+        +. (observed -. 20i32)
+        +. (refs_after -. 2i32)
+    program () |> _assert_eq 0i32
+
+:| dynamic_array_growth_union_nested_payload =
+    | DynamicArrayGrowthUnionNestedEmpty
+    | DynamicArrayGrowthUnionNestedNested : array (array i32)
+
+:= dynamic_array_growth_union_nested_reserve_inner ~(xs : array i32) ~(capacity : i32) : () =
+    $'DynamicArrayReserve1(!xs,!capacity)'
+
+:= dynamic_array_growth_union_nested_resize_inner ~(xs : array i32) ~(new_length : i32) : () =
+    $'DynamicArrayResize1(!xs,!new_length)'
+
+:= dynamic_array_growth_union_nested_capacity_inner ~(xs : array i32) : i32 =
+    $'DynamicArrayCapacity1(!xs)'
+
+:~ dynamic_array_growth_union_nested_observe_after_consume x : i32 =
+    ?= x ?|
+    | DynamicArrayGrowthUnionNestedEmpty => 0i32
+    | DynamicArrayGrowthUnionNestedNested outer =>
+        := ~a = index outer 0i32
+        := ~b = index outer 1i32
+        ~~ dynamic_array_growth_union_nested_reserve_inner a 3i32
+        ~~ dynamic_array_growth_union_nested_resize_inner b 1i32
+        ~~ dynamic_array_growth_union_nested_resize_inner b 2i32
+        set b 1i32 8i32
+        := ~capacity = ~~ dynamic_array_growth_union_nested_capacity_inner a
+        length outer +. capacity +. index a 0i32 +. index a 1i32 +. index b 0i32 +. index b 1i32
+
+///> c
+:# dynamic_array_growth_union_nested_returns_zero =
+    := program () : i32 =
+        := ~n = 2i32
+        := ~outer : array (array i32) = create n
+        := ~left : array i32 = create n
+        := ~right : array i32 = create n
+        set left 0i32 3i32
+        set left 1i32 4i32
+        set right 0i32 5i32
+        set right 1i32 6i32
+        set outer 0i32 left
+        set outer 1i32 right
+        := wrapped = DynamicArrayGrowthUnionNestedNested outer
+        dynamic_array_growth_union_nested_observe_after_consume wrapped -. 26i32
+    program () |> _assert_eq 0i32
+
+:= dynamic_array_tuple_managed_reserve ~(xs : array i32) ~(requested_capacity : i32) : () =
+    $'DynamicArrayReserve0(!xs,!requested_capacity)'
+
+:= dynamic_array_tuple_managed_capacity ~(xs : array i32) : i32 =
+    $'DynamicArrayCapacity0(!xs)'
+
+:= dynamic_array_tuple_managed_refcount ~(xs : array i32) : i32 =
+    $'DynamicArrayRefCount0(!xs)'
+
+:= dynamic_array_tuple_managed_make_pair ~(xs : array i32) = xs, xs
+
+:= dynamic_array_tuple_managed_inspect ~(left, right) : i32 =
+    ~~
+        dynamic_array_tuple_managed_capacity left
+        +. ~~ dynamic_array_tuple_managed_refcount right +. index left 0i32 +. index right 0i32
+
+///> c
+:# dynamic_array_tuple_managed_returns_zero =
+    := program () : i32 =
+        := ~n = 1i32
+        := ~xs : array i32 = create n
+        set xs 0i32 7i32
+        ~~ dynamic_array_tuple_managed_reserve xs 3i32
+        := ~refs_before = ~~ dynamic_array_tuple_managed_refcount xs
+        := pair = ~~ dynamic_array_tuple_managed_make_pair xs
+        := ~observed = ~~ dynamic_array_tuple_managed_inspect pair
+        := ~refs_after = ~~ dynamic_array_tuple_managed_refcount xs
+        observed +. refs_before +. refs_after -. 28i32
+    program () |> _assert_eq 0i32

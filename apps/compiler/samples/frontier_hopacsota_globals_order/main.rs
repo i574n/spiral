@@ -11,16 +11,16 @@ fn leaf_c_1() -> i32 {
     0i32
 }
 fn slow_a_0() -> i32 {
-    let v0: i32 = leaf_c_1();
-    v0
+    let mut x: i32 = leaf_c_1();
+    x
 }
 fn fast_b_2() -> i32 {
     0i32
 }
 fn spiral_main() -> i32 {
-    let v0: i32 = slow_a_0();
-    let v1: i32 = fast_b_2();
-    let v2: i32 = v0.wrapping_add(v1);
+    let mut a: i32 = slow_a_0();
+    let mut b: i32 = fast_b_2();
+    let v2: i32 = a.wrapping_add(b);
     v2
 }
 fn main() { #[cfg(target_arch = "wasm32")] { spiral_main(); return; }

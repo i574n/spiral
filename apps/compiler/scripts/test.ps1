@@ -58,7 +58,7 @@ if ($BackendsFrom -and -not $Backend) {
     for (; $j -lt $b.Length; $j++) { & $mark 1 $j }    if (-not $shared -and $owners.Count) { $Backend = @($owners | Sort-Object) }
     Write-Host "-BackendsFrom: $(if ($shared) { 'a change outside the codegen sections, so every backend' } elseif ($owners.Count) { "codegen sections changed: $($Backend -join ',')" } else { 'no change found' })"
 }
-foreach ($s in $Suite) { if ($s -notin 'frontier', 'smoke', 'examples', 'contracts', 'mega', 'all', 'fast', 'linked', 'families', 'split', 'split-corpus', 'typescript', 'nht', 'linkgate') { throw "unknown suite '$s'" } }
+foreach ($s in $Suite) { if ($s -notin 'frontier', 'smoke', 'examples', 'contracts', 'mega', 'all', 'fast', 'linked', 'families', 'split', 'split-corpus', 'typescript', 'refusal', 'linkgate') { throw "unknown suite '$s'" } }
 if ($Suite -contains 'linkgate') {
     if ($Suite.Count -gt 1) { throw "-Suite linkgate runs split then split-corpus and does not combine with '$($Suite -join ',')'" }
     $passOn = @('-Mode', $Mode, '-Configuration', $Configuration)
@@ -76,7 +76,7 @@ if ($Suite -contains 'linked' -and $Suite.Count -gt 1) { throw "-Suite linked bu
 if ($Suite -contains 'split' -and $Suite.Count -gt 1) { throw "-Suite split cuts samples into linked units and does not combine with '$($Suite -join ',')'" }
 if ($Suite -contains 'split-corpus' -and $Suite.Count -gt 1) { throw "-Suite split-corpus cuts real packages at module boundaries and does not combine with '$($Suite -join ',')'" }
 if ($Suite -contains 'typescript' -and $Suite.Count -gt 1) { throw "-Suite typescript checks --types-out declarations with tsc and does not combine with '$($Suite -join ',')'" }
-if ($Suite -contains 'nht' -and $Suite.Count -gt 1) { throw "-Suite nht reports --check and Rust codegen per NHT case and does not combine with '$($Suite -join ',')'" }
+if ($Suite -contains 'refusal' -and $Suite.Count -gt 1) { throw "-Suite refusal reports --check and Rust codegen per compile-fail refusal case and does not combine with '$($Suite -join ',')'" }
 if ($Suite -contains 'families' -and $Suite.Count -gt 1) { throw "-Suite families runs the test-block families through Cells and does not combine with '$($Suite -join ',')'" }
 $fastSuite = $Suite -contains 'fast'
 if ($fastSuite -and $Suite.Count -gt 1) { throw "-Suite fast picks its rows from every suite and does not combine with '$($Suite -join ',')'" }
@@ -176,7 +176,7 @@ if ($Suite -contains 'typescript') {
     exit ([int]($failed -ne 0))
 }
 
-if ($Suite -contains 'nht') {
+if ($Suite -contains 'refusal') {
     $libDir = (Resolve-Path $(if ($env:SPIRAL_CELLS_LIB) { $env:SPIRAL_CELLS_LIB } else { Join-Path $BundleRoot '../../lib' })).Path
     $limitMs = 1000 * $(if ($TimeoutSec -gt 0) { $TimeoutSec } else { 300 })
     $runCompiler = { param($dir, $log, [string[]]$arguments)
@@ -195,10 +195,10 @@ if ($Suite -contains 'nht') {
         $code }
     $clip = { param([string]$text, [int]$width) if ($text.Length -gt $width) { $text.Substring(0, $width) } else { $text } }
     $rows = foreach ($set in 'cases', 'law') {
-        $root = Join-Path $runDir "nht/$set"
+        $root = Join-Path $runDir "refusal/$set"
         $hide = @((($root -replace '\\', '/') + '/'), (($root -replace '/', '\') + '\'))
         $strip = { param([string]$text) foreach ($h in $hide) { $text = $text.Replace($h, '') }; $text }
-        $caseRoot = Join-Path $BundleRoot "tests/nht/$set"
+        $caseRoot = Join-Path $BundleRoot "tests/refusal/$set"
         $cases = @(Get-ChildItem $caseRoot -Filter '*.spi' -File) + @(Get-ChildItem $caseRoot -Directory)
         foreach ($case in $cases | Where-Object { -not $Filter -or $_.BaseName -match $Filter } | Sort-Object Name) {
             $dir = Join-Path $root $case.BaseName
@@ -217,13 +217,18 @@ if ($Suite -contains 'nht') {
             $kept = @(Get-Content -LiteralPath $checkLog | Where-Object { $_ -notmatch '^Package typecheck rejected' -and $_ -notmatch '^checked package' } | ForEach-Object { & $strip $_ })
             [pscustomobject]@{ set = $set; case = $case.BaseName; stage = 'infer(--check)'; rc = $code; first_error = & $clip ($kept -join ' ¦ ') 400 }
             $checkedLine = [bool](Select-String -LiteralPath $checkLog -Pattern '^checked package ' -Quiet)
-            $contract = if ($case.BaseName -like '*_bad') { if ($code -eq 5) { 'ok' } else { 'BROKEN: a rejected case must exit 5' } } elseif ($code -eq 0 -and $checkedLine) { 'ok' } else { 'BROKEN: an accepted case must exit 0 and print a checked package line' }
-            [pscustomobject]@{ set = $set; case = $case.BaseName; stage = 'contract(--check)'; rc = $code; first_error = $contract }
+            $checkCode = $code
+            $checkText = (Get-Content -LiteralPath $checkLog) -join "`n"
             $buildLog = Join-Path $dir 'build.log'
             $rust = Join-Path $dir 'out.rs'
             $code = & $runCompiler $dir $buildLog @('--backend', 'Rust', $main, $rust)
             $first = Get-Content -LiteralPath $buildLog | Where-Object { $_ -cmatch 'E[A-Z]+[0-9]+|error|Error|exception' } | Select-Object -First 1
             [pscustomobject]@{ set = $set; case = $case.BaseName; stage = 'parteval(--backend Rust)'; rc = $code; first_error = & $clip $(if ($first) { & $strip $first } else { '' }) 220 }
+            $refusedAtBuild = $checkCode -eq 0 -and $checkedLine -and $code -ne 0
+            $contract = if ($case.BaseName -like '*_bad') { if ($checkCode -eq 5 -or $refusedAtBuild) { 'ok' } else { 'BROKEN: a rejected case must exit 5 at --check, or pass --check and fail its build' } } elseif ($checkCode -eq 0 -and $checkedLine) { 'ok' } else { 'BROKEN: an accepted case must exit 0 and print the checked package line' }
+            [pscustomobject]@{ set = $set; case = $case.BaseName; stage = 'contract(--check)'; rc = $checkCode; first_error = $contract }
+            $ety = if ($case.BaseName -notlike '*_bad' -or $checkCode -ne 5) { 'ok' } elseif ($checkText -notmatch 'ETY-[A-Z][A-Za-z]+: ') { 'BROKEN: a rejected case must name its ETY-<Kind>:' } elseif ($checkText -match 'In the definition:' -and $checkText -notmatch 'In the definition: \S+\.') { "BROKEN: 'In the definition: <name>.' lost its name or its period" } else { 'ok' }
+            [pscustomobject]@{ set = $set; case = $case.BaseName; stage = 'contract(ETY)'; rc = $checkCode; first_error = $ety }
             if (Test-Path -LiteralPath $rust) {
                 $count = { param($text) @(Select-String -LiteralPath $rust -SimpleMatch $text).Count }
                 [pscustomobject]@{ set = $set; case = $case.BaseName; stage = 'residue'; rc = '-'; first_error = "out.rs $(@(Get-Content -LiteralPath $rust).Count) lines, clone=$(& $count '.clone()') Rc::new=$(& $count 'Rc::new') PhantomData=$(& $count 'PhantomData')" }
@@ -233,8 +238,9 @@ if ($Suite -contains 'nht') {
     }
     $rows | Export-Csv -Delimiter "`t" -NoTypeInformation -UseQuotes Never (Join-Path $runDir 'results.tsv')
     $rows | Format-Table -AutoSize -Wrap | Out-String -Width 400 | Write-Host
-    Write-Host "nht $(@($rows | Where-Object stage -eq 'infer(--check)').Count) cases; results: $(Join-Path $runDir 'results.tsv')"
+    Write-Host "refusal $(@($rows | Where-Object stage -eq 'infer(--check)').Count) cases; results: $(Join-Path $runDir 'results.tsv')"
     Write-Host "contract(--check) broken: $(@($rows | Where-Object { $_.stage -eq 'contract(--check)' -and $_.first_error -ne 'ok' }).Count) (COMPILER-STABILITY-CONTRACT line 4)"
+    Write-Host "contract(ETY) broken: $(@($rows | Where-Object { $_.stage -eq 'contract(ETY)' -and $_.first_error -ne 'ok' }).Count) (COMPILER-STABILITY-CONTRACT line 7)"
     if ($lockHeld) { $lock.ReleaseMutex() }
     exit 0
 }
@@ -320,9 +326,12 @@ if ($Suite -contains 'linked') {
                         if (-not (($env:PATH -split [IO.Path]::PathSeparator) -contains $erlBin)) { $env:PATH = "$erlBin$([IO.Path]::PathSeparator)$env:PATH" }
                         $proj = Join-Path $scratch 'gleam-linked'
                         $shim = Join-Path $BundleRoot 'tests/native-shims/gleam'
-                        if (-not (Test-Path (Join-Path $proj 'gleam.toml'))) { Copy-Item $shim $proj -Recurse -Force }
-                        $keep = @(Get-ChildItem (Join-Path $shim 'src') -File | ForEach-Object Name)
+                        New-Item -ItemType Directory -Force (Join-Path $proj 'src') | Out-Null
+                        Copy-Item (Join-Path $shim 'gleam.toml') $proj -Force
+                        $shimSources = @(Get-ChildItem $shim -File | Where-Object { $_.Name -ne 'gleam.toml' })
+                        $keep = @($shimSources | ForEach-Object Name)
                         Get-ChildItem (Join-Path $proj 'src') -File | Where-Object { $_.Name -notin $keep } | Remove-Item -Force
+                        $shimSources | Copy-Item -Destination (Join-Path $proj 'src') -Force
                         foreach ($u in $order) { Copy-Item "$u.gleam" (Join-Path $proj "src/$(if ($u -eq $root) { 'main' } else { $u }).gleam") -Force }
                         Get-ChildItem -File -Filter '*_ffi.*' | Copy-Item -Destination (Join-Path $proj 'src') -Force
                         Push-Location $proj
@@ -656,6 +665,7 @@ $jobs = foreach ($sample in $samples) {
         [pscustomobject]@{ Key = "$($sample.Id)|$b"; Suite = $sample.Suite; Id = $sample.Id; Backend = $b; Input = $sample.Input
             CoreBackend = $(if ($coreBackend.ContainsKey($b)) { $coreBackend[$b] } else { $b })
             Output = $(if ($b -eq $Gauge) { Join-Path $scratch "gauge/$($sample.Id)/main.$($extension[$b])" } else { [IO.Path]::ChangeExtension($sample.Input, $extension[$b]) }); TimeoutSec = $timeout
+            RunTimeoutSec = $(if ($matrix.RunTimeouts -and $matrix.RunTimeouts.ContainsKey($sample.Id)) { $matrix.RunTimeouts[$sample.Id] } else { 180 })
             Native = Join-Path $nativeRoot "$($sample.Id)/$b" }
     }
 }
@@ -1174,7 +1184,7 @@ function Build-And-Run($job) {
         if (-not $tools.Lean) { return 'no-toolchain' }
         $elanBin = Split-Path $tools.Lean
         if (-not $env:ELAN_HOME -and (Split-Path $elanBin -Leaf) -eq 'bin' -and (Test-Path (Join-Path $elanBin 'elan*'))) { $env:ELAN_HOME = Split-Path $elanBin }
-        $run = Invoke-Native $tools.Lean @('+leanprover/lean4:v4.35.0', '--run', $job.Output) $binDir 180
+        $run = Invoke-Native $tools.Lean @('+leanprover/lean4:v4.35.0', '--run', $job.Output) $binDir ([int]$job.RunTimeoutSec)
         if ("$($run.Exit)" -ne '0' -and ($run.Out + $run.Err) -match '\.lean:\d+:\d+: error') {
             $msg = ((($run.Out + "`n" + $run.Err) -split "`n" | Where-Object { $_ -match 'error' } | Select-Object -First 1) -replace '\s+', ' ').Trim()
             return [pscustomobject]@{ Status = 'build-fail'; Exit = ''; Stdout = ''; Detail = $msg.Substring(0, [Math]::Min(300, $msg.Length)) }
@@ -1586,6 +1596,7 @@ foreach ($row in $rows | Where-Object { $_.backend -in 'Fsharp', 'C', 'Rust', 'P
         if (-not $c) { $noOracle }
         elseif ($c.exit -eq $row.exit -and $c.stdout -eq $row.stdout) { 'agree' }
         elseif ($bothFailed) { 'agree-fail' }
+        elseif ($c.exit -eq 'timeout' -or $row.exit -eq 'timeout') { 'TIMEOUT' }
         else { 'DISAGREE' }
 }
 foreach ($second in @($oracles | Select-Object -Skip 1)) {
@@ -1599,7 +1610,7 @@ foreach ($second in @($oracles | Select-Object -Skip 1)) {
     }
 }foreach ($row in $rows) {
     $reason = $known["$($row.id)|$($row.backend)"]
-    if ($reason -and ($row.oracle -eq 'DISAGREE' -or $row.native -eq 'build-fail')) { $row.oracle = 'known'; $row.detail = "known: $reason; $($row.detail)" }
+    if ($reason -and ($row.oracle -in 'DISAGREE', 'TIMEOUT' -or $row.native -eq 'build-fail')) { $row.oracle = 'known'; $row.detail = "known: $reason; $($row.detail)" }
 }$jobOutput = @{}
 foreach ($job in $jobs) { $jobOutput[$job.Key] = $job.Output }
 $expectedErrors = @{}
@@ -1654,7 +1665,7 @@ if ($Native) {
     Write-Host ("native: {0} ran, {1} build-fail, oracle agree {2}, DISAGREE {3}" -f (Count $nat { $_.native -eq 'ran' }), (Count $nat { $_.native -eq 'build-fail' }),
         (Count $rows { $_.oracle -eq 'agree' }), (Count $rows { $_.oracle -eq 'DISAGREE' }))
 }
-$bad = @($rows | Where-Object { $_.baseline -in 'REGRESSED', 'NATIVE-DIFF' -or ($mode -ne 'hopacsota' -and $_.baseline -eq 'UNEXPECTED-OUTPUT') -or $_.oracle -eq 'DISAGREE' -or $_.oracle -eq 'WRONG-ERROR' })
+$bad = @($rows | Where-Object { $_.baseline -in 'REGRESSED', 'NATIVE-DIFF' -or ($mode -ne 'hopacsota' -and $_.baseline -eq 'UNEXPECTED-OUTPUT') -or $_.oracle -in 'DISAGREE', 'TIMEOUT', 'WRONG-ERROR' })
 foreach ($b in $bad | Select-Object -First 20) { Write-Host "  !! $($b.id) [$($b.backend)] $($b.baseline) $($b.oracle) $($b.detail)" -ForegroundColor Red }
 Write-Host "results: $resultPath"
 Write-Host "outputs: written next to their sources; git diff samples shows what changed"

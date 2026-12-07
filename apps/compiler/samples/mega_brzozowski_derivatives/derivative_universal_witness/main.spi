@@ -118,8 +118,7 @@
         regex_equal (normalize candidate) canonical &&
         regex_equal (normalize candidate) reference &&
         canonical_derivative_coherent source symbol
-    ? local_equation
-    ?>
+    ? local_equation ?>
         ?= proof ?|
         | DerivativeEquationProofEmpty _ => !+
         | DerivativeEquationProofEpsilon _ => !+
@@ -155,8 +154,7 @@
     =
     ?= certificate ?|
     | derivative_equation_certificate (claimed_source, claimed_symbol, proof) =>
-        ? regex_equal claimed_source (derivative_equation_proof_source proof)
-        ?>
+        ? regex_equal claimed_source (derivative_equation_proof_source proof) ?>
             ? symbol_equal claimed_symbol (derivative_equation_proof_symbol proof)
             ?> derivative_equation_proof_valid proof
             |: !-

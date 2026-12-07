@@ -597,6 +597,11 @@
     show ("1", 2i32, [ "3"; "4" ], { b = "5"; c = (6i32, Some 'x') }, ;[ ("7", 8i32) ])
     |> _assert_eq "(1, 2, Cons(3, Cons(4, Nil)), { b = 5; c = (6, Some(x)) }, [(7, 8)])"
 
+///> lua
+:# show_prints_a_computed_i32_as_an_integer =
+    := ~a = 260i32
+    show (a * 3i32 + 1i32) |> _assert_eq "781"
+
 ///> gleam
 ///> lua
 ///> cuda
@@ -995,7 +1000,8 @@
 ///> fsharp
 ///> python
 :# convert_to_utf32_gives_codepoints =
-    (convert_to_utf32 'a', convert_to_utf32 'z', convert_to_utf32 '0', convert_to_utf32 '~') |> _assert_eq (97, 122, 48, 126)
+    (convert_to_utf32 'a', convert_to_utf32 'z', convert_to_utf32 '0', convert_to_utf32 '~')
+    |> _assert_eq (97, 122, 48, 126)
 
 := ends_with (value : string) (s : string) : bool =
     backend_switch {
@@ -1696,13 +1702,35 @@
 ///> c
 ///> pascal
 :# split_part_past_the_last_field_or_below_zero_is_empty =
-    (split_part "" "," 1, split_part "abc" "," 1, split_part "a,b" "," 1, split_part "a," "," 1, split_part "a,b" "," (-1), split_part "a,b" "," 0)
+    (
+        split_part "" "," 1,
+        split_part "abc" "," 1,
+        split_part "a,b" "," 1,
+        split_part "a," "," 1,
+        split_part "a,b" "," (-1),
+        split_part "a,b" "," 0
+    )
     |> _assert_eq ("", "", "b", "", "", "a")
+
+:~ ^ split_fill
+    (str : string) (separator : string) (parts : array_base string) (count : i32) (part : i32) (from : i32)
+    : ()
+    =
+    ? part < count ?>
+        := until = split_next_from str separator from
+        := text = ? from > sm::length str ?> "" |: sm::slice str { from = from; to = until - 1 }
+        am'::set_base parts part text
+        split_fill str separator parts count (part + 1) (until + sm::length separator)
+    |: ()
 
 := split_portable (separator : string) (str : string) : array_base string =
     ? (sm::length separator : i32) = 0i32
     ?> am'::init_base 1i32 \ _ => str
-    |: am'::init_base (split_count str separator 0 1) \ (part : i32) => split_part str separator part
+    |:
+        := count = split_count str separator 0 1
+        := parts = am'::create_base count
+        split_fill str separator parts count 0 0
+        parts
 
 := split (separator : string) (str : string) : array_base string =
     backend_switch {

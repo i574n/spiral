@@ -10,9 +10,9 @@
 
 := cat (a : string) (b : string) : string = !!!!StaticStringConcat(a, b)
 
-:= para (s : string) : block = Para [Text s]
+:= para (s : string) : block = Para [ Text s ]
 
-:= wrap (b : block) : list block = [b]
+:= wrap (b : block) : list block = [ b ]
 
 := main () : i32 =
     !!!!Export("model_para", para)

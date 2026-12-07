@@ -23,10 +23,10 @@
           pkgs.dotnet-sdk_9
           pkgs.python312
           beam.erlang
-          beam.elixir_1_20
           beam.rebar3
           pkgs.gleam
           pkgs.bun
+          pkgs.git
           pkgs.powershell
           rust
           zig

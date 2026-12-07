@@ -19,9 +19,9 @@ impl US0 {
     }
 }
 fn spiral_main() -> i32 {
-    let v0: US0 = US0::US0_Southward;
-    let v1: i32 = (v0.tag() as i32);
-    let v2: bool = v1 == 2i32;
+    let mut d: US0 = US0::US0_Southward;
+    let mut t: i32 = (d.tag() as i32);
+    let v2: bool = t == 2i32;
     if v2 {
         0i32
     } else {

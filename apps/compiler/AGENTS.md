@@ -236,11 +236,11 @@ a fresh process, whose verdict counts. `-FreshProcess` runs one process per job.
 compile (GC-committed free space plus a slow live creep, COMPILER-WARM-RSS-RETENTION), so long batches, fuzz workers
 and suite workers set it. `scripts/memory-check.ps1` measures that growth automatically: it runs frontier samples
 through one warm `--batch` process for several cycles, gcdumps the heap at each cycle boundary, and fails when the heap
-or RSS slope per compile exceeds its limit (COMPILER-MEMORY-GROWTH-GATE). Measured 2026-11-22 on ganymede over 648
+or RSS slope per compile exceeds its limit (COMPILER-MEMORY-GROWTH-GATE). Measured 2026-11-22 on a Linux build node over 648
 compiles: without recycling RSS grows 0.895 MB per compile to a 1522 MB peak; with `=900` it grows 0.166 MB per compile
 (heap 0.003), peaks at 928 MB with 5 restarts, and costs 1.2% of compile time.
 
-`scripts/fuzz.ps1` is the differential fuzz harness (COMPILER-DIFF-FUZZ-M2). It compiles the seed driver once (the
+`scripts/fuzz.ps1` is the differential fuzz runner (COMPILER-DIFF-FUZZ-M2). It compiles the seed driver once (the
 `fuzz_sweep` module of `spi/`, reading its seed range from `FUZZ_*` environment variables), then per round writes
 `-RoundSeeds` generated programs of one size (cycling `-Sizes`), compiles every seed on every `-Backends` entry through
 `-Workers` warm `--batch` processes with `SPIRAL_BATCH_RECYCLE_RSS_MB=-RecycleMb` (a recycled worker reruns its
@@ -509,7 +509,7 @@ missing cases out, as in a second `match` inside an enclosing `| _ =>` branch. B
 remaining arms, which Gleam rejects as inexhaustive, or, with one remaining case
 (a single-case union returned by an `inl`, or a union narrowed to one case), repeated that case's body as a `_ ->` arm
 whose pattern variables are unbound there (Gleam: Unknown variable). Both came from compiling
-`apps/cells/spi/notebook_document.spi`. Bend had the narrowed shape as a codegen error
+`rig/apps/cells/notebook_document.spi`. Bend had the narrowed shape as a codegen error
 (`A union unbox misses a case and has no fallback`) and now emits the ruled-out case as `IO.die(<result>, 3, "")`. Since
 pack-1r (2026-10-16) Bend also matches over several scrutinees (union structural equality): one nested `match` per
 scrutinee, and a case whose tag differs from the first scrutinee's goes to the fallback, like C's `-1`. Every other

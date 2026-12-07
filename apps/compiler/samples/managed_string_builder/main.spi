@@ -1,5 +1,6 @@
 := ^ build_abcabc ~count (value : string) : string =
-    ? count =. 0i32 ?> value
+    ? count =. 0i32
+    ?> value
     |:
         := piece = ? count %. 2i32 =. 0i32 ?> "ab" |: "c"
         ~~ build_abcabc (count -. 1i32) (sm::concat value piece)

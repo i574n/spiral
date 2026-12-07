@@ -1044,7 +1044,8 @@
 ///> rust
 :# attributes_decode_references =
     := delimiter = delimiter_char ()
-    attribute_of "k" (element_attributes (referenced_root ())) |> testing::_assert_eq (Some (delimiter ++# "05" ++# delimiter))
+    attribute_of "k" (element_attributes (referenced_root ()))
+    |> testing::_assert_eq (Some (delimiter ++# "05" ++# delimiter))
 
 ///> rust
 :# text_decodes_references =

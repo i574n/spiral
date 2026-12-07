@@ -1,0 +1,58 @@
+///- --package .
+:# target_filter static =
+    :< testing
+
+:| narrowed =
+    | Kept : string
+    | NoneLeft
+
+:~ named (env : list (string * string)) (key : string) : string =
+    listm::fold (\ (found : string) (pair : string * string) => (?= pair ?| (k, v) => ? k = key ?> v |: found)) "" env
+
+:~ wanted (env : list (string * string)) : list string =
+    := given = named env "SPIRAL_CELLS_TARGETS"
+    := listed = ? given = "" ?> toolchain::beam_env "SPIRAL_CELLS_TARGETS" |: given
+    sm'::split_list "," listed |> listm::map text::trim |> listm'::filter (\ (name : string) => name <> "")
+
+:~ target_line (line : string) : bool = text::starts_with line "///> "
+
+:~ target_name (line : string) : string =
+    := rest = text::trim (text::drop line 5i32)
+    := space = text::find_from rest " " 0i32
+    ? space < 0i32 ?> rest |: text::take rest space
+
+:~ allowed (chosen : list string) (line : string) : bool =
+    not (target_line line) || listm'::exists' (\ (name : string) => name = target_name line) chosen
+
+:~ narrowed_to (chosen : list string) (source : string) : narrowed =
+    := lines = sm'::split_list "\n" source
+    := left = listm'::filter (allowed chosen) lines
+    ? chosen = [] || not (listm'::exists' target_line lines)
+    ?> Kept source
+    |? listm'::exists' target_line left
+    ?> Kept (sm'::concat_list "\n" left)
+    |: NoneLeft
+
+:~ shown (n : narrowed) : string = ?= n ?| Kept source => source | (NoneLeft) => "none left"
+
+///> gleam
+:# only_the_chosen_targets_stay_and_a_cell_with_none_left_is_filtered =
+    := source = "///> c\n///> zig\n///> gleam -t javascript\n1i32\n"
+    (
+        shown (narrowed_to [] source),
+        shown (narrowed_to [ "c"; "zig" ] source),
+        shown (narrowed_to [ "gleam" ] source),
+        shown (narrowed_to [ "rust" ] source),
+        shown (narrowed_to [ "rust" ] "no target line\n")
+    )
+    |> _assert_eq (
+        source,
+        "///> c\n///> zig\n1i32\n",
+        "///> gleam -t javascript\n1i32\n",
+        "none left",
+        "no target line\n"
+    )
+
+///> gleam
+:# the_callers_list_wins_over_the_daemons_environment =
+    wanted [ ("SPIRAL_CELLS_TARGETS", " c, zig ,"); ("OTHER", "x") ] |> _assert_eq [ "c"; "zig" ]

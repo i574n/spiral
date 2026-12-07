@@ -23,12 +23,12 @@
         ^^ "module: atom.Atom, old: a, extra: b) -> atom.Atom"
     )
     global (
-        "@external(erlang, \"code\", \"get_object_code\") fn otp_upgrade_object_code(module: atom.Atom) "
-        ^^ "-> #(atom.Atom, BitArray, dynamic.Dynamic)"
+        "@external(erlang, \"code\", \"get_object_code\") fn otp_upgrade_object_code(module: atom.Atom) -> "
+        ^^ "#(atom.Atom, BitArray, dynamic.Dynamic)"
     )
     global (
-        "@external(erlang, \"code\", \"load_binary\") fn otp_upgrade_load_binary(module: atom.Atom, "
-        ^^ "file: dynamic.Dynamic, binary: BitArray) -> dynamic.Dynamic"
+        "@external(erlang, \"code\", \"load_binary\") fn otp_upgrade_load_binary(module: atom.Atom, file: "
+        ^^ "dynamic.Dynamic, binary: BitArray) -> dynamic.Dynamic"
     )
     global "@external(erlang, \"code\", \"soft_purge\") fn otp_upgrade_soft_purge(module: atom.Atom) -> Bool"
     global "@external(erlang, \"erlang\", \"check_old_code\") fn otp_upgrade_check_old_code(module: atom.Atom) -> Bool"
@@ -40,19 +40,18 @@
     )
     global "pub fn handle_cast(_request, state) { #(atom.create(\"noreply\"), state) }"
     global (
-        "pub fn code_change(_old, state, extra) { let #(_, _, user) = state  let #(reply_of, next_of, migrate) = extra  "
-        ^^ "#(atom.create(\"ok\"), #(reply_of, next_of, migrate(user))) }"
+        "pub fn code_change(_old, state, extra) { let #(_, _, user) = state  let #(reply_of, next_of, migrate) = "
+        ^^ "extra  #(atom.create(\"ok\"), #(reply_of, next_of, migrate(user))) }"
     )
     global "pub fn otp_upgrade_module() -> atom.Atom { otp_upgrade_fun_info(code_change, atom.create(\"module\")).1 }"
     global (
-        "pub fn otp_upgrade_reload() -> Nil { let m = otp_upgrade_module()  let _ = otp_upgrade_soft_purge(m)  "
-        ^^ "let #(_, binary, file) = otp_upgrade_object_code(m)  let _ = otp_upgrade_load_binary(m, file, binary)  Nil }"
+        "pub fn otp_upgrade_reload() -> Nil { let m = otp_upgrade_module()  let _ = otp_upgrade_soft_purge(m)  let "
+        ^^ "#(_, binary, file) = otp_upgrade_object_code(m)  let _ = otp_upgrade_load_binary(m, file, binary)  Nil }"
     )
     global (
         "pub fn otp_upgrade_swap(server: dynamic.Dynamic, extra) -> Nil { let _ = otp_upgrade_sys_suspend(server)  "
-        ^^ "otp_upgrade_reload()  "
-        ^^ "let _ = otp_upgrade_sys_change_code(server, otp_upgrade_module(), atom.create(\"v1\"), extra)  let _ = "
-        ^^ "otp_upgrade_sys_resume(server)  Nil }"
+        ^^ "otp_upgrade_reload()  let _ = otp_upgrade_sys_change_code(server, otp_upgrade_module(), "
+        ^^ "atom.create(\"v1\"), extra)  let _ = otp_upgrade_sys_resume(server)  Nil }"
     )
 
 :! server s m r = $'dynamic.Dynamic'
@@ -67,7 +66,8 @@
     otp_upgrade_imports ()
     := r = reply_of step
     := n = next_of step
-    $'otp_upgrade_gen_start(otp_upgrade_module(), otp_upgrade_triple(fn(u, q) { !r(u)(q) }, fn(u, q) { !n(u)(q) }, !state), []).1'
+    $'otp_upgrade_gen_start(otp_upgrade_module(), otp_upgrade_triple(fn(u, q) { !r(u)(q) }, fn(u, q) { !n(u)(q) }, \
+        !state), []).1'
 
 := call \* s m r. (to : server s m r) (request : m) : r =
     otp_upgrade_imports ()
@@ -77,7 +77,8 @@
     otp_upgrade_imports ()
     := r = reply_of step
     := n = next_of step
-    $'otp_upgrade_swap(!from, otp_upgrade_triple(fn(u, q) { !r(u)(q) }, fn(u, q) { !n(u)(q) }, fn(u) { !migrate(u) }))' : ()
+    $'otp_upgrade_swap(!from, otp_upgrade_triple(fn(u, q) { !r(u)(q) }, fn(u, q) { !n(u)(q) }, \
+        fn(u) { !migrate(u) }))' : ()
     $'!from'
 
 := old_code_resident () : bool =

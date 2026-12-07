@@ -2,12 +2,12 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 fn spiral_main() -> i32 {
-    let v0: u8 = b'x';
-    let v1: bool = v0 == b' ';
+    let mut x: u8 = b'x';
+    let v1: bool = x == b' ';
     let v3: bool = if v1 {
         true
     } else {
-        let v2: bool = v0 == b'/';
+        let v2: bool = x == b'/';
         v2
     };
     if v3 {

@@ -2,7 +2,7 @@
 :# fsi_actor static =
     :< testing
 
-:= (++) (left : string) (right : string) : string = left ^^ right
+:< strings
 
 :== fsi_setup = { launch : erlang_port::launch; opts : erlang_port::launch_opts; token : string }
 
@@ -22,7 +22,17 @@
 
 :== fsi_pending = { n : i32; label : string; reply : fsi_reply }
 
-:== fsi_state = { port : option erlang_port::port; os_pid : i32; reader_pid : erlang_process::pid; token : string; n : i32; buffer : string; pending : option fsi_pending; first : bool }
+:== fsi_state =
+    {
+        port : option erlang_port::port
+        os_pid : i32
+        reader_pid : erlang_process::pid
+        token : string
+        n : i32
+        buffer : string
+        pending : option fsi_pending
+        first : bool
+    }
 
 :~ ^ reading (p : erlang_port::port) (to : fsi_session) : () =
     ?= erlang_port::next_event p ?|
@@ -75,7 +85,10 @@
         { s ?| port = None }
     | None => s
 
-:~ submitted (me : fsi_session) (s : fsi_state) (code : string) (label : string) (timeout : option i32) (reply : fsi_reply) : fsi_state =
+:~ submitted
+    (me : fsi_session) (s : fsi_state) (code : string) (label : string) (timeout : option i32) (reply : fsi_reply)
+    : fsi_state
+    =
     ?= s::port ?|
     | None =>
         erlang_process::send reply (fsi_submission::FsiClosed "the F# session has ended")
@@ -121,7 +134,10 @@
     | Some next => serving me inbox next
     | None => ()
 
-:~ own_session (setup : fsi_setup) (owner : erlang_process::pid) (ready : erlang_process::subject (option fsi_session)) : () =
+:~ own_session
+    (setup : fsi_setup) (owner : erlang_process::pid) (ready : erlang_process::subject (option fsi_session))
+    : ()
+    =
     := me : fsi_session = erlang_process::new_subject ()
     := opened_to : erlang_process::subject erlang_port::opened = erlang_process::new_subject ()
     := reader_pid = erlang_process::spawn_unlinked (\ () => reader setup opened_to me)
@@ -130,8 +146,20 @@
     | erlang_port::Opened p =>
         erlang_process::monitor owner |> ignore
         erlang_process::send ready (Some me)
-        := inbox = erlang_process::new_selector () |> erlang_process::select_subject me |> erlang_process::select_monitors (\ d => FsiOwnerDown d)
-        serving me inbox { port = Some p; os_pid = erlang_port::os_pid p; reader_pid = reader_pid; token = setup::token; n = 0i32; buffer = ""; pending = None; first = !+ }
+        := inbox =
+            erlang_process::new_selector ()
+            |> erlang_process::select_subject me
+            |> erlang_process::select_monitors \ d => FsiOwnerDown d
+        serving me inbox {
+            port = Some p
+            os_pid = erlang_port::os_pid p
+            reader_pid = reader_pid
+            token = setup::token
+            n = 0i32
+            buffer = ""
+            pending = None
+            first = !+
+        }
 
 :~ start_session (setup : fsi_setup) : option fsi_session =
     := owner = erlang_process::self ()
@@ -141,29 +169,50 @@
 
 :~ answer_wait (timeout : option i32) : i32 = ?= timeout ?| Some ms => ms + 5000i32 | None => 3600000i32
 
-:~ submit (session : fsi_session) (code : string) (label : string) (timeout : option i32) : fsi_submission::fsi_outcome =
-    ?= erlang_process::call_within session (answer_wait timeout) (\ (reply : fsi_reply) => FsiSubmit (code, label, timeout, reply)) |> erlang_process::receipt_value ?|
+:~ submit
+    (session : fsi_session) (code : string) (label : string) (timeout : option i32)
+    : fsi_submission::fsi_outcome
+    =
+    ?=
+        erlang_process::call_within session (answer_wait timeout) \ (reply : fsi_reply) =>
+            FsiSubmit (code, label, timeout, reply)
+        |> erlang_process::receipt_value
+    ?|
     | Some outcome => outcome
     | None => fsi_submission::FsiClosed "the F# session did not answer"
 
 :~ stop (session : fsi_session) : () = erlang_process::send session FsiStop
 
-:~ os_pid (session : fsi_session) : i32 = erlang_process::call_forever session (\ (reply : erlang_process::subject i32) => FsiOsPid reply)
+:~ os_pid (session : fsi_session) : i32 =
+    erlang_process::call_forever session \ (reply : erlang_process::subject i32) => FsiOsPid reply
 
 :~ alive (session : fsi_session) : bool =
-    ?= erlang_process::call_within session 1000i32 (\ (reply : erlang_process::subject bool) => FsiAlive reply) |> erlang_process::receipt_value ?|
+    ?=
+        erlang_process::call_within session 1000i32 (\ (reply : erlang_process::subject bool) => FsiAlive reply)
+        |> erlang_process::receipt_value
+    ?|
     | Some up => up
     | None => !-
 
 :~ fake_fsi () : string =
-    "F = fun Loop() -> case io:get_line(\"\") of eof -> halt(0); L -> case string:find(L, \"hang\") of nomatch -> ok; _ -> timer:sleep(5000) end, case string:find(L, \"boom\") of nomatch -> ok; _ -> io:put_chars(\"c.fsx(1,1): error FS0001: boom\\n\") end, case string:prefix(L, \"__cells_end \\\"\") of nomatch -> ok; R -> [Tok, Rest] = string:split(R, \"\\\" \"), [N | _] = string:split(Rest, \" \"), io:put_chars(\"@@KINO-\" ++ Tok ++ \"-END-\" ++ N ++ \"\\n\") end, Loop() end end, F()."
+    "F = fun Loop() -> case io:get_line(\"\") of eof -> halt(0); L -> case string:find(L, \"hang\") of nomatch -> "
+    ^^ "ok; _ -> timer:sleep(5000) end, case string:find(L, \"boom\") of nomatch -> ok; _ -> "
+    ^^ "io:put_chars(\"c.fsx(1,1): error FS0001: boom\\n\") end, case string:prefix(L, \"__cells_end \\\"\") of "
+    ^^ "nomatch -> ok; R -> [Tok, Rest] = string:split(R, \"\\\" \"), [N | _] = string:split(Rest, \" \"), "
+    ^^ "io:put_chars(\"@@KINO-\" ++ Tok ++ \"-END-\" ++ N ++ \"\\n\") end, Loop() end end, F()."
 
 :~ fake_fsi_windows () : string =
-    "$i = [Console]::In; $o = [Console]::Out; while ($null -ne ($l = $i.ReadLine())) { if ($l.Contains('hang')) { Start-Sleep -Seconds 5 }; if ($l.Contains('boom')) { $o.Write(\"c.fsx(1,1): error FS0001: boom`n\") }; if ($l.StartsWith('__cells_end \"')) { $r = $l.Substring(13); $k = $r.IndexOf('\" '); $o.Write('@@KINO-' + $r.Substring(0, $k) + '-END-' + ($r.Substring($k + 2) -split ' ')[0] + \"`n\") }; $o.Flush() }"
+    "$i = [Console]::In; $o = [Console]::Out; while ($null -ne ($l = $i.ReadLine())) { if ($l.Contains('hang')) { "
+    ^^ "Start-Sleep -Seconds 5 }; if ($l.Contains('boom')) { $o.Write(\"c.fsx(1,1): error FS0001: boom`n\") }; if "
+    ^^ "($l.StartsWith('__cells_end \"')) { $r = $l.Substring(13); $k = $r.IndexOf('\" '); $o.Write('@@KINO-' + "
+    ^^ "$r.Substring(0, $k) + '-END-' + ($r.Substring($k + 2) -split ' ')[0] + \"`n\") }; $o.Flush() }"
 
 :~ fake_launch () : erlang_port::launch =
-    ? toolchain::on_windows ()
-    ?> erlang_port::Executable (erlang_file::find_executable "pwsh", [ "-NoProfile"; "-NonInteractive"; "-Command"; fake_fsi_windows () ])
+    ? toolchain::on_windows () ?>
+        erlang_port::Executable (
+            erlang_file::find_executable "pwsh",
+            [ "-NoProfile"; "-NonInteractive"; "-Command"; fake_fsi_windows () ]
+        )
     |: erlang_port::Executable (erlang_file::find_executable "erl", [ "-noshell"; "-eval"; fake_fsi () ])
 
 :~ fake_setup () : fsi_setup =
@@ -177,7 +226,12 @@
         := ok = submit session "1 + 1" "a.fsx" (Some 5000i32)
         := bad = submit session "boom" "b.fsx" (Some 5000i32)
         stop session
-        (first, ok, bad) |> _assert_eq (fsi_submission::FsiOk ("", None), fsi_submission::FsiOk ("", None), fsi_submission::FsiFailed "c.fsx(1,1): error FS0001: boom")
+        (first, ok, bad)
+        |> _assert_eq (
+            fsi_submission::FsiOk ("", None),
+            fsi_submission::FsiOk ("", None),
+            fsi_submission::FsiFailed "c.fsx(1,1): error FS0001: boom"
+        )
     | None => failwith "the fake fsi did not start"
 
 ///> gleam -d exception=">= 2.0.0 and < 3.0.0"
@@ -189,5 +243,6 @@
         := after = submit session "1" "x.fsx" (Some 1000i32)
         := gone = alive session
         stop session
-        (before, slow, after, gone) |> _assert_eq (!+, fsi_submission::FsiTimedOut "", fsi_submission::FsiClosed "the F# session has ended", !-)
+        (before, slow, after, gone)
+        |> _assert_eq (!+, fsi_submission::FsiTimedOut "", fsi_submission::FsiClosed "the F# session has ended", !-)
     | None => failwith "the fake fsi did not start"

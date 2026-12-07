@@ -13,6 +13,6 @@ path = "packages_main.rs"
 
 [dependencies]
 chrono = ">=0.4,<1"
-sha2 = "~0.11.0-pre.4"
+sha2 = "0.11.1"
 
 [workspace]

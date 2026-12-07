@@ -636,10 +636,22 @@
 
 := i32 \* t. (x : t) : i32 =
     backend_switch {
-        Gleam = \ () => x |> convert : i32
-        Lua = \ () => x |> convert : i32
+        Gleam = \ () =>
+            ? (~> ?: t ?| char => !+ | _ => !-)
+            ?> $'case string.to_utf_codepoints(!x) { [c, ..] -> string.utf_codepoint_to_int(c) _ -> 0 }' : i32
+            |: x |> convert : i32
+        Lua = \ () =>
+            ? (~> ?: t ?| char => !+ | _ => !-)
+            ?> $'(function(s) local b = string.byte(s, 1) if b < 128 then return b elseif b < 224 then return (b % \
+                32) * 64 + string.byte(s, 2) % 64 elseif b < 240 then return (b % 16) * 4096 + (string.byte(s, \
+                2) % 64) * 64 + string.byte(s, 3) % 64 else return (b % 8) * 262144 + (string.byte(s, \
+                2) % 64) * 4096 + (string.byte(s, 3) % 64) * 64 + string.byte(s, 4) % 64 end end)(!x)' : i32
+            |: x |> convert : i32
         Fsharp = \ () => x |> convert : i32
-        Python = \ () => x |> convert : i32
+        Python = \ () =>
+            ? (~> ?: t ?| char => !+ | _ => !-)
+            ?> $'ord(!x)' : i32
+            |: x |> convert : i32
         Rust = \ () => x |> to : i32
         TypeScript = \ () =>
             ? (~> ?: t ?| f32 => !+ | f64 => !+ | _ => !-)
@@ -654,10 +666,28 @@
 
 := i64 \* t. (x : t) : i64 =
     backend_switch {
-        Gleam = \ () => x |> convert : i64
-        Lua = \ () => x |> to : i64
+        Gleam = \ () =>
+            ? (~> ?: t ?| char => !+ | _ => !-)
+            ?> $'case string.to_utf_codepoints(!x) { [c, ..] -> string.utf_codepoint_to_int(c) _ -> 0 }' : i64
+            |: x |> convert : i64
+        Lua = \ () =>
+            ? (~> ?: t ?| char => !+ | _ => !-) ?>
+                (
+                    $'(function(s) local b = string.byte(s, 1) if b < 128 then return b elseif b < 224 then return (b \
+                        % 32) * 64 + string.byte(s, 2) % 64 elseif b < 240 then return (b % 16) * 4096 + \
+                        (string.byte(s, 2) % 64) * 64 + string.byte(s, 3) % 64 else return (b % 8) * 262144 + \
+                        (string.byte(s, 2) % 64) * 4096 + (string.byte(s, 3) % 64) * 64 + string.byte(s, \
+                        4) % 64 end end)(!x)'
+                    : i32
+                )
+                |> to
+                : i64
+            |: x |> to : i64
         Fsharp = \ () => x |> $'int64' : i64
-        Python = \ () => x |> to : i64
+        Python = \ () =>
+            ? (~> ?: t ?| char => !+ | _ => !-)
+            ?> ($'ord(!x)' : i32) |> to : i64
+            |: x |> to : i64
         Rust = \ () => x |> to : i64
         TypeScript = \ () =>
             ? (~> ?: t ?| f32 => !+ | f64 => !+ | _ => !-)
@@ -669,6 +699,14 @@
         Pascal = \ () => numeric_conv x : i64
         Wasm = \ () => numeric_conv x : i64
     }
+
+///> rust
+///> gleam
+///> lua
+///> python
+:# a_char_converts_to_its_code_point =
+    (i32 '0' - 48i32, i32 'A', i64 'z', i32 '9' - i32 '0')
+    |> _assert_eq (0i32, 65i32, 122i64, 9i32)
 
 := f32 \* t. (x : t) : f32 =
     backend_switch {
@@ -787,16 +825,45 @@
                 := value = $'(spiralParseFloat !text).getD 0.0' : f64
                 := parsed = $'(spiralParseFloat !text).isSome' : bool
                 value, parsed
+            | C => \ () =>
+                global "#include <stdlib.h>"
+                global "#include <stdbool.h>"
+                global "#include <ctype.h>"
+                global (
+                    "static const char * spiral_parse_f64_end(const char * s, double * v) { while "
+                    ^^ "(isspace((unsigned char)*s)) s++; if (!*s) return NULL; for (const char * p = s; *p; p++) if "
+                    ^^ "(*p == 'x' || *p == 'X') return NULL; char * end; *v = strtod(s, &end); if (end == s) return "
+                    ^^ "NULL; while (isspace((unsigned char)*end)) end++; return *end ? NULL : end; }"
+                )
+                global (
+                    "static bool spiral_parse_f64_ok(const char * s) { double v; return spiral_parse_f64_end(s, "
+                    ^^ "&v) != NULL; }"
+                )
+                global (
+                    "static double spiral_parse_f64_value(const char * s) { double v = 0.0; return "
+                    ^^ "spiral_parse_f64_end(s, &v) ? v : 0.0; }"
+                )
+                := parsed = $'spiral_parse_f64_ok((!text)->ptr)' : bool
+                := value = $'spiral_parse_f64_value((!text)->ptr)' : f64
+                value, parsed
             | _ => \ () => failwith "convert.parse_f64 / no arm for this backend"
     ? parsed ?> Some value |: None
 
 ///> rust
 ///> gleam
+///> c
 :# parse_f64_reads_round_trip_literals =
     (parse_f64 "1.5", parse_f64 "0.30000000000000004", parse_f64 "-2.5", parse_f64 "7", parse_f64 "x")
     |> _assert_eq (Some 1.5f64, Some 0.30000000000000004f64, Some (-2.5f64), Some 7.0f64, None)
 
 ///> rust
 ///> gleam
+///> c
 :# parse_f64_reads_exponents =
     (parse_f64 "1.5e3", parse_f64 "2e-1") |> _assert_eq (Some 1500.0f64, Some 0.2f64)
+
+///> rust
+///> c
+:# parse_f64_refuses_junk_and_hex_like_rust =
+    (parse_f64 " 2.5 ", parse_f64 "1.5e", parse_f64 "", parse_f64 "0x10", parse_f64 "3abc")
+    |> _assert_eq (Some 2.5f64, None, None, None, None)

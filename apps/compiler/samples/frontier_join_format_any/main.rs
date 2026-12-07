@@ -12,34 +12,34 @@ fn string_concat(parts: &[&str]) -> Rc<str> {
     unsafe { Rc::from_raw(Rc::into_raw(joined.assume_init()) as *const str) }
 }
 struct Mut0 { l0: Rc<str> }
-fn method3(mut v0: &Rc<RefCell<Mut0>>, mut v1: Rc<str>) -> () {
-    let v2: Rc<str> = v0.borrow().l0.clone();
-    let v3: Rc<str> = string_concat(&[&*v2, &*v1]);
+fn method3(mut v0: &Rc<RefCell<Mut0>>, mut x: Rc<str>) -> () {
+    let mut s: Rc<str> = v0.borrow().l0.clone();
+    let v3: Rc<str> = string_concat(&[&*s, &*x]);
     v0.borrow_mut().l0 = v3;
     ()
 }
-fn format_real_2(mut v0: i32) -> Rc<str> {
+fn format_real_2(mut x: i32) -> Rc<str> {
     let v1: Rc<str> = { thread_local!{ static LIT: Rc<str> = Rc::<str>::from(""); } LIT.with(|lit| lit.clone()) };
-    let v2: Rc<RefCell<Mut0>> = Rc::new(RefCell::new(Mut0 { l0: v1 }));
-    let v3: Rc<str> = Rc::<str>::from(format!("{}", v0));
-    method3(&v2, v3);
-    let v4: Rc<str> = v2.borrow().l0.clone();
+    let mut result: Rc<RefCell<Mut0>> = Rc::new(RefCell::new(Mut0 { l0: v1 }));
+    let s_v3: Rc<str> = Rc::<str>::from(format!("{}", x));
+    method3(&result, s_v3);
+    let v4: Rc<str> = result.borrow().l0.clone();
     v4
 }
 fn method1() -> Rc<str> {
-    let mut v0: i32 = 1i32;
-    let v1: Rc<str> = format_real_2(v0);
-    let v3: Rc<str> = string_concat(&["Some(", &*v1, ")"]);
+    let mut x: i32 = 1i32;
+    let mut b: Rc<str> = format_real_2(x);
+    let v3: Rc<str> = string_concat(&["Some(", &*b, ")"]);
     v3
 }
 fn method0() -> Rc<str> {
-    let mut v0: Rc<str> = method1();
-    let v1: Rc<str> = string_concat(&["x: ", &*v0]);
+    let mut b: Rc<str> = method1();
+    let v1: Rc<str> = string_concat(&["x: ", &*b]);
     v1
 }
 fn spiral_main() -> i32 {
-    let mut v0: Rc<str> = method0();
-    let v1: bool = &*v0 == "";
+    let mut s: Rc<str> = method0();
+    let v1: bool = &*s == "";
     if v1 {
         1i32
     } else {

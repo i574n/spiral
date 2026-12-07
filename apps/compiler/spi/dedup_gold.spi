@@ -337,7 +337,11 @@
         { file = "spi/targets.spi"; line = 159; verdict = LibCopy { group = 1; target = "erlang_term::atom" } }
         { file = "spi/tool_lookup.spi"; line = 7; verdict = LibCopy { group = 1; target = "erlang_term::atom" } }
         { file = "spi/mount_place.spi"; line = 22; verdict = LibCopy { group = 2; target = "erlang_file::list_dir" } }
-        { file = "spi/watch_probe.spi"; line = 7; verdict = LibCopy { group = 5; target = "erlang_port::erl_eval_args" } }
+        {
+            file = "spi/watch_probe.spi"
+            line = 7
+            verdict = LibCopy { group = 5; target = "erlang_port::erl_eval_args" }
+        }
         { file = "spi/mount_place.spi"; line = 20; verdict = LibCopy { group = 6; target = "erlang_file::file_text" } }
         { file = "spi/accept_mark.spi"; line = 5; verdict = LibCopy { group = 9; target = "erlang_term::term" } }
         { file = "spi/builder_calls.spi"; line = 5; verdict = LibCopy { group = 9; target = "erlang_term::term" } }
@@ -348,7 +352,11 @@
         { file = "spi/cli_text.spi"; line = 7; verdict = LibCopy { group = 9; target = "erlang_term::term" } }
         { file = "spi/compile_outcome.spi"; line = 5; verdict = LibCopy { group = 9; target = "erlang_term::term" } }
         { file = "spi/daemon_host.spi"; line = 199; verdict = LibCopy { group = 9; target = "erlang_term::term" } }
-        { file = "spi/notebook_document.spi"; line = 289; verdict = LibCopy { group = 9; target = "erlang_term::term" } }
+        {
+            file = "spi/notebook_document.spi"
+            line = 289
+            verdict = LibCopy { group = 9; target = "erlang_term::term" }
+        }
         { file = "spi/error_terms.spi"; line = 5; verdict = LibCopy { group = 9; target = "erlang_term::term" } }
         { file = "spi/ipynb.spi"; line = 7; verdict = LibCopy { group = 9; target = "erlang_term::term" } }
         { file = "spi/memo_bounds.spi"; line = 7; verdict = LibCopy { group = 9; target = "erlang_term::term" } }
@@ -380,19 +388,47 @@
         { file = "spi/verdicts.spi"; line = 57; verdict = LibCopy { group = 9; target = "erlang_term::term" } }
         { file = "spi/cell_collect.spi"; line = 17; verdict = LibCopy { group = 22; target = "erlang_http::pair_of" } }
         { file = "spi/ipynb.spi"; line = 17; verdict = LibCopy { group = 22; target = "erlang_http::pair_of" } }
-        { file = "spi/accept_mark.spi"; line = 13; verdict = LibCopy { group = 28; target = "erlang_term::element_at" } }
-        { file = "spi/cell_collect.spi"; line = 13; verdict = LibCopy { group = 28; target = "erlang_term::element_at" } }
+        {
+            file = "spi/accept_mark.spi"
+            line = 13
+            verdict = LibCopy { group = 28; target = "erlang_term::element_at" }
+        }
+        {
+            file = "spi/cell_collect.spi"
+            line = 13
+            verdict = LibCopy { group = 28; target = "erlang_term::element_at" }
+        }
         { file = "spi/cells_boot.spi"; line = 15; verdict = LibCopy { group = 28; target = "erlang_term::element_at" } }
         { file = "spi/file_lock.spi"; line = 13; verdict = LibCopy { group = 28; target = "erlang_term::element_at" } }
         { file = "spi/ipynb.spi"; line = 27; verdict = LibCopy { group = 28; target = "erlang_term::element_at" } }
-        { file = "spi/package_reach.spi"; line = 15; verdict = LibCopy { group = 28; target = "erlang_term::element_at" } }
+        {
+            file = "spi/package_reach.spi"
+            line = 15
+            verdict = LibCopy { group = 28; target = "erlang_term::element_at" }
+        }
         { file = "spi/prepared.spi"; line = 71; verdict = LibCopy { group = 28; target = "erlang_term::element_at" } }
         { file = "spi/report_row.spi"; line = 21; verdict = LibCopy { group = 28; target = "erlang_term::element_at" } }
         { file = "spi/targets.spi"; line = 161; verdict = LibCopy { group = 28; target = "erlang_term::element_at" } }
-        { file = "spi/mount_place.spi"; line = 18; verdict = LibCopy { group = 35; target = "erlang_file::file_written" } }
-        { file = "spi/daemon_host.spi"; line = 81; verdict = LibCopy { group = 36; target = "erlang_file::joined_path" } }
-        { file = "spi/mount_place.spi"; line = 14; verdict = LibCopy { group = 36; target = "erlang_file::joined_path" } }
-        { file = "spi/package_write.spi"; line = 12; verdict = LibCopy { group = 38; target = "erlang_text::trimmed_trailing" } }
+        {
+            file = "spi/mount_place.spi"
+            line = 18
+            verdict = LibCopy { group = 35; target = "erlang_file::file_written" }
+        }
+        {
+            file = "spi/daemon_host.spi"
+            line = 81
+            verdict = LibCopy { group = 36; target = "erlang_file::joined_path" }
+        }
+        {
+            file = "spi/mount_place.spi"
+            line = 14
+            verdict = LibCopy { group = 36; target = "erlang_file::joined_path" }
+        }
+        {
+            file = "spi/package_write.spi"
+            line = 12
+            verdict = LibCopy { group = 38; target = "erlang_text::trimmed_trailing" }
+        }
         { file = "spi/ipynb.spi"; line = 29; verdict = LibCopy { group = 39; target = "erlang_term::items_of" } }
         { file = "spi/text.spi"; line = 248; verdict = LibCopy { group = 48; target = "sm'::to_lower" } }
         { file = "spi/cells_boot.spi"; line = 9; verdict = LibCopy { group = 52; target = "erlang_term::apply" } }
@@ -415,28 +451,80 @@
         { file = "spi/report_row.spi"; line = 23; verdict = LibCopy { group = 67; target = "erlang_tcp::is_atom" } }
         { file = "spi/target_record.spi"; line = 9; verdict = LibCopy { group = 67; target = "erlang_tcp::is_atom" } }
         { file = "spi/targets.spi"; line = 136; verdict = LibCopy { group = 67; target = "erlang_tcp::is_atom" } }
-        { file = "spi/builder_calls.spi"; line = 9; verdict = LibCopy { group = 69; target = "erlang_tcp::option_pair" } }
+        {
+            file = "spi/builder_calls.spi"
+            line = 9
+            verdict = LibCopy { group = 69; target = "erlang_tcp::option_pair" }
+        }
         { file = "spi/builders.spi"; line = 574; verdict = LibCopy { group = 69; target = "erlang_tcp::option_pair" } }
-        { file = "spi/cell_result.spi"; line = 58; verdict = LibCopy { group = 69; target = "erlang_tcp::option_pair" } }
+        {
+            file = "spi/cell_result.spi"
+            line = 58
+            verdict = LibCopy { group = 69; target = "erlang_tcp::option_pair" }
+        }
         { file = "spi/daemon.spi"; line = 168; verdict = LibCopy { group = 69; target = "erlang_tcp::option_pair" } }
         { file = "spi/daemon.spi"; line = 482; verdict = LibCopy { group = 69; target = "erlang_tcp::option_pair" } }
-        { file = "spi/daemon_host.spi"; line = 325; verdict = LibCopy { group = 69; target = "erlang_tcp::option_pair" } }
-        { file = "spi/daemon_host.spi"; line = 357; verdict = LibCopy { group = 69; target = "erlang_tcp::option_pair" } }
-        { file = "spi/notebook_document.spi"; line = 291; verdict = LibCopy { group = 69; target = "erlang_tcp::option_pair" } }
+        {
+            file = "spi/daemon_host.spi"
+            line = 325
+            verdict = LibCopy { group = 69; target = "erlang_tcp::option_pair" }
+        }
+        {
+            file = "spi/daemon_host.spi"
+            line = 357
+            verdict = LibCopy { group = 69; target = "erlang_tcp::option_pair" }
+        }
+        {
+            file = "spi/notebook_document.spi"
+            line = 291
+            verdict = LibCopy { group = 69; target = "erlang_tcp::option_pair" }
+        }
         { file = "spi/error_terms.spi"; line = 7; verdict = LibCopy { group = 69; target = "erlang_tcp::option_pair" } }
-        { file = "spi/memo_context.spi"; line = 17; verdict = LibCopy { group = 69; target = "erlang_tcp::option_pair" } }
-        { file = "spi/missing_notes.spi"; line = 35; verdict = LibCopy { group = 69; target = "erlang_tcp::option_pair" } }
+        {
+            file = "spi/memo_context.spi"
+            line = 17
+            verdict = LibCopy { group = 69; target = "erlang_tcp::option_pair" }
+        }
+        {
+            file = "spi/missing_notes.spi"
+            line = 35
+            verdict = LibCopy { group = 69; target = "erlang_tcp::option_pair" }
+        }
         { file = "spi/mount_plan.spi"; line = 13; verdict = LibCopy { group = 69; target = "erlang_tcp::option_pair" } }
         { file = "spi/notebook.spi"; line = 552; verdict = LibCopy { group = 69; target = "erlang_tcp::option_pair" } }
         { file = "spi/prepared.spi"; line = 11; verdict = LibCopy { group = 69; target = "erlang_tcp::option_pair" } }
-        { file = "spi/runner_edges.spi"; line = 68; verdict = LibCopy { group = 69; target = "erlang_tcp::option_pair" } }
-        { file = "spi/runner_loop.spi"; line = 81; verdict = LibCopy { group = 69; target = "erlang_tcp::option_pair" } }
-        { file = "spi/target_record.spi"; line = 25; verdict = LibCopy { group = 69; target = "erlang_tcp::option_pair" } }
-        { file = "spi/tool_lookup.spi"; line = 69; verdict = LibCopy { group = 69; target = "erlang_tcp::option_pair" } }
+        {
+            file = "spi/runner_edges.spi"
+            line = 68
+            verdict = LibCopy { group = 69; target = "erlang_tcp::option_pair" }
+        }
+        {
+            file = "spi/runner_loop.spi"
+            line = 81
+            verdict = LibCopy { group = 69; target = "erlang_tcp::option_pair" }
+        }
+        {
+            file = "spi/target_record.spi"
+            line = 25
+            verdict = LibCopy { group = 69; target = "erlang_tcp::option_pair" }
+        }
+        {
+            file = "spi/tool_lookup.spi"
+            line = 69
+            verdict = LibCopy { group = 69; target = "erlang_tcp::option_pair" }
+        }
         { file = "spi/cells_boot.spi"; line = 13; verdict = LibCopy { group = 72; target = "erlang_term::list_term" } }
         { file = "spi/ipynb.spi"; line = 21; verdict = LibCopy { group = 72; target = "erlang_term::list_term" } }
-        { file = "spi/memo_context.spi"; line = 13; verdict = LibCopy { group = 72; target = "erlang_term::list_term" } }
-        { file = "spi/package_reach.spi"; line = 13; verdict = LibCopy { group = 72; target = "erlang_term::list_term" } }
+        {
+            file = "spi/memo_context.spi"
+            line = 13
+            verdict = LibCopy { group = 72; target = "erlang_term::list_term" }
+        }
+        {
+            file = "spi/package_reach.spi"
+            line = 13
+            verdict = LibCopy { group = 72; target = "erlang_term::list_term" }
+        }
         { file = "spi/accept.spi"; line = 7; verdict = LibCopy { group = 74; target = "text::length" } }
         { file = "spi/display_value.spi"; line = 16; verdict = LibCopy { group = 74; target = "text::length" } }
         { file = "spi/host_text.spi"; line = 7; verdict = LibCopy { group = 74; target = "text::length" } }
@@ -446,14 +534,34 @@
         { file = "spi/ipynb.spi"; line = 13; verdict = LibCopy { group = 78; target = "erlang_term::of" } }
         { file = "spi/runner_loop.spi"; line = 79; verdict = LibCopy { group = 78; target = "erlang_term::of" } }
         { file = "spi/targets.spi"; line = 157; verdict = LibCopy { group = 78; target = "erlang_term::of" } }
-        { file = "spi/gleam_project.spi"; line = 218; verdict = LibCopy { group = 81; target = "erlang_file::is_directory" } }
+        {
+            file = "spi/gleam_project.spi"
+            line = 218
+            verdict = LibCopy { group = 81; target = "erlang_file::is_directory" }
+        }
         { file = "spi/daemon.spi"; line = 15; verdict = LibCopy { group = 90; target = "csv::tsv_line" } }
-        { file = "spi/json_value.spi"; line = 79; verdict = LibCopy { group = 92; target = "json_scan::is_low_surrogate" } }
-        { file = "spi/mount_place.spi"; line = 16; verdict = LibCopy { group = 94; target = "erlang_file::make_dir_all" } }
-        { file = "spi/json_value.spi"; line = 77; verdict = LibCopy { group = 95; target = "json_scan::is_high_surrogate" } }
+        {
+            file = "spi/json_value.spi"
+            line = 79
+            verdict = LibCopy { group = 92; target = "json_scan::is_low_surrogate" }
+        }
+        {
+            file = "spi/mount_place.spi"
+            line = 16
+            verdict = LibCopy { group = 94; target = "erlang_file::make_dir_all" }
+        }
+        {
+            file = "spi/json_value.spi"
+            line = 77
+            verdict = LibCopy { group = 95; target = "json_scan::is_high_surrogate" }
+        }
         { file = "spi/file_lock.spi"; line = 15; verdict = LibCopy { group = 99; target = "erlang_http::ok_tagged" } }
         { file = "spi/mount_text.spi"; line = 245; verdict = LibCopy { group = 99; target = "erlang_http::ok_tagged" } }
-        { file = "spi/source_stamp.spi"; line = 11; verdict = LibCopy { group = 99; target = "erlang_http::ok_tagged" } }
+        {
+            file = "spi/source_stamp.spi"
+            line = 11
+            verdict = LibCopy { group = 99; target = "erlang_http::ok_tagged" }
+        }
         { file = "spi/canonical.spi"; line = 7; verdict = LibCopy { group = 104; target = "text::index" } }
         { file = "spi/memo_bounds.spi"; line = 13; verdict = LibCopy { group = 111; target = "erlang_term::tuple" } }
         { file = "spi/memo_context.spi"; line = 15; verdict = LibCopy { group = 111; target = "erlang_term::tuple" } }
@@ -477,13 +585,29 @@
         { file = "spi/report_tail.spi"; line = 9; verdict = LibCopy { group = 116; target = "erlang_term::of" } }
         { file = "spi/runner_edges.spi"; line = 9; verdict = LibCopy { group = 116; target = "erlang_term::of" } }
         { file = "spi/tool_env.spi"; line = 9; verdict = LibCopy { group = 116; target = "erlang_term::of" } }
-        { file = "spi/prepared.spi"; line = 41; verdict = LocalWrapper { group = 15; target = "verdict_text::elixir_inspect" } }
+        {
+            file = "spi/prepared.spi"
+            line = 41
+            verdict = LocalWrapper { group = 15; target = "verdict_text::elixir_inspect" }
+        }
         { file = "spi/memo_context.spi"; line = 56; verdict = LocalWrapper { group = 16; target = "memo::tool_stamp" } }
         { file = "spi/targets.spi"; line = 163; verdict = LocalWrapper { group = 24; target = "notebook::nb_kv" } }
-        { file = "spi/package_reach.spi"; line = 17; verdict = LocalWrapper { group = 37; target = "mount_text::is_ok_tuple" } }
-        { file = "spi/runner_edges.spi"; line = 13; verdict = LocalWrapper { group = 37; target = "mount_text::is_ok_tuple" } }
+        {
+            file = "spi/package_reach.spi"
+            line = 17
+            verdict = LocalWrapper { group = 37; target = "mount_text::is_ok_tuple" }
+        }
+        {
+            file = "spi/runner_edges.spi"
+            line = 13
+            verdict = LocalWrapper { group = 37; target = "mount_text::is_ok_tuple" }
+        }
         { file = "spi/runner_loop.spi"; line = 9; verdict = LocalWrapper { group = 45; target = "erlang_port::port" } }
-        { file = "spi/runner_loop.spi"; line = 11; verdict = LocalWrapper { group = 46; target = "erlang_process::monitor" } }
+        {
+            file = "spi/runner_loop.spi"
+            line = 11
+            verdict = LocalWrapper { group = 46; target = "erlang_process::monitor" }
+        }
         { file = "spi/ipynb.spi"; line = 9; verdict = LocalWrapper { group = 53; target = "document::cell_kind" } }
         { file = "spi/targets.spi"; line = 165; verdict = LocalWrapper { group = 76; target = "notebook::nb_map" } }
         { file = "spi/accept_mark.spi"; line = 21; verdict = NameCollision }
@@ -498,5 +622,9 @@
 ///> gleam
 :# gold_holds_every_judged_site_once =
     := g = gold ()
-    (listm::length g, count_if (\ (r : gold_row) => must_not_flag r.verdict) g, count_if (\ (r : gold_row) => lib_target_of r.verdict <> "") g)
+    (
+        listm::length g,
+        count_if (\ (r : gold_row) => must_not_flag r::verdict) g,
+        count_if (\ (r : gold_row) => lib_target_of r::verdict <> "") g
+    )
     |> _assert_eq (484, 9, 170)

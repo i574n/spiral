@@ -1,0 +1,273 @@
+///- --package .
+:# target_runs static =
+    :< testing
+
+:< strings
+
+:== trm = erlang_term::term
+
+:~ exe_name (name : string) : string = ? runner_edges::is_windows () ?> name ++ ".exe" |: name
+
+:~ tool_path (name : string) : string = cell_runner::option_or (cell_runner::tool name (run_options::none ())) ""
+
+:~ c_program (dir : string) (name : string) (source : string) : string =
+    := source_path = erlang_file::joined_path dir (name ++ ".c")
+    := exe = erlang_file::joined_path dir (exe_name name)
+    mount_checks::put_file dir (name ++ ".c") source
+    runner::run {
+        exe = tool_path "cc"
+        args = [ "-w"; "-O1"; "-o"; exe; source_path ]
+        env = []
+        cwd = None
+        timeout_ms = 60000i32
+        max_output = 16777216i32
+        on_start = \ (_ : i32) => ()
+    }
+    |> ignore
+    exe
+
+:== ended = cell_runner::target_end
+
+:~ ran (b : builders::builder) (path : string) (options : list trm) : ended =
+    := deadline = cell_runner::Within (cell_runner::now () + 300000i64)
+    cell_runner::target_run
+        (model_wire::cr_hooks ())
+        b
+        path
+        (run_options::read (erlang_term::list_term options))
+        (cell_runner::Within 300000i64)
+        deadline
+
+:~ plain (tool : string) : builders::builder = build_receipts::builder tool
+
+:~ shown (r : ended) : string =
+    ?= r ?|
+    | Ok one => "ok " ++ one::stdout
+    | Error e => "error " ++ cell_runner::failure_message e
+
+:~ passed_name (r : ended) : string = ?= r ?| Ok _ => "ok" | Error _ => "failed"
+
+:~ option_text (key : string) (value : string) : trm = erlang_term::pair key (erlang_term::of value)
+
+:~ c_cells () : string * string =
+    := dir = mount_checks::fresh_dir "c-cell"
+    mount_checks::put_file dir
+        "failing.c"
+        "#include <stdio.h>\nint main(void) { printf(\"__assert_eq { actual = 7; expected = 8 }\\n\"); return 1; }\n"
+    mount_checks::put_file dir "passing.c" "#include <stdio.h>\nint main(void) { printf(\"ok\\n\"); return 0; }\n"
+    shown (ran (plain "c") (erlang_file::joined_path dir "failing.c") []),
+    shown (ran (plain "c") (erlang_file::joined_path dir "passing.c") [])
+
+:~ error_trace () : string =
+    := dir = mount_checks::fresh_dir "spiral-error"
+    := fake =
+        c_program dir
+            "fake"
+            "#include <stdio.h>\nint main(void) { printf(\"1c spiral.process_rust / cargo error / edition2024\\n\"); printf(\"{\\\"extension\\\":\\\"rs\\\",\\\"code\\\":\\\"\\\",\\\"output\\\":\\\"\\\"}\\n\"); return 0; }\n"
+    mount_checks::put_file dir "main.lua" "return 1\n"
+    shown (ran (plain "lua") (erlang_file::joined_path dir "main.lua") [ option_text "spiral" fake ])
+
+:~ shader_runs () : list string =
+    := dir = mount_checks::fresh_dir "wgsl-run"
+    := runner_exe =
+        c_program dir
+            "spiral-wgsl-stub"
+            "#include <stdio.h>\nint main(int argc, char **argv) { FILE *f = fopen(argv[1], \"r\"); int c = fgetc(f); fclose(f); printf(\"ran\\n\"); return c - '0'; }\n"
+    := options = [ option_text "wgsl_run" runner_exe; erlang_term::pair "naga" (erlang_term::atom "nil") ]
+    listm::map
+        (\ (status : string) =>
+            mount_checks::put_file dir ("shader" ++ status ++ ".wgsl") status
+            ?= ran (plain "wgsl") (erlang_file::joined_path dir ("shader" ++ status ++ ".wgsl")) options ?|
+            | Ok _ => "ok"
+            | Error e => ? cell_runner::is_absent e ?> "missing" |: "failed")
+        [ "0"; "1"; "2"; "3" ]
+
+:~ zig_arguments () : string * bool =
+    := dir = mount_checks::fresh_dir "zig-args"
+    mount_checks::put_file dir "main.zig" ""
+    := zig =
+        c_program dir
+            "zig-stub"
+            "#include <stdio.h>\nint main(int c, char **v) { for (int i = 1; i < c; i++) puts(v[i]); return 0; }\n"
+    := path = erlang_file::joined_path dir "main.zig"
+    := reply = ran (plain "zig") path [ option_text "zig" zig; option_text "bin_cache_dir" "C:/cache" ]
+    := args = sm'::split_list "\n" (text::lowercase (?= reply ?| Ok one => one::stdout | Error _ => ""))
+    sm'::concat_list "" [ ?= args ?| first :: _ => first | [] => "" ],
+    text::contains (sm'::concat_list "\n" args) "c:/cache/cells-zig-cache"
+
+:~ shim_included () : string * string =
+    := dir = mount_checks::fresh_dir "c-shim"
+    mount_checks::put_file dir "main.c" "int main(void) { return SHIMMED; }"
+    := before = ran (plain "c") (erlang_file::joined_path dir "main.c") [ option_text "root" dir ]
+    mount_checks::put_file dir "c-shim.h" "#define SHIMMED 0\n"
+    := after = ran (plain "c") (erlang_file::joined_path dir "main.c") [ option_text "root" dir ]
+    passed_name before, passed_name after
+
+:~ phase_seen (name : string) : bool = phase_clock::phase_ms name (phase_clock::seen ()) <> None
+
+:~ clock_started () : () = phase_clock::start (Some (cell_runner::now () + 300000i64))
+
+:~ phases_after (work : () -> ended) : bool * bool =
+    clock_started ()
+    work () |> ignore
+    phase_seen "target_build_ms", phase_seen "target_run_ms"
+
+:~ c_phases () : bool * bool =
+    := dir = mount_checks::fresh_dir "phase-split"
+    mount_checks::put_file dir "main.c" "int main(void) { return 0; }\n"
+    phases_after (\ () => ran (plain "c") (erlang_file::joined_path dir "main.c") [])
+
+:~ zig_phases () : bool * bool =
+    := dir = mount_checks::fresh_dir "zig-release"
+    mount_checks::put_file dir "main.zig" "pub fn main() void {}\n"
+    ? tool_path "zig" = ""
+    ?> !+, !+
+    |:
+        erlang_file::put_environment "SPIRAL_CELLS_ZIG_RELEASE" "1"
+        := seen = phases_after (\ () => ran (plain "zig") (erlang_file::joined_path dir "main.zig") [])
+        erlang_file::put_environment "SPIRAL_CELLS_ZIG_RELEASE" ""
+        seen
+
+:~ exit_text (r : ended) : string =
+    ?= r ?|
+    | Ok _ => "ok"
+    | Error (cells_model::ProcessFailed p) => ?= p::exit_status ?| Some n => text::show_i32 n | None => "no exit code"
+    | Error _ => "no exit code"
+
+:~ cpp_exits () : string * string =
+    := dir = mount_checks::fresh_dir "cpp-cell"
+    mount_checks::put_file dir "main.cpp" "int main() { return 7; }\n"
+    := fake = c_program dir "spiral-fake" "int main(void) { return 0; }\n"
+    := ended_with (status : string) : string =
+        c_program dir "main.cpp.out" ("int main(void) { return " ++ status ++ "; }\n") |> ignore
+        exit_text (ran (plain "cpp") (erlang_file::joined_path dir "main.cpp") [ option_text "spiral" fake ])
+    := failed = ended_with "7"
+    failed, ended_with "0"
+
+:~ fsharp_folder () : bool =
+    := root = mount_checks::fresh_dir "fsharp-root"
+    := name = erlang_file::base_name root
+    := dir = mount_checks::fresh_dir "fsharp-cell"
+    mount_checks::put_file dir
+        "main.fsx"
+        "printfn \"%s|%s\" (System.IO.Path.GetFileName __SOURCE_DIRECTORY__) (System.IO.Path.GetFileName (System.IO.Directory.GetCurrentDirectory()))\n"
+    ? tool_path "dotnet" = ""
+    ?> !+
+    |:
+        text::contains
+            (shown (ran (plain "fsharp") (erlang_file::joined_path dir "main.fsx") [ option_text "root" root ]))
+            (name ++ "|" ++ name)
+
+:~ gleam_main (dir : string) (name : string) (source : string) : string =
+    := src = erlang_file::joined_path (erlang_file::joined_path dir name) "gleam/src"
+    mount_checks::put_file src "main.gleam" source
+    erlang_file::joined_path src "main.gleam"
+
+:~ cache_in (dir : string) : trm = option_text "bin_cache_dir" (erlang_file::joined_path dir "cache")
+
+:~ reads_trial () : string =
+    "import gleam/bit_array\nimport gleam/dynamic.{type Dynamic}\nimport gleam/io\n\n@external(erlang, \"file\", \"read_file\")\n"
+    ++ "fn read_file(path: String) -> Result(BitArray, Dynamic)\n\npub fn main() {\n  case read_file(\"trial.txt\") {\n    Ok(bytes) ->\n"
+    ++ "      case bit_array.to_string(bytes) {\n        Ok(text) -> io.println(text)\n        Error(_) -> io.println(\"not utf-8\")\n      }\n"
+    ++ "    Error(_) -> io.println(\"missing\")\n  }\n}\n"
+
+:~ gleam_folder () : bool =
+    := root = mount_checks::fresh_dir "gleam-root"
+    := dir = mount_checks::fresh_dir "gleam-cell"
+    mount_checks::put_file root "trial.txt" "in-root"
+    ? tool_path "gleam" = ""
+    ?> !+
+    |:
+        text::contains
+            (
+                shown (
+                    ran (plain "gleam") (gleam_main dir "cell" (reads_trial ())) [
+                        option_text "root" root
+                        cache_in dir
+                    ]
+                )
+            )
+            "in-root"
+
+:~ plain_manifest () : string = gleam_project::manifest "main" "erlang" []
+
+:~ kept_locks () : bool =
+    := dir = mount_checks::fresh_dir "gleam-lock"
+    := built (name : string) : ended =
+        ran (plain "gleam") (gleam_main dir name "pub fn main() { Nil }\n") [
+            cache_in dir
+            option_text "build_receipt" (erlang_file::joined_path dir (name ++ ".txt"))
+        ]
+    ? tool_path "gleam" = ""
+    ?> !+
+    |:
+        built "first" |> ignore
+        := lock = gleam_project::lock_path (erlang_file::joined_path dir "cache") (plain_manifest ())
+        := found = erlang_file::regular_file lock
+        built "second" |> ignore
+        found
+        && erlang_file::file_text (erlang_file::joined_path dir "second/gleam/manifest.toml")
+           = erlang_file::file_text lock
+
+:~ says_line (line : string) : string = "import gleam/io\npub fn main() { io.println(\"" ++ line ++ "\") }\n"
+
+:~ warm_package () : list bool =
+    := dir = mount_checks::fresh_dir "gleam-warm"
+    := said (name : string) (line : string) : string =
+        shown (ran (plain "gleam") (gleam_main dir name (says_line line)) [ cache_in dir ])
+    ? tool_path "gleam" = ""
+    ?> [ !+; !+; !+ ]
+    |:
+        := first = said "first" "warm one"
+        := warm = gleam_project::warm_dir (erlang_file::joined_path dir "cache") (plain_manifest ()) 0i32
+        := kept = text::contains (erlang_file::file_text (erlang_file::joined_path warm "src/main.gleam")) "warm one"
+        := second = said "second" "warm two"
+        := stale = erlang_file::joined_path warm "build/dev/erlang/main/stale.marker"
+        erlang_file::file_written stale "" |> ignore
+        := third = said "third" "warm three"
+        [
+            text::contains first "warm one" && kept
+            text::contains second "warm two"
+            && not (text::contains second "warm one")
+            && not (erlang_file::is_directory (erlang_file::joined_path dir "second/gleam/build"))
+            text::contains third "warm three"
+            && not (text::contains third "warm two")
+            && not (erlang_file::regular_file stale)
+        ]
+
+:~ locked_rust () : bool * bool * bool =
+    := dir = mount_checks::fresh_dir "rust-lock"
+    := lock = erlang_file::joined_path dir "rust.lock"
+    mount_checks::put_file dir "rust.lock" (unique_name::process_id ())
+    := ended : erlang_process::subject (string * i64) = erlang_process::new_subject ()
+    := options = [ option_text "spiral" (erlang_file::joined_path dir "no-spiral.exe"); option_text "rust_lock" lock ]
+    := work () : () =
+        clock_started ()
+        := reply = ran (builders::blank builders::ForRust "rust") (erlang_file::joined_path dir "main.rs") options
+        := waited = ?= phase_clock::phase_ms "rust_lock_wait_ms" (phase_clock::seen ()) ?| Some ms => ms | None => 0i64
+        erlang_process::send ended (shown reply, waited)
+    erlang_process::spawn_unlinked work |> ignore
+    := early =
+        ?= erlang_process::receive_within ended 500i32 |> erlang_process::receipt_value ?|
+        | Some _ => !+
+        | None => !-
+    erlang_file::delete_file lock |> ignore
+    ?= erlang_process::receive_within ended 20000i32 |> erlang_process::receipt_value ?|
+    | Some (said, waited) => early, text::contains said "was not found", waited >= 400i64
+    | None => early, !-, !-
+
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
+///- --timeout 900000
+:# every_target_runs_case_holds =
+    := failing, passing = c_cells ()
+    (text::contains failing "actual = 7; expected = 8", passing) |> _assert_eq (!+, "ok ok")
+    (text::contains (error_trace ()) "edition2024", text::contains (error_trace ()) "extension") |> _assert_eq (!+, !-)
+    shader_runs () |> _assert_eq [ "ok"; "failed"; "failed"; "missing" ]
+    := verb, cached = zig_arguments ()
+    (verb, cached) |> _assert_eq ("run", !+)
+    shim_included () |> _assert_eq ("failed", "ok")
+    (c_phases (), zig_phases ()) |> _assert_eq ((!+, !+), (!+, !+))
+    cpp_exits () |> _assert_eq ("7", "ok")
+    (fsharp_folder (), gleam_folder (), kept_locks ()) |> _assert_eq (!+, !+, !+)
+    warm_package () |> _assert_eq [ !+; !+; !+ ]
+    locked_rust () |> _assert_eq (!-, !+, !+)

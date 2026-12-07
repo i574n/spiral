@@ -2,54 +2,37 @@
 :# ipynb static =
     :< testing
 
-:= (++) (left : string) (right : string) : string = left ^^ right
-
-:== trm = erlang_term::term
+:< strings
 
 :== ck = cells_model::cell_kind
 
-:~ nilt () : trm = erlang_term::atom "nil"
+:== json = json_tree::json
 
-:~ et_of \* t. (v : t) : trm = erlang_term::of v
+:== produced = { stdout : string; value : option string; displays : list cells_model::display }
 
-:~ et_kv \* t. (k : string) (v : t) : trm = erlang_term::tuple [ et_of k; et_of v ]
+:| cell_output =
+    | NothingShown
+    | Streamed : string * string
+    | Broke : string
+    | Produced : produced
 
-:~ et_kvt (k : trm) (v : trm) : trm = erlang_term::tuple [ k; v ]
+:== cell_time = { ms : i32; phases : list (string * i64) }
 
-:~ et_map (xs : list trm) : trm = erlang_term::apply "maps" "from_list" [ erlang_term::list_term xs ]
+:== finished_run =
+    {
+        outputs : list (i32 * cell_output)
+        times : list (i32 * cell_time)
+        report : json
+        pool : option json
+    }
 
-:~ et_listt (xs : list trm) : trm = erlang_term::list_term xs
+:= found_at \* t. (i : i32) (rows : list (i32 * t)) : option t =
+    listm::fold (\ (found : option t) (row : i32 * t) => ? fst row = i ?> Some (snd row) |: found) None rows
 
-:~ et_get \* k. (m : trm) (key : k) : trm = erlang_term::apply "maps" "get" [ et_of key; m; nilt () ]
-
-:~ et_call (m : string) (f : string) (args : list trm) : trm = erlang_term::apply m f args
-
-:~ et_el (i : i32) (t : trm) : trm = erlang_term::element_at i t
-
-:~ et_items (t : trm) : list trm = erlang_term::items_of t
-
-:~ et_str (t : trm) : string = erlang_term::cast t
-
-:~ et_i32 (t : trm) : i32 = erlang_term::cast t
-
-:~ et_eq (t : trm) (name : string) : bool = erlang_term::equal t (erlang_term::atom name)
-
-:~ et_islist (t : trm) : bool = et_call "erlang" "is_list" [ t ] |> erlang_term::cast
-
-:~ et_geta (m : trm) (field : string) : trm = et_call "maps" "get" [ erlang_term::atom field; m; nilt () ]
-
-:~ res_items (m : trm) (field : string) : list trm =
-    := v = et_geta m field
-    ? et_islist v ?> et_items v |: []
-
-:== ipy_ctx = { outs : trm; durs : trm; tsts : trm }
-
-:~ ipy_source_of (kind : ck) (source : string) : string =
+:~ source_of (kind : ck) (source : string) : string =
     ?= kind ?| cells_model::ImportCell => "#!import " ++ source | _ => source
 
-:~ ipy_src (kind : string) (source : string) : string = ? kind = "import" ?> "#!import " ++ source |: source
-
-:~ ipy_language (kind : ck) : string =
+:~ language_of (kind : ck) : string =
     ?= kind ?|
     | cells_model::FsharpCode => "fsharp"
     | cells_model::ImportCell => "fsharp"
@@ -62,200 +45,187 @@
 
 :~ ends_nl (s : string) : bool = text::length s > 0i32 && text::byte_at s (text::length s - 1i32) = 10i32
 
-:~ ^ jl_join_nl (xs : list string) : list string =
+:~ ^ ended_lines (xs : list string) (keep_last : bool) : list string =
     ?= xs ?|
     | [] => []
-    | x :: rest => (x ++ "\n") :: jl_join_nl rest
-
-:~ ^ jl_split_last (xs : list string) (acc : list string) : list string * string =
-    ?= xs ?|
-    | [] => (listm::rev acc, "")
-    | [last] => (listm::rev acc, last)
-    | x :: rest => jl_split_last rest (x :: acc)
-
-:~ jl_finish (init : list string) (last : string) (keep : bool) : list string =
-    := prefixed = jl_join_nl init
-    ? keep ?> prefixed |: listm::append prefixed [ last ]
+    | [ last ] => ? keep_last ?> [ last ] |: []
+    | x :: rest => (x ++ "\n") :: ended_lines rest keep_last
 
 :~ jupyter_lines (t : string) : list string =
     := content = text::replace t "\r\n" "\n"
-    ? content = ""
-    ?> [ "" ]
-    |:
-        := init, last = jl_split_last (sm'::split_list "\n" content) []
-        jl_finish init last (ends_nl content)
+    ? content = "" ?> [ "" ] |: ended_lines (sm'::split_list "\n" content) (not (ends_nl content))
 
-:~ jl_lines_t (t : string) : trm = et_listt (listm::map et_of (jupyter_lines t))
+:~ lines_json (t : string) : json = json_value::texts_json (jupyter_lines t)
 
-:~ ipy_data1 (mime : string) (payload : string) : trm = et_map [ et_kvt (et_of mime) (jl_lines_t payload) ]
+:~ data_json (mime : string) (payload : string) : json = json_tree::JObj [ (mime, lines_json payload) ]
 
-:~ ipy_stream_t (name : string) (text_in : string) : trm =
-    et_map [ et_kv "output_type" "stream"; et_kv "name" name; et_kv "text" (jl_lines_t text_in) ]
+:~ no_metadata () : string * json = ("metadata", json_tree::JObj [])
 
-:~ ipy_exec_t (count : i32) (value : string) : trm =
-    et_map [ et_kv "output_type" "execute_result"; et_kv "execution_count" count; et_kv "metadata" (et_map []); et_kv "data" (ipy_data1 "text/plain" value) ]
+:~ stream (name : string) (said : string) : json =
+    json_tree::JObj [
+        ("output_type", json_value::text_json "stream")
+        ("name", json_value::text_json name)
+        ("text", lines_json said)
+    ]
 
-:~ ipy_display_t (mime : string) (data : string) : trm =
-    et_map [ et_kv "output_type" "display_data"; et_kv "metadata" (et_map []); et_kv "data" (ipy_data1 mime data) ]
+:~ result_json (count : i32) (value : string) : json =
+    json_tree::JObj [
+        ("output_type", json_value::text_json "execute_result")
+        ("execution_count", json_value::int_json count)
+        no_metadata ()
+        ("data", data_json "text/plain" value)
+    ]
 
-:~ ipy_first_line (t : string) : string =
+:~ display_json (d : cells_model::display) : json =
+    := mime, data = cells_model::display_mime d
+    json_tree::JObj [
+        ("output_type", json_value::text_json "display_data")
+        no_metadata ()
+        ("data", data_json mime data)
+    ]
+
+:~ first_line (t : string) : string =
     := nl = text::find_from t "\n" 0i32
     ? nl < 0i32 ?> t |: text::take t nl
 
-:~ ipy_error_t (text_in : string) : trm =
-    et_map [ et_kv "output_type" "error"; et_kv "ename" "SpiralError"; et_kv "evalue" (ipy_first_line text_in); et_kv "traceback" (jl_lines_t text_in) ]
+:~ error_json (why : string) : json =
+    json_tree::JObj [
+        ("output_type", json_value::text_json "error")
+        ("ename", json_value::text_json "SpiralError")
+        ("evalue", json_value::text_json (first_line why))
+        ("traceback", lines_json why)
+    ]
 
-:~ term_str (t : trm) : string = ? erlang_term::is_binary t ?> et_str t |: ""
+:~ produced_json (count : i32) (r : produced) : list json =
+    := said = ? r::stdout = "" ?> [] |: [ stream "stdout" r::stdout ]
+    := value = ?= r::value ?| Some v ?& v <> "" => [ result_json count v ] | _ => []
+    listm::concat [ said; listm::map display_json r::displays; value ]
 
-:~ ipy_display_of (d : trm) : trm = ipy_display_t (term_str (et_geta d "mime")) (term_str (et_geta d "data"))
+:~ outputs_json (count : i32) (o : cell_output) : list json =
+    ?= o ?|
+    | NothingShown => []
+    | Streamed (name, said) => [ stream name said ]
+    | Broke why => [ error_json why ]
+    | Produced r => produced_json count r
 
-:~ ipy_std_out (result : trm) : list trm =
-    := out = term_str (et_geta result "stdout")
-    ? out = "" ?> [] |: [ ipy_stream_t "stdout" out ]
+:~ phases_json (phases : list (string * i64)) : list (string * json) =
+    := one = \ (p : string * i64) => (ipy_phase_key (fst p), json_tree::JNum (sm'::show (snd p)))
+    ?= phases ?|
+    | [] => []
+    | _ => [ ("phases_ms", json_tree::JObj (listm::map one phases)) ]
 
-:~ ipy_val_out (count : i32) (result : trm) : list trm =
-    := val = term_str (et_geta result "value")
-    ? val = "" ?> [] |: [ ipy_exec_t count val ]
+:~ time_json (time : option cell_time) : list (string * json) =
+    ?= time ?|
+    | Some t => ("duration_ms", json_value::int_json t::ms) :: phases_json t::phases
+    | None => []
 
-:~ ipy_success_outputs (count : i32) (result : trm) : list trm =
-    := mids = listm::map ipy_display_of (res_items result "displays")
-    listm::append (ipy_std_out result) (listm::append mids (ipy_val_out count result))
+:~ test_keys () : list string = [ "mode"; "name"; "realm"; "status"; "symbol"; "targets"; "title" ]
 
-:~ ipy_outputs_t (count : i32) (result : trm) : trm =
-    ? et_islist result
-    ?> result
-    |? erlang_term::is_map result
-    ?> et_listt (ipy_success_outputs count result)
-    |: et_listt [ ipy_error_t (term_str (et_el 2i32 result)) ]
+:~ test_json (test : option json) : list (string * json) =
+    := kept = \ (member : string * json) => listm'::exists' (\ (key : string) => key = fst member) (test_keys ())
+    ?= test ?|
+    | Some (json_tree::JObj members) => [ ("spiral_test", json_tree::JObj (listm'::filter kept members)) ]
+    | _ => []
 
-:~ ipy_phase_entry (pair : trm) : trm =
-    et_kvt (et_of (ipy_phase_key (et_str (et_call "erlang" "atom_to_binary" [ et_el 1i32 pair ])))) (et_el 2i32 pair)
+:~ markdown_cell (source : string) (test : option json) : json =
+    json_tree::JObj [
+        ("cell_type", json_value::text_json "markdown")
+        ("metadata", json_tree::JObj (test_json test))
+        ("source", lines_json source)
+    ]
 
-:~ ipy_phases_t (phases : trm) : trm =
-    et_map (listm::map ipy_phase_entry (et_items (et_call "maps" "to_list" [ phases ])))
+:~ code_cell
+    (kind : ck) (source : string) (count : i32) (shown : option cell_output) (time : option cell_time)
+    (test : option json)
+    : json
+    =
+    := ran = ?= shown ?| Some _ => json_value::int_json count | None => json_tree::JNull
+    := outputs = ?= shown ?| Some o => outputs_json count o | None => []
+    := language = ("language", json_value::text_json (language_of kind))
+    json_tree::JObj [
+        ("cell_type", json_value::text_json "code")
+        ("execution_count", ran)
+        ("metadata", json_tree::JObj (language :: listm::append (time_json time) (test_json test)))
+        ("outputs", json_tree::JArr outputs)
+        ("source", lines_json (source_of kind source))
+    ]
 
-:~ ipy_test_keys () : trm =
-    et_listt (listm::map et_of [ "mode"; "name"; "realm"; "status"; "symbol"; "targets"; "title" ])
+:~ test_at (report : json) : list (i32 * json) =
+    listm::map
+        \ (row : json) => text::parse_i32 (json_tree::field_text "index" row "-1"), row
+        (json_tree::field_array "tests" report)
 
-:~ ipy_test_t (test : trm) : list trm =
-    ? et_eq test "nil" ?> [] |: [ et_kv "spiral_test" (et_call "maps" "with" [ ipy_test_keys (); test ]) ]
-
-:~ ipy_empty (m : trm) : bool = et_i32 (et_call "erlang" "map_size" [ m ]) = 0i32
-
-:~ ipy_dur_present (le : trm) (duration : trm) : list trm =
-    := de = et_kvt (et_of "duration_ms") (et_el 1i32 duration)
-    := ph = et_el 2i32 duration
-    ? ipy_empty ph ?> [ le; de ] |: [ le; de; et_kv "phases_ms" (ipy_phases_t ph) ]
-
-:~ ipy_dur_t (duration : trm) (lang : string) : list trm =
-    := le = et_kv "language" lang
-    ? et_eq duration "nil" ?> [ le ] |: ipy_dur_present le duration
-
-:~ ipy_code_meta (lang : string) (duration : trm) (test : trm) : trm =
-    et_map (listm::append (ipy_dur_t duration lang) (ipy_test_t test))
-
-:~ ipy_md_cell (source : string) (test : trm) : trm =
-    et_map [ et_kv "cell_type" "markdown"; et_kv "metadata" (et_map (ipy_test_t test)); et_kv "source" (jl_lines_t source) ]
-
-:~ ipy_count_kv (ran : bool) (n : i32) : trm = et_kvt (et_of "execution_count") (? ran ?> et_of n |: nilt ())
-
-:~ ipy_outs_kv (ran : bool) (n : i32) (c : ipy_ctx) (idx : i32) : trm =
-    et_kvt (et_of "outputs") (? ran ?> ipy_outputs_t n (et_get c::outs idx) |: et_listt [])
-
-:~ ipy_meta_kv (kind : ck) (c : ipy_ctx) (idx : i32) (test : trm) : trm =
-    et_kv "metadata" (ipy_code_meta (ipy_language kind) (et_get c::durs idx) test)
-
-:~ ipy_source_kv (kind : ck) (source : string) : trm =
-    et_kv "source" (jl_lines_t (ipy_source_of kind source))
-
-:~ ipy_code_cell (kind : ck) (source : string) (idx : i32) (n : i32) (ran : bool) (c : ipy_ctx) (test : trm) : trm =
-    et_map [ et_kv "cell_type" "code"; ipy_count_kv ran n; ipy_meta_kv kind c idx test; ipy_outs_kv ran n c idx; ipy_source_kv kind source ]
-
-:~ ipy_cell_t (kind : ck) (source : string) (idx : i32) (n : i32) (ran : bool) (c : ipy_ctx) : trm =
-    := test = et_get c::tsts idx
-    ?= kind ?| cells_model::Markdown => ipy_md_cell source test | _ => ipy_code_cell kind source idx n ran c test
-
-:~ ipy_ran (c : ipy_ctx) (idx : i32) : bool = et_call "maps" "is_key" [ et_of idx; c::outs ] |> erlang_term::cast
-
-:~ ipy_next_n (ran : bool) (n : i32) : i32 = ? ran ?> n + 1i32 |: n
-
-:~ ipy_adv (c : ipy_ctx) (idx : i32) (n : i32) : i32 = ipy_next_n (ipy_ran c idx) n
-
-:~ ipy_push (kind : ck) (source : string) (idx : i32) (n : i32) (c : ipy_ctx) (acc : list trm) : list trm =
-    ipy_cell_t kind source idx n (ipy_ran c idx) c :: acc
-
-:~ ^ ipy_go (cells : notebook_document::cells) (idx : i32) (n : i32) (c : ipy_ctx) (acc : list trm) : list trm =
+:~ ^ cells_json
+    (cells : notebook_document::cells) (index : i32) (count : i32) (r : finished_run) (tests : list (i32 * json))
+    : list json
+    =
     ?= cells ?|
-    | [] => listm::rev acc
+    | [] => []
     | (kind, source) :: rest =>
-        ipy_go rest (idx + 1i32) (ipy_adv c idx n) c (ipy_push kind source idx n c acc)
+        := shown = found_at index r::outputs
+        := test = found_at index tests
+        := cell =
+            ?= kind ?|
+            | cells_model::Markdown => markdown_cell source test
+            | _ => code_cell kind source count shown (found_at index r::times) test
+        := next = ?= shown ?| Some _ => count + 1i32 | None => count
+        cell :: cells_json rest (index + 1i32) next r tests
 
-:~ ipy_tests_index (report : trm) : trm =
-    et_map (listm::map (\ row => et_kvt (et_get row "index") row) (et_items (et_get report "tests")))
+:~ kernel_json () : json =
+    json_tree::JObj [
+        ("display_name", json_value::text_json "Spiral")
+        ("language", json_value::text_json "spiral")
+        ("name", json_value::text_json "spiral")
+    ]
 
-:~ ipy_kernelspec () : trm =
-    et_map [ et_kv "display_name" "Spiral"; et_kv "language" "spiral"; et_kv "name" "spiral" ]
-
-:~ ipy_meta_t (report : trm) (pool : trm) : trm =
-    := base = [ et_kv "kernelspec" (ipy_kernelspec ()); et_kv "spiral_tests" report ]
-    et_map (? et_eq pool "nil" ?> base |: et_kv "compiler_pool" pool :: base)
-
-:~ ipy_notebook_t (cells : trm) (report : trm) (pool : trm) : trm =
-    et_map [ et_kv "cells" cells; et_kv "metadata" (ipy_meta_t report pool); et_kv "nbformat" 4i32; et_kv "nbformat_minor" 5i32 ]
-
-:~ ipy_ctx_of (outputs : trm) (durations : trm) (report : trm) : ipy_ctx =
-    { outs = outputs; durs = durations; tsts = ipy_tests_index report }
-
-:~ ipy_cells_of (cells_wire : string) (c : ipy_ctx) : trm =
-    et_listt (ipy_go (notebook_document::load cells_wire) 0i32 1i32 c [])
-
-:~ ipynb_text (cells_wire : string) (outputs : trm) (durations : trm) (report : trm) (pool : trm) : string =
-    := cells = ipy_cells_of cells_wire (ipy_ctx_of outputs durations report)
-    json_value::term_json (ipy_notebook_t cells report pool)
+:~ ipynb_text (cells : notebook_document::cells) (r : finished_run) : string =
+    := pool = ?= r::pool ?| Some used => [ ("compiler_pool", used) ] | None => []
+    json_value::printed (
+        json_tree::JObj [
+            ("cells", json_tree::JArr (cells_json cells 0i32 1i32 r (test_at r::report)))
+            ("metadata", json_tree::JObj (("kernelspec", kernel_json ()) :: ("spiral_tests", r::report) :: pool))
+            ("nbformat", json_value::int_json 4i32)
+            ("nbformat_minor", json_value::int_json 5i32)
+        ]
+    )
 
 ///> gleam
 :# jupyter_lines_appends_newline_per_line_except_a_bare_last =
-    (jupyter_lines "", jupyter_lines "a", jupyter_lines "a\nb")
-    |> _assert_eq ([ "" ], [ "a" ], [ "a\n"; "b" ])
+    (jupyter_lines "", jupyter_lines "a", jupyter_lines "a\nb", jupyter_lines "a\nb\n")
+    |> _assert_eq ([ "" ], [ "a" ], [ "a\n"; "b" ], [ "a\n"; "b\n" ])
 
 ///> gleam
-:# jupyter_lines_keeps_a_trailing_newline =
-    jupyter_lines "a\nb\n" |> _assert_eq [ "a\n"; "b\n" ]
+:# a_cell_kind_names_its_language_and_an_import_keeps_its_line =
+    (
+        source_of cells_model::ImportCell "a/b.spi",
+        language_of cells_model::FsharpCode,
+        language_of (cells_model::CodeIn "python"),
+        language_of cells_model::SpiralCode,
+        ipy_phase_key "parse_ms"
+    )
+    |> _assert_eq ("#!import a/b.spi", "fsharp", "python", "spiral", "parse")
 
 ///> gleam
-:# ipy_source_of_prefixes_import =
-    (ipy_source_of cells_model::ImportCell "a/b.spi", ipy_source_of cells_model::Markdown "x") |> _assert_eq ("#!import a/b.spi", "x")
+:# an_error_shows_its_first_line_and_every_line =
+    json_value::printed (error_json "boom\nline2")
+    |> _assert_eq "{\"ename\":\"SpiralError\",\"evalue\":\"boom\",\"output_type\":\"error\",\"traceback\":[\"boom\\n\",\"line2\"]}"
+
+:~ two_cells () : notebook_document::cells = [ cells_model::Markdown, "a"; cells_model::SpiralCode, "1i32" ]
+
+:~ one_run () : finished_run =
+    {
+        outputs = [ 1i32, Produced { stdout = ""; value = Some "1"; displays = [] } ]
+        times = [ 1i32, { ms = 5i32; phases = [ "run_ms", 2i64 ] } ]
+        report = json_tree::JObj []
+        pool = None
+    }
 
 ///> gleam
-:# ipy_language_and_phase_key_follow_the_cell_kind =
-    (ipy_language cells_model::FsharpCode, ipy_language (cells_model::CodeIn "python"), ipy_language cells_model::SpiralCode, ipy_phase_key "parse_ms")
-    |> _assert_eq ("fsharp", "python", "spiral", "parse")
-
-///> gleam
-:# ipy_stream_and_error_terms_match_otp_json =
-    := a, b = (ipy_stream_t "stdout" "s\nt", ipy_error_t "boom\nline2")
-    (json_value::term_json a, json_value::term_json b) |> _assert_eq (json_value::otp_json a, json_value::otp_json b)
-
-///> gleam
-:# term_json_scalars_match_otp_json =
-    := t = erlang_term::list_term [ et_of 123456i32; et_of "a\tb"; et_call "erlang" "binary_to_float" [ et_of "0.1" ] ]
-    json_value::term_json t |> _assert_eq (json_value::otp_json t)
-
-:~ tja (name : string) : string = json_value::term_json (erlang_term::atom name)
-
-///> gleam
-:# term_json_nil_is_null_bools_literal_other_atoms_quoted =
-    (tja "nil", tja "true", tja "false", tja "foo") |> _assert_eq ("null", "true", "false", "\"foo\"")
-
-///> gleam
-:# term_json_sorted_map_matches_otp_json =
-    := t = et_map [ et_kv "b" 1i32; et_kv "a" "x\ty"; et_kv "c" 3i32 ]
-    json_value::term_json t |> _assert_eq (json_value::otp_json t)
-
-///> gleam
-:~ ipy_kvi (it : trm) : trm = et_kvt (et_of ("k" ++ text::show_i32 (et_i32 it))) it
-
-///> gleam
-:# term_json_40_key_hash_map_matches_otp_json =
-    := m = et_map (listm::map ipy_kvi (et_items (et_call "lists" "seq" [ et_of 0i32; et_of 39i32 ])))
-    json_value::term_json m |> _assert_eq (json_value::otp_json m)
+:# a_notebook_numbers_the_cells_that_ran =
+    := page = ipynb_text (two_cells ()) (one_run ())
+    (
+        text::contains page "\"execution_count\":1",
+        text::contains page "\"metadata\":{\"duration_ms\":5,\"language\":\"spiral\",\"phases_ms\":{\"run\":2}}",
+        text::contains page "\"data\":{\"text/plain\":[\"1\"]}"
+    )
+    |> _assert_eq (!+, !+, !+)

@@ -76,7 +76,8 @@
     }
     |> sample
 
-:= hello_line () : string = "spiral_backend_compile_seconds{backend=\"rust\",suite=\"examples\",id=\"samples/hello\"} 1.5"
+:= hello_line () : string =
+    "spiral_backend_compile_seconds{backend=\"rust\",suite=\"examples\",id=\"samples/hello\"} 1.5"
 
 ///> rust
 ///> gleam
@@ -123,7 +124,8 @@
 
 := abi_row () : string = "samples/abi_external\tC\texamples\tok\t794\t9a0e2f8c9c596b8c"
 
-:= abi_line () : string = "spiral_backend_compile_seconds{backend=\"c\",suite=\"examples\",id=\"samples/abi_external\"} 0.794"
+:= abi_line () : string =
+    "spiral_backend_compile_seconds{backend=\"c\",suite=\"examples\",id=\"samples/abi_external\"} 0.794"
 
 ///> rust
 ///> gleam
@@ -272,6 +274,14 @@
     | Some b => backend_label b
     | None => "none"
 
+///> rust
+///> gleam
+:# results_heaviest_is_none_without_rows =
+    "id\tbackend\tsuite\tcompile\tcompile_ms"
+    |> results_heaviest
+    |> heaviest_label
+    |> _assert_eq "none"
+
 := hit_value \* u. (b : backend_name) (id : string) (s : sample u) : option f64 =
     ? backend_label s::backend = backend_label b && s::id = id ?> Some (sample_value s) |: None
 
@@ -401,11 +411,3 @@
     |> results_totals
     |> am'::length
     |> _assert_eq 3i32
-
-///> rust
-///> gleam
-:# results_heaviest_is_none_without_rows =
-    "id\tbackend\tsuite\tcompile\tcompile_ms"
-    |> results_heaviest
-    |> heaviest_label
-    |> _assert_eq "none"

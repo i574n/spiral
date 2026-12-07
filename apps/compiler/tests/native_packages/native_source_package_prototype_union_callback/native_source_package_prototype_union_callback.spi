@@ -1,0 +1,20 @@
+///- --package .
+:# native_source_package_prototype_union_callback_notebook static =
+    :< testing
+
+:< sm'_operators
+
+:= native_source_package_prototype_union_callback_main () : i32 = shared::consume::run ()
+
+///> pascal
+///> wasm
+///> gleam
+///> lua
+///> typescript
+///> python
+///> lean
+///> rust
+///> c
+///> zig
+:# native_source_package_prototype_union_callback_returns_42 =
+    native_source_package_prototype_union_callback_main () |> _assert_eq 42i32

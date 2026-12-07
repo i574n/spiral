@@ -1,0 +1,794 @@
+///- --package .
+:# gadt_runtime_family static =
+    :< testing
+
+:< sm'_operators
+
+:! gadt_closed_index_evidence_yes = ()
+:! gadt_closed_index_evidence_no = ()
+
+:| ^ gadt_closed_index_evidence_ev answer =
+    | GadtClosedIndexEvidenceEps :: gadt_closed_index_evidence_ev gadt_closed_index_evidence_yes
+    | GadtClosedIndexEvidenceNotNo ::
+        gadt_closed_index_evidence_ev gadt_closed_index_evidence_no ->
+        gadt_closed_index_evidence_ev gadt_closed_index_evidence_yes
+    | GadtClosedIndexEvidenceNever :: gadt_closed_index_evidence_ev gadt_closed_index_evidence_no
+    | GadtClosedIndexEvidenceNotYes ::
+        gadt_closed_index_evidence_ev gadt_closed_index_evidence_yes ->
+        gadt_closed_index_evidence_ev gadt_closed_index_evidence_no
+
+:~ ^ gadt_closed_index_evidence_yes_depth (e : gadt_closed_index_evidence_ev gadt_closed_index_evidence_yes) : i32 =
+    ?= e ?|
+    | GadtClosedIndexEvidenceEps => 1i32
+    | GadtClosedIndexEvidenceNotNo inner => 1i32 +. no_depth inner
+:& :~ no_depth (e : gadt_closed_index_evidence_ev gadt_closed_index_evidence_no) : i32 =
+    ?= e ?|
+    | GadtClosedIndexEvidenceNever => 2i32
+    | GadtClosedIndexEvidenceNotYes inner => 1i32 +. gadt_closed_index_evidence_yes_depth inner
+
+///> c
+:# gadt_closed_index_evidence_returns_5 =
+    := program () : i32 =
+        := ~v : gadt_closed_index_evidence_ev gadt_closed_index_evidence_yes =
+            GadtClosedIndexEvidenceNotNo (
+                GadtClosedIndexEvidenceNotYes (GadtClosedIndexEvidenceNotNo GadtClosedIndexEvidenceNever)
+            )
+        gadt_closed_index_evidence_yes_depth v
+    program () |> _assert_eq 5i32
+
+:! gadt_debruijn_rename_runtime_zero = ()
+:! gadt_debruijn_rename_runtime_succ n = ()
+
+:| ^ gadt_debruijn_rename_runtime_var n =
+    | GadtDebruijnRenameRuntimeVZ :: \* n. gadt_debruijn_rename_runtime_var (gadt_debruijn_rename_runtime_succ n)
+    | GadtDebruijnRenameRuntimeVS :: \* n.
+        gadt_debruijn_rename_runtime_var n ->
+        gadt_debruijn_rename_runtime_var (gadt_debruijn_rename_runtime_succ n)
+
+:| ^ gadt_debruijn_rename_runtime_term n =
+    | GadtDebruijnRenameRuntimeVar :: \* n. gadt_debruijn_rename_runtime_var n -> gadt_debruijn_rename_runtime_term n
+    | GadtDebruijnRenameRuntimeLam :: \* n.
+        gadt_debruijn_rename_runtime_term (gadt_debruijn_rename_runtime_succ n) ->
+        gadt_debruijn_rename_runtime_term n
+    | GadtDebruijnRenameRuntimeApp :: \* n.
+        gadt_debruijn_rename_runtime_term n * gadt_debruijn_rename_runtime_term n ->
+        gadt_debruijn_rename_runtime_term n
+
+:~ ^ gadt_debruijn_rename_runtime_rename \* n m.
+    (ren : gadt_debruijn_rename_runtime_var n -> gadt_debruijn_rename_runtime_var m)
+    (t : gadt_debruijn_rename_runtime_term n)
+    : gadt_debruijn_rename_runtime_term m
+    =
+    ?= t ?|
+    | GadtDebruijnRenameRuntimeVar v => GadtDebruijnRenameRuntimeVar (ren v)
+    | GadtDebruijnRenameRuntimeLam body =>
+        GadtDebruijnRenameRuntimeLam (gadt_debruijn_rename_runtime_rename (lift ren) body)
+    | GadtDebruijnRenameRuntimeApp (f, x) =>
+        GadtDebruijnRenameRuntimeApp (
+            gadt_debruijn_rename_runtime_rename ren f,
+            gadt_debruijn_rename_runtime_rename ren x
+        )
+:& := lift \* n m.
+    (ren : gadt_debruijn_rename_runtime_var n -> gadt_debruijn_rename_runtime_var m)
+    (v : gadt_debruijn_rename_runtime_var (gadt_debruijn_rename_runtime_succ n))
+    : gadt_debruijn_rename_runtime_var (gadt_debruijn_rename_runtime_succ m)
+    =
+    ?= v ?|
+    | GadtDebruijnRenameRuntimeVZ => GadtDebruijnRenameRuntimeVZ
+    | GadtDebruijnRenameRuntimeVS inner => GadtDebruijnRenameRuntimeVS (ren inner)
+
+:~ ^ gadt_debruijn_rename_runtime_size \* n. (t : gadt_debruijn_rename_runtime_term n) : i32 =
+    ?= t ?|
+    | GadtDebruijnRenameRuntimeVar _ => 1i32
+    | GadtDebruijnRenameRuntimeLam body => 1i32 +. gadt_debruijn_rename_runtime_size body
+    | GadtDebruijnRenameRuntimeApp (f, x) =>
+        1i32 +. gadt_debruijn_rename_runtime_size f +. gadt_debruijn_rename_runtime_size x
+
+///> c
+:# gadt_debruijn_rename_runtime_returns_5 =
+    := program () : i32 =
+        := ~t : gadt_debruijn_rename_runtime_term gadt_debruijn_rename_runtime_zero =
+            GadtDebruijnRenameRuntimeLam (
+                GadtDebruijnRenameRuntimeApp (GadtDebruijnRenameRuntimeVar GadtDebruijnRenameRuntimeVZ,
+                GadtDebruijnRenameRuntimeLam (GadtDebruijnRenameRuntimeVar (
+                GadtDebruijnRenameRuntimeVS GadtDebruijnRenameRuntimeVZ))))
+        := weakened
+            : gadt_debruijn_rename_runtime_term (gadt_debruijn_rename_runtime_succ gadt_debruijn_rename_runtime_zero)
+            =
+            gadt_debruijn_rename_runtime_rename (\ v => GadtDebruijnRenameRuntimeVS v) t
+        gadt_debruijn_rename_runtime_size weakened
+    program () |> _assert_eq 5i32
+
+:! gadt_fiscal_lifecycle_issued = ()
+:! gadt_fiscal_lifecycle_authorized = ()
+:! gadt_fiscal_lifecycle_rejected = ()
+:! gadt_fiscal_lifecycle_cancelled = ()
+
+:! gadt_fiscal_lifecycle_nfe = i32
+:! gadt_fiscal_lifecycle_cfdi = i32
+:! gadt_fiscal_lifecycle_ubl = i32
+
+:! gadt_fiscal_lifecycle_event_code = i32
+:! gadt_fiscal_lifecycle_access_key = i32
+:! gadt_fiscal_lifecycle_protocol_id = i32
+
+:? cancellation_event r : r -> gadt_fiscal_lifecycle_event_code
+:? correction_event r : r -> gadt_fiscal_lifecycle_event_code
+
+:+ cancellation_event gadt_fiscal_lifecycle_nfe = \ _ => gadt_fiscal_lifecycle_event_code 11i32
+:+ correction_event gadt_fiscal_lifecycle_nfe = \ _ => gadt_fiscal_lifecycle_event_code 10i32
+:+ cancellation_event gadt_fiscal_lifecycle_cfdi = \ _ => gadt_fiscal_lifecycle_event_code 21i32
+
+:= gadt_fiscal_lifecycle_event_text ((gadt_fiscal_lifecycle_event_code code) : gadt_fiscal_lifecycle_event_code) : i32 =
+    code
+
+:= gadt_fiscal_lifecycle_key_text ((gadt_fiscal_lifecycle_access_key k) : gadt_fiscal_lifecycle_access_key) : i32 = k
+
+:| gadt_fiscal_lifecycle_document r s =
+    | GadtFiscalLifecycleIssued :: \* r.
+        r * gadt_fiscal_lifecycle_access_key ->
+        gadt_fiscal_lifecycle_document r gadt_fiscal_lifecycle_issued
+    | GadtFiscalLifecycleAuthorized :: \* r.
+        {
+            regime : r
+            key : gadt_fiscal_lifecycle_access_key
+            protocol : gadt_fiscal_lifecycle_protocol_id
+            corrections : i32
+            last : gadt_fiscal_lifecycle_event_code
+        } ->
+        gadt_fiscal_lifecycle_document r gadt_fiscal_lifecycle_authorized
+    | GadtFiscalLifecycleRejected :: \* r.
+        r * gadt_fiscal_lifecycle_access_key * i32 ->
+        gadt_fiscal_lifecycle_document r gadt_fiscal_lifecycle_rejected
+    | GadtFiscalLifecycleCancelled :: \* r.
+        {
+            regime : r
+            key : gadt_fiscal_lifecycle_access_key
+            protocol : gadt_fiscal_lifecycle_protocol_id
+            event : gadt_fiscal_lifecycle_event_code
+            event_protocol : gadt_fiscal_lifecycle_protocol_id
+        } ->
+        gadt_fiscal_lifecycle_document r gadt_fiscal_lifecycle_cancelled
+
+:~ gadt_fiscal_lifecycle_key_of \* r s. (doc : gadt_fiscal_lifecycle_document r s) : gadt_fiscal_lifecycle_access_key =
+    ?= doc ?|
+    | GadtFiscalLifecycleIssued (_, key) => key
+    | GadtFiscalLifecycleAuthorized a => a::key
+    | GadtFiscalLifecycleRejected (_, key, _) => key
+    | GadtFiscalLifecycleCancelled c => c::key
+
+:= gadt_fiscal_lifecycle_issue \* r.
+    (regime : r) (key : gadt_fiscal_lifecycle_access_key)
+    : gadt_fiscal_lifecycle_document r gadt_fiscal_lifecycle_issued
+    =
+    GadtFiscalLifecycleIssued (regime, key)
+
+:= gadt_fiscal_lifecycle_authorize \* r.
+    (doc : gadt_fiscal_lifecycle_document r gadt_fiscal_lifecycle_issued) (protocol : gadt_fiscal_lifecycle_protocol_id)
+    : gadt_fiscal_lifecycle_document r gadt_fiscal_lifecycle_authorized
+    =
+    ?= doc ?|
+    | GadtFiscalLifecycleIssued (regime, key) =>
+        GadtFiscalLifecycleAuthorized {
+            regime = regime
+            key = key
+            protocol = protocol
+            corrections = 0
+            last = gadt_fiscal_lifecycle_event_code 0
+        }
+
+:= gadt_fiscal_lifecycle_reject \* r.
+    (doc : gadt_fiscal_lifecycle_document r gadt_fiscal_lifecycle_issued) (reason : i32)
+    : gadt_fiscal_lifecycle_document r gadt_fiscal_lifecycle_rejected
+    =
+    ?= doc ?|
+    | GadtFiscalLifecycleIssued (regime, key) => GadtFiscalLifecycleRejected (regime, key, reason)
+
+:= gadt_fiscal_lifecycle_correct \* r {correction_event}.
+    (doc : gadt_fiscal_lifecycle_document r gadt_fiscal_lifecycle_authorized) (letter : i32)
+    : gadt_fiscal_lifecycle_document r gadt_fiscal_lifecycle_authorized
+    =
+    ?= doc ?|
+    | GadtFiscalLifecycleAuthorized a =>
+        GadtFiscalLifecycleAuthorized { a ?| corrections = a::corrections +. letter; last = correction_event a::regime }
+
+:= gadt_fiscal_lifecycle_corrections_of \* r.
+    (doc : gadt_fiscal_lifecycle_document r gadt_fiscal_lifecycle_authorized)
+    : i32
+    =
+    ?= doc ?|
+    | GadtFiscalLifecycleAuthorized a => a::corrections
+
+:= gadt_fiscal_lifecycle_cancel \* r {cancellation_event}.
+    (doc : gadt_fiscal_lifecycle_document r gadt_fiscal_lifecycle_authorized)
+    (event_protocol : gadt_fiscal_lifecycle_protocol_id)
+    : gadt_fiscal_lifecycle_document r gadt_fiscal_lifecycle_cancelled
+    =
+    ?= doc ?|
+    | GadtFiscalLifecycleAuthorized a =>
+        GadtFiscalLifecycleCancelled {
+            regime = a::regime
+            key = a::key
+            protocol = a::protocol
+            event = cancellation_event a::regime
+            event_protocol = event_protocol
+        }
+
+:= gadt_fiscal_lifecycle_event_of \* r.
+    (doc : gadt_fiscal_lifecycle_document r gadt_fiscal_lifecycle_cancelled)
+    : gadt_fiscal_lifecycle_event_code
+    =
+    ?= doc ?|
+    | GadtFiscalLifecycleCancelled c => c::event
+
+:= gadt_fiscal_lifecycle_reason_of \* r. (doc : gadt_fiscal_lifecycle_document r gadt_fiscal_lifecycle_rejected) : i32 =
+    ?= doc ?|
+    | GadtFiscalLifecycleRejected (_, _, reason) => reason
+
+///> c
+///> zig
+:# gadt_fiscal_lifecycle_returns_53 =
+    := program () : i32 =
+        := ~s = 0i32
+        := n = gadt_fiscal_lifecycle_issue (gadt_fiscal_lifecycle_nfe 1) (gadt_fiscal_lifecycle_access_key (s +. 7))
+        := a =
+            gadt_fiscal_lifecycle_correct
+                (
+                    gadt_fiscal_lifecycle_correct
+                        (gadt_fiscal_lifecycle_authorize n (gadt_fiscal_lifecycle_protocol_id 100))
+                        1
+                )
+                2
+        := c = gadt_fiscal_lifecycle_cancel a (gadt_fiscal_lifecycle_protocol_id 200)
+        := m = gadt_fiscal_lifecycle_issue (gadt_fiscal_lifecycle_cfdi 2) (gadt_fiscal_lifecycle_access_key (s +. 9))
+        := r = gadt_fiscal_lifecycle_reject m 5
+        := u =
+            gadt_fiscal_lifecycle_authorize
+                (gadt_fiscal_lifecycle_issue (gadt_fiscal_lifecycle_ubl 3) (gadt_fiscal_lifecycle_access_key (s +. 4)))
+                (gadt_fiscal_lifecycle_protocol_id 300)
+        := keys =
+            gadt_fiscal_lifecycle_key_text (gadt_fiscal_lifecycle_key_of n)
+            +. gadt_fiscal_lifecycle_key_text (gadt_fiscal_lifecycle_key_of a)
+            +. gadt_fiscal_lifecycle_key_text (gadt_fiscal_lifecycle_key_of c)
+            +. gadt_fiscal_lifecycle_key_text (gadt_fiscal_lifecycle_key_of r)
+            +. gadt_fiscal_lifecycle_key_text (gadt_fiscal_lifecycle_key_of u)
+        keys
+        +. gadt_fiscal_lifecycle_corrections_of a
+        +. gadt_fiscal_lifecycle_event_text (gadt_fiscal_lifecycle_event_of c)
+        +. gadt_fiscal_lifecycle_reason_of r
+    program () |> _assert_eq 53i32
+
+:| gadt_font_joining_dual_j = DualJ
+
+:| gadt_font_joining_right_j = RightJ
+
+:== gadt_font_joining_forms4 = { isol : i32; init : i32; medi : i32; fina : i32 }
+
+:== gadt_font_joining_forms2 = { isol : i32; fina : i32 }
+
+:| gadt_font_joining_arabic j =
+    | GadtFontJoiningDual :: gadt_font_joining_forms4 -> gadt_font_joining_arabic gadt_font_joining_dual_j
+    | GadtFontJoiningRight :: gadt_font_joining_forms2 -> gadt_font_joining_arabic gadt_font_joining_right_j
+
+:= gadt_font_joining_ar_isolated \* j. (a : gadt_font_joining_arabic j) : i32 =
+    ?= a ?|
+    | GadtFontJoiningDual f => f::isol
+    | GadtFontJoiningRight f => f::isol
+
+:= gadt_font_joining_ar_final \* j. (a : gadt_font_joining_arabic j) : i32 =
+    ?= a ?|
+    | GadtFontJoiningDual f => f::fina
+    | GadtFontJoiningRight f => f::fina
+
+:= gadt_font_joining_ar_initial (a : gadt_font_joining_arabic gadt_font_joining_dual_j) : i32 =
+    ?= a ?|
+    | GadtFontJoiningDual f => f::init
+
+:= gadt_font_joining_ar_medial (a : gadt_font_joining_arabic gadt_font_joining_dual_j) : i32 =
+    ?= a ?|
+    | GadtFontJoiningDual f => f::medi
+
+:| gadt_font_joining_cons_c = ConsC
+
+:| gadt_font_joining_indvow_c = IndVowC
+
+:| gadt_font_joining_matra_c = MatraC
+
+:| gadt_font_joining_matra_pos = MPre | MPost | MAbove | MBelow
+
+:| gadt_font_joining_deva c =
+    | GadtFontJoiningDevaCons :: i32 -> gadt_font_joining_deva gadt_font_joining_cons_c
+    | GadtFontJoiningDevaVow :: i32 -> gadt_font_joining_deva gadt_font_joining_indvow_c
+    | GadtFontJoiningDevaMatra ::
+        { glyph : i32; pos : gadt_font_joining_matra_pos } ->
+        gadt_font_joining_deva gadt_font_joining_matra_c
+
+:= gadt_font_joining_deva_glyph \* c. (d : gadt_font_joining_deva c) : i32 =
+    ?= d ?|
+    | GadtFontJoiningDevaCons o => o
+    | GadtFontJoiningDevaVow o => o
+    | GadtFontJoiningDevaMatra m => m::glyph
+
+:= gadt_font_joining_deva_base (d : gadt_font_joining_deva gadt_font_joining_cons_c) : i32 =
+    ?= d ?|
+    | GadtFontJoiningDevaCons o => o
+
+:= gadt_font_joining_matra_position
+    (m : gadt_font_joining_deva gadt_font_joining_matra_c)
+    : gadt_font_joining_matra_pos
+    =
+    ?= m ?|
+    | GadtFontJoiningDevaMatra r => r::pos
+
+:= gadt_font_joining_beh (s : i32) : gadt_font_joining_arabic gadt_font_joining_dual_j =
+    GadtFontJoiningDual { isol = s +. 1i32; init = s +. 2i32; medi = s +. 3i32; fina = s +. 4i32 }
+
+:= gadt_font_joining_alef (s : i32) : gadt_font_joining_arabic gadt_font_joining_right_j =
+    GadtFontJoiningRight { isol = s +. 10i32; fina = s +. 11i32 }
+
+:= gadt_font_joining_ka (s : i32) : gadt_font_joining_deva gadt_font_joining_cons_c =
+    GadtFontJoiningDevaCons (s +. 20i32)
+
+:= gadt_font_joining_a_vow (s : i32) : gadt_font_joining_deva gadt_font_joining_indvow_c =
+    GadtFontJoiningDevaVow (s +. 30i32)
+
+:= gadt_font_joining_aa (s : i32) : gadt_font_joining_deva gadt_font_joining_matra_c =
+    GadtFontJoiningDevaMatra { glyph = s +. 40i32; pos = MPost }
+
+///> c
+///> zig
+:# gadt_font_joining_returns_142 =
+    := program () : i32 =
+        := ~s = 0i32
+        := b = gadt_font_joining_beh s
+        := a = gadt_font_joining_alef s
+        := gadt_font_joining_arabic =
+            gadt_font_joining_ar_isolated b
+            +. gadt_font_joining_ar_initial b
+            +. gadt_font_joining_ar_medial b
+            +. gadt_font_joining_ar_final b
+            +. gadt_font_joining_ar_isolated a
+            +. gadt_font_joining_ar_final a
+        := gadt_font_joining_deva =
+            gadt_font_joining_deva_glyph (gadt_font_joining_ka s)
+            +. gadt_font_joining_deva_base (gadt_font_joining_ka s)
+            +. gadt_font_joining_deva_glyph (gadt_font_joining_a_vow s)
+            +. gadt_font_joining_deva_glyph (gadt_font_joining_aa s)
+        := post = ?= gadt_font_joining_matra_position (gadt_font_joining_aa s) ?| | MPost => 1i32 | _ => 0i32
+        gadt_font_joining_arabic +. gadt_font_joining_deva +. post
+    program () |> _assert_eq 142i32
+
+:! gadt_index_refined_equality_consonantal = ()
+:! gadt_index_refined_equality_vocalic = ()
+
+:| gadt_index_refined_equality_segment k =
+    | GadtIndexRefinedEqualityConsonant ::
+        i32 ->
+        gadt_index_refined_equality_segment gadt_index_refined_equality_consonantal
+    | GadtIndexRefinedEqualityVowel :: i32 -> gadt_index_refined_equality_segment gadt_index_refined_equality_vocalic
+
+:== gadt_index_refined_equality_holder =
+    {
+        vowel : gadt_index_refined_equality_segment gadt_index_refined_equality_vocalic
+        vowels : list (gadt_index_refined_equality_segment gadt_index_refined_equality_vocalic)
+    }
+
+///> zig
+:# gadt_index_refined_equality_returns_zero =
+    := program () : i32 =
+        := ~a : gadt_index_refined_equality_segment gadt_index_refined_equality_vocalic =
+            GadtIndexRefinedEqualityVowel 1
+        := ~b : gadt_index_refined_equality_segment gadt_index_refined_equality_vocalic =
+            GadtIndexRefinedEqualityVowel 1
+        := ~c : gadt_index_refined_equality_segment gadt_index_refined_equality_vocalic =
+            GadtIndexRefinedEqualityVowel 2
+        := ~x : gadt_index_refined_equality_holder = { vowel = a; vowels = [ a; c ] }
+        := ~y : gadt_index_refined_equality_holder = { vowel = b; vowels = [ b; c ] }
+        := ~z : gadt_index_refined_equality_holder = { vowel = c; vowels = [ a ] }
+        ? a = b && (a = c) = !- && x = y && (x = z) = !-
+        ?> 0
+        |: 1
+    program () |> _assert_eq 0i32
+
+:| gadt_pruned_union_tag_pick r =
+    | GadtPrunedUnionTagText :: gadt_pruned_union_tag_pick string
+    | GadtPrunedUnionTagFirst :: gadt_pruned_union_tag_pick i32
+    | GadtPrunedUnionTagSecond :: gadt_pruned_union_tag_pick i32
+
+:= gadt_pruned_union_tag_tag_of \* r. (p : gadt_pruned_union_tag_pick r) : i32 = !!!!UnionTag(p)
+
+///> c
+///> zig
+:# gadt_pruned_union_tag_returns_22 =
+    := program () : i32 =
+        := ~second : gadt_pruned_union_tag_pick i32 = GadtPrunedUnionTagSecond
+        := known : gadt_pruned_union_tag_pick i32 = GadtPrunedUnionTagSecond
+        !!!!Add(!!!!Mult(gadt_pruned_union_tag_tag_of second, 10i32), !!!!UnionTag(known))
+    program () |> _assert_eq 22i32
+
+:! gadt_rank_matrix_raw_a = ()
+:! gadt_rank_matrix_decided_a = ()
+
+:| gadt_rank_matrix_state_a phase =
+    | GadtRankMatrixRawA :: i32 -> gadt_rank_matrix_state_a gadt_rank_matrix_raw_a
+    | GadtRankMatrixDecidedA :: i32 * bool -> gadt_rank_matrix_state_a gadt_rank_matrix_decided_a
+
+:~ gadt_rank_matrix_decide_a
+    (state : gadt_rank_matrix_state_a gadt_rank_matrix_raw_a)
+    : gadt_rank_matrix_state_a gadt_rank_matrix_decided_a
+    =
+    ?= state ?|
+    | GadtRankMatrixRawA value => GadtRankMatrixDecidedA (value, !+)
+
+:! gadt_rank_matrix_raw_b = ()
+:! gadt_rank_matrix_decided_b = ()
+
+:| gadt_rank_matrix_state_b phase =
+    | GadtRankMatrixDecidedB :: bool * i32 -> gadt_rank_matrix_state_b gadt_rank_matrix_decided_b
+    | GadtRankMatrixRawB :: i32 -> gadt_rank_matrix_state_b gadt_rank_matrix_raw_b
+
+:~ gadt_rank_matrix_decide_b
+    (state : gadt_rank_matrix_state_b gadt_rank_matrix_raw_b)
+    : gadt_rank_matrix_state_b gadt_rank_matrix_decided_b
+    =
+    ?= state ?|
+    | GadtRankMatrixRawB value => GadtRankMatrixDecidedB (!+, value)
+
+:! gadt_rank_matrix_raw_c = ()
+:! gadt_rank_matrix_decided_c = ()
+:! gadt_rank_matrix_final_c = ()
+
+:| gadt_rank_matrix_state_c phase =
+    | GadtRankMatrixRawC :: i32 -> gadt_rank_matrix_state_c gadt_rank_matrix_raw_c
+    | GadtRankMatrixDecidedC :: i32 * bool -> gadt_rank_matrix_state_c gadt_rank_matrix_decided_c
+    | GadtRankMatrixFinalC :: bool -> gadt_rank_matrix_state_c gadt_rank_matrix_final_c
+
+:~ gadt_rank_matrix_decide_c
+    (state : gadt_rank_matrix_state_c gadt_rank_matrix_raw_c)
+    : gadt_rank_matrix_state_c gadt_rank_matrix_decided_c
+    =
+    ?= state ?|
+    | GadtRankMatrixRawC value => GadtRankMatrixDecidedC (value, !+)
+
+:~ gadt_rank_matrix_finalize_c
+    (state : gadt_rank_matrix_state_c gadt_rank_matrix_decided_c)
+    : gadt_rank_matrix_state_c gadt_rank_matrix_final_c
+    =
+    ?= state ?|
+    | GadtRankMatrixDecidedC (_, accepted) => GadtRankMatrixFinalC accepted
+
+///> c
+:# gadt_rank_matrix_returns_zero =
+    := program () : i32 =
+        := a = gadt_rank_matrix_decide_a (GadtRankMatrixRawA 7i32)
+        := b = gadt_rank_matrix_decide_b (GadtRankMatrixRawB 9i32)
+        := c = gadt_rank_matrix_finalize_c (gadt_rank_matrix_decide_c (GadtRankMatrixRawC 11i32))
+        := a_ok = ?= a ?| | GadtRankMatrixDecidedA (_, accepted) => accepted
+        := b_ok = ?= b ?| | GadtRankMatrixDecidedB (accepted, _) => accepted
+        := c_ok = ?= c ?| | GadtRankMatrixFinalC accepted => accepted
+        ? a_ok && b_ok && c_ok ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+:| ^ gadt_same_index_runtime_tree n =
+    | GadtSameIndexRuntimeLeaf :: \* n. gadt_same_index_runtime_tree n
+    | GadtSameIndexRuntimeNode :: \* n.
+        gadt_same_index_runtime_tree n * gadt_same_index_runtime_tree n ->
+        gadt_same_index_runtime_tree n
+
+:~ ^ gadt_same_index_runtime_count \* n. (t : gadt_same_index_runtime_tree n) : i32 =
+    ?= t ?|
+    | GadtSameIndexRuntimeLeaf => 1i32
+    | GadtSameIndexRuntimeNode (a, b) => gadt_same_index_runtime_count a +. gadt_same_index_runtime_count b
+
+///> c
+:# gadt_same_index_runtime_returns_3 =
+    := program () : i32 =
+        := ~t : gadt_same_index_runtime_tree () =
+            GadtSameIndexRuntimeNode (
+                GadtSameIndexRuntimeLeaf,
+                GadtSameIndexRuntimeNode (GadtSameIndexRuntimeLeaf, GadtSameIndexRuntimeLeaf)
+            )
+        gadt_same_index_runtime_count t
+    program () |> _assert_eq 3i32
+
+:| gadt_spell_readiness_spell_group =
+    | GadtSpellReadinessAttackGroup
+    | GadtSpellReadinessHealingGroup
+    | GadtSpellReadinessSupportGroup
+
+:! gadt_spell_readiness_attack = ()
+:! gadt_spell_readiness_healing = ()
+:! gadt_spell_readiness_support = ()
+:! gadt_spell_readiness_action_slot = ()
+
+:! gadt_spell_readiness_ms = i32
+
+:= gadt_spell_readiness_ms_value ((gadt_spell_readiness_ms t) : gadt_spell_readiness_ms) : i32 = t
+
+:| gadt_spell_readiness_spell_id g =
+    | GadtSpellReadinessStrikeSpell :: gadt_spell_readiness_spell_id gadt_spell_readiness_attack
+    | GadtSpellReadinessLightHealingSpell :: gadt_spell_readiness_spell_id gadt_spell_readiness_healing
+    | GadtSpellReadinessWoundCleansingSpell :: gadt_spell_readiness_spell_id gadt_spell_readiness_healing
+    | GadtSpellReadinessHasteSpell :: gadt_spell_readiness_spell_id gadt_spell_readiness_support
+
+:= gadt_spell_readiness_group_of \* g. (id : gadt_spell_readiness_spell_id g) : gadt_spell_readiness_spell_group =
+    ?= id ?|
+    | GadtSpellReadinessStrikeSpell => GadtSpellReadinessAttackGroup
+    | GadtSpellReadinessLightHealingSpell => GadtSpellReadinessHealingGroup
+    | GadtSpellReadinessWoundCleansingSpell => GadtSpellReadinessHealingGroup
+    | GadtSpellReadinessHasteSpell => GadtSpellReadinessSupportGroup
+
+:== gadt_spell_readiness_spell g = { id : gadt_spell_readiness_spell_id g; own_ms : i32; group_ms : i32 }
+
+:== gadt_spell_readiness_timers =
+    {
+        attack_at : i32
+        healing_at : i32
+        support_at : i32
+        strike_at : i32
+        light_at : i32
+        wound_at : i32
+        haste_at : i32
+    }
+
+:= gadt_spell_readiness_idle_timers () : gadt_spell_readiness_timers =
+    { attack_at = 0; healing_at = 0; support_at = 0; strike_at = 0; light_at = 0; wound_at = 0; haste_at = 0 }
+
+:= gadt_spell_readiness_group_ready_at
+    (group : gadt_spell_readiness_spell_group) (t : gadt_spell_readiness_timers)
+    : i32
+    =
+    ?= group ?|
+    | GadtSpellReadinessAttackGroup => t::attack_at
+    | GadtSpellReadinessHealingGroup => t::healing_at
+    | GadtSpellReadinessSupportGroup => t::support_at
+
+:= gadt_spell_readiness_own_ready_at \* g.
+    (id : gadt_spell_readiness_spell_id g) (t : gadt_spell_readiness_timers)
+    : i32
+    =
+    ?= id ?|
+    | GadtSpellReadinessStrikeSpell => t::strike_at
+    | GadtSpellReadinessLightHealingSpell => t::light_at
+    | GadtSpellReadinessWoundCleansingSpell => t::wound_at
+    | GadtSpellReadinessHasteSpell => t::haste_at
+
+:= gadt_spell_readiness_with_own_ready_at \* g.
+    (id : gadt_spell_readiness_spell_id g) (at : i32) (t : gadt_spell_readiness_timers)
+    : gadt_spell_readiness_timers
+    =
+    ?= id ?|
+    | GadtSpellReadinessStrikeSpell => { t ?| strike_at = at }
+    | GadtSpellReadinessLightHealingSpell => { t ?| light_at = at }
+    | GadtSpellReadinessWoundCleansingSpell => { t ?| wound_at = at }
+    | GadtSpellReadinessHasteSpell => { t ?| haste_at = at }
+
+:= gadt_spell_readiness_with_group_ready_at
+    (group : gadt_spell_readiness_spell_group) (at : i32) (t : gadt_spell_readiness_timers)
+    : gadt_spell_readiness_timers
+    =
+    ?= group ?|
+    | GadtSpellReadinessAttackGroup => { t ?| attack_at = at }
+    | GadtSpellReadinessHealingGroup => { t ?| healing_at = at }
+    | GadtSpellReadinessSupportGroup => { t ?| support_at = at }
+
+:= gadt_spell_readiness_ready_at \* g. (s : gadt_spell_readiness_spell g) (t : gadt_spell_readiness_timers) : i32 =
+    := own = gadt_spell_readiness_own_ready_at s::id t
+    := group = gadt_spell_readiness_group_ready_at (gadt_spell_readiness_group_of s::id) t
+    ? own > group ?> own |: group
+
+:= gadt_spell_readiness_can_cast \* g.
+    (now : i32) (s : gadt_spell_readiness_spell g) (t : gadt_spell_readiness_timers)
+    : bool
+    =
+    now >= gadt_spell_readiness_ready_at s t
+
+:= gadt_spell_readiness_after_cast \* g.
+    (now : i32) (s : gadt_spell_readiness_spell g) (t : gadt_spell_readiness_timers)
+    : gadt_spell_readiness_timers
+    =
+    gadt_spell_readiness_with_group_ready_at
+        (gadt_spell_readiness_group_of s::id)
+        (now +. s::group_ms)
+        (gadt_spell_readiness_with_own_ready_at s::id (now +. s::own_ms) t)
+
+:= gadt_spell_readiness_strike_spell () : gadt_spell_readiness_spell gadt_spell_readiness_attack =
+    { id = GadtSpellReadinessStrikeSpell; own_ms = 2000; group_ms = 2000 }
+
+:= gadt_spell_readiness_light_healing_spell () : gadt_spell_readiness_spell gadt_spell_readiness_healing =
+    { id = GadtSpellReadinessLightHealingSpell; own_ms = 1000; group_ms = 1000 }
+
+:| !! gadt_spell_readiness_ready g =
+    | GadtSpellReadinessAttackReady :: gadt_spell_readiness_ms -> gadt_spell_readiness_ready gadt_spell_readiness_attack
+    | GadtSpellReadinessHealingReady ::
+        gadt_spell_readiness_ms ->
+        gadt_spell_readiness_ready gadt_spell_readiness_healing
+    | GadtSpellReadinessActionReady ::
+        gadt_spell_readiness_ms ->
+        gadt_spell_readiness_ready gadt_spell_readiness_action_slot
+
+:| gadt_spell_readiness_gate group =
+    | GadtSpellReadinessOpen : gadt_spell_readiness_ready group
+    | GadtSpellReadinessClosedUntil : gadt_spell_readiness_ms
+
+:| gadt_spell_readiness_command =
+    | GadtSpellReadinessStrike : gadt_spell_readiness_ready gadt_spell_readiness_attack
+    | GadtSpellReadinessHeal : gadt_spell_readiness_ready gadt_spell_readiness_healing
+    | GadtSpellReadinessHold
+
+:= gadt_spell_readiness_since \* group. (proof : gadt_spell_readiness_ready group) : gadt_spell_readiness_ms =
+    ?= proof ?|
+    | GadtSpellReadinessAttackReady at => at
+    | GadtSpellReadinessHealingReady at => at
+    | GadtSpellReadinessActionReady at => at
+
+:= gadt_spell_readiness_attack_gate
+    (now : gadt_spell_readiness_ms) (t : gadt_spell_readiness_timers)
+    : gadt_spell_readiness_gate gadt_spell_readiness_attack
+    =
+    := s = gadt_spell_readiness_strike_spell ()
+    ? gadt_spell_readiness_can_cast (gadt_spell_readiness_ms_value now) s t
+    ?> GadtSpellReadinessOpen (GadtSpellReadinessAttackReady now)
+    |: GadtSpellReadinessClosedUntil (gadt_spell_readiness_ms (gadt_spell_readiness_ready_at s t))
+
+:= gadt_spell_readiness_healing_gate
+    (now : gadt_spell_readiness_ms) (t : gadt_spell_readiness_timers)
+    : gadt_spell_readiness_gate gadt_spell_readiness_healing
+    =
+    := s = gadt_spell_readiness_light_healing_spell ()
+    ? gadt_spell_readiness_can_cast (gadt_spell_readiness_ms_value now) s t
+    ?> GadtSpellReadinessOpen (GadtSpellReadinessHealingReady now)
+    |: GadtSpellReadinessClosedUntil (gadt_spell_readiness_ms (gadt_spell_readiness_ready_at s t))
+
+:= gadt_spell_readiness_action_gate
+    (now : gadt_spell_readiness_ms) (next : gadt_spell_readiness_ms)
+    : gadt_spell_readiness_gate gadt_spell_readiness_action_slot
+    =
+    ? gadt_spell_readiness_ms_value now >= gadt_spell_readiness_ms_value next
+    ?> GadtSpellReadinessOpen (GadtSpellReadinessActionReady now)
+    |: GadtSpellReadinessClosedUntil next
+
+:= gadt_spell_readiness_gate_code \* group. (g : gadt_spell_readiness_gate group) : i32 =
+    ?= g ?|
+    | GadtSpellReadinessOpen proof => gadt_spell_readiness_ms_value (gadt_spell_readiness_since proof)
+    | GadtSpellReadinessClosedUntil until => 0 -. gadt_spell_readiness_ms_value until
+
+:= gadt_spell_readiness_decide
+    (gadt_spell_readiness_attack : gadt_spell_readiness_gate gadt_spell_readiness_attack)
+    (heal : gadt_spell_readiness_gate gadt_spell_readiness_healing) (wounded : bool)
+    : gadt_spell_readiness_command
+    =
+    ?= heal ?|
+    | GadtSpellReadinessOpen proof ?& wounded => GadtSpellReadinessHeal proof
+    | _ =>
+        ?= gadt_spell_readiness_attack ?|
+        | GadtSpellReadinessOpen proof => GadtSpellReadinessStrike proof
+        | GadtSpellReadinessClosedUntil _ => GadtSpellReadinessHold
+
+:= gadt_spell_readiness_command_code (c : gadt_spell_readiness_command) : i32 =
+    ?= c ?|
+    | GadtSpellReadinessStrike _ => 1
+    | GadtSpellReadinessHeal _ => 2
+    | GadtSpellReadinessHold => 3
+
+///> c
+///> zig
+:# gadt_spell_readiness_returns_11 =
+    := program () : i32 =
+        := ~now = 5000i32
+        := busy =
+            gadt_spell_readiness_after_cast now
+                (gadt_spell_readiness_strike_spell ())
+                (gadt_spell_readiness_idle_timers ())
+        := a1 =
+            gadt_spell_readiness_gate_code (
+                gadt_spell_readiness_attack_gate (gadt_spell_readiness_ms now) (gadt_spell_readiness_idle_timers ())
+            )
+        := a2 =
+            gadt_spell_readiness_gate_code (
+                gadt_spell_readiness_attack_gate (gadt_spell_readiness_ms (now +. 100)) busy
+            )
+        := h1 =
+            gadt_spell_readiness_gate_code (
+                gadt_spell_readiness_healing_gate (gadt_spell_readiness_ms (now +. 100)) busy
+            )
+        := x1 =
+            gadt_spell_readiness_gate_code (gadt_spell_readiness_action_gate (gadt_spell_readiness_ms now) (
+                gadt_spell_readiness_ms (now +. 50)))
+        := c1 =
+            gadt_spell_readiness_command_code (
+                gadt_spell_readiness_decide
+                    (
+                        gadt_spell_readiness_attack_gate
+                            (gadt_spell_readiness_ms now)
+                            (gadt_spell_readiness_idle_timers ())
+                    )
+                    (
+                        gadt_spell_readiness_healing_gate
+                            (gadt_spell_readiness_ms now)
+                            (gadt_spell_readiness_idle_timers ())
+                    )
+                    !+
+            )
+        := c2 =
+            gadt_spell_readiness_command_code (
+                gadt_spell_readiness_decide
+                    (gadt_spell_readiness_attack_gate (gadt_spell_readiness_ms (now +. 100)) busy)
+                    (gadt_spell_readiness_healing_gate (gadt_spell_readiness_ms (now +. 100)) busy)
+                    !-
+            )
+        := c3 =
+            gadt_spell_readiness_command_code (
+                gadt_spell_readiness_decide
+                    (
+                        gadt_spell_readiness_attack_gate
+                            (gadt_spell_readiness_ms now)
+                            (gadt_spell_readiness_idle_timers ())
+                    )
+                    (gadt_spell_readiness_healing_gate (gadt_spell_readiness_ms (now +. 100)) busy)
+                    !-
+            )
+        (a1 +. a2 +. h1 +. x1) /. 100 +. c1 *. 10 +. c2 *. 3 +. c3
+    program () |> _assert_eq 11i32
+
+:! gadt_uninhabited_payload_runtime_payload_zero = ()
+:! gadt_uninhabited_payload_runtime_payload_succ previous = previous
+
+:| ^ gadt_uninhabited_payload_runtime_payload_index count =
+    | GadtUninhabitedPayloadRuntimePayloadZero :: \* previous.
+        gadt_uninhabited_payload_runtime_payload_index (gadt_uninhabited_payload_runtime_payload_succ previous)
+    | GadtUninhabitedPayloadRuntimePayloadSucc :: \* previous.
+        gadt_uninhabited_payload_runtime_payload_index previous ->
+        gadt_uninhabited_payload_runtime_payload_index (gadt_uninhabited_payload_runtime_payload_succ previous)
+
+:| ^ gadt_uninhabited_payload_runtime_payload_row state_count symbol_count =
+    | GadtUninhabitedPayloadRuntimePayloadRowNil :: \* state_count.
+        gadt_uninhabited_payload_runtime_payload_row state_count gadt_uninhabited_payload_runtime_payload_zero
+    | GadtUninhabitedPayloadRuntimePayloadRowCons :: \* state_count symbol_count.
+        gadt_uninhabited_payload_runtime_payload_index state_count *
+        gadt_uninhabited_payload_runtime_payload_row state_count symbol_count ->
+        gadt_uninhabited_payload_runtime_payload_row
+            state_count
+            (gadt_uninhabited_payload_runtime_payload_succ symbol_count)
+
+:= ^ gadt_uninhabited_payload_runtime_payload_lookup \* state_count symbol_count.
+    (symbol : gadt_uninhabited_payload_runtime_payload_index symbol_count)
+    (row : gadt_uninhabited_payload_runtime_payload_row state_count symbol_count)
+    : gadt_uninhabited_payload_runtime_payload_index state_count
+    =
+    ?= symbol, row ?|
+    | GadtUninhabitedPayloadRuntimePayloadZero, GadtUninhabitedPayloadRuntimePayloadRowCons (target, _) => target
+    | GadtUninhabitedPayloadRuntimePayloadSucc previous, GadtUninhabitedPayloadRuntimePayloadRowCons (_, rest) =>
+        gadt_uninhabited_payload_runtime_payload_lookup previous rest
+
+:= gadt_uninhabited_payload_runtime_payload_is_zero \* previous.
+    (x : gadt_uninhabited_payload_runtime_payload_index (gadt_uninhabited_payload_runtime_payload_succ previous))
+    : bool
+    =
+    ?= x ?|
+    | GadtUninhabitedPayloadRuntimePayloadZero => !+
+    | GadtUninhabitedPayloadRuntimePayloadSucc _ => !-
+
+///> c
+:# gadt_uninhabited_payload_runtime_returns_zero =
+    := program () : i32 =
+        := one
+            : gadt_uninhabited_payload_runtime_payload_index
+                (gadt_uninhabited_payload_runtime_payload_succ gadt_uninhabited_payload_runtime_payload_zero)
+            =
+            GadtUninhabitedPayloadRuntimePayloadZero
+        := row
+            : gadt_uninhabited_payload_runtime_payload_row
+                (gadt_uninhabited_payload_runtime_payload_succ gadt_uninhabited_payload_runtime_payload_zero)
+                (gadt_uninhabited_payload_runtime_payload_succ gadt_uninhabited_payload_runtime_payload_zero)
+            =
+            GadtUninhabitedPayloadRuntimePayloadRowCons (one, GadtUninhabitedPayloadRuntimePayloadRowNil)
+        := ~runtime_symbol = one
+        := ~runtime_row = row
+        ?
+            gadt_uninhabited_payload_runtime_payload_is_zero (
+                gadt_uninhabited_payload_runtime_payload_lookup runtime_symbol runtime_row
+            )
+        ?> 0i32
+        |: 1i32
+    program () |> _assert_eq 0i32

@@ -1,0 +1,152 @@
+///- --package .
+:# scoreboard static =
+    :< testing
+
+:< sm'_operators
+
+:| rows =
+    | Archived : string
+    | SummaryOnly
+
+:== score =
+    {
+        kernel : string
+        build : string
+        tests : i32
+        right : i32
+        wrong_accepts : list string
+        wrong_rejects : list string
+        unnamed_wrong_rejects : i32
+        declined : i32
+        total_s : i32
+        median_ms : i32
+        peak_mb : i32
+        rows : rows
+    }
+
+:= ours_rust () : score =
+    {
+        kernel = "ours"
+        build = "rust"
+        tests = 230i32
+        right = 195i32
+        wrong_accepts = []
+        wrong_rejects = []
+        unnamed_wrong_rejects = 0i32
+        declined = 35i32
+        total_s = 748i32
+        median_ms = 83i32
+        peak_mb = 2297i32
+        rows = Archived "arena-rust-replay-checks.log"
+    }
+
+:= ours_gleam () : score =
+    {
+        kernel = "ours"
+        build = "gleam"
+        tests = 230i32
+        right = 197i32
+        wrong_accepts = []
+        wrong_rejects = []
+        unnamed_wrong_rejects = 0i32
+        declined = 33i32
+        total_s = 1173i32
+        median_ms = 2133i32
+        peak_mb = 2171i32
+        rows = Archived "arena-gleam-replay-checks.log"
+    }
+
+:= official () : score =
+    {
+        kernel = "lean4 official 4.35.0"
+        build = "leanchecker"
+        tests = 230i32
+        right = 217i32
+        wrong_accepts = []
+        wrong_rejects = []
+        unnamed_wrong_rejects = 0i32
+        declined = 13i32
+        total_s = 349i32
+        median_ms = 118i32
+        peak_mb = 3638i32
+        rows = Archived "arena-official-lean4lean-rows.txt"
+    }
+
+:= lean4lean () : score =
+    {
+        kernel = "lean4lean"
+        build = "lean"
+        tests = 230i32
+        right = 220i32
+        wrong_accepts = []
+        wrong_rejects =
+            [
+                "good/perf/ite-taken-branch"
+                "good/perf/proj-app-lazy-delta"
+                "good/perf/proj-applied-struct"
+                "good/perf/unfold-before-literal-fallback"
+                "good/perf/unfold-before-literal"
+            ]
+        unnamed_wrong_rejects = 0i32
+        declined = 5i32
+        total_s = 217i32
+        median_ms = 70i32
+        peak_mb = 3566i32
+        rows = Archived "arena-official-lean4lean-rows.txt"
+    }
+
+:= nanoda () : score =
+    {
+        kernel = "nanoda"
+        build = "rust"
+        tests = 230i32
+        right = 196i32
+        wrong_accepts = []
+        wrong_rejects = []
+        unnamed_wrong_rejects = 34i32
+        declined = 0i32
+        total_s = 0i32
+        median_ms = 0i32
+        peak_mb = 0i32
+        rows = SummaryOnly
+    }
+
+:= scores () : list score = [ ours_rust (); ours_gleam (); official (); lean4lean (); nanoda () ]
+
+:= wrong_count (s : score) : i32 =
+    (listm::length s::wrong_accepts : i32) + (listm::length s::wrong_rejects : i32) + s::unnamed_wrong_rejects
+
+:= accounted (s : score) : i32 = s::right + wrong_count s + s::declined
+
+:= before (a : score) (b : score) : bool =
+    := wa, wb = (listm::length a::wrong_accepts : i32), (listm::length b::wrong_accepts : i32)
+    ? wa <> wb
+    ?> wa < wb
+    |? wrong_count a <> wrong_count b
+    ?> wrong_count a < wrong_count b
+    |? a::declined <> b::declined
+    ?> a::declined < b::declined
+    |: a::total_s < b::total_s
+
+:~ ^ insert_ranked (s : score) (xs : list score) : list score =
+    ?= xs ?|
+    | [] => [ s ]
+    | x :: rest => ? before s x ?> s :: xs |: x :: insert_ranked s rest
+
+:= ranked () : list score = scores () |> listm::fold (\ acc (s : score) => insert_ranked s acc) []
+
+///> rust
+:# every_kernel_accounts_for_every_test =
+    scores () |> listm::map (\ (s : score) => accounted s = s::tests) |> _assert_eq [ !+; !+; !+; !+; !+ ]
+
+///> rust
+:# the_board_ranks_wrong_answers_first_then_declines =
+    ranked ()
+    |> listm::map (\ (s : score) => s::kernel ++# " " ++# s::build)
+    |> _assert_eq [ "lean4 official 4.35.0 leanchecker"; "ours gleam"; "ours rust"; "lean4lean lean"; "nanoda rust" ]
+
+///> rust
+:# no_kernel_on_the_board_accepts_a_bad_test =
+    scores ()
+    |> listm::map (\ (s : score) => (listm::length s::wrong_accepts : i32))
+    |> _assert_eq [ 0i32; 0i32; 0i32; 0i32; 0i32 ]

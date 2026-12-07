@@ -8,11 +8,16 @@
 :~ five (value : string) : string * string * string * string * string =
     value, "second", "", "fourth", "fifth"
 :~ ordered (first : string) (second : string) (third : string) (fourth : string) (fifth : string) : u64 =
-    ? !!!!NEQ(!!!!StringLength(`u64, first), 1u64) ?> 1u64
-    |? !!!!NEQ(!!!!StringLength(`u64, second), 2u64) ?> 2u64
-    |? !!!!NEQ(!!!!StringLength(`u64, third), 3u64) ?> 3u64
-    |? !!!!NEQ(!!!!StringLength(`u64, fourth), 4u64) ?> 4u64
-    |? !!!!NEQ(!!!!StringLength(`u64, fifth), 5u64) ?> 5u64
+    ? !!!!NEQ(!!!!StringLength(`u64, first), 1u64)
+    ?> 1u64
+    |? !!!!NEQ(!!!!StringLength(`u64, second), 2u64)
+    ?> 2u64
+    |? !!!!NEQ(!!!!StringLength(`u64, third), 3u64)
+    ?> 3u64
+    |? !!!!NEQ(!!!!StringLength(`u64, fourth), 4u64)
+    ?> 4u64
+    |? !!!!NEQ(!!!!StringLength(`u64, fifth), 5u64)
+    ?> 5u64
     |: 18446744073709551615u64
 
 := export \* t. (name : string) (f : t) : () = !!!!Export(name, f)

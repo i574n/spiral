@@ -3,19 +3,14 @@
 :# package_reach static =
     :< testing
 
-:= (++) (left : string) (right : string) : string = left ^^ right
-
-:~ str (s : string) : term = erlang_term::of s
-
-:~ at (n : i32) (t : term) : term = erlang_term::element_at n t
-
-:~ ok_of (t : term) : bool = mount_text::is_ok_tuple t
+:< strings
 
 :~ lines_of (src : string) : list string = sm'::split_list "\n" src
 
 :== raw = { header_text : string; lines : list string }
 
-:~ raw_of (lines : list string) (s : memo::span) : raw = { header_text = s::header_text; lines = memo::lines_between lines 1i32 s [] }
+:~ raw_of (lines : list string) (s : memo::span) : raw =
+    { header_text = s::header_text; lines = memo::lines_between lines 1i32 s [] }
 
 :~ kept_span (s : memo::span) : bool = not (source_blocks::test_header s::header_text)
 
@@ -23,9 +18,10 @@
     := lines = lines_of (text::replace src "\r\n" "\n")
     listm::map (raw_of lines) (memo::keep kept_span (memo::spans_of rows))
 
-:~ compiled (src : string) (bounds : term) : list raw =
-    := found = mount_text::rows_for src bounds
-    ? ok_of found ?> split_raw src (at 2i32 found |> erlang_term::cast) |: [ { header_text = ""; lines = lines_of src } ]
+:~ compiled (src : string) (bounds : mount_text::source_rows) : list raw =
+    ?= mount_text::rows_for src bounds ?|
+    | Some rows => split_raw src rows
+    | None => [ { header_text = ""; lines = lines_of src } ]
 
 :== qlist = list (string * string)
 
@@ -45,9 +41,17 @@
 :~ always_of (sh : memo::shape) (header : string) : bool = not (is_defn sh) || memo::is_instance header
 
 :~ facts_with (header : string) (sh : memo::shape) (rf : memo::refs) : facts =
-    { defn = is_defn sh; names = sh::names; ops = sh::operators; unq = unq_of sh::names rf; quals = quals_of rf; always = always_of sh header }
+    {
+        defn = is_defn sh
+        names = sh::names
+        ops = sh::operators
+        unq = unq_of sh::names rf
+        quals = quals_of rf
+        always = always_of sh header
+    }
 
-:~ facts_of (header : string) (code : string) : facts = facts_with header (memo::block_shape header code) (memo::refs_from code 0i32 [] [])
+:~ facts_of (header : string) (code : string) : facts =
+    facts_with header (memo::block_shape header code) (memo::refs_from code 0i32 [] [])
 
 :== piece = { body : string; code : string; f : facts }
 
@@ -58,15 +62,15 @@
 
 :== modinfo = { module : string; scope : string; opened : bool; file : string }
 
-:== pblock = { id : term; print : term; scope : string; p : piece }
+:== pblock = { id : string; print : string; scope : string; p : piece }
 
-:~ identity (p : piece) (print : term) : term =
+:~ identity (p : piece) (print : string) : string =
     := f = p::f
-    ? f::defn ?> list_term (listm::map str f::names) |: print
+    ? f::defn ?> sm'::concat_list " " f::names |: print
 
 :~ block_of (m : modinfo) (n : i32) (p : piece) : pblock =
-    := print = mount_text::sha256 (str p::body)
-    { id = tuple [ str m::module; identity p print; erlang_term::of n ]; print; scope = m::scope; p }
+    := print = memo::sha256_hex p::body
+    { id = sm'::concat_list "|" [ m::module; identity p print; text::show_i32 n ]; print; scope = m::scope; p }
 
 :== opsl = list (string * i32)
 
@@ -87,7 +91,13 @@
 :~ added (a : acc) (b : pblock) : acc =
     := i = a::next
     := f = facts_in b
-    { next = i + 1i32; blocks = dict::insert i b a::blocks; names = with_names i a f; ops = with_ops i a::ops f; always = with_always i a f }
+    {
+        next = i + 1i32
+        blocks = dict::insert i b a::blocks
+        names = with_names i a f
+        ops = with_ops i a::ops f
+        always = with_always i a f
+    }
 
 :== mstate = { seen : dict::dict string i32; a : acc }
 
@@ -136,9 +146,7 @@
     := lines = memo::keep (\ (l : string) => l <> "") (lines_of (memo::module_entries project))
     listm::concat (listm::map (mods_of dir) lines)
 
-:~ read_or_empty (path : string) : string =
-    := r = erlang_term::apply "file" "read_file" [ str path ]
-    ? ok_of r ?> at 2i32 r |> erlang_term::cast |: ""
+:~ read_or_empty (path : string) : string = ?= files::text_at path ?| Some found => found | None => ""
 
 :~ opens_of (code : string) : list string = memo::uniq_from (memo::opens_from code 0i32 []) (dict::empty ()) []
 
@@ -152,7 +160,10 @@
 
 :~ empty_bstate () : bstate = { a = empty_acc (); scope_opens = dict::empty (); opened = [] }
 
-:~ opened_after (st : bstate) (m : modinfo) : list string = ? m::opened ?> listm::append st::opened [ m::scope ] |: st::opened
+:~ opened_after (st : bstate) (m : modinfo) : list string =
+    ? m::opened
+    ?> listm::append st::opened [ m::scope ]
+    |: st::opened
 
 :== parts = { pieces : list piece; opens : list string }
 
@@ -162,45 +173,51 @@
     := opts = erlang_term::list_term [ erlang_term::atom "set" ]
     tables::ensure (erlang_term::atom "spiral_cells_package_parts") opts
 
-:~ parts_key (src : string) (bounds : term) : term = mount_text::term_hash (tuple [ str src; mount_text::rows_for src bounds ])
+:~ parts_key (src : string) (bounds : mount_text::source_rows) : string =
+    memo::print_of [ src; (?= mount_text::rows_for src bounds ?| Some rows => rows | None => "none") ]
 
-:~ kept_parts (key : term) (p : parts) : parts =
-    erlang_term::apply "ets" "insert" [ parts_table (); tuple [ key; erlang_term::of p ] ] |> ignore
+:~ kept_parts (key : string) (p : parts) : parts =
+    := row = tuple [ erlang_term::of key; erlang_term::of p ]
+    erlang_term::apply "ets" "insert" [ parts_table (); row ] |> ignore
     p
 
-:~ looked_parts (key : term) : list term = erlang_term::items_of (erlang_term::apply "ets" "lookup" [ parts_table (); key ])
+:~ looked_parts (key : string) : list term =
+    erlang_term::items_of (erlang_term::apply "ets" "lookup" [ parts_table (); erlang_term::of key ])
 
-:~ cached_parts (src : string) (bounds : term) : parts =
+:~ cached_parts (src : string) (bounds : mount_text::source_rows) : parts =
     := key = parts_key src bounds
-    ?= looked_parts key ?| row :: _ => at 2i32 row |> erlang_term::cast | [] => kept_parts key (parts_of (compiled src bounds))
+    ?= looked_parts key ?|
+    | row :: _ => erlang_term::element_at 2i32 row |> erlang_term::cast
+    | [] => kept_parts key (parts_of (compiled src bounds))
 
 :~ parts_cache_on () : bool = toolchain::beam_env "SPIRAL_CELLS_PARTS_CACHE" <> "0"
 
-:~ parts_for (src : string) (bounds : term) : parts = ? parts_cache_on () ?> cached_parts src bounds |: parts_of (compiled src bounds)
+:~ parts_for (src : string) (bounds : mount_text::source_rows) : parts =
+    ? parts_cache_on ()
+    ?> cached_parts src bounds
+    |: parts_of (compiled src bounds)
 
 :~ opens_with (st : bstate) (m : modinfo) (ps : parts) : opensd = dict::insert m::scope ps::opens st::scope_opens
 
-:~ module_step (bounds : term) (st : bstate) (m : modinfo) : bstate =
+:~ module_step (bounds : mount_text::source_rows) (st : bstate) (m : modinfo) : bstate =
     := ps = parts_for (read_or_empty m::file) bounds
     := ms = listm::fold (step_piece m) (fresh_state st::a) ps::pieces
     { a = ms::a; scope_opens = opens_with st m ps; opened = opened_after st m }
 
-:== depl = list (string * term)
+:| ^ entry =
+    | Absent : string
+    | Whole : string
+    | Ready : { project : string; deps : list (string * entry); opened : list string; scope_opens : opensd; a : acc }
+
+:== depl = list (string * entry)
 
 :== pindex = { project : string; deps : depl; opened : list string; scope_opens : opensd; a : acc }
 
-:~ index_built (bounds : term) (d : string) (project : string) (deps : depl) : pindex =
+:~ index_built (bounds : mount_text::source_rows) (d : string) (project : string) (deps : depl) : pindex =
     := st = listm::fold (module_step bounds) (empty_bstate ()) (modules_in d project)
     { project; deps; opened = st::opened; scope_opens = st::scope_opens; a = st::a }
 
-:| entry =
-    | Absent : string
-    | Whole : term
-    | Ready : pindex
-
-:~ entry_of (t : term) : entry = erlang_term::cast t
-
-:== bctx = { bounds : term; dotnet : string; dll : string }
+:== bctx = { bounds : mount_text::source_rows; dotnet : string; dll : string }
 
 :== ecache = dict::dict string entry
 
@@ -216,7 +233,7 @@
 
 :~ cache_of (s : dstate) : ecache = s::cache
 
-:~ dep_of (row : term) (b : built) : string * term = (at 1i32 row |> erlang_term::cast, erlang_term::of b::entry)
+:~ dep_of (row : mount_text::dependency) (b : built) : string * entry = row::name, b::entry
 
 :~ ^ index_of (c : bctx) (k : ecache) (dir : string) : built =
     := d = mount_text::expanded dir (mount_text::cwd ())
@@ -235,8 +252,8 @@
 :& :~ deps_in (c : bctx) (k : ecache) (d : string) : dstate =
     listm::fold (dep_step c) (no_deps k) (mount_text::declared_dependencies d c::dotnet c::dll)
 
-:& :~ dep_step (c : bctx) (st : dstate) (row : term) : dstate =
-    := b = index_of c st::cache (at 2i32 row |> erlang_term::cast)
+:& :~ dep_step (c : bctx) (st : dstate) (row : mount_text::dependency) : dstate =
+    := b = index_of c st::cache row::target
     { deps = dep_of row b :: st::deps; cache = b::cache }
 
 :~ scope_named (scope : string) (name : string) : bool =
@@ -245,7 +262,8 @@
 
 ///> gleam
 :# a_scope_answers_to_its_name_and_its_last_dotted_parts =
-    (scope_named "a.b" "b", scope_named "a.b" "a.b", scope_named "ab" "b", scope_named "b" "a.b") |> _assert_eq (!+, !+, !-, !-)
+    (scope_named "a.b" "b", scope_named "a.b" "a.b", scope_named "ab" "b", scope_named "b" "a.b")
+    |> _assert_eq (!+, !+, !-, !-)
 
 :~ block_at (x : pindex) (i : i32) : option pblock =
     := a = x::a
@@ -265,7 +283,9 @@
     memo::keep (\ (i : i32) => scope_named (scope_at x i) m) (named_ids x n)
 
 :~ resolve (x : pindex) (f : facts) (scopes : list string) : list i32 =
-    listm::append (listm::concat (listm::map (unq_ids x scopes) f::unq)) (listm::concat (listm::map (qual_ids x) f::quals))
+    listm::append
+        (listm::concat (listm::map (unq_ids x scopes) f::unq))
+        (listm::concat (listm::map (qual_ids x) f::quals))
 
 :~ op_hit (hay : string) (p : string * i32) : bool =
     := op, i = p
@@ -275,7 +295,10 @@
     := a = x::a
     listm::map memo::pair_block (memo::keep (op_hit hay) a::ops)
 
-:~ opens_in (x : pindex) (scope : string) : list string = ?= dict::find scope x::scope_opens ?| Some xs => xs | None => []
+:~ opens_in (x : pindex) (scope : string) : list string =
+    ?= dict::find scope x::scope_opens ?|
+    | Some xs => xs
+    | None => []
 
 :~ next_ids (x : pindex) (b : pblock) : list i32 =
     := p = b::p
@@ -288,7 +311,8 @@
     ?= todo ?|
     | [] => seen
     | i :: rest =>
-        ? dict::has i seen ?> reach x rest seen
+        ? dict::has i seen
+        ?> reach x rest seen
         |: reach x (listm::append (next_at x i) rest) (dict::insert i () seen)
 
 :~ seeds_of (x : pindex) (program : string) : list i32 =
@@ -299,11 +323,11 @@
 
 :~ reached_ids (x : pindex) (program : string) : list i32 = dict::keys (reach x (seeds_of x program) (dict::empty ()))
 
-:~ pair_of (x : pindex) (i : i32) : list term =
-    ?= block_at x i ?| Some b => [ tuple [ b::id; b::print ] ] | None => []
+:~ pair_of (x : pindex) (i : i32) : list string =
+    ?= block_at x i ?| Some b => [ b::id ++ " " ++ b::print ] | None => []
 
-:~ pairs_of (x : pindex) (ids : list i32) : term =
-    erlang_term::apply "lists" "sort" [ list_term (listm::concat (listm::map (pair_of x) ids)) ]
+:~ pairs_of (x : pindex) (ids : list i32) : string =
+    memo::print_of (erlang_term::sorted_texts (listm::concat (listm::map (pair_of x) ids)))
 
 :~ body_of (b : pblock) : string =
     := p = b::p
@@ -318,72 +342,73 @@
     := a = x::a
     dict::keys a::blocks
 
-:~ dep_name (d : string * term) : term =
-    := n, t = d
-    str n
+:~ printed (x : pindex) (deps : list string) (ids : list i32) : string =
+    memo::print_of [ x::project; memo::print_of deps; pairs_of x ids ]
 
-:~ dep_entry (d : string * term) : entry =
-    := n, t = d
-    entry_of t
-
-:~ printed (x : pindex) (deps : list term) (ids : list i32) : term = tuple [ str x::project; list_term deps; pairs_of x ids ]
-
-:~ ^ full_print (e : entry) : term =
+:~ ^ full_print (e : entry) : string =
     ?= e ?|
-    | Absent w => erlang_term::atom w
+    | Absent w => w
     | Whole t => t
     | Ready x => printed x (listm::map full_dep x::deps) (all_ids x)
 
-:& :~ full_dep (d : string * term) : term = tuple [ dep_name d; full_print (dep_entry d) ]
+:& :~ full_dep (d : string * entry) : string = fst d ++ " " ++ full_print (snd d)
 
-:~ ^ reached_print (program : string) (e : entry) : term =
+:~ ^ reached_print (program : string) (e : entry) : string =
     ?= e ?|
-    | Absent w => erlang_term::atom w
+    | Absent w => w
     | Whole t => t
     | Ready x => reached_index program x
 
-:& :~ reached_index (program : string) (x : pindex) : term =
+:& :~ reached_index (program : string) (x : pindex) : string =
     := ids = reached_ids x program
     := more = program ++ "\n" ++ texts_of x ids
     printed x (listm::map (reached_dep more) x::deps) ids
 
-:& :~ reached_dep (program : string) (d : string * term) : term = tuple [ dep_name d; reached_print program (dep_entry d) ]
+:& :~ reached_dep (program : string) (d : string * entry) : string = fst d ++ " " ++ reached_print program (snd d)
 
-:~ paths_of (program : string) : list string = memo::keep (\ (p : string) => p <> "") (sm'::split_list " " (memo::package_wire program))
+:~ paths_of (program : string) : list string =
+    memo::keep (\ (p : string) => p <> "") (sm'::split_list " " (memo::package_wire program))
 
 :~ uniq_paths (programs : list string) : list string =
     memo::uniq_from (listm::concat (listm::map paths_of programs)) (dict::empty ()) []
 
-:~ unbounded (c : bctx) : bool = erlang_term::equal c::bounds (erlang_term::atom "unavailable")
+:~ unbounded (c : bctx) : bool = mount_text::no_rows c::bounds
 
-:~ whole_entry (c : bctx) (k : ecache) (path : string) : built = { entry = Whole (mount_text::tree_print path c::bounds c::dotnet c::dll); cache = k }
+:~ whole_entry (c : bctx) (k : ecache) (path : string) : built =
+    { entry = Whole (mount_text::tree_print path c::bounds c::dotnet c::dll); cache = k }
 
-:~ entry_for (c : bctx) (k : ecache) (path : string) : built = ? unbounded c ?> whole_entry c k path |: index_of c k path
+:~ entry_for (c : bctx) (k : ecache) (path : string) : built =
+    ? unbounded c
+    ?> whole_entry c k path
+    |: index_of c k path
 
-:== istate = { rows : list term; cache : ecache }
+:== packages = erlang_map::erl_map string entry
+
+:== istate = { rows : list (string * entry); cache : ecache }
 
 :~ index_step (c : bctx) (st : istate) (path : string) : istate =
     := b = entry_for c st::cache path
-    { rows = tuple [ str path; erlang_term::of b::entry ] :: st::rows; cache = b::cache }
+    { rows = (path, b::entry) :: st::rows; cache = b::cache }
 
-:~ texts_in (programs : term) : list string = listm::map erlang_file::text_of (erlang_term::items_of programs)
+:~ indexed (c : bctx) (paths : list string) : istate =
+    listm::fold (index_step c) { rows = []; cache = dict::empty () } paths
 
-:~ indexed (c : bctx) (paths : list string) : istate = listm::fold (index_step c) { rows = []; cache = dict::empty () } paths
+:~ package_indexes
+    (programs : list string) (bounds : mount_text::source_rows) (dotnet : string) (dll : string)
+    : packages
+    =
+    := st = indexed { bounds; dotnet; dll } (uniq_paths programs)
+    erlang_map::map_of_pairs st::rows
 
-:~ package_indexes (programs : term) (bounds : term) (dotnet : string) (dll : string) : term =
-    := st = indexed { bounds; dotnet; dll } (uniq_paths (texts_in programs))
-    erlang_term::apply "maps" "from_list" [ list_term st::rows ]
+:~ entry_in (found : packages) (path : string) : entry =
+    ?= erlang_map::map_get path found ?| Some e => e | None => Absent "nil"
 
-:~ entry_in (packages : term) (path : string) : entry =
-    := found = erlang_term::apply "maps" "find" [ str path; packages ]
-    ? ok_of found ?> entry_of (at 2i32 found) |: Absent "nil"
+:~ package_print (found : packages) (program : string) (whole : bool) (path : string) : string =
+    := e = entry_in found path
+    path ++ " " ++ (? whole ?> full_print e |: reached_print program e)
 
-:~ package_print (packages : term) (program : string) (whole : bool) (path : string) : term =
-    := e = entry_in packages path
-    tuple [ str path; ? whole ?> full_print e |: reached_print program e ]
-
-:~ packages_print (packages : term) (step_program : string) (program : string) (whole : bool) : term =
-    list_term (listm::map (package_print packages program whole) (paths_of step_program))
+:~ packages_print (found : packages) (step_program : string) (program : string) (whole : bool) : string =
+    sm'::concat_list "\n" (listm::map (package_print found program whole) (paths_of step_program))
 
 :~ ^ manifest_dir_from (dir : string) (depth : i32) : option string =
     ?= manifest::manifest_path dir ?|
@@ -404,7 +429,8 @@
     ?= manifest_dir_from (erlang_file::dir_name file) 6i32 ?|
     | Some dir =>
         := project = project_text dir
-        not (links_units project) && listm::exists' (\ (m : modinfo) => erlang_file::absolute_path m::file = file) (modules_in dir project)
+        not (links_units project)
+        && listm::exists' (\ (m : modinfo) => erlang_file::absolute_path m::file = file) (modules_in dir project)
     | None => !-
 
 :~ sibling_names (file : string) : string =
@@ -419,28 +445,37 @@
     := dir = erlang_file::joined_path (erlang_file::test_cache_directory ()) "per_test_eligible"
     erlang_file::remove_tree dir |> ignore
     erlang_file::make_dir_all dir |> ignore
-    erlang_file::file_written (erlang_file::joined_path dir "package.spiproj") "packages:\n    |core-\nmodules:\n    guide\n" |> ignore
+    erlang_file::file_written
+        (erlang_file::joined_path dir "package.spiproj")
+        "packages:\n    |core-\nmodules:\n    guide\n"
+    |> ignore
     erlang_file::file_written (erlang_file::joined_path dir "guide.spi") ":= x = 1i32\n" |> ignore
     erlang_file::file_written (erlang_file::joined_path dir "guide_cli.spi") ":= y = 2i32\n" |> ignore
     := linker = erlang_file::joined_path dir "linker"
     erlang_file::make_dir_all linker |> ignore
-    erlang_file::file_written (erlang_file::joined_path linker "package.spiproj") "packages:\n    |core-\nlink:\n    guide-\nmodules:\n    card\n" |> ignore
+    erlang_file::file_written
+        (erlang_file::joined_path linker "package.spiproj")
+        "packages:\n    |core-\nlink:\n    guide-\nmodules:\n    card\n"
+    |> ignore
     erlang_file::file_written (erlang_file::joined_path linker "card.spi") ":= z = 3i32\n" |> ignore
-    (per_test_eligible (erlang_file::joined_path dir "guide.spi"), per_test_eligible (erlang_file::joined_path dir "guide_cli.spi"), per_test_eligible (erlang_file::joined_path dir "absent.spi"), per_test_eligible (erlang_file::joined_path linker "card.spi"))
+    per_test_eligible (erlang_file::joined_path dir "guide.spi"),
+    per_test_eligible (erlang_file::joined_path dir "guide_cli.spi"),
+    per_test_eligible (erlang_file::joined_path dir "absent.spi"),
+    per_test_eligible (erlang_file::joined_path linker "card.spi")
 
 :~ none_dir_program () : string = "///- --package /no/such/dir\n"
 
-:~ no_bounds () : term = erlang_term::apply "maps" "new" []
+:~ no_bounds () : mount_text::source_rows = mount_text::Rows (erlang_map::map_new ())
 
 :~ two_dir_program () : string = "///- --package /no/such/dir --package /other\n"
 
 :~ shown_prints () : string =
-    := packages = package_indexes (list_term [ str (none_dir_program ()) ]) (no_bounds ()) "" ""
-    erlang_term::inspect (packages_print packages (two_dir_program ()) "" !-)
+    := found = package_indexes [ none_dir_program () ] (no_bounds ()) "" ""
+    packages_print found (two_dir_program ()) "" !-
 
-///> gleam
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
 :# a_missing_package_prints_missing_and_an_unknown_path_prints_nil =
-    shown_prints () |> _assert_eq "[#(\"/no/such/dir\", Missing), #(\"/other\", Nil)]"
+    shown_prints () |> _assert_eq "/no/such/dir missing\n/other nil"
 
 ///> gleam
 :# a_package_module_is_per_test_eligible_and_test_only_or_linking_files_are_not =

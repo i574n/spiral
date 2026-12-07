@@ -4,6 +4,7 @@
     :< json_tree
     :< json_value
 
+:< strings
 :< json_tree
 :< json_value
 

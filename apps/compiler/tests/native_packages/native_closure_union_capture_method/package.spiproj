@@ -1,0 +1,7 @@
+packageDir: ../../../../../lib
+packages:
+    |core-
+    spiral-
+modules:
+    support
+    native_closure_union_capture_method

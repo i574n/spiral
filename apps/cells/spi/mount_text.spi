@@ -2,7 +2,7 @@
 :# mount_text static =
     :< testing
 
-:= (++) (left : string) (right : string) : string = left ^^ right
+:< strings
 
 :~ patch_first (body : string) (old : string) (new : string) : string =
     := at = text::find_from body old 0i32
@@ -79,9 +79,11 @@
     := a = lead_blank line 0i32
     text::slice_len line a (trail_blank line (text::length line) - a)
 
-:~ section_line (bare : string) : bool = text::starts_with bare "packages:" || text::starts_with bare "modules:" || (bare <> "" && not (starts_blank bare))
+:~ section_line (bare : string) : bool =
+    text::starts_with bare "packages:" || text::starts_with bare "modules:" || (bare <> "" && not (starts_blank bare))
 
-:~ declared_entry (inside : bool) (line : string) : bool = inside && declared_of line <> "" && not (text::starts_with (declared_of line) "|")
+:~ declared_entry (inside : bool) (line : string) : bool =
+    inside && declared_of line <> "" && not (text::starts_with (declared_of line) "|")
 
 :~ next_inside (inside : bool) (line : string) : bool =
     := bare = trimmed_end line "\r"
@@ -98,7 +100,9 @@
 :~ name_byte (b : i32) : bool = (b >= 97i32 && b <= 122i32) || (b >= 48i32 && b <= 57i32) || b = 95i32
 
 :~ ^ named_from (s : string) (i : i32) (acc : string) : string =
-    ? i >= text::length s ?> acc |: named_from s (i + 1i32) (acc ++ (? name_byte (text::byte_at s i) ?> text::slice_len s i 1i32 |: "_"))
+    ? i >= text::length s
+    ?> acc
+    |: named_from s (i + 1i32) (acc ++ (? name_byte (text::byte_at s i) ?> text::slice_len s i 1i32 |: "_"))
 
 :~ mount_name_of (lowered : string) : string =
     := name = named_from lowered 0i32 ""
@@ -114,22 +118,13 @@
 
 :~ mount_dir_name (path : string) : string =
     ?= listm::rev (named_parts path) ?|
-    | leaf :: parent :: _ => ? relative_item path ?> mount_name_of (text::lowercase (parent ++ "_" ++ leaf)) |: mount_name_of (text::lowercase (basename path))
+    | leaf :: parent :: _ =>
+        ? relative_item path
+        ?> mount_name_of (text::lowercase (parent ++ "_" ++ leaf))
+        |: mount_name_of (text::lowercase (basename path))
     | _ => mount_name_of (text::lowercase (basename path))
 
-:~ sibling_target (declared : string) (line : string) (item : string) : bool = starts_blank line && relative_item item && declared_of line = declared
-
-:~ sibling_line (declared : string) (line : string) : string =
-    := item = entry_item declared
-    ? sibling_target declared line item ?> text::take line (lead_blank line 0i32) ++ mount_dir_name item ++ text::drop declared (text::length item) |: line
-
-:~ rewrite_line (declareds : list string) (line : string) : string =
-    := dir = ? package_dir_line line ?> "packageDir: .." |: line
-    listm::fold (\ acc declared => sibling_line declared acc) dir declareds
-
 :~ join_lines (lines : list string) : string = sm'::concat_list "\n" lines
-
-:~ rewrite_dir_only (line : string) : string = ? package_dir_line line ?> "packageDir: .." |: line
 
 :~ dir_value (line : string) : string =
     := value = text::drop line 11i32
@@ -143,11 +138,6 @@
 
 :~ package_dir_value (src : string) : string = first_dir (lines_of src 0i32 [])
 
-:~ sibling_project (src : string) : string =
-    := lines = lines_of src 0i32 []
-    := declareds = package_lines (listm::map rewrite_dir_only lines) !- []
-    join_lines (listm::map (rewrite_line declareds) lines)
-
 ///> gleam
 :# a_patch_replaces_only_the_first_occurrence =
     (patch_first "a b a" "a" "x", patch_first "abc" "z" "y") |> _assert_eq ("Kx b a", "E")
@@ -157,43 +147,26 @@
     (nested_name "a.spi\n./b.spi\nsub/c.spi", nested_name "a.spi", nested_name "") |> _assert_eq ("sub/c.spi", "", "")
 
 ///> gleam
-:# sibling_projects_point_package_dir_up_and_shorten_relative_entries =
-    := src = "packageDir: ../../lib\npackages:\n    |core-\n    ../client-\n    spiral-\nmodules:\n    main"
-    sibling_project src
-    |> _assert_eq "packageDir: ..\npackages:\n    |core-\n    client-\n    spiral-\nmodules:\n    main"
-
-///> gleam
-:# uppercase_siblings_stay_relative_paths =
-    sibling_project "packageDir: ../../deps/spiral/lib\npackages:\n    ../dragon-\n    ../W43-\nmodules:\n    claims"
-    |> _assert_eq "packageDir: ..\npackages:\n    dragon-\n    w43-\nmodules:\n    claims"
-    sibling_project "packages:\n    ../zig-oracle-c-\n    ../2d.grid*\n" |> _assert_eq "packages:\n    zig_oracle_c-\n    _2d_grid*\n"
-
-///> gleam
 :# package_dir_values_and_mount_names_follow_the_old_regexes =
     := ~manifest = "packages:\n    |core-\npackageDir:   ../../lib  \r\nmodules:\n    main\n"
-    (package_dir_value manifest, package_dir_value "a\npackageDir: x", package_dir_value "modules:\n    a") |> _assert_eq ("../../lib", "x", "")
+    (package_dir_value manifest, package_dir_value "a\npackageDir: x", package_dir_value "modules:\n    a")
+    |> _assert_eq ("../../lib", "x", "")
     := ~base = "my-app.v2"
-    (mount_name_of base, mount_name_of "2fast", mount_name_of "", mount_name_of "ok_name9") |> _assert_eq ("my_app_v2", "_2fast", "", "ok_name9")
+    (mount_name_of base, mount_name_of "2fast", mount_name_of "", mount_name_of "ok_name9")
+    |> _assert_eq ("my_app_v2", "_2fast", "", "ok_name9")
 
 ///> gleam
-:# sibling_projects_keep_the_old_elixir_rewrites_on_crlf_repeats_and_windows_entries =
-    (sibling_project "packageDir: ../lib\r\npackages:\r\n    ../a-\r\n    ./b*-\r\nmodules:\r\n    main\r\n", sibling_project "packages:\n    ../x/y/\n    |core-\n    ../x/y/\nmodules:\n    ../x/y/\n    main\n")
-    |> _assert_eq ("packageDir: ..\npackages:\r\n    a-\n    b*-\nmodules:\r\n    main\r\n", "packages:\n    x_y\n    |core-\n    x_y\nmodules:\n    x_y\n    main\n")
-    (sibling_project "packageDir:   ../../far  \npackages:\n\t..\\win\\pkg-\nmodules:\n    main\n", sibling_project "packages:\n    ../x/y/\n", sibling_project "packages:\n\t..\\win\\pkg-\n")
-    |> _assert_eq ("packageDir: ..\npackages:\n\twin_pkg-\nmodules:\n    main\n", "packages:\n    x_y\n", "packages:\n\twin_pkg-\n")
-
-///> gleam
-:# two_packages_named_lib_get_distinct_mount_names_and_never_link_to_themselves =
-    (mount_dir_name "../lib", mount_dir_name "../deps/regex/lib", mount_dir_name "..\\deps\\Regex\\lib\\", mount_dir_name "./near", mount_dir_name "far", mount_dir_name "/abs/deps/regex/lib")
-    |> _assert_eq ("lib", "regex_lib", "regex_lib", "near", "far", "lib")
-    sibling_project "packageDir: ../deps/spiral/lib\npackages:\n    |core-\n    spiral-\n    ../deps/regex/lib-\nmodules:\n    fl"
-    |> _assert_eq "packageDir: ..\npackages:\n    |core-\n    spiral-\n    regex_lib-\nmodules:\n    fl"
-
-///> gleam
-:# nested_names_and_first_patches_keep_the_old_elixir_answers =
-    (nested_name "a.spi\n./b.spi\nsub/c.spi", nested_name "x\\y.spi", nested_name "c.spi\nd/e.spi\nf/g.spi", nested_name "a.spi", nested_name "")
+:# nested_names_and_first_patches_are_rewritten =
+    (
+        nested_name "a.spi\n./b.spi\nsub/c.spi",
+        nested_name "x\\y.spi",
+        nested_name "c.spi\nd/e.spi\nf/g.spi",
+        nested_name "a.spi",
+        nested_name ""
+    )
     |> _assert_eq ("sub/c.spi", "x\\y.spi", "d/e.spi", "", "")
-    (patch_first "a b a" "a" "x", patch_first "abc" "z" "y", patch_first "" "" "n", patch_first "aaa" "aa" "b") |> _assert_eq ("Kx b a", "E", "Kn", "Kba")
+    (patch_first "a b a" "a" "x", patch_first "abc" "z" "y", patch_first "" "" "n", patch_first "aaa" "aa" "b")
+    |> _assert_eq ("Kx b a", "E", "Kn", "Kba")
 
 :~ declareds (src : string) : list string = package_lines (lines_of src 0i32 []) !- []
 
@@ -210,10 +183,14 @@
 :~ normal_parts (parts : list string) : list string = listm::fold stepped [] parts |> listm::rev
 
 :~ split_path (path : string) : list string =
-    erlang_term::apply "filename" "split" [ erlang_term::of path ] |> erlang_term::items_of |> listm::map erlang_file::text_of
+    erlang_term::apply "filename" "split" [ erlang_term::of path ]
+    |> erlang_term::items_of
+    |> listm::map erlang_file::text_of
 
 :~ joined_parts (parts : list string) : string =
-    erlang_file::text_of_call "filename" "join" [ erlang_term::list_term (listm::map (\ (p : string) => erlang_term::of p) parts) ]
+    erlang_file::text_of_call "filename" "join" [
+        erlang_term::list_term (listm::map (\ (p : string) => erlang_term::of p) parts)
+    ]
 
 :~ expanded (path : string) (base : string) : string =
     := absolute = erlang_file::text_of_call "filename" "absname" [ erlang_term::of path; erlang_term::of base ]
@@ -221,25 +198,173 @@
 
 ///> gleam
 :# expanded_paths_resolve_dot_and_dot_dot_like_path_expand =
-    (expanded "../lib/a" "/r/apps/x", expanded "./b" "/r", expanded "../../.." "/r") |> _assert_eq ("/r/apps/lib/a", "/r/b", "/")
+    (expanded "../lib/a" "/r/apps/x", expanded "./b" "/r", expanded "../../.." "/r")
+    |> _assert_eq ("/r/apps/lib/a", "/r/b", "/")
 
 :~ package_base (dir : string) (src : string) : string =
     := value = package_dir_value src
     ? value = "" ?> expanded ".." dir |: expanded value dir
 
-:~ strs (xs : list string) : erlang_term::term = erlang_term::tuple (listm::map (\ (s : string) => erlang_term::of s) xs)
+:~ entry_target (dir : string) (base : string) (item : string) : string =
+    expanded item (? relative_item item ?> dir |: base)
 
-:~ entry_target (dir : string) (base : string) (item : string) : string = expanded item (? relative_item item ?> dir |: base)
+:== dependency = { name : string; target : string; import : string }
 
-:~ dependency_row (dir : string) (base : string) (declared : string) : erlang_term::term =
+:~ dependency_row (dir : string) (base : string) (declared : string) : dependency =
     := item = entry_item declared
     := name = mount_dir_name item
-    strs [ name; entry_target dir base item; name ++ text::drop declared (text::length item) ]
+    { name = name; target = entry_target dir base item; import = name ++ text::drop declared (text::length item) }
 
-:~ dependencies_in (dir : string) (src : string) : list erlang_term::term = listm::map (dependency_row dir (package_base dir src)) (declareds src)
+:~ dependencies_in (dir : string) (src : string) : list dependency =
+    listm::map (dependency_row dir (package_base dir src)) (declareds src)
+
+:== mounted = { target : string; name : string }
+
+:== file_patch = { file : string; before : string; after : string }
+
+:| mount_kind =
+    | LinkKind
+    | ShadowKind
+    | PatchedKind
+
+:== mount_entry =
+    {
+        name : string
+        kind : mount_kind
+        target : string
+        patches : list file_patch
+        absolute : bool
+    }
+
+:~ dir_key (path : string) : string = text::lowercase (without_trailing_separators (text::replace path "\\" "/"))
+
+:~ ^ known_name (known : list mounted) (target : string) : option string =
+    ?= known ?|
+    | [] => None
+    | m :: rest => ? dir_key m::target = dir_key target ?> Some m::name |: known_name rest target
+
+:~ is_known (known : list mounted) (target : string) : bool = ?= known_name known target ?| Some _ => !+ | None => !-
+
+:~ named_for (known : list mounted) (target : string) (spelled : string) : string =
+    ?= known_name known target ?| Some n => n | None => spelled
+
+:== sibling_frame = { known : list mounted; dir : string; base : string; declareds : list string }
+
+:~ frame_target (f : sibling_frame) (item : string) : string = entry_target f::dir f::base item
+
+:~ sibling_target (f : sibling_frame) (inside : bool) (declared : string) (line : string) (item : string) : bool =
+    starts_blank line
+    && declared_of line = declared
+    && (relative_item item || (inside && is_known f::known (frame_target f item)))
+
+:~ sibling_line (f : sibling_frame) (inside : bool) (declared : string) (line : string) : string =
+    := item = entry_item declared
+    := name = named_for f::known (frame_target f item) (mount_dir_name item)
+    ? sibling_target f inside declared line item
+    ?> text::take line (lead_blank line 0i32) ++ name ++ text::drop declared (text::length item)
+    |: line
+
+:~ rewrite_line (f : sibling_frame) (inside : bool) (line : string) : string =
+    := moved = ? package_dir_line line ?> "packageDir: .." |: line
+    listm::fold (\ acc declared => sibling_line f inside declared acc) moved f::declareds
+
+:~ ^ rewritten (f : sibling_frame) (lines : list string) (inside : bool) (acc : list string) : list string =
+    ?= lines ?|
+    | [] => listm::rev acc
+    | line :: rest =>
+        := now = next_inside inside line
+        rewritten f rest now (rewrite_line f now line :: acc)
+
+:~ sibling_project_in (known : list mounted) (dir : string) (src : string) : string =
+    := f = { known; dir; base = package_base dir src; declareds = declareds src }
+    join_lines (rewritten f (lines_of src 0i32 []) !- [])
+
+:~ sibling_project (src : string) : string = sibling_project_in [] "/" src
+
+///> gleam
+:# a_bare_entry_takes_the_name_its_directory_is_already_mounted_under =
+    := known = [ { target = "/r/rig/src/summary"; name = "src_summary" } ]
+    := feed = "packageDir: ..\npackages:\n    summary-\nmodules:\n    summary\n"
+    (
+        sibling_project_in known "/r/rig/src/feed" feed,
+        sibling_project_in [] "/r/rig/src/feed" feed,
+        sibling_project_in known "/r/rig/ui/app" "packages:\n    ../../src/summary-\n"
+    )
+    |> _assert_eq (
+        "packageDir: ..\npackages:\n    src_summary-\nmodules:\n    summary\n",
+        feed,
+        "packages:\n    src_summary-\n"
+    )
+
+///> gleam
+:# a_known_directory_matches_across_slashes_case_and_trailing_separators =
+    := known = [ { target = "/r/rig/src/summary"; name = "src_summary" } ]
+    (named_for known "\\R\\rig\\src\\Summary\\" "x", named_for known "/r/rig/src/other" "x", is_known [] "/a")
+    |> _assert_eq ("src_summary", "x", !-)
+
+///> gleam
+:# an_unknown_bare_entry_keeps_its_name_so_it_binds_to_a_sibling_by_name =
+    := known = [ { target = "/p/spiral"; name = "spiral" } ]
+    sibling_project_in known "/p/dice_lib" "packageDir: /p/somewhere\npackages:\n    |core-\n    spiral-\n"
+    |> _assert_eq "packageDir: ..\npackages:\n    |core-\n    spiral-\n"
+
+///> gleam
+:# a_manifest_without_package_dir_renames_only_its_known_bare_entries =
+    := known = [ { target = "/r/rig/src/summary"; name = "src_summary" } ]
+    sibling_project_in known "/r/rig/src/feed" "packages:\n    |core-\n    spiral-\n    summary-\nmodules:\n    feed\n"
+    |> _assert_eq "packages:\n    |core-\n    spiral-\n    src_summary-\nmodules:\n    feed\n"
+
+///> gleam
+:# sibling_projects_point_package_dir_up_and_shorten_relative_entries =
+    := src = "packageDir: ../../lib\npackages:\n    |core-\n    ../client-\n    spiral-\nmodules:\n    main"
+    sibling_project src
+    |> _assert_eq "packageDir: ..\npackages:\n    |core-\n    client-\n    spiral-\nmodules:\n    main"
+
+///> gleam
+:# uppercase_siblings_stay_relative_paths =
+    sibling_project "packageDir: ../../deps/spiral/lib\npackages:\n    ../dragon-\n    ../W43-\nmodules:\n    claims"
+    |> _assert_eq "packageDir: ..\npackages:\n    dragon-\n    w43-\nmodules:\n    claims"
+    sibling_project "packages:\n    ../zig-oracle-c-\n    ../2d.grid*\n"
+    |> _assert_eq "packages:\n    zig_oracle_c-\n    _2d_grid*\n"
+
+///> gleam
+:# sibling_projects_are_rewritten_on_crlf_repeats_and_windows_entries =
+    (
+        sibling_project "packageDir: ../lib\r\npackages:\r\n    ../a-\r\n    ./b*-\r\nmodules:\r\n    main\r\n",
+        sibling_project "packages:\n    ../x/y/\n    |core-\n    ../x/y/\nmodules:\n    ../x/y/\n    main\n"
+    )
+    |> _assert_eq (
+        "packageDir: ..\npackages:\r\n    a-\n    b*-\nmodules:\r\n    main\r\n",
+        "packages:\n    x_y\n    |core-\n    x_y\nmodules:\n    x_y\n    main\n"
+    )
+    (
+        sibling_project "packageDir:   ../../far  \npackages:\n\t..\\win\\pkg-\nmodules:\n    main\n",
+        sibling_project "packages:\n    ../x/y/\n",
+        sibling_project "packages:\n\t..\\win\\pkg-\n"
+    )
+    |> _assert_eq (
+        "packageDir: ..\npackages:\n\twin_pkg-\nmodules:\n    main\n",
+        "packages:\n    x_y\n",
+        "packages:\n\twin_pkg-\n"
+    )
+
+///> gleam
+:# two_packages_named_lib_get_distinct_mount_names_and_never_link_to_themselves =
+    (
+        mount_dir_name "../lib",
+        mount_dir_name "../deps/regex/lib",
+        mount_dir_name "..\\deps\\Regex\\lib\\",
+        mount_dir_name "./near",
+        mount_dir_name "far",
+        mount_dir_name "/abs/deps/regex/lib"
+    )
+    |> _assert_eq ("lib", "regex_lib", "regex_lib", "near", "far", "lib")
+    sibling_project
+        "packageDir: ../deps/spiral/lib\npackages:\n    |core-\n    spiral-\n    ../deps/regex/lib-\nmodules:\n    fl"
+    |> _assert_eq "packageDir: ..\npackages:\n    |core-\n    spiral-\n    regex_lib-\nmodules:\n    fl"
 
 :~ one_row (dir : string) (src : string) (wanted : list string) : bool =
-    erlang_term::equal (erlang_term::list_term (dependencies_in dir src)) (erlang_term::list_term [ strs wanted ])
+    listm::map (\ (d : dependency) => [ d::name; d::target; d::import ]) (dependencies_in dir src) = [ wanted ]
 
 ///> gleam
 :# a_relative_entry_resolves_from_the_project =
@@ -251,13 +376,20 @@
 
 ///> gleam
 :# dependency_rows_name_mount_and_import_by_the_mount_dir =
-    (one_row "/r/apps/x" "packages:\n    ../W43-\n" [ "w43"; "/r/apps/W43"; "w43-" ], one_row "/r/apps/x" "packages:\n    ../zig-oracle-c-\n" [ "zig_oracle_c"; "/r/apps/zig-oracle-c"; "zig_oracle_c-" ])
+    (
+        one_row "/r/apps/x" "packages:\n    ../W43-\n" [ "w43"; "/r/apps/W43"; "w43-" ],
+        one_row "/r/apps/x" "packages:\n    ../zig-oracle-c-\n" [
+            "zig_oracle_c"
+            "/r/apps/zig-oracle-c"
+            "zig_oracle_c-"
+        ]
+    )
     |> _assert_eq (!+, !+)
 
 :~ manifest_text (dir : string) (dotnet : string) (dll : string) : string =
     manifest::manifest_read dir dotnet dll (toolchain::host_has dotnet dll "resolve-manifest")
 
-:~ declared_dependencies (dir : string) (dotnet : string) (dll : string) : list erlang_term::term =
+:~ declared_dependencies (dir : string) (dotnet : string) (dll : string) : list dependency =
     ?= manifest::manifest_path dir ?|
     | Some _ => dependencies_in dir (manifest_text dir dotnet dll)
     | None => []
@@ -267,64 +399,58 @@
 :~ tab_rest (line : string) : string = text::drop line (text::find_char line 0i32 '\t' + 1i32)
 
 :~ candidates (dir : string) (name : string) : list string =
-    memo::keep erlang_file::regular_file [ erlang_file::joined_path dir (name ++ ".spi"); erlang_file::joined_path dir (name ++ ".spir") ]
+    memo::keep erlang_file::regular_file [
+        erlang_file::joined_path dir (name ++ ".spi")
+        erlang_file::joined_path dir (name ++ ".spir")
+    ]
 
 :~ module_files (dir : string) (project : string) : list string =
     := lines = memo::keep (\ (l : string) => l <> "") (lines_of (memo::module_entries project) 0i32 [])
     listm::fold (\ acc l => listm::append acc (candidates dir (tab_rest l))) [] lines
 
-:~ sha256 (t : erlang_term::term) : erlang_term::term = erlang_term::apply "crypto" "hash" [ erlang_term::atom "sha256"; t ]
+:| source_rows =
+    | NoRows
+    | Rows : erlang_map::erl_map string string
 
-:~ is_ok_tuple (r : erlang_term::term) : bool = erlang_term::is_tuple r && erlang_term::equal (erlang_term::element_at 1i32 r) (erlang_term::atom "ok")
+:~ no_rows (bounds : source_rows) : bool = ?= bounds ?| NoRows => !+ | _ => !-
 
-:~ rows_for (text : string) (bounds : erlang_term::term) : erlang_term::term =
-    ? erlang_term::equal bounds (erlang_term::atom "unavailable") ?> erlang_term::atom "error" |: erlang_term::apply "maps" "find" [ erlang_term::of text; bounds ]
+:~ rows_for (text : string) (bounds : source_rows) : option string =
+    ?= bounds ?| Rows rows => erlang_map::map_get text rows | NoRows => None
 
-:~ printed_text (text : string) (bounds : erlang_term::term) : string =
-    := found = rows_for text bounds
-    ? is_ok_tuple found ?> source_blocks::split_blocks text (erlang_term::element_at 2i32 found |> erlang_term::cast) |: text
+:~ printed_text (text : string) (bounds : source_rows) : string =
+    ?= rows_for text bounds ?| Some rows => source_blocks::split_blocks text rows | None => text
 
-:~ text_print (text : string) (bounds : erlang_term::term) : erlang_term::term = sha256 (erlang_term::of (printed_text text bounds))
+:~ content_print (path : string) (bounds : source_rows) : string =
+    ?= files::text_at path ?| Some text => memo::sha256_hex (printed_text text bounds) | None => "missing"
 
-:~ read_print (r : erlang_term::term) (bounds : erlang_term::term) : erlang_term::term =
-    ? is_ok_tuple r ?> text_print (erlang_term::element_at 2i32 r |> erlang_term::cast) bounds |: erlang_term::atom "missing"
+:~ file_rows (dir : string) (project : string) (bounds : source_rows) : list string =
+    listm::map (\ (f : string) => f ++ " " ++ content_print f bounds) (module_files dir project)
 
-:~ content_print (path : string) (bounds : erlang_term::term) : erlang_term::term = read_print (erlang_term::apply "file" "read_file" [ erlang_term::of path ]) bounds
-
-:~ file_rows (dir : string) (project : string) (bounds : erlang_term::term) : erlang_term::term =
-    erlang_term::list_term (listm::map (\ (f : string) => erlang_term::tuple [ erlang_term::of f; content_print f bounds ]) (module_files dir project))
-
-:~ term_hash (t : erlang_term::term) : erlang_term::term = sha256 (erlang_term::apply "erlang" "term_to_binary" [ t ])
-
-:== tree_ctx = { bounds : erlang_term::term; dotnet : string; dll : string }
+:== tree_ctx = { bounds : source_rows; dotnet : string; dll : string }
 
 :~ seen_has (seen : list string) (d : string) : bool = listm::fold (\ hit s => hit || s = d) !- seen
 
 :~ has_manifest (d : string) : bool = ?= manifest::manifest_path d ?| Some _ => !+ | None => !-
 
-:~ ^ package_print (c : tree_ctx) (seen : list string) (dir : string) : erlang_term::term =
+:~ ^ package_print (c : tree_ctx) (seen : list string) (dir : string) : string =
     := d = expanded dir (cwd ())
-    ? seen_has seen d ?> erlang_term::atom "seen"
-    |? has_manifest d ?> printed_package c (d :: seen) d
-    |: erlang_term::atom "missing"
+    ? seen_has seen d ?> "seen" |? has_manifest d ?> printed_package c (d :: seen) d |: "missing"
 
-:& :~ dep_print (c : tree_ctx) (seen : list string) (row : erlang_term::term) : erlang_term::term =
-    erlang_term::tuple [ erlang_term::element_at 1i32 row; package_print c seen (erlang_term::element_at 2i32 row |> erlang_term::cast) ]
+:& :~ dep_print (c : tree_ctx) (seen : list string) (row : dependency) : string =
+    row::name ++ " " ++ package_print c seen row::target
 
-:& :~ deps_print (c : tree_ctx) (seen : list string) (d : string) : erlang_term::term =
-    erlang_term::list_term (listm::map (dep_print c seen) (declared_dependencies d c::dotnet c::dll))
-
-:& :~ printed_package (c : tree_ctx) (seen : list string) (d : string) : erlang_term::term =
+:& :~ printed_package (c : tree_ctx) (seen : list string) (d : string) : string =
     := project = manifest_text d c::dotnet c::dll
-    term_hash (erlang_term::tuple [ erlang_term::of project; file_rows d project c::bounds; deps_print c seen d ])
+    := deps = listm::map (dep_print c seen) (declared_dependencies d c::dotnet c::dll)
+    memo::print_of [ project; memo::print_of (file_rows d project c::bounds); memo::print_of deps ]
 
-:~ tree_print (dir : string) (bounds : erlang_term::term) (dotnet : string) (dll : string) : erlang_term::term =
+:~ tree_print (dir : string) (bounds : source_rows) (dotnet : string) (dll : string) : string =
     package_print { bounds = bounds; dotnet = dotnet; dll = dll } [] dir
 
 ///> gleam
 :# a_package_without_a_manifest_prints_missing =
-    erlang_term::equal (tree_print "/no/such/dir" (erlang_term::atom "unavailable") "" "") (erlang_term::atom "missing") |> _assert_eq !+
+    tree_print "/no/such/dir" NoRows "" "" |> _assert_eq "missing"
 
 ///> gleam
 :# a_text_without_bounds_hashes_as_it_is =
-    printed_text "inl a = 1" (erlang_term::atom "unavailable") |> _assert_eq "inl a = 1"
+    printed_text "inl a = 1" NoRows |> _assert_eq "inl a = 1"

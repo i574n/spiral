@@ -1,151 +1,151 @@
 ///- --package .
-:< erlang_term
 :# phase_clock static =
     :< testing
 
-:~ is (name : string) (t : term) : bool = erlang_term::equal t (atom name)
+:== phases = list (string * i64)
 
-:~ erl (f : string) (args : list term) : term = erlang_term::apply "erlang" f args
+:== clock = { phases : phases; deadline : option i64; queue_ms : i64 }
 
-:~ is_int (t : term) : bool = erl "is_integer" [ t ] |> erlang_term::cast
+:| held =
+    | Held : clock
 
-:~ non_negative (ms : term) : bool = is_int ms && (erl ">=" [ ms; erlang_term::of 0i32 ] |> erlang_term::cast)
+:~ slot () : erlang_term::term = erlang_term::atom "spiral_cells_clock"
 
-:~ pd_get (key : string) : term = erl "get" [ atom key ]
+:~ stored () : option clock =
+    := t = erlang_process::dictionary_get (slot ())
+    ? erlang_term::is_atom "undefined" t
+    ?> None
+    |: ?= (erlang_term::cast t : held) ?| Held c => Some c
 
-:~ pd_put (key : string) (value : term) : () = erl "put" [ atom key; value ] |> ignore
+:~ keep (c : clock) : () = erlang_process::dictionary_put (slot ()) (erlang_term::of (Held c)) |> ignore
 
-:~ bumped (phases : term) (name : term) (ms : term) : term =
-    erlang_term::apply "maps" "put" [ name; erl "+" [ erlang_term::apply "maps" "get" [ name; phases; erlang_term::of 0i32 ]; ms ]; phases ]
+:~ start (deadline : option i64) : () = keep { phases = []; deadline = deadline; queue_ms = 0i64 }
 
-:~ stretch_deadline (ms : term) : () =
-    := deadline = pd_get "spiral_cells_deadline"
-    ? is_int deadline ?> pd_put "spiral_cells_deadline" (erl "+" [ deadline; ms ]) |: ()
+:~ stop () : () = erlang_process::dictionary_put (slot ()) (erlang_term::atom "undefined") |> ignore
 
-:~ waits (name : term) : bool = is "slot_wait_ms" name || is "queue_ms" name
+:| ended =
+    | Ended : phases
 
-:~ record (name : term) (ms : term) (phases : term) : () =
-    pd_put "spiral_cells_phases" (bumped phases name ms)
-    ? waits name ?> stretch_deadline ms |: ()
+:~ last_slot () : erlang_term::term = erlang_term::atom "spiral_cells_last_phases"
 
-:~ add_phase (name : term) (ms : term) : term =
-    := phases = pd_get "spiral_cells_phases"
-    ? non_negative ms && erlang_term::is_map phases ?> record name ms phases |: ()
-    atom "ok"
+:~ last () : phases =
+    := t = erlang_process::dictionary_get (last_slot ())
+    ? erlang_term::is_atom "undefined" t ?> [] |: ?= (erlang_term::cast t : ended) ?| Ended ps => ps
 
-:~ reset (phases : term) (deadline : term) : () =
-    pd_put "spiral_cells_phases" phases
-    pd_put "spiral_cells_deadline" deadline
+:~ seen () : phases = ?= stored () ?| Some c => c::phases | None => []
 
-:~ add_wait (name : term) (ms : term) : term =
-    := phases = pd_get "spiral_cells_phases"
-    ? erlang_term::is_map phases ?> pd_put "spiral_cells_phases" (bumped phases name ms) |: ()
-    stretch_deadline ms
-    atom "ok"
+:~ deadline () : option i64 = ?= stored () ?| Some c => c::deadline | None => None
 
-:~ budget_deadline (fallback : term) : term =
-    := stored = pd_get "spiral_cells_deadline"
-    ? is_int stored ?> stored |? is "infinity" stored ?> atom "infinity" |: fallback
+:~ phase_ms (name : string) (ps : phases) : option i64 =
+    listm::fold (\ (found : option i64) (p : string * i64) => ? fst p = name ?> Some (snd p) |: found) None ps
 
-:~ budget_remaining (fallback : term) (now_ms : term) : term =
-    := d = budget_deadline fallback
-    ? is "infinity" d ?> atom "infinity" |: erl "max" [ erl "-" [ d; now_ms ]; erlang_term::of 0i32 ]
+:~ bumped (name : string) (ms : i64) (ps : phases) : phases =
+    ?= phase_ms name ps ?|
+    | Some was => listm::map (\ (p : string * i64) => ? fst p = name ?> (name, was + ms) |: p) ps
+    | None => (name, ms) :: ps
 
-:~ empty () : term = erlang_term::apply "maps" "new" []
+:~ changed (f : clock -> clock) : () = ?= stored () ?| Some c => keep (f c) | None => ()
 
-:~ phase (name : string) : term = erlang_term::apply "maps" "get" [ atom name; pd_get "spiral_cells_phases"; atom "nil" ]
+:~ later (ms : i64) (d : option i64) : option i64 = ?= d ?| Some at => Some (at + ms) | None => None
 
-:~ int_is (t : term) (n : i32) : bool = erlang_term::equal t (erlang_term::of n)
+:~ add_wait (name : string) (ms : i64) : () =
+    changed \ (c : clock) =>
+        { phases = bumped name ms c::phases; deadline = later ms c::deadline; queue_ms = c::queue_ms }
 
-:~ two_slot_waits () : () =
-    reset (empty ()) (erlang_term::of 100i32)
-    add_phase (atom "slot_wait_ms") (erlang_term::of 5i32) |> ignore
-    add_phase (atom "slot_wait_ms") (erlang_term::of 7i32) |> ignore
+:~ timed_phase (name : string) (ms : i64) : () =
+    changed \ (c : clock) => { phases = bumped name ms c::phases; deadline = c::deadline; queue_ms = c::queue_ms }
 
-:~ unrelated_and_negative () : () =
-    reset (empty ()) (erlang_term::of 100i32)
-    add_phase (atom "compile_ms") (erlang_term::of 9i32) |> ignore
-    add_phase (atom "queue_ms") (erlang_term::of -1i32) |> ignore
+:~ add_phase (name : string) (ms : i64) : () =
+    ? ms < 0i64
+    ?> ()
+    |? name = "slot_wait_ms" || name = "queue_ms"
+    ?> add_wait name ms
+    |: timed_phase name ms
 
-///> gleam
-:# slot_waits_accumulate =
-    two_slot_waits ()
-    int_is (phase "slot_wait_ms") 12i32 |> _assert_eq !+
+:~ credit_queue (ms : i64) : () =
+    changed \ (c : clock) => { phases = c::phases; deadline = c::deadline; queue_ms = c::queue_ms + ms }
 
-///> gleam
-:# a_slot_wait_pushes_the_deadline_back =
-    two_slot_waits ()
-    int_is (pd_get "spiral_cells_deadline") 112i32 |> _assert_eq !+
+:~ charge_queue () : () =
+    ?= stored () ?|
+    | Some c =>
+        keep { phases = c::phases; deadline = c::deadline; queue_ms = 0i64 }
+        add_phase "queue_ms" c::queue_ms
+    | None => ()
 
-///> gleam
-:# a_negative_time_records_nothing =
-    unrelated_and_negative ()
-    is "nil" (phase "queue_ms") |> _assert_eq !+
+:~ budget_left (fallback : i64) (now : i64) : option i64 =
+    := due = ?= stored () ?| Some c => c::deadline | None => Some fallback
+    ?= due ?|
+    | Some at => Some (? at > now ?> at - now |: 0i64)
+    | None => None
 
-///> gleam
-:# other_phases_leave_the_deadline_alone =
-    unrelated_and_negative ()
-    int_is (pd_get "spiral_cells_deadline") 100i32 |> _assert_eq !+
+:~ above_zero (n : i64) : i64 = ? n > 0i64 ?> n |: 0i64
 
-///> gleam
-:# without_a_phase_map_nothing_is_recorded =
-    reset (atom "undefined") (atom "undefined")
-    (add_phase (atom "queue_ms") (erlang_term::of 3i32) |> is "ok", pd_get "spiral_cells_phases" |> is "undefined") |> _assert_eq (!+, !+)
+:~ without_queue (ps : phases) : phases =
+    ?= phase_ms "queue_ms" ps ?|
+    | Some queue =>
+        listm::map
+            \ (p : string * i64) => ? fst p = "compile_ms" ?> ("compile_ms", above_zero (snd p - queue)) |: p
+            ps
+    | None => ps
 
-:~ a_rust_wait () : () =
-    reset (empty ()) (erlang_term::of 100i32)
-    add_wait (atom "rust_lock_wait_ms") (erlang_term::of 8i32) |> ignore
+:~ finish () : () =
+    erlang_process::dictionary_put (last_slot ()) (erlang_term::of (Ended (without_queue (seen ())))) |> ignore
+    stop ()
 
-///> gleam
-:# a_wait_phase_stretches_the_deadline_even_when_unrelated =
-    a_rust_wait ()
-    (int_is (phase "rust_lock_wait_ms") 8i32, int_is (pd_get "spiral_cells_deadline") 108i32) |> _assert_eq (!+, !+)
+:~ phases_map (ps : phases) : erlang_term::term =
+    erlang_term::map_of (listm::map (\ (p : string * i64) => erlang_term::pair (fst p) (erlang_term::of (snd p))) ps)
 
 ///> gleam
-:# budget_remaining_counts_down_from_the_stored_deadline =
-    reset (empty ()) (erlang_term::of 100i32)
-    int_is (budget_remaining (erlang_term::of 999i32) (erlang_term::of 30i32)) 70i32 |> _assert_eq !+
+:# slot_waits_add_up_and_push_the_deadline_back =
+    start (Some 100i64)
+    add_phase "slot_wait_ms" 5i64
+    add_phase "slot_wait_ms" 7i64
+    (seen (), deadline ()) |> _assert_eq ([ "slot_wait_ms", 12i64 ], Some 112i64)
 
 ///> gleam
-:# budget_remaining_is_infinity_when_the_stored_deadline_is =
-    reset (empty ()) (atom "infinity")
-    is "infinity" (budget_remaining (erlang_term::of 50i32) (erlang_term::of 10i32)) |> _assert_eq !+
+:# other_phases_leave_the_deadline_alone_and_a_negative_time_records_nothing =
+    start (Some 100i64)
+    add_phase "compile_ms" 9i64
+    add_phase "queue_ms" -1i64
+    (seen (), deadline ()) |> _assert_eq ([ "compile_ms", 9i64 ], Some 100i64)
 
 ///> gleam
-:# budget_remaining_falls_back_when_no_deadline_is_stored =
-    reset (atom "undefined") (atom "undefined")
-    int_is (budget_remaining (erlang_term::of 80i32) (erlang_term::of 20i32)) 60i32 |> _assert_eq !+
-
-:~ taken_queue () : term =
-    := queued = erl "erase" [ atom "spiral_cells_queue_ms" ]
-    ? is "undefined" queued || is "nil" queued ?> erlang_term::of 0i32 |: queued
-
-:~ charge_queue () : term =
-    := queue = taken_queue ()
-    ? erlang_term::is_map (pd_get "spiral_cells_phases") ?> add_phase (atom "queue_ms") queue |> ignore |: stretch_deadline queue
-    atom "ok"
-
-:~ queued (ms : i32) (phases : term) : () =
-    reset phases (erlang_term::of 100i32)
-    pd_put "spiral_cells_queue_ms" (erlang_term::of ms)
-
-:~ charged_twice () : () =
-    queued 4i32 (empty ())
-    charge_queue () |> ignore
-    charge_queue () |> ignore
+:# without_a_started_clock_nothing_is_recorded_and_the_callers_deadline_counts =
+    stop ()
+    add_phase "queue_ms" 3i64
+    (seen (), budget_left 80i64 20i64) |> _assert_eq ([], Some 60i64)
 
 ///> gleam
-:# a_queue_wait_is_charged_once_as_a_phase =
-    charged_twice ()
-    int_is (phase "queue_ms") 4i32 |> _assert_eq !+
+:# a_wait_moves_the_deadline_whatever_its_name =
+    start (Some 100i64)
+    add_wait "rust_lock_wait_ms" 8i64
+    (phase_ms "rust_lock_wait_ms" (seen ()), deadline ()) |> _assert_eq (Some 8i64, Some 108i64)
 
 ///> gleam
-:# a_charged_queue_wait_stretches_the_deadline_once =
-    charged_twice ()
-    int_is (pd_get "spiral_cells_deadline") 104i32 |> _assert_eq !+
+:# the_budget_counts_down_to_zero_and_a_run_without_a_deadline_has_none =
+    start (Some 100i64)
+    (budget_left 999i64 30i64, budget_left 999i64 130i64) |> _assert_eq (Some 70i64, Some 0i64)
+    start None
+    budget_left 50i64 10i64 |> _assert_eq None
 
 ///> gleam
-:# without_a_phase_map_the_queue_wait_still_stretches_the_deadline =
-    queued 6i32 (atom "undefined")
-    charge_queue () |> ignore
-    int_is (pd_get "spiral_cells_deadline") 106i32 |> _assert_eq !+
+:# a_queue_wait_is_charged_once =
+    start (Some 100i64)
+    credit_queue 4i64
+    charge_queue ()
+    charge_queue ()
+    (phase_ms "queue_ms" (seen ()), deadline ()) |> _assert_eq (Some 4i64, Some 104i64)
+
+///> gleam
+:# the_compile_phase_excludes_the_daemon_queue_but_not_below_zero =
+    := compile = \ (ms : i64) (queue : i64) =>
+        phase_ms "compile_ms" (without_queue [ ("compile_ms", ms); ("queue_ms", queue) ])
+    (compile 10i64 4i64, compile 3i64 9i64) |> _assert_eq (Some 6i64, Some 0i64)
+
+///> gleam
+:# a_finished_clock_keeps_its_phases_and_records_nothing_more =
+    start (Some 100i64)
+    add_phase "mount_ms" 2i64
+    finish ()
+    add_phase "mount_ms" 3i64
+    (last (), seen ()) |> _assert_eq ([ "mount_ms", 2i64 ], [])

@@ -58,18 +58,24 @@
         @{ Id = 'samples/abi_external_signature_mismatch'; Backend = 'C'; Reason = 'negative ABI sample: it has no CFlags shim on purpose, so the C build must reject the undeclared spiral_abi_* external (an unknown or mismatched external must not silently link)' }
         @{ Id = 'samples/abi_external_struct_return_i64_signature_mismatch'; Backend = 'C'; Reason = 'negative ABI sample: it has no CFlags shim on purpose, so the C build must reject the undeclared spiral_abi_* external (an unknown or mismatched external must not silently link)' }
         @{ Id = 'samples/abi_external_unknown'; Backend = 'C'; Reason = 'negative ABI sample: it has no CFlags shim on purpose, so the C build must reject the undeclared spiral_abi_* external (an unknown or mismatched external must not silently link)' }
+        @{ Id = 'samples/abi_external_callback_dynamic_negative'; Backend = 'Lean'; Reason = 'negative ABI sample: it has no shim on purpose, so the Lean build must reject the undeclared spiral_abi_* external (Lean: unknown identifier), as C does' }
+        @{ Id = 'samples/abi_external_unknown'; Backend = 'Lean'; Reason = 'negative ABI sample: it has no shim on purpose, so the Lean build must reject the undeclared spiral_abi_* external (Lean: unknown identifier), as C does' }
         @{ Id = 'samples/mega_omniledger_erp_kernel/all_terminals'; Backend = 'Fsharp'; Platform = 'Windows'; Reason = 'the F# residual starts /usr/bin/sync (POSIX-only), so it exits 1 on Windows, and its run sits near the 60 s fsi budget' }
         @{ Id = 'samples/mega_omniledger_erp_kernel'; Backend = 'Fsharp'; Platform = 'Windows'; Reason = 'its F# macros spawn /bin/sh (main.fsx:14): exit 1 on Windows, 0 on Linux; the row has no oracle row, so the entry only marks it platform-bound for ci-classify' }
     )
 
     Mega = @(
         @{ Name = 'ERP'; Title = 'OmniLedger ERP kernel'; Source = 'samples/mega_omniledger_erp_kernel/main.spi' }
-        @{ Name = 'Zeta'; Title = 'Structural factorization laboratory'; Source = 'samples/mega_zeta_structural_laboratory/main.spi' }
         @{ Name = 'Brzozowski'; Title = 'Brzozowski derivative matcher'; Source = 'samples/mega_brzozowski_derivatives/main.spi' }
         @{ Name = 'KernelLinear'; Title = 'Kernel linear half (peval stress: 21 GADT-indexed checks folded in one pass)'; Source = '../../kernel/mega_linear/main.spi'; Backends = 'Fsharp,Rust,C' }
         @{ Name = 'KernelCic'; Title = 'Kernel CIC half (codegen stress: 7 checks, about 8.8k lines of Rust)'; Source = '../../kernel/mega_cic/main.spi'; Backends = 'Fsharp,Rust,C' }
     )
 
+    RunTimeouts = @{
+        'samples/bench_float' = 900
+        'samples/bench_strings' = 900
+        'samples/mega_omniledger_erp_kernel/runtime_native' = 900
+    }
     Timeouts = @{
         '../../kernel/mega_linear' = 300
         '../../kernel/mega_cic' = 300
@@ -90,8 +96,6 @@
         'samples/mega_brzozowski_derivatives/indexed_dfa_witness_contracts' = 180
         'samples/mega_brzozowski_derivatives/inventory_closed_dfa_runtime' = 180
         'samples/mega_omniledger_erp_kernel/all_terminals' = 180
-        'samples/mega_zeta_structural_laboratory/all_terminals' = 180
-        'samples/mega_zeta_structural_laboratory/runtime_native' = 180
         'samples/mega_omniledger_erp_kernel/runtime_native' = 180
     }
 
@@ -254,7 +258,6 @@
         'samples/mega_brzozowski_derivatives/runtime_bench'
         'samples/mega_brzozowski_derivatives/runtime_native'
         'samples/mega_omniledger_erp_kernel/runtime_native'
-        'samples/mega_zeta_structural_laboratory/runtime_native'
     )
 
     ExpectedErrors = @(
@@ -502,8 +505,14 @@
         'samples/linked_duplicate_package_type_hint' = @{ Backends = 'Rust'; Error = 'Both types print the same, but their nominals come from different package loads' }
         'samples/linked_literal_suffix_redundant' = @{ Backends = 'Rust'; Exit = 21; Warns = 'WTY-RedundantLiteralSuffix' }
         'samples/linked_literal_suffix_needed' = @{ Backends = 'Rust'; Exit = 22; NoWarns = 'WTY-RedundantLiteralSuffix' }
+        'samples/linked_annotation_redundant' = @{ Backends = 'Rust'; Exit = 25; Warns = 'WTY-RedundantAnnotation' }
+        'samples/linked_annotation_needed' = @{ Backends = 'Rust'; Exit = 26; NoWarns = 'WTY-RedundantAnnotation' }
         'samples/linked_unused_binding_warns' = @{ Backends = 'Rust'; Exit = 23; Env = @{ SPIRAL_WARN_UNUSED_BINDINGS = '1' }; Warns = 'WTY-UnusedBinding: dropped is never read' }
         'samples/linked_unused_binding_underscore' = @{ Backends = 'Rust'; Exit = 24; Env = @{ SPIRAL_WARN_UNUSED_BINDINGS = '1' }; NoWarns = 'WTY-UnusedBinding' }
+        'samples/linked_arm_unreach_catch_all_first' = @{ Backends = 'Rust'; Exit = 5; Warns = 'WTY-UnreachableArm' }
+        'samples/linked_arm_unreach_repeated_case' = @{ Backends = 'Rust'; Exit = 5; Warns = 'WTY-UnreachableArm' }
+        'samples/linked_arm_reach_guarded_then_plain' = @{ Backends = 'Rust'; Exit = 5; NoWarns = 'WTY-UnreachableArm' }
+        'samples/linked_arm_reach_literal_then_var' = @{ Backends = 'Rust'; Exit = 5; NoWarns = 'WTY-UnreachableArm' }
         'samples/linked_rust_local_union_loop' = @{ Backends = 'Rust'; Exit = 5; Calls = 'model_second_line' }
         'samples/linked_records' = @{ Backends = 'Zig,Gleam'; Exit = 13; Calls = 'model_norm,model_make,model_pair,model_label_len' }
         'samples/linked_union' = @{ Backends = 'Zig,Gleam'; Exit = 13; Calls = 'model_make_sq,model_area' }
@@ -541,7 +550,6 @@
         'samples/ebpf_t2'
         'samples/frontier_hopacsota_globals_order'
         'samples/mega_brzozowski_derivatives'
-        'samples/mega_zeta_structural_laboratory'
         'samples/multiline_comment'
         'samples/while_control'
     )
@@ -592,7 +600,6 @@
             'samples/mega_brzozowski_derivatives/runtime_bench'
             'samples/mega_brzozowski_derivatives/runtime_native'
             'samples/mega_omniledger_erp_kernel/runtime_native'
-            'samples/mega_zeta_structural_laboratory/runtime_native'
             'samples/managed_string_invalid_utf8_slice'
             'samples/managed_string_utf8_boundaries'
         )
@@ -695,9 +702,6 @@
             'samples/native_managed_array_scc3_tail_recursion'
             'samples/native_cube_flush_delay_direct'
             'samples/native_cube_monotonic_delay_direct'
-            'samples/native_package_closure_array_failure'
-            'samples/native_package_closure_managed_branch'
-            'samples/native_package_closure_managed_failure'
         )
         'C,Pascal' = @(
             'samples/delphi_uses_units'
@@ -732,7 +736,6 @@
             'samples/hello'
             'samples/mega_brzozowski_derivatives'
             'samples/mega_omniledger_erp_kernel'
-            'samples/mega_zeta_structural_laboratory'
         )
         'Fsharp,Rust' = @(
             'samples/zig_lib_console'
@@ -831,6 +834,8 @@
         )
     }
     Gleam = @(
+        'samples/char_ordering'
+        'samples/char_nul_literal'
         'samples/gadt_font_joining'
         'samples/gadt_fiscal_lifecycle'
         'samples/gadt_index_refined_equality'
@@ -988,7 +993,6 @@
         'samples/mega_brzozowski_derivatives/inventory_closed_dfa_runtime'
         'samples/mega_brzozowski_derivatives/runtime_bench'
         'samples/mega_omniledger_erp_kernel/runtime_native'
-        'samples/mega_zeta_structural_laboratory/runtime_native'
         'samples/native_replay_repeat_call'
         'samples/native_string_utf8_canonical_equal_bounded_source'
         'samples/native_string_utf8_fold_source'
@@ -1027,7 +1031,7 @@
         'samples/frontier_hopacsota_recursion_inferred'
         'samples/macro_splice_before_quote'
         'samples/zig_exit_wide'
-        'samples/arithmetic_branch', 'samples/array2_heap_union_heap_union_heap_pair_heaps', 'samples/array3_union3_all_heap_union_heap_union_heap_pair_heaps', 'samples/backend_smoke', 'samples/branch_select', 'samples/c_gadt_union_array', 'samples/dynamic_array_bool', 'samples/dynamic_array_f64', 'samples/dynamic_array_literal', 'samples/dynamic_array_mutable_alias', 'samples/dynamic_array_record', 'samples/dynamic_array_record_shared_alias', 'samples/dynamic_array_return', 'samples/dynamic_array_runtime_length', 'samples/dynamic_array_shared_alias', 'samples/dynamic_array_union', 'samples/dynamic_array_union_nested', 'samples/dynamic_array_union_nested_shared_alias', 'samples/dynamic_array_union_shared_alias', 'samples/ebpf_arith', 'samples/ebpf_bacc', 'samples/ebpf_bits', 'samples/ebpf_bool', 'samples/ebpf_cast', 'samples/ebpf_char', 'samples/ebpf_conv', 'samples/ebpf_div', 'samples/ebpf_facc', 'samples/ebpf_fdiv', 'samples/ebpf_float', 'samples/ebpf_flt', 'samples/ebpf_ineq', 'samples/ebpf_neq', 'samples/ebpf_nest3', 'samples/ebpf_sh31', 'samples/ebpf_shift', 'samples/ebpf_snot', 'samples/ebpf_t2', 'samples/ebpf_t3', 'samples/ebpf_tacc', 'samples/ebpf_tworec', 'samples/ebpf_uacc', 'samples/ebpf_uadd', 'samples/ebpf_umul', 'samples/expression_precedence', 'samples/f64_scalar', 'samples/failwith_exit', 'samples/fixed_array_runtime_index', 'samples/fixed_array_runtime_update', 'samples/fixed_array_scalar', 'samples/float_math', 'samples/folder_index_module', 'samples/frontier_fib', 'samples/frontier_format_any_union', 'samples/frontier_hello', 'samples/frontier_join_format_any', 'samples/frontier_macro_then_multiline_annotation', 'samples/frontier_static_list_eq', 'samples/frontier_try_item', 'samples/function_call', 'samples/gadt_lazy_payload', 'samples/gadt_match_loses_constraint', 'samples/gleam_match_narrowed', 'samples/gleam_match_single_case', 'samples/i64_scalar', 'samples/item_metadata_missing_target', 'samples/lua_while_union_pair', 'samples/lua_wide_integers', 'samples/managed_string_array', 'samples/managed_string_builder', 'samples/managed_string_codepoints', 'samples/managed_string_concat', 'samples/managed_string_empty_slice', 'samples/managed_string_index', 'samples/managed_string_invalid_utf8_slice', 'samples/managed_string_record', 'samples/managed_string_recursive', 'samples/managed_string_runtime', 'samples/managed_string_runtime_choice', 'samples/managed_string_shared_calls', 'samples/managed_string_slice', 'samples/managed_string_union', 'samples/managed_string_utf8_boundaries', 'samples/match_multiline_scrutinee', 'samples/mega_brzozowski_derivatives/indexed_dfa_state_cardinality', 'samples/mega_brzozowski_derivatives/inventory_closed_dfa_runtime', 'samples/mega_brzozowski_derivatives/runtime_bench', 'samples/mega_brzozowski_derivatives/runtime_native', 'samples/mega_omniledger_erp_kernel/runtime_native', 'samples/mega_zeta_structural_laboratory/runtime_native', 'samples/multiline_comment', 'samples/multiline_triple_string', 'samples/multiline_type_application_dropped', 'samples/mutable_alias_method_branch', 'samples/native_bitwise_scalar', 'samples/native_closure_array_capture', 'samples/native_closure_branch', 'samples/native_closure_capture', 'samples/native_closure_captured_branch', 'samples/native_closure_diamond_package', 'samples/native_closure_external_package', 'samples/native_closure_managed_capture', 'samples/native_closure_managed_captured_branch', 'samples/native_closure_managed_reuse', 'samples/native_closure_multimodule', 'samples/native_closure_multiowner', 'samples/native_closure_nested_branch', 'samples/native_closure_recursive_capture', 'samples/native_closure_return', 'samples/native_closure_reuse', 'samples/native_closure_transitive_package', 'samples/native_closure_transport', 'samples/native_closure_union_capture_method', 'samples/native_closure_union_rec', 'samples/native_cube_direct', 'samples/native_float_infinity', 'samples/native_float_math_family', 'samples/native_float_pow_pi', 'samples/native_float_sqrt', 'samples/native_layout_heap', 'samples/native_layout_mutable', 'samples/native_literal_join_args', 'samples/native_managed_array_tail_recursion', 'samples/native_managed_scc_tail_recursion', 'samples/native_managed_tail_recursion', 'samples/native_managed_union_array_closure', 'samples/native_managed_union_capture_record', 'samples/native_managed_union_record_closure', 'samples/native_managed_union_record_two_managed', 'samples/native_multimodule', 'samples/native_package_fixed_array_local', 'samples/native_package_fixed_array_mixed_runtime_write', 'samples/native_package_fixed_array_mixed_types', 'samples/native_package_fixed_array_numeric_widths', 'samples/native_package_fixed_array_runtime_index', 'samples/native_package_fixed_array_two_runtime_indexes', 'samples/native_package_owned_array_failure', 'samples/native_package_owned_array_transitive', 'samples/native_package_owned_array_type', 'samples/native_package_owned_managed_type', 'samples/native_package_owned_type', 'samples/native_package_prototype_record_callback', 'samples/native_prototype_record_callback', 'samples/native_prototype_union_closure_method', 'samples/native_recursive_tail_recursion', 'samples/native_replay_repeat_call', 'samples/native_source_package_prototype_record_callback', 'samples/native_source_package_prototype_union_callback', 'samples/native_source_package_prototype_union_callback_managed_single_owner', 'samples/native_source_package_prototype_union_callback_managed_two_cases', 'samples/native_string_utf8_canonical_equal_bounded_source', 'samples/native_string_utf8_fold_source', 'samples/native_string_utf8_fold_source_invalid', 'samples/native_string_utf8_grapheme_bounded_source', 'samples/native_string_utf8_grapheme_bounded_source_invalid', 'samples/native_string_utf8_normalization_bounded_source', 'samples/native_string_utf8_scalar_source', 'samples/native_string_utf8_scalar_source_invalid', 'samples/native_string_utf8_validate_source', 'samples/native_string_utf8_validate_source_invalid', 'samples/native_tail_recursion', 'samples/nested_tuple', 'samples/nominal_phantom_parameter', 'samples/nominal_record_field_order', 'samples/nominal_union_case_pattern', 'samples/op_args_application', 'samples/package_default_int_i64', 'samples/portable_composite', 'samples/predicate_call', 'samples/qualified_union_case_pattern', 'samples/record_value', 'samples/recur_sum', 'samples/recursive_union_list', 'samples/recursive_union_managed', 'samples/recursive_union_multi_case', 'samples/recursive_union_mutual', 'samples/recursive_union_terminal_ownership', 'samples/recursive_union_tree_shared', 'samples/rust_emit_expr_macro', 'samples/rust_global_item_macro', 'samples/rust_static_closure_chain', 'samples/rust_target_globals', 'samples/static_string', 'samples/string_eq', 'samples/string_ord', 'samples/string_utf8', 'samples/tagged_union_enum', 'samples/tagged_union_heterogeneous', 'samples/tagged_union_scalar', 'samples/tagged_union_three_case', 'samples/tail_loop', 'samples/target_global_conflict', 'samples/tuple_mixed', 'samples/tuple_pair', 'samples/typecheck_long_let_body', 'samples/union3_all_heap_union_heap_union_heap_pair_heaps', 'samples/union3_both_heap_union_heap_union_heap_pair_heaps', 'samples/union3_heap_union_heap_union_heap_pair_heaps', 'samples/upstream_type_if', 'samples/wgsl_array_scalar', 'samples/wgsl_array_tuple', 'samples/wgsl_gadt_payload_union', 'samples/wgsl_nullary_union', 'samples/wgsl_payload_union', 'samples/wgsl_record_loop', 'samples/wgsl_tail_call_in_match', 'samples/wgsl_unit_self_loop'
+        'samples/arithmetic_branch', 'samples/array2_heap_union_heap_union_heap_pair_heaps', 'samples/array3_union3_all_heap_union_heap_union_heap_pair_heaps', 'samples/backend_smoke', 'samples/branch_select', 'samples/c_gadt_union_array', 'samples/dynamic_array_bool', 'samples/dynamic_array_f64', 'samples/dynamic_array_literal', 'samples/dynamic_array_mutable_alias', 'samples/dynamic_array_record', 'samples/dynamic_array_record_shared_alias', 'samples/dynamic_array_return', 'samples/dynamic_array_runtime_length', 'samples/dynamic_array_shared_alias', 'samples/dynamic_array_union', 'samples/dynamic_array_union_nested', 'samples/dynamic_array_union_nested_shared_alias', 'samples/dynamic_array_union_shared_alias', 'samples/ebpf_arith', 'samples/ebpf_bacc', 'samples/ebpf_bits', 'samples/ebpf_bool', 'samples/ebpf_cast', 'samples/ebpf_char', 'samples/ebpf_conv', 'samples/ebpf_div', 'samples/ebpf_facc', 'samples/ebpf_fdiv', 'samples/ebpf_float', 'samples/ebpf_flt', 'samples/ebpf_ineq', 'samples/ebpf_neq', 'samples/ebpf_nest3', 'samples/ebpf_sh31', 'samples/ebpf_shift', 'samples/ebpf_snot', 'samples/ebpf_t2', 'samples/ebpf_t3', 'samples/ebpf_tacc', 'samples/ebpf_tworec', 'samples/ebpf_uacc', 'samples/ebpf_uadd', 'samples/ebpf_umul', 'samples/expression_precedence', 'samples/f64_scalar', 'samples/failwith_exit', 'samples/fixed_array_runtime_index', 'samples/fixed_array_runtime_update', 'samples/fixed_array_scalar', 'samples/float_math', 'samples/folder_index_module', 'samples/frontier_fib', 'samples/frontier_format_any_union', 'samples/frontier_hello', 'samples/frontier_join_format_any', 'samples/frontier_macro_then_multiline_annotation', 'samples/frontier_static_list_eq', 'samples/frontier_try_item', 'samples/function_call', 'samples/gadt_lazy_payload', 'samples/gadt_match_loses_constraint', 'samples/gleam_match_narrowed', 'samples/gleam_match_single_case', 'samples/i64_scalar', 'samples/item_metadata_missing_target', 'samples/lua_while_union_pair', 'samples/lua_wide_integers', 'samples/managed_string_array', 'samples/managed_string_builder', 'samples/managed_string_codepoints', 'samples/managed_string_concat', 'samples/managed_string_empty_slice', 'samples/managed_string_index', 'samples/managed_string_invalid_utf8_slice', 'samples/managed_string_record', 'samples/managed_string_recursive', 'samples/managed_string_runtime', 'samples/managed_string_runtime_choice', 'samples/managed_string_shared_calls', 'samples/managed_string_slice', 'samples/managed_string_union', 'samples/managed_string_utf8_boundaries', 'samples/match_multiline_scrutinee', 'samples/mega_brzozowski_derivatives/indexed_dfa_state_cardinality', 'samples/mega_brzozowski_derivatives/inventory_closed_dfa_runtime', 'samples/mega_brzozowski_derivatives/runtime_bench', 'samples/mega_brzozowski_derivatives/runtime_native', 'samples/mega_omniledger_erp_kernel/runtime_native', 'samples/multiline_comment', 'samples/multiline_triple_string', 'samples/multiline_type_application_dropped', 'samples/mutable_alias_method_branch', 'samples/native_bitwise_scalar', 'samples/native_closure_array_capture', 'samples/native_closure_branch', 'samples/native_closure_capture', 'samples/native_closure_captured_branch', 'samples/native_closure_diamond_package', 'samples/native_closure_external_package', 'samples/native_closure_managed_capture', 'samples/native_closure_managed_captured_branch', 'samples/native_closure_managed_reuse', 'samples/native_closure_multimodule', 'samples/native_closure_multiowner', 'samples/native_closure_nested_branch', 'samples/native_closure_recursive_capture', 'samples/native_closure_return', 'samples/native_closure_reuse', 'samples/native_closure_transitive_package', 'samples/native_closure_transport', 'samples/native_closure_union_capture_method', 'samples/native_closure_union_rec', 'samples/native_cube_direct', 'samples/native_float_infinity', 'samples/native_float_math_family', 'samples/native_float_pow_pi', 'samples/native_float_sqrt', 'samples/native_layout_heap', 'samples/native_layout_mutable', 'samples/native_literal_join_args', 'samples/native_managed_array_tail_recursion', 'samples/native_managed_scc_tail_recursion', 'samples/native_managed_tail_recursion', 'samples/native_managed_union_array_closure', 'samples/native_managed_union_capture_record', 'samples/native_managed_union_record_closure', 'samples/native_managed_union_record_two_managed', 'samples/native_multimodule', 'samples/native_package_fixed_array_local', 'samples/native_package_fixed_array_mixed_runtime_write', 'samples/native_package_fixed_array_mixed_types', 'samples/native_package_fixed_array_numeric_widths', 'samples/native_package_fixed_array_runtime_index', 'samples/native_package_fixed_array_two_runtime_indexes', 'samples/native_package_owned_array_failure', 'samples/native_package_owned_array_transitive', 'samples/native_package_owned_array_type', 'samples/native_package_owned_managed_type', 'samples/native_package_owned_type', 'samples/native_package_prototype_record_callback', 'samples/native_prototype_record_callback', 'samples/native_prototype_union_closure_method', 'samples/native_recursive_tail_recursion', 'samples/native_replay_repeat_call', 'samples/native_source_package_prototype_record_callback', 'samples/native_source_package_prototype_union_callback', 'samples/native_source_package_prototype_union_callback_managed_single_owner', 'samples/native_source_package_prototype_union_callback_managed_two_cases', 'samples/native_string_utf8_canonical_equal_bounded_source', 'samples/native_string_utf8_fold_source', 'samples/native_string_utf8_fold_source_invalid', 'samples/native_string_utf8_grapheme_bounded_source', 'samples/native_string_utf8_grapheme_bounded_source_invalid', 'samples/native_string_utf8_normalization_bounded_source', 'samples/native_string_utf8_scalar_source', 'samples/native_string_utf8_scalar_source_invalid', 'samples/native_string_utf8_validate_source', 'samples/native_string_utf8_validate_source_invalid', 'samples/native_tail_recursion', 'samples/nested_tuple', 'samples/nominal_phantom_parameter', 'samples/nominal_record_field_order', 'samples/nominal_union_case_pattern', 'samples/op_args_application', 'samples/package_default_int_i64', 'samples/portable_composite', 'samples/predicate_call', 'samples/qualified_union_case_pattern', 'samples/record_value', 'samples/recur_sum', 'samples/recursive_union_list', 'samples/recursive_union_managed', 'samples/recursive_union_multi_case', 'samples/recursive_union_mutual', 'samples/recursive_union_terminal_ownership', 'samples/recursive_union_tree_shared', 'samples/rust_emit_expr_macro', 'samples/rust_global_item_macro', 'samples/rust_static_closure_chain', 'samples/rust_target_globals', 'samples/static_string', 'samples/string_eq', 'samples/string_ord', 'samples/string_utf8', 'samples/tagged_union_enum', 'samples/tagged_union_heterogeneous', 'samples/tagged_union_scalar', 'samples/tagged_union_three_case', 'samples/tail_loop', 'samples/target_global_conflict', 'samples/tuple_mixed', 'samples/tuple_pair', 'samples/typecheck_long_let_body', 'samples/union3_all_heap_union_heap_union_heap_pair_heaps', 'samples/union3_both_heap_union_heap_union_heap_pair_heaps', 'samples/union3_heap_union_heap_union_heap_pair_heaps', 'samples/upstream_type_if', 'samples/wgsl_array_scalar', 'samples/wgsl_array_tuple', 'samples/wgsl_gadt_payload_union', 'samples/wgsl_nullary_union', 'samples/wgsl_payload_union', 'samples/wgsl_record_loop', 'samples/wgsl_tail_call_in_match', 'samples/wgsl_unit_self_loop'
     )
     Lua = @(
         'samples/gadt_font_joining'
@@ -1182,7 +1186,6 @@
         'samples/managed_string_slice'
         'samples/managed_string_union'
         'samples/mega_brzozowski_derivatives/inventory_closed_dfa_runtime'
-        'samples/mega_zeta_structural_laboratory/runtime_native'
         'samples/multiline_comment'
         'samples/multiline_triple_string'
         'samples/mutable_alias_method_branch'
@@ -1373,7 +1376,6 @@
         'samples/match_multiline_scrutinee'
         'samples/mega_brzozowski_derivatives/inventory_closed_dfa_runtime'
         'samples/mega_brzozowski_derivatives/runtime_native'
-        'samples/mega_zeta_structural_laboratory/runtime_native'
         'samples/multiline_comment'
         'samples/multiline_triple_string'
         'samples/multiline_type_application_dropped'
@@ -1670,7 +1672,6 @@
         'samples/frontier_join_format_any'
         'samples/gadt_lazy_payload'
         'samples/gadt_match_loses_constraint'
-        'samples/mega_zeta_structural_laboratory/runtime_native'
         'samples/native_cube_frame_direct'
         'samples/ebpf_cast'
         'samples/f64_scalar'
@@ -1694,6 +1695,8 @@
         'samples/rust_static_closure_chain'
     )
     Wasm = @(
+        'samples/char_ordering'
+        'samples/char_nul_literal'
         'samples/assign_primitive_loop'
         'samples/frontier_format_any_union'
         'samples/frontier_join_format_any'
@@ -1823,7 +1826,6 @@
             'samples/mega_brzozowski_derivatives/inventory_closed_dfa_runtime'
             'samples/mega_brzozowski_derivatives/runtime_bench'
             'samples/mega_brzozowski_derivatives/runtime_native'
-            'samples/mega_zeta_structural_laboratory/runtime_native'
             'samples/multiline_comment'
             'samples/multiline_triple_string'
             'samples/mutable_alias_method_branch'
@@ -1943,6 +1945,7 @@
         'samples/qualified_union_case_no_payload'
     )
     Wgsl = @(
+        'samples/wgsl_descend_count'
         'samples/gpu_stages_boundary'
         'samples/gpu_stage_boundary_in_join_point_negative'
         'samples/gpu_pass_carry'
@@ -2050,7 +2053,6 @@
         'samples/gadt_lazy_payload'
         'samples/gadt_match_loses_constraint'
         'samples/macro_splice_before_quote'
-        'samples/mega_zeta_structural_laboratory/runtime_native'
         'samples/multiline_comment'
         'samples/multiline_type_application_dropped'
         'samples/native_cube_direct'
@@ -2114,7 +2116,6 @@
         'samples/gadt_lazy_payload'
         'samples/gadt_match_loses_constraint'
         'samples/match_multiline_scrutinee'
-        'samples/mega_zeta_structural_laboratory/runtime_native'
         'samples/multiline_comment'
         'samples/multiline_type_application_dropped'
         'samples/native_cube_direct'
@@ -2217,7 +2218,6 @@
         'samples/mega_brzozowski_derivatives/inventory_closed_dfa_runtime'
         'samples/mega_brzozowski_derivatives/runtime_native'
         'samples/mega_omniledger_erp_kernel/runtime_native'
-        'samples/mega_zeta_structural_laboratory/runtime_native'
         'samples/native_closure_recursive_capture'
         'samples/native_float_math_family'
         'samples/native_float_pow_pi'
@@ -2332,7 +2332,6 @@
         'samples/mega_brzozowski_derivatives/inventory_closed_dfa_runtime'
         'samples/mega_brzozowski_derivatives/runtime_native'
         'samples/mega_omniledger_erp_kernel/runtime_native'
-        'samples/mega_zeta_structural_laboratory/runtime_native'
         'samples/native_closure_array_capture'
         'samples/native_closure_branch'
         'samples/native_closure_captured_branch'
@@ -2479,7 +2478,6 @@
         'samples/gadt_match_loses_constraint'
         'samples/macro_splice_before_quote'
         'samples/match_multiline_scrutinee'
-        'samples/mega_zeta_structural_laboratory/runtime_native'
         'samples/multiline_comment'
         'samples/multiline_type_application_dropped'
         'samples/native_cube_direct'
@@ -2824,7 +2822,6 @@
         'samples/mega_brzozowski_derivatives/runtime_bench'
         'samples/mega_brzozowski_derivatives/runtime_native'
         'samples/mega_omniledger_erp_kernel/runtime_native'
-        'samples/mega_zeta_structural_laboratory/runtime_native'
         'samples/frontier_format_any_union'
         'samples/frontier_hopacsota_globals_order'
         'samples/frontier_hopacsota_mutual_pending'

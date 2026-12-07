@@ -1,0 +1,590 @@
+///- --package .
+:< sm'_operators
+:< laid
+
+:# reflow static =
+    :< testing
+
+:== texts = list string
+
+:! marked_row = string
+
+:~ row_text ((marked_row row) : marked_row) : string = row
+
+:~ indent_of (s : string) : i32 = literals_macro::leading_spaces s
+
+:~ pad (i : i32) (text : string) : string = sm'::replicate i " " ++# text
+
+:~ after_indent (s : string) : string = sm'::trim_start [ ' ' ] s
+
+:~ cut_from (n : i32) (s : string) : string = sm'::substring n (sm'::length s - n) s
+
+:~ is_blank (s : string) : bool = sm'::trim s = ""
+
+:~ is_remark (s : string) : bool = sm'::starts_with "//" (after_indent s)
+
+:~ ^ drop_blank (ls : texts) : texts =
+    ?= ls ?|
+    | l :: rest ?& is_blank l => drop_blank rest
+    | _ => ls
+
+:~ without_trailing_blanks (ls : texts) : texts = listm::rev (drop_blank (listm::rev ls))
+
+:== lifting = { done : list marked_row; shifts : list i32; shifted : i32 }
+
+:~ ^ lift_from (ls : list marked_row) (st : lifting) : list marked_row =
+    ?= ls ?|
+    | [] => listm::rev st::done
+    | row :: rest =>
+        := l = row_text row
+        := trimmed = sm'::trim l
+        := opener = trimmed = sm'::char_text 2u8 ++# "("
+        := closer = trimmed = sm'::char_text 2u8 ++# ")"
+        ?= rest, st::shifts ?|
+        | (next :: _), _ ?& opener =>
+            := deeper = indent_of (row_text next) - indent_of l
+            := shift = ? deeper > 0i32 ?> deeper |: 0i32
+            lift_from rest { st ?| shifts = shift :: st::shifts; shifted = st::shifted + shift }
+        | _, (shift :: outer) ?& closer => lift_from rest { st ?| shifts = outer; shifted = st::shifted - shift }
+        | _ =>
+            := own = indent_of l
+            lift_from rest { st ?|
+                done = marked_row (cut_from (? st::shifted < own ?> st::shifted |: own) l) :: st::done
+            }
+
+:~ lift_synthetic_groups (ls : list marked_row) : list marked_row =
+    lift_from ls { done = []; shifts = []; shifted = 0i32 }
+
+:~ drop_synthetic_parentheses ((marked_row text) : marked_row) : string =
+    := mark = sm'::char_text 2u8
+    text |> sm'::replace (mark ++# "(") "" |> sm'::replace (mark ++# ")") "" |> laid::strip_marks
+
+:== readings = list (i32 * reading::reading)
+
+:~ readings_of (ls : texts) : readings = reading::of_text (sm'::concat_list "\n" ls ++# "\n")
+
+:~ is_unparsed ((_, r) : i32 * reading::reading) : bool =
+    ?= r ?|
+    | reading::Broken errors => reading::is_parse_error errors
+    | _ => !-
+
+:== original = { lines : texts; readings : readings; unparsed : bool }
+
+:~ original_of (ls : texts) : original =
+    := found = readings_of ls
+    { lines = ls; readings = found; unparsed = any is_unparsed found }
+
+:~ same_parse (from : original) (ls : texts) : bool =
+    not from::unparsed && reading::all_same (readings_of ls) from::readings
+
+:~ chosen (from : original) (marked : list marked_row) : option texts =
+    := preferred = listm::map drop_synthetic_parentheses (lift_synthetic_groups marked)
+    ? same_parse from preferred
+    ?> Some preferred
+    |:
+        := plain = listm::map (\ (row : marked_row) => laid::strip_marks (row_text row)) marked
+        ? same_parse from plain ?> Some plain |: None
+
+:~ ^ count_char (wanted : char) (s : string) (at : i32) (n : i32) : i32 =
+    ? at >= sm'::length s ?> n |: count_char wanted s (at + 1i32) (? sm'::index at s = wanted ?> n + 1i32 |: n)
+
+:~ count_of (wanted : char) (s : string) : i32 = count_char wanted s 0i32 0i32
+
+:~ parentheses_in (ls : texts) : i32 =
+    listm::fold (\ (n : i32) (l : string) => n + count_of '(' l + count_of ')' l) 0i32 ls
+
+:~ is_quote_safe (l : string) : bool =
+    not (sm'::contains "\"\"\"" l) && not (sm'::ends_with "\\" l) && count_of '"' l % 2i32 = 0i32
+
+:~ starts_condition (text : string) : bool =
+    sm'::starts_with "? " text
+    || sm'::starts_with "|? " text
+    || sm'::starts_with "if " text
+    || sm'::starts_with "elif " text
+
+:~ starts_branch (text : string) : bool =
+    text = "|:"
+    || text = "else"
+    || sm'::starts_with "|: " text
+    || sm'::starts_with "|? " text
+    || sm'::starts_with "else " text
+    || sm'::starts_with "elif " text
+
+:~ narrow (t : width::tables) (text : string) : bool = fit::fits_with t 0i32 text
+
+:~ ^ join_then_from (t : width::tables) (done : texts) (ls : texts) : texts =
+    ?= ls, done ?|
+    | [], _ => listm::rev done
+    | (l :: rest), [] => join_then_from t [ l ] rest
+    | (l :: rest), (previous :: before) =>
+        := word = sm'::trim l
+        := joined = previous ++# " " ++# word
+        := joins =
+            (word = "then" || word = "?>")
+            && indent_of l = indent_of previous
+            && starts_condition (after_indent previous)
+            && not (sm'::contains "//" previous)
+            && is_quote_safe previous
+            && is_quote_safe l
+            && narrow t joined
+        ? joins ?> join_then_from t (joined :: before) rest |: join_then_from t (l :: done) rest
+
+:== scan = { depth : i32; quoted : bool }
+
+:~ scanned (st : scan) (c : char) : scan =
+    ? st::quoted ?> { st ?| quoted = c <> '"' }
+    |? c = '"' ?> { st ?| quoted = !+ }
+    |? c = '(' || c = '[' || c = '{' ?> { st ?| depth = st::depth + 1i32 }
+    |? c = ')' || c = ']' || c = '}' ?> { st ?| depth = st::depth - 1i32 }
+    |: st
+
+:~ follows (word : string) (s : string) (at : i32) : bool =
+    at + sm'::length word < sm'::length s && sm'::substring at (sm'::length word) s = word
+
+:~ ^ top_then_from (s : string) (at : i32) (found : i32) (st : scan) : i32 =
+    ? found >= 0i32 || at >= sm'::length s
+    ?> (? st::quoted || st::depth <> 0i32 ?> -1i32 |: found)
+    |:
+        := c = sm'::index at s
+        := next = scanned st c
+        := escaped = st::quoted && c = '\\'
+        := plain = not st::quoted && next::depth = st::depth && not next::quoted
+        := here = plain && st::depth = 0i32 && (follows " ?> " s at || follows " then " s at)
+        top_then_from s (? escaped ?> at + 2i32 |: at + 1i32) (? here ?> at + 1i32 |: -1i32) (? escaped ?> st |: next)
+
+:~ top_then (s : string) : i32 = top_then_from s 0i32 -1i32 { depth = 0i32; quoted = !- }
+
+:~ splits_safely (l : string) : bool =
+    not (sm'::contains "//" l)
+    && not (sm'::contains "'\"'" l)
+    && not (sm'::contains "\"\"\"" l)
+    && not (sm'::ends_with "\\" l)
+
+:~ ^ split_then_from (done : texts) (ls : texts) : texts =
+    ?= ls ?|
+    | l :: next :: rest =>
+        := i = indent_of l
+        := trimmed = after_indent l
+        := splits =
+            starts_condition trimmed && splits_safely l && indent_of next = i && starts_branch (after_indent next)
+        := cut = ? splits ?> top_then trimmed |: -1i32
+        ? cut > 0i32 ?>
+            := condition = pad i (sm'::trim_end [ ' ' ] (sm'::substring 0i32 cut trimmed))
+            split_then_from (pad i (cut_from cut trimmed) :: condition :: done) (next :: rest)
+        |: split_then_from (l :: done) (next :: rest)
+    | [ l ] => listm::rev (l :: done)
+    | [] => listm::rev done
+
+:~ joined_and_split (t : width::tables) (ls : texts) : texts = split_then_from [] (join_then_from t [] ls)
+
+:~ ^ closes_evenly (s : string) (at : i32) (depth : i32) : bool =
+    ? depth < 0i32
+    ?> !-
+    |? at >= sm'::length s
+    ?> depth = 0i32
+    |:
+        := c = sm'::index at s
+        closes_evenly s (at + 1i32) (? c = '(' ?> depth + 1i32 |? c = ')' ?> depth - 1i32 |: depth)
+
+:~ is_balanced (s : string) : bool =
+    not (sm'::contains "\"" s)
+    && not (sm'::contains "'('" s)
+    && not (sm'::contains "')'" s)
+    && closes_evenly s 0i32 0i32
+
+:~ starts_stage (i : i32) (ls : texts) : bool =
+    ?= ls ?|
+    | l :: _ => indent_of l = i && sm'::starts_with "|> " (after_indent l)
+    | [] => !-
+
+:~ inside_parentheses (s : string) : string = sm'::substring 1i32 (sm'::length s - 2i32) s
+
+:~ ^ bare_joins_from (done : texts) (ls : texts) : texts =
+    ?= ls ?|
+    | [] => listm::rev done
+    | l :: rest =>
+        := i = indent_of l
+        := trimmed = sm'::trim l
+        := wrapped =
+            sm'::starts_with "(join " trimmed
+            && sm'::ends_with ")" trimmed
+            && starts_stage i rest
+            && is_balanced (inside_parentheses trimmed)
+        ? wrapped
+        ?> bare_joins_from (pad i (inside_parentheses trimmed) :: done) rest
+        |:
+            ?= rest ?|
+            | body :: closing :: after ?&
+                trimmed = "("
+                && sm'::starts_with "join " (after_indent body)
+                && indent_of body = i + 4i32
+                && sm'::trim closing = ")"
+                && indent_of closing = i
+                && starts_stage i after
+                && is_balanced (sm'::trim body)
+                =>
+                bare_joins_from (pad i (sm'::trim body) :: done) after
+            | _ => bare_joins_from (l :: done) rest
+
+:~ ^ deeper_rows (i : i32) (ls : texts) (taken : texts) : texts * texts =
+    ?= ls ?|
+    | l :: rest ?& is_blank l || indent_of l > i => deeper_rows i rest (l :: taken)
+    | _ => listm::rev taken, ls
+
+:~ ^ stage_bodies_from (t : width::tables) (done : texts) (ls : texts) : texts =
+    ?= ls ?|
+    | l :: next :: rest =>
+        := i = indent_of l
+        := stage = sm'::starts_with "|> " (after_indent l) && not (is_blank next) && indent_of next = i + 7i32
+        := body, after = deeper_rows i (next :: rest) []
+        := movable (row : string) : bool = is_blank row || (indent_of row >= i + 3i32 && is_quote_safe row)
+        ? stage && every movable body ?>
+            joined_stage t done l i
+                (listm::map (\ (row : string) => ? is_blank row ?> row |: cut_from 3i32 row) body)
+                after
+        |: stage_bodies_from t (l :: done) (next :: rest)
+    | [ l ] => listm::rev (l :: done)
+    | [] => listm::rev done
+
+:& :~ joined_stage (t : width::tables) (done : texts) (l : string) (i : i32) (body : texts) (after : texts) : texts =
+    := plain () : texts = stage_bodies_from t (l :: done) (listm::append body after)
+    ?= body ?|
+    | first :: second :: rest =>
+        := head = sm'::trim first
+        := joined = l ++# " " ++# head
+        := lambda = sm'::starts_with "fun " head && sm'::ends_with "=>" head
+        ? lambda && indent_of second > i + 4i32 && narrow t joined
+        ?> stage_bodies_from t (joined :: done) (listm::append (second :: rest) after)
+        |: plain ()
+    | _ => plain ()
+
+:~ ^ open_depth (s : string) (at : i32) (depth : i32) : i32 =
+    ? at >= sm'::length s
+    ?> depth
+    |:
+        := c = sm'::index at s
+        := step =
+            ? c = '{' || c = '(' || c = '[' ?> 1i32 |? c = '}' || c = ')' || c = ']' ?> -1i32 |: 0i32
+        open_depth s (at + 1i32) (depth + step)
+
+:~ ^ same_rows (i : i32) (ls : texts) (taken : texts) : texts * texts =
+    ?= ls ?|
+    | l :: rest ?& not (is_blank l) && indent_of l = i && is_quote_safe l => same_rows i rest (l :: taken)
+    | _ => listm::rev taken, ls
+
+:~ starts_closing (s : string) : bool =
+    := text = after_indent s
+    sm'::starts_with ")" text || sm'::starts_with "]" text || sm'::starts_with "}" text
+
+:~ ^ with_closing_at (p : i32) (i : i32) (ls : texts) (passed : texts) : texts =
+    ?= ls ?|
+    | l :: rest ?& is_blank l || indent_of l >= i => with_closing_at p i rest (l :: passed)
+    | l :: rest ?& indent_of l > p && is_quote_safe l && starts_closing l =>
+        listm::append (listm::rev passed) (pad p (after_indent l) :: rest)
+    | _ => listm::append (listm::rev passed) ls
+
+:~ ^ regular_indents_from (t : width::tables) (done : texts) (ls : texts) : texts =
+    ?= ls, done ?|
+    | [], _ => listm::rev done
+    | (l :: rest), [] => regular_indents_from t [ l ] rest
+    | (l :: rest), (previous :: _) =>
+        := i = indent_of l
+        := p = indent_of previous
+        := odd =
+            not (is_blank l)
+            && i % 4i32 <> 0i32
+            && p % 4i32 = 0i32
+            && i > p
+            && is_quote_safe l
+            && is_quote_safe previous
+            && open_depth previous 0i32 0i32 > 0i32
+        ? not odd
+        ?> regular_indents_from t (l :: done) rest
+        |:
+            := rows, after = same_rows i ls []
+            := fits_moved (row : string) : bool = fit::fits_with t (p + 4i32) (after_indent row)
+            ? every fits_moved rows ?>
+                := rows = listm::map (\ (row : string) => pad (p + 4i32) (after_indent row)) rows
+                regular_indents_from t (listm::append (listm::rev rows) done) (with_closing_at p i after [])
+            |: regular_indents_from t (listm::append (listm::rev rows) done) after
+
+:~ text_habits (t : width::tables) (ls : texts) : texts =
+    bare_joins_from [] ls |> stage_bodies_from t [] |> regular_indents_from t [] |> joined_and_split t
+
+:| flat_layout =
+    | LaidOut : list marked_row
+    | CommentsMisplaced : i32 * i32
+    | CommentsInline : i32
+    | NotOneCodeLine
+
+:== placing = { state : tokens::lex_state; placed : i32; inlined : i32 }
+
+:~ remarks_in (lexemes : list lexed::lexeme) : i32 =
+    listm::fold (\ (n : i32) (l : lexed::lexeme) => n + len (laid::real_comments l)) 0i32 lexemes
+
+:~ place (st : placing) ((marked_row l) : marked_row) : placing =
+    := shape, next = lexed::lex_line st::state (laid::strip_marks l)
+    := st = { st ?| state = next }
+    ?= shape ?|
+    | lexed::Remark _ => { st ?| placed = st::placed + 1i32 }
+    | lexed::Code (_, lexemes, tail) =>
+        := in_tail = ? sm'::contains "(*" tail ?> 1i32 |: 0i32
+        {
+            state = next
+            placed = st::placed + (? sm'::starts_with "//" (sm'::trim tail) ?> 1i32 |: 0i32)
+            inlined = st::inlined + remarks_in lexemes + in_tail
+        }
+    | _ => st
+
+:== joined_line = { text : string; starts : list flat::line_start; sources : list flat::source_line }
+
+:~ layout_flat_line (t : width::tables) (relay : option (list i32)) (j : joined_line) : flat_layout * list (i32 * i32) =
+    := shape, _ = lexed::lex_line (tokens::lex_state_init ()) j::text
+    ?= shape ?|
+    | lexed::Code (indent, lexemes, tail) ?& indent = 0 && sm'::trim tail = "" =>
+        := c = layout_block::ctx_of t (marks::mark_authored_breaks lexemes j::starts j::sources) j::sources relay
+        := raw, _ = layout_nodes::nodes_of lexemes
+        := rows =
+            layout_block::layout_block c 0i32 (layout_block::merge_all raw)
+            |> listm::map (\ (l : literals::laid_line) => marked_row (pad l::indent l::text))
+        := st = listm::fold place { state = tokens::lex_state_init (); placed = 0i32; inlined = 0i32 } rows
+        := expected = remarks_in lexemes
+        := relaid = c::relaid
+        := found =
+            ? st::inlined > 0i32
+            ?> CommentsInline st::inlined
+            |? st::placed <> expected
+            ?> CommentsMisplaced (expected, st::placed)
+            |: LaidOut rows
+        found, listm::rev *relaid
+    | _ => NotOneCodeLine, []
+
+:~ ^ distinct_from \* a. (xs : list a) (seen : list a) : list a =
+    ?= xs ?|
+    | x :: rest => distinct_from rest (? any (\ (y : a) => y = x) seen ?> seen |: x :: seen)
+    | [] => listm::rev seen
+
+:~ within ((a1, b1) : i32 * i32) ((a2, b2) : i32 * i32) : bool = a2 <= a1 && b1 <= b2
+
+:== retrying = { accepted : list (i32 * i32); best : option texts }
+
+:~ retry_leaf
+    (t : width::tables) (from : original) (j : joined_line) (spans : list (i32 * i32)) (st : retrying)
+    (leaf : i32 * i32)
+    : retrying
+    =
+    := tried = listm::append st::accepted (listm'::filter (within leaf) spans)
+    := allowed = distinct_from (listm::map fst tried) []
+    ?= fst (layout_flat_line t (Some allowed) j) ?|
+    | LaidOut marked =>
+        ?= chosen from marked ?|
+        | Some laid ?& parentheses_in laid = parentheses_in from::lines => { accepted = tried; best = Some laid }
+        | _ => st
+    | _ => st
+
+:~ retried (t : width::tables) (from : original) (j : joined_line) (relaid : list (i32 * i32)) : option texts =
+    := spans = distinct_from relaid []
+    := is_leaf (span : i32 * i32) : bool =
+        not (any (\ (other : i32 * i32) => other <> span && within other span) spans)
+    (listm::fold (retry_leaf t from j spans) { accepted = []; best = None } (listm'::filter is_leaf spans))::best
+
+:~ with_split_macros (t : width::tables) (from : original) (ls : texts) : texts =
+    := split = listm'::collect (literals_macro::split_macro_line t) ls
+    ? split = ls || same_parse from split ?> split |: ls
+
+:~ written_as_is (t : width::tables) (lines : texts) : bool =
+    every (\ (l : string) => is_remark l || narrow t l) lines
+
+:~ layout_joined (t : width::tables) (lines : texts) (j : joined_line) : texts =
+    := kept = without_trailing_blanks lines
+    ? written_as_is t lines ?>
+        := habitual = text_habits t kept
+        ? habitual <> kept && same_parse (original_of lines) habitual ?> habitual |: kept
+    |:
+        := found, relaid = layout_flat_line t None j
+        ?= found ?|
+        | LaidOut marked =>
+            := from = original_of lines
+            ?= chosen from marked ?|
+            | Some laid =>
+                := joined = joined_and_split t laid
+                with_split_macros t from (? joined <> laid && same_parse from joined ?> joined |: laid)
+            | None =>
+                ?= retried t from j relaid ?|
+                | Some laid => with_split_macros t from laid
+                | None => kept
+        | _ => kept
+
+:~ flat_texts (t : width::tables) (lines : texts) (l : flat::flat_line) : texts =
+    ?= l ?|
+    | flat::Kept text => [ text ]
+    | flat::Joined (pieces, starts, sources) =>
+        layout_joined t lines { text = flat::render pieces; starts = starts; sources = sources }
+
+:~ block_texts (t : width::tables) (b : flat::flat_block) : texts =
+    ?= b ?|
+    | flat::Flattened (flat_lines, lines) => listm'::collect (flat_texts t lines) flat_lines
+    | flat::Refused (_, _, lines) => lines
+
+:~ ^ slashes_from (s : string) (at : i32) : i32 =
+    ? at < sm'::length s && sm'::index at s = '/' ?> slashes_from s (at + 1i32) |: at
+
+:~ units (s : string) : i32 = literals::count16 (literals::utf16_length s)
+
+:== wrapping = { done : texts; current : string }
+
+:~ wrap_word (prefix : string) (st : wrapping) (word : string) : wrapping =
+    := open_line = units st::current > units prefix
+    := full = open_line && units st::current + 1i32 + units word > 120i32
+    := st = ? full ?> { done = st::current :: st::done; current = prefix } |: st
+    { st ?| current = st::current ++# (? open_line && not full ?> " " |: "") ++# word }
+
+:~ wrapped_remark (i : i32) (marker : string) (body : string) : texts =
+    := prefix = pad i marker ++# " "
+    := words = sm'::split_list " " body |> listm'::filter laid::is_text
+    := st = listm::fold (wrap_word prefix) { done = []; current = prefix } words
+    listm::rev (? units st::current > units prefix ?> st::current :: st::done |: st::done)
+
+:== rewrapping = { done : texts; fenced : bool }
+
+:~ rewrap_step (st : rewrapping) (l : string) : rewrapping =
+    := kept = { st ?| done = l :: st::done }
+    := trimmed = after_indent l
+    ? not (sm'::starts_with "//" trimmed) ?> kept
+    |:
+        := slashes = slashes_from trimmed 0i32
+        := body = after_indent (cut_from slashes trimmed)
+        ? sm'::starts_with "```" body
+        ?> { kept ?| fenced = not st::fenced }
+        |? st::fenced || units l <= 120i32 || sm'::starts_with "#" body || sm'::starts_with ">" body
+        ?> kept
+        |:
+            := rows = wrapped_remark (indent_of l) (sm'::substring 0i32 slashes trimmed) body
+            { st ?| done = listm::append (listm::rev rows) st::done }
+
+:~ rewrap_comments (ls : texts) : texts = listm::rev (listm::fold rewrap_step { done = []; fenced = !- } ls)::done
+
+:== laying = { done : texts; started : bool; blanks : i32 }
+
+:~ is_segment_line (l : string) : bool =
+    := text = sm'::trim l
+    text = flat_build::segment_head_text () || text = flat_build::segment_tail_text ()
+
+:~ ^ with_blanks (n : i32) (ls : texts) : texts = ? n <= 0i32 ?> ls |: with_blanks (n - 1i32) ("" :: ls)
+
+:~ layout_block_texts (t : width::tables) (st : laying) (b : flat::flat_block) : laying =
+    := rows = listm'::filter (\ (l : string) => not (is_segment_line l)) (block_texts t b)
+    := from = drop_blank rows
+    := leading = len rows - len from
+    := body = without_trailing_blanks from
+    := trailing = len from - len body
+    ?= body ?|
+    | [] => { st ?| blanks = st::blanks + leading }
+    | _ =>
+        := done = ? st::started ?> with_blanks (st::blanks + leading) st::done |: st::done
+        := rows = ?= b ?| | flat::Refused _ => body | flat::Flattened _ => rewrap_comments body
+        := has_code = any (\ (l : string) => not (is_remark l) && not (is_blank l)) body
+        { done = listm::append (listm::rev rows) done; started = st::started || has_code; blanks = trailing }
+
+:~ layout_text (t : width::tables) (text : string) : texts =
+    := st =
+        listm::fold (layout_block_texts t) { done = []; started = !-; blanks = 0i32 } (flat_build::flatten_text text)
+    listm::rev st::done
+
+:~ joined_text (ls : texts) : string = sm'::concat_list "\n" ls ++# "\n"
+
+:~ is_blank_line (l : lexed::line) : bool =
+    ?= l::shape ?|
+    | lexed::Blank => !+
+    | _ => !-
+
+:~ ^ drop_blank_lines (ls : list lexed::line) : list lexed::line =
+    ?= ls ?|
+    | l :: rest ?& is_blank_line l => drop_blank_lines rest
+    | _ => ls
+
+:~ respaced (text : string) : string =
+    lexed::lex_text text
+    |> listm::map (\ (l : lexed::line) => (spacing::respace_line l)::line)
+    |> listm::rev
+    |> drop_blank_lines
+    |> listm::rev
+    |> listm::map lexed::render
+    |> joined_text
+
+:== continuing = { done : texts; authored : texts; state : tokens::lex_state; pending : option string }
+
+:~ keep_or_join (st : continuing) (joined : string) : continuing =
+    := long = any (\ (l : string) => units l > 120i32) st::authored
+    { st ?|
+        done = (? long ?> joined :: st::done |: listm::append st::authored st::done)
+        authored = []
+        pending = None
+    }
+
+:~ in_macro (shape : lexed::line_shape) : bool =
+    ?= shape ?|
+    | lexed::Opaque (_, lexed::InMacro) => !+
+    | _ => !-
+
+:~ continue_line (st : continuing) (l : string) : continuing =
+    := shape, next = lexed::lex_line st::state l
+    := joined = ?= st::pending ?| | Some head => head ++# after_indent l | None => l
+    := st = { st ?| state = next; authored = l :: st::authored }
+    ? in_macro shape && sm'::ends_with "\\" l && next <> tokens::lex_state_init ()
+    ?> { st ?| pending = Some (sm'::substring 0i32 (sm'::length joined - 1i32) joined) }
+    |: keep_or_join st joined
+
+:~ join_macro_continuations (text : string) : string =
+    := start = { done = []; authored = []; state = tokens::lex_state_init (); pending = None }
+    := st = listm::fold continue_line start (lexed::split_lines text)
+    := st = ?= st::pending ?| | Some head => keep_or_join st head | None => st
+    sm'::concat_list "\n" (listm::rev st::done) ++# (? sm'::ends_with "\n" text ?> "\n" |: "")
+
+:~ format_text (t : width::tables) (text : string) : string =
+    := before = respaced (join_macro_continuations text)
+    := after = joined_text (layout_text t before)
+    ? after = before ?> before |: respaced after
+
+:~ flat_text (text : string) : string =
+    flat_build::flatten_text text
+    |> listm'::collect \ (b : flat::flat_block) =>
+        ?= b ?|
+        | flat::Refused (_, _, lines) => lines
+        | flat::Flattened (flat_lines, _) =>
+            flat_lines
+            |> listm::map \ (l : flat::flat_line) =>
+                ?= l ?|
+                | flat::Kept line => line
+                | flat::Joined (pieces, _, _) => flat::render pieces
+    |> joined_text
+
+:~ format_rows (t : width::tables) (rel : string) (mode : string) (text : string) : texts =
+    := step =
+        \ ((i, acc) : i32 * texts) (l : string) =>
+            i + 1i32, (rel ++# "\t" ++# sm'::format i ++# "\tline\t" ++# mode ++# "\t" ++# literals::escaped l) :: acc
+    listm::rev (snd (listm::fold step (0i32, []) (sm'::split_list "\n" (format_text t text))))
+
+:~ file_rows (t : width::tables) (root : string) (rel : string) : texts =
+    := text = sm'::replace "\r\n" "\n" (file_system::read_all_text (root ++# "/" ++# rel))
+    listm::append (format_rows t rel "asis" text) (format_rows t rel "flat" (flat_text text))
+
+:~ dump_format (root : string) (list_path : string) (out_path : string) : i32 =
+    := t = width::load_tables ()
+    := rows =
+        file_system::read_all_text list_path
+        |> sm'::replace "\r\n" "\n"
+        |> sm'::split_list "\n"
+        |> listm'::filter laid::is_text
+        |> listm'::collect (file_rows t root)
+    file_system::write_all_text out_path (joined_text rows)
+    len rows
+
+///> rust
+:# a_flattened_statement_is_laid_out_again =
+    := text = ":= add (first_number : i32) (second_number : i32) : i32 = first_number + second_number\n"
+    format_text (width::load_tables ()) text |> _assert_eq text
+
+///> rust
+:# a_row_that_still_carries_marks_is_not_output_text fails "Unification" =
+    joined_text [ marked_row "x" ] |> ignore

@@ -1,16 +1,29 @@
 ///- --package .
 :< sm'_operators
+:< rust_operators
 
 :! command_id = string
 :! payload_hash = string
 :! entry ev = i64 * command_id * payload_hash * ev
-:! event_log ev = i64 * list (entry ev)
+:! event_log ev = i64 * list (entry ev) * ordered_map::tree string (entry ev) * string * i32
 
-:= empty_log \* ev. () : event_log ev = event_log (0i64, [])
+:= empty_log \* ev. () : event_log ev = event_log (0i64, [], ordered_map::empty (), "", 0i32)
 
-:= head_of \* ev. ((event_log (head, _)) : event_log ev) : i64 = head
+:= head_of \* ev. ((event_log (head, _, _, _, _)) : event_log ev) : i64 = head
 
-:= entries_of \* ev. ((event_log (_, entries)) : event_log ev) : list (entry ev) = entries
+:= entries_of \* ev. ((event_log (_, entries, _, _, _)) : event_log ev) : list (entry ev) = entries
+
+:= index_of \* ev. ((event_log (_, _, index, _, _)) : event_log ev) : ordered_map::tree string (entry ev) = index
+
+:= tip_of \* ev. ((event_log (_, _, _, tip, _)) : event_log ev) : string = tip
+
+:= with_tip \* ev. (tip : string) ((event_log (head, entries, index, _, file)) : event_log ev) : event_log ev =
+    event_log (head, entries, index, tip, file)
+
+:= file_of \* ev. ((event_log (_, _, _, _, file)) : event_log ev) : i32 = file
+
+:= in_file \* ev. (file : i32) ((event_log (head, entries, index, tip, _)) : event_log ev) : event_log ev =
+    event_log (head, entries, index, tip, file)
 
 := entry_position \* ev. ((entry (at, _, _, _)) : entry ev) : i64 = at
 
@@ -26,14 +39,8 @@
     | Collided :: \* ev. i64 -> append_outcome ev
     | Stale :: \* ev. i64 -> append_outcome ev
 
-:= earlier \* ev. (id : command_id) (entries : list (entry ev)) : option (entry ev) =
-    listm::fold
-        \ found e =>
-            ?= found ?|
-            | Some _ => found
-            | None => ? entry_id e = id ?> Some e |: None
-        None
-        entries
+:= earlier \* ev. ((command_id id) : command_id) (log : event_log ev) : option (entry ev) =
+    ordered_map::find ordered_map::compare_string id (index_of log)
 
 := repeated_outcome \* ev. (hash : payload_hash) (e : entry ev) : append_outcome ev =
     ? entry_hash e = hash ?> Replayed (entry_position e) |: Collided (entry_position e)
@@ -44,14 +51,18 @@
     =
     := head = head_of log
     ? expected = head
-    ?> Appended (event_log (head + 1i64, entry (head + 1i64, id, hash, event) :: entries_of log))
+    ?>
+        := (command_id key) = id
+        := newest = entry (head + 1i64, id, hash, event)
+        := index = ordered_map::insert ordered_map::compare_string key newest (index_of log)
+        Appended (event_log (head + 1i64, newest :: entries_of log, index, tip_of log, file_of log))
     |: Stale head
 
 := append \* ev.
     (expected : i64) (id : command_id) (hash : payload_hash) (event : ev) (log : event_log ev)
     : append_outcome ev
     =
-    ?= earlier id (entries_of log) ?|
+    ?= earlier id log ?|
     | Some e => repeated_outcome hash e
     | None => fresh_append expected id hash event log
 
@@ -71,27 +82,35 @@
     | Collided at => at
     | Stale at => at
 
-:= entry_line \* ev. (text_of : ev -> string) (e : entry ev) : string =
+:= entry_body \* ev. (text_of : ev -> string) (e : entry ev) : string =
     := (command_id id) = entry_id e
     := (payload_hash hash) = entry_hash e
-    sm'::obj_to_string (entry_position e)
-    ++# "\t"
-    ++# id
-    ++# "\t"
-    ++# hash
-    ++# "\t"
-    ++# text_of (entry_event e)
-    ++# "\n"
+    sm'::obj_to_string (entry_position e) ++# "\t" ++# id ++# "\t" ++# hash ++# "\t" ++# text_of (entry_event e)
 
-:= persist_newest \* ev. (text_of : ev -> string) (path : string) (outcome : append_outcome ev) (next : event_log ev)
-    : result (append_outcome ev) string
-    =
-    ?= entries_of next ?|
+:= line_link (tip : string) (body : string) : string = crypto::hash_text (tip ++# "\t" ++# body)
+
+:= newest_line \* ev. (text_of : ev -> string) (mark : string) (log : event_log ev) : event_log ev * string =
+    ?= entries_of log ?|
     | newest :: _ =>
-        ?= durable_file::durable_append path (entry_line text_of newest) ?|
-        | Ok () => Ok outcome
-        | Error message => Error message
-    | [] => Error "an append always adds an entry"
+        := body = mark ++# entry_body text_of newest
+        := link = line_link (tip_of log) body
+        with_tip link log, body ++# "\t" ++# link ++# "\n"
+    | [] => log, ""
+
+:= breaks_a_line \* ev. (text_of : ev -> string) (event : ev) : bool = sm'::contains "\n" (text_of event)
+
+:= numbered_file (path : string) (file : i32) : string =
+    ? file = 0i32 ?> path |: path ++# "." ++# sm'::obj_to_string file
+
+:= claim_file (path : string) (file : i32) : string = path ++# ".claim." ++# sm'::obj_to_string file
+
+:= saved_in \* ev. (path : string) (log : event_log ev) (text : string) : result () string =
+    ?= durable_file::durable_append (numbered_file path (file_of log)) text ?|
+    | Error message => Error message
+    | Ok () =>
+        ? file_system::file_exists (claim_file path (file_of log + 1i32))
+        ?> Error "another writer took over the log"
+        |: Ok ()
 
 := append_durably \* ev.
     (text_of : ev -> string) (path : string) (expected : i64) (id : command_id) (hash : payload_hash) (event : ev)
@@ -100,8 +119,48 @@
     =
     := outcome = append expected id hash event log
     ?= outcome ?|
-    | Appended next => persist_newest text_of path outcome next
+    | Appended next =>
+        ? breaks_a_line text_of event
+        ?> Error "an event with a line break cannot be saved"
+        |:
+            := saved, line = newest_line text_of "" next
+            ?= saved_in path log line ?|
+            | Ok () => Ok (Appended saved)
+            | Error message => Error message
     | _ => Ok outcome
+
+:= command_group_step \* ev.
+    (text_of : ev -> string) (state : option (event_log ev * string * i32)) (id : command_id) (hash : payload_hash)
+    (event : ev)
+    : option (event_log ev * string * i32)
+    =
+    ?= state ?|
+    | Some (log, text, left) =>
+        ?= append (head_of log) id hash event log ?|
+        | Appended next ?& breaks_a_line text_of event = !- =>
+            := saved, line = newest_line text_of (? left > 1i32 ?> "+" |: "") next
+            Some (saved, text ++# line, left - 1i32)
+        | _ => None
+    | None => None
+
+:= append_group_durably \* ev.
+    (text_of : ev -> string) (path : string) (expected : i64) (commands : list (command_id * payload_hash * ev))
+    (log : event_log ev)
+    : result (option (event_log ev)) string
+    =
+    := start : option (event_log ev * string * i32) =
+        ? expected = head_of log ?> Some (log, "", listm::length commands) |: None
+    := applied =
+        listm::fold (\ state (id, hash, event) => command_group_step text_of state id hash event) start commands
+    ?= applied ?|
+    | None => Ok None
+    | Some (next, text, _) =>
+        ? text = ""
+        ?> Ok (Some next)
+        |:
+            ?= saved_in path log text ?|
+            | Ok () => Ok (Some next)
+            | Error message => Error message
 
 := written \* ev. (result : result (append_outcome ev) string) : append_outcome ev =
     ?= result ?|
@@ -146,7 +205,7 @@
 := membership_of \* ev. (id : command_id) (hash : payload_hash) (log : event_log ev)
     : membership
     =
-    ?= earlier id (entries_of log) ?|
+    ?= earlier id log ?|
     | Some e => ? entry_hash e = hash ?> Recorded (entry_position e) |: Conflicting (entry_position e)
     | None => Absent
 
@@ -161,50 +220,159 @@
         None
         (entries_of log)
 
-:~ ^ line_codes (text : string) (i : i32) (acc : list u32) : list u32 =
-    ? i >= sm'::length text
-    ?> listm::rev acc
-    |: line_codes text (i + xml::code_point_width text i) (xml::code_point_at text i :: acc)
-
-:= line_checksum (body : string) : string = sm'::obj_to_string (wire::adler_of (line_codes body 0i32 []))
-
-:= framed_line \* ev. (text_of : ev -> string) (e : entry ev) : string =
-    := line = entry_line text_of e
-    := body = sm'::substring 0i32 (sm'::length line - 1i32) line
-    body ++# "\t" ++# line_checksum body ++# "\n"
-
-:= framed_text \* ev. (text_of : ev -> string) (log : event_log ev) : string =
-    listm::fold (\ acc e => framed_line text_of e ++# acc) "" (entries_of log)
-
-:| audit =
-    | Intact :: i64 -> audit
-    | Corrupt :: i64 * string * string -> audit
-
-:= before_cut (line : string) (cut : i32) : string = ? cut < 0i32 ?> line |: sm'::substring 0i32 cut line
-
-:= after_cut (line : string) (cut : i32) : string = ? cut < 0i32 ?> "" |: sm'::substring (cut + 1i32) (sm'::length line - cut - 1i32) line
-
-:= frame_verdict (frame : i64) (line : string) : option audit =
-    := cut = sm'::last_index_of "\t" line
-    := body = before_cut line cut
-    := stored = after_cut line cut
-    := recomputed = line_checksum body
-    ? stored = recomputed ?> None |: Some (Corrupt (frame, stored, recomputed))
-
 := line_end (text : string) (pos : i32) : i32 =
     := stop = xml::find_from "\n" text pos
     ? stop < 0i32 ?> sm'::length text |: stop
 
-:~ ^ audit_from (text : string) (pos : i32) (frame : i64) : audit =
-    ? pos >= sm'::length text
-    ?> Intact (frame - 1i64)
-    |:
-        := stop = line_end text pos
-        ?= frame_verdict frame (sm'::substring pos (stop - pos) text) ?|
-        | Some bad => bad
-        | None => audit_from text (stop + 1i32) (frame + 1i64)
+:| recovery ev =
+    | Recovered :: \* ev. event_log ev * i32 -> recovery ev
+    | Damaged :: \* ev. i64 -> recovery ev
 
-:= audit_frames (text : string) : audit = audit_from text 0i32 1i64
+:= recovered_entry \* ev. (of_text : string -> option ev) (line : string) (log : event_log ev) : option (event_log ev) =
+    := tab_from (pos : i32) : i32 = ? pos < 0i32 ?> pos |: xml::find_from "\t" line pos
+    := between (from : i32) (to : i32) : string = sm'::substring from (to - from) line
+    := first = tab_from 0i32
+    := second = ? first < 0i32 ?> first |: tab_from (first + 1i32)
+    := third = ? second < 0i32 ?> second |: tab_from (second + 1i32)
+    := head = head_of log
+    ? third < 0i32
+    ?> None
+    |? between 0i32 first <> sm'::obj_to_string (head + 1i64)
+    ?> None
+    |:
+        ?= of_text (between (third + 1i32) (sm'::length line)) ?|
+        | Some event =>
+            := id = command_id (between (first + 1i32) second)
+            := hash = payload_hash (between (second + 1i32) third)
+            ?= append head id hash event log ?|
+            | Appended next => Some next
+            | _ => None
+        | None => None
+
+:~ ^ recover_walk \* ev.
+    (of_text : string -> option ev) (text : string) (pos : i32) (log : event_log ev)
+    ((finished, kept) : event_log ev * i32)
+    : recovery ev
+    =
+    := stop = ? pos >= sm'::length text ?> -1i32 |: xml::find_from "\n" text pos
+    ? stop < 0i32
+    ?> Recovered (finished, kept)
+    |:
+        := line = sm'::substring pos (stop - pos) text
+        := cut = sm'::last_index_of "\t" line
+        := body = ? cut < 0i32 ?> "" |: sm'::substring 0i32 cut line
+        := link = line_link (tip_of log) body
+        := grouped = sm'::starts_with "+" body
+        := fields = ? grouped ?> sm'::substring 1i32 (cut - 1i32) body |: body
+        ? cut < 0i32 || sm'::substring (cut + 1i32) (sm'::length line - cut - 1i32) line <> link
+        ?> Damaged (head_of log + 1i64)
+        |:
+            ?= recovered_entry of_text fields log ?|
+            | Some next =>
+                := after = stop + 1i32
+                := linked = with_tip link next
+                recover_walk of_text text after linked (? grouped ?> (finished, kept) |: (linked, after))
+            | None => Damaged (head_of log + 1i64)
+
+:= recover_from \* ev. (of_text : string -> option ev) (text : string) : recovery ev =
+    recover_walk of_text text 0i32 (empty_log ()) (empty_log (), 0i32)
+
+:= recover_file \* ev. (of_text : string -> option ev) (path : string) : result (event_log ev) string =
+    := text = ? file_system::file_exists path ?> file_system::read_all_text path |: ""
+    ?= recover_from of_text text ?|
+    | Damaged at => Error ("line " ++# sm'::obj_to_string at ++# " of the log is damaged")
+    | Recovered (log, kept) =>
+        ? kept = sm'::length text
+        ?> Ok log
+        |:
+            ?= durable_file::replace_atomic path (sm'::substring 0i32 kept text) ?|
+            | Ok () => Ok log
+            | Error message => Error message
+
+:= rust_lock_opened (path : string) : file_system::rust_file_opened =
+    $'std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(&*!path)'
+
+:= rust_lock_taken (file : file_system::rust_open_file) : bool = $'(!file).try_lock().is_ok()'
+
+:= rust_lock_released (file : file_system::rust_open_file) : () = $'drop((!file).unlock())'
+
+:= rust_claimed (path : string) : bool =
+    $'std::fs::OpenOptions::new().write(true).create_new(true).open(&*!path).is_ok()'
+
+:~ ^ newest_claim (path : string) (file : i32) : i32 =
+    := next = file + 1i32
+    ? file_system::file_exists (claim_file path next) || file_system::file_exists (numbered_file path next)
+    ?> newest_claim path next
+    |: file
+
+:~ ^ newest_file (path : string) (file : i32) : i32 =
+    ? file = 0i32 || file_system::file_exists (numbered_file path file) ?> file |: newest_file path (file - 1i32)
+
+:= copied_log \* ev. (of_text : string -> option ev) (path : string) (from : i32) (to : i32) : result i32 string =
+    := old = numbered_file path from
+    := text = ? file_system::file_exists old ?> file_system::read_all_text old |: ""
+    ?= recover_from of_text text ?|
+    | Damaged at => Error ("line " ++# sm'::obj_to_string at ++# " of the log is damaged")
+    | Recovered (_, kept) =>
+        ?= durable_file::replace_atomic (numbered_file path to) (sm'::substring 0i32 kept text) ?|
+        | Ok () => Ok to
+        | Error message => Error message
+
+:= taken_over \* ev. (of_text : string -> option ev) (path : string) : result i32 string =
+    := claimed = newest_claim path 0i32
+    := next = claimed + 1i32
+    ? rust_claimed (claim_file path next) |> not
+    ?> Error "another writer is taking over the log"
+    |: copied_log of_text path (newest_file path claimed) next
+
+:= session_on \* ev r.
+    (of_text : string -> option ev) (path : string) (file : i32) (session : event_log ev -> result r string)
+    : result r string
+    =
+    ?= recover_file of_text (numbered_file path file) ?|
+    | Ok log => session (in_file file log)
+    | Error message => Error message
+
+:= exclusively \* ev r.
+    (of_text : string -> option ev) (path : string) (session : event_log ev -> result r string)
+    : result r string
+    =
+    := claimed = newest_claim path 0i32
+    := current = newest_file path claimed
+    := opened = rust_lock_opened (numbered_file path current ++# ".lock")
+    ? current <> claimed
+    ?> Error "a takeover of the log is not finished"
+    |? file_system::rust_file_opened_ok opened |> not
+    ?> Error "the lock file could not be opened"
+    |:
+        := file = file_system::rust_file_of opened
+        ? rust_lock_taken file |> not
+        ?> Error "the log is held by another writer, or it cannot be locked"
+        |:
+            := outcome = session_on of_text path current session
+            rust_lock_released file
+            outcome
+
+:= receipt_command ((command_id id) : command_id) : command_id = command_id ("receipt:" ++# id)
+
+:= is_receipt ((command_id id) : command_id) : bool = sm'::starts_with "receipt:" id
+
+:= unsent \* ev. (log : event_log ev) : list (entry ev) =
+    := waits (e : entry ev) : bool =
+        ? is_receipt (entry_id e) ?> !- |: ?= earlier (receipt_command (entry_id e)) log ?| Some _ => !- | None => !+
+    listm::fold (\ acc e => ? waits e ?> e :: acc |: acc) [] (entries_of log)
+
+:= record_receipt \* ev.
+    (text_of : ev -> string) (path : string) (id : command_id) (receipt : string) (event : ev) (log : event_log ev)
+    : result (option (append_outcome ev)) string
+    =
+    ?= earlier id log ?|
+    | None => Ok None
+    | Some _ =>
+        := command = receipt_command id
+        ?= append_durably text_of path (head_of log) command (payload_hash receipt) event log ?|
+        | Ok outcome => Ok (Some outcome)
+        | Error message => Error message
 
 := one_entry_log () : event_log string =
     appended_log (append 0i64 (command_id "nfe-1") (payload_hash "h1") "authorized" (empty_log ()))
@@ -212,11 +380,13 @@
 := two_entry_log () : event_log string =
     append 1i64 (command_id "nfe-1-cancel") (payload_hash "h2") "cancelled" (one_entry_log ()) |> appended_log
 
-:= second_append () : append_outcome string = append 1i64 (command_id "nfe-2") (payload_hash "h2") "authorized" (one_entry_log ())
+:= second_append () : append_outcome string =
+    append 1i64 (command_id "nfe-2") (payload_hash "h2") "authorized" (one_entry_log ())
 
 ///> rust
 :# an_append_at_the_expected_position_advances_the_log =
-    ? head_of (appended_log (second_append ())) <> 2i64 ?> failwith "two appends at their expected positions reach position 2"
+    ? head_of (appended_log (second_append ())) <> 2i64
+    ?> failwith "two appends at their expected positions reach position 2"
 
 ///> rust
 :# a_repeated_command_replays =
@@ -249,6 +419,16 @@
     := second = trial_append path 1i64 "nfe-2" "h2" "authorized" log
     retried, clashing, second
 
+:~ ^ bodies_from (text : string) (pos : i32) (acc : string) : string =
+    ? pos >= sm'::length text
+    ?> acc
+    |:
+        := stop = line_end text pos
+        := line = sm'::substring pos (stop - pos) text
+        bodies_from text (stop + 1i32) (acc ++# sm'::substring 0i32 (sm'::last_index_of "\t" line) line ++# "\n")
+
+:= bodies_in (path : string) : string = bodies_from (file_system::read_all_text path) 0i32 ""
+
 := trial_lines () : string = "1\tnfe-1\th1\tauthorized\n2\tnfe-2\th2\tauthorized\n"
 
 := trial_ok (path : string) : bool =
@@ -259,17 +439,17 @@
 
 := file_trial_path () : string = durable_file::trial_path "spiral-event-log-trial-file.txt"
 
-///> rust
+///> rust -d sha2
 :# a_durable_retry_replays_and_a_changed_payload_collides =
     := path = retry_trial_path ()
     ? trial_ok path = !- ?> failwith "the retry replays, the changed payload collides, the new command appends"
     file_system::file_delete path
 
-///> rust
+///> rust -d sha2
 :# only_a_real_append_reaches_the_file =
     := path = file_trial_path ()
     durable_trial path |> ignore
-    ? file_system::read_all_text path <> trial_lines () ?> failwith "only the two real appends are on disk, in order"
+    ? bodies_in path <> trial_lines () ?> failwith "only the two real appends are on disk, in order"
     file_system::file_delete path
 
 := resent () : submission transmitted = retransmit (transmit (Queued "nfe-1"))
@@ -317,21 +497,286 @@
 :# nothing_is_recorded_past_the_head =
     ? fact_at 3i64 (two_entry_log ()) <> None ?> failwith "nothing is recorded past the head"
 
-///> rust
-:# a_framed_log_audits_intact =
-    ? audit_frames (framed_text (\ (e : string) => e) (two_entry_log ())) <> Intact 2i64
-    ?> failwith "both frames of a written log check out"
-
-:= edited_frames () : string = sm'::replace "cancelled" "cancelleD" (framed_text (\ (e : string) => e) (two_entry_log ()))
-
-///> rust
-:# a_changed_event_is_corrupt_at_its_frame =
-    ?= audit_frames (edited_frames ()) ?|
-    | Corrupt (frame, _, _) => ? frame <> 2i64 ?> failwith "the edited second frame no longer matches its checksum"
-    | Intact _ => failwith "an edited frame is not intact"
+:~ ^ many_appends (n : i64) (i : i64) (log : event_log string) : event_log string =
+    ? i > n
+    ?> log
+    |:
+        := id = command_id ("c" ++# sm'::obj_to_string i)
+        many_appends n (i + 1i64) (appended_log (append (head_of log) id (payload_hash "h") "e" log))
 
 ///> rust
-:# a_frame_without_its_checksum_is_corrupt =
-    ?= audit_frames "1\tnfe-1\th1\tauthorized\n" ?|
-    | Corrupt (frame, _, _) => ? frame <> 1i64 ?> failwith "a bare entry line fails closed"
-    | Intact _ => failwith "a frame without its checksum is not intact"
+:# a_long_log_replays_its_first_command =
+    := ~n = 3000i64
+    := log = many_appends n 1i64 (empty_log ())
+    ?= append (head_of log) (command_id "c1") (payload_hash "h") "e" log ?|
+    | Replayed at => ? at <> 1i64 ?> failwith "the first command replays at position 1"
+    | _ => failwith "a repeated command replays"
+
+:= without_first_line (text : string) : string =
+    := cut = line_end text 0i32 + 1i32
+    sm'::substring cut (sm'::length text - cut) text
+
+:= text_event (text : string) : option string = Some text
+
+:= damaged_line (text : string) : i64 =
+    ?= recover_from text_event text ?|
+    | Damaged at => at
+    | Recovered _ => 0i64
+
+:= recovered_log (result : result (event_log string) string) : event_log string =
+    ?= result ?|
+    | Ok log => log
+    | Error message => failwith message
+
+///> rust -d sha2
+:# a_crash_in_the_middle_of_a_write_loses_only_the_torn_line =
+    := path = durable_file::trial_path "spiral-event-log-recovery.txt"
+    trial_append path 1i64 "nfe-2" "h2" "authorized" (trial_start path) |> ignore
+    ?= durable_file::durable_append path "3\tnfe-3\th3\tauth" ?|
+    | Error message => failwith message
+    | Ok () =>
+        := log = recovered_log (recover_file text_event path)
+        ? head_of log <> 2i64 ?> failwith "both finished events come back after a crash"
+        ? bodies_in path <> trial_lines () ?> failwith "the torn line is cut from the file"
+        ? append 2i64 (command_id "nfe-1") (payload_hash "h1") "authorized" log <> Replayed 1i64
+        ?> failwith "a retry after recovery still replays its first position"
+        file_system::file_delete path
+
+:= exclusive_head (path : string) : result i64 string =
+    exclusively text_event path (\ (log : event_log string) => Ok (head_of log))
+
+:= second_writer_refused (path : string) : result bool string =
+    exclusively text_event path
+        \ (log : event_log string) =>
+            trial_append path (head_of log) "nfe-1" "h1" "authorized" log |> ignore
+            ?= exclusive_head path ?|
+            | Ok _ => Ok !-
+            | Error _ => Ok !+
+
+///> rust -d sha2
+:# a_second_writer_is_refused_until_the_first_is_done =
+    := path = durable_file::trial_path "spiral-event-log-writer.txt"
+    file_system::file_delete path
+    ?= second_writer_refused path ?|
+    | Error message => failwith message
+    | Ok refused =>
+        ? refused = !- ?> failwith "a second writer is refused while the first holds the log"
+        ?= exclusive_head path ?|
+        | Error message => failwith message
+        | Ok head =>
+            ? head <> 1i64 ?> failwith "the next writer opens the log with the event the first one wrote"
+            file_system::file_delete path
+            file_system::file_delete (path ++# ".lock")
+
+:! writer_child = $'std::process::Child'
+
+:= writer_child_started (program : string) (path : string) : writer_child =
+    $'std::process::Command::new(&*!program).env("SPIRAL_EVENT_LOG_WRITER", &*!path).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().unwrap()'
+
+:= writer_child_killed (child : writer_child) : () =
+    $'{ let mut held = !child; held.kill().ok(); held.wait().ok(); }' : ()
+
+:= hold_log_in_child (path : string) : () =
+    := outcome : result () string =
+        exclusively text_event path
+            \ (_ : event_log string) =>
+                ?= durable_file::durable_append path "2\tnfe-2\th2\taut" ?|
+                | Error message => Error message
+                | Ok () =>
+                    file_system::write_all_text (path ++# ".held") "held"
+                    threading::sleep 60000i32
+                    Ok ()
+    ?= outcome ?|
+    | Ok () => ()
+    | Error message => failwith message
+
+:~ ^ appeared (path : string) (tries : i32) : bool =
+    ? file_system::file_exists path
+    ?> !+
+    |? tries <= 0i32
+    ?> !-
+    |:
+        threading::sleep 100i32
+        appeared path (tries - 1i32)
+
+:~ ^ head_when_free (path : string) (tries : i32) : result i64 string =
+    := head = exclusive_head path
+    ?= head ?|
+    | Error _ ?& tries > 0i32 =>
+        threading::sleep 100i32
+        head_when_free path (tries - 1i32)
+    | _ => head
+
+:= killed_writer_outcome (path : string) : bool * bool * result i64 string =
+    trial_start path |> ignore
+    file_system::file_delete (path ++# ".held")
+    := child = writer_child_started (env::current_executable ()) path
+    := held = appeared (path ++# ".held") 300i32
+    := refused = ?= exclusive_head path ?| Ok _ => !- | Error _ => !+
+    writer_child_killed child
+    held, refused, head_when_free path 50i32
+
+///> rust -d sha2
+:# a_killed_writer_frees_the_log_and_leaves_no_torn_line =
+    := writer_path = env::get_environment_variable "SPIRAL_EVENT_LOG_WRITER"
+    ? writer_path <> ""
+    ?> hold_log_in_child writer_path
+    |:
+        := path = durable_file::trial_path "spiral-event-log-child.txt"
+        := held, refused, head = killed_writer_outcome path
+        ? held = !- ?> failwith "the second process takes the log and starts writing"
+        ? refused = !- ?> failwith "the first process is refused while the second one holds the log"
+        ?= head ?|
+        | Error message => failwith message
+        | Ok head =>
+            ? head <> 1i64 ?> failwith "after the kill the log opens with the one finished event"
+            ? bodies_in path <> "1\tnfe-1\th1\tauthorized\n"
+            ?> failwith "the half written line of the killed process is gone"
+            file_system::file_delete path
+            file_system::file_delete (path ++# ".lock")
+            file_system::file_delete (path ++# ".held")
+
+:= group_trial (path : string) (log : event_log string) (ids : list string) : option (event_log string) =
+    := commands = listm::map (\ (id : string) => command_id id, payload_hash ("h-" ++# id), "authorized") ids
+    ?= append_group_durably (\ (e : string) => e) path (head_of log) commands log ?|
+    | Ok next => next
+    | Error message => failwith message
+
+///> rust -d sha2
+:# a_group_of_events_is_saved_together_or_not_at_all =
+    := path = durable_file::trial_path "spiral-event-log-group.txt"
+    := one = trial_start path
+    ?= group_trial path one [ "nfe-2"; "nfe-3" ] ?|
+    | None => failwith "two new commands are saved as one group"
+    | Some three =>
+        ? head_of three <> 3i64 ?> failwith "the group advances the log by two"
+        := saved = file_system::read_all_text path
+        ?= group_trial path three [ "nfe-4"; "nfe-2" ] ?|
+        | Some _ => failwith "a group with a command that is already recorded is refused"
+        | None =>
+            ? file_system::read_all_text path <> saved ?> failwith "a refused group writes nothing, not even its first event"
+            ?= group_trial path three [ "nfe-4"; "nfe-5" ] ?|
+            | None => failwith "two more commands are saved as one group"
+            | Some _ =>
+                := full = file_system::read_all_text path
+                := cut = sm'::last_index_of "\n" (sm'::substring 0i32 (sm'::length full - 1i32) full) + 1i32
+                file_system::write_all_text path (sm'::substring 0i32 cut full)
+                := log = recovered_log (recover_file text_event path)
+                ? head_of log <> 3i64 ?> failwith "a group without its last line never happened"
+                ? file_system::read_all_text path <> saved ?> failwith "the unfinished group is cut from the file"
+                file_system::file_delete path
+
+:= id_text ((command_id id) : command_id) : string = id
+
+:= unsent_ids (log : event_log string) : list string =
+    listm::map (\ (e : entry string) => id_text (entry_id e)) (unsent log)
+
+:= receipted (path : string) (id : string) (log : event_log string) : option (event_log string) =
+    := plain (text : string) : string = text
+    ?= record_receipt plain path (command_id id) "135260000000001" "receipt" log ?|
+    | Ok (Some (Appended next)) => Some next
+    | Ok _ => None
+    | Error message => failwith message
+
+///> rust -d sha2
+:# a_message_stays_in_the_outbox_until_its_receipt_is_recorded =
+    := path = durable_file::trial_path "spiral-event-log-outbox.txt"
+    := two = trial_append path 1i64 "nfe-2" "h2" "authorized" (trial_start path) |> appended_log
+    ? unsent_ids two <> [ "nfe-1"; "nfe-2" ] ?> failwith "both messages wait until they have a receipt"
+    ?= receipted path "nfe-1" two ?|
+    | None => failwith "a recorded message takes a receipt"
+    | Some log =>
+        ? unsent_ids log <> [ "nfe-2" ] ?> failwith "only the message without a receipt is still waiting"
+        ? unsent_ids (recovered_log (recover_file text_event path)) <> [ "nfe-2" ]
+        ?> failwith "after a restart the same message is still waiting"
+        ?= receipted path "nfe-9" log ?|
+        | Some _ => failwith "a message that was never recorded cannot take a receipt"
+        | None => file_system::file_delete path
+
+///> rust -d sha2
+:# an_edited_removed_or_moved_line_in_the_file_is_found =
+    := path = durable_file::trial_path "spiral-event-log-chain.txt"
+    trial_append path 1i64 "nfe-2" "h2" "cancelled" (trial_start path) |> ignore
+    := text = file_system::read_all_text path
+    := first = sm'::substring 0i32 (line_end text 0i32 + 1i32) text
+    ? damaged_line text <> 0i64 ?> failwith "an untouched file is intact"
+    ? damaged_line (sm'::replace "cancelled" "cancelleD" text) <> 2i64 ?> failwith "an edited event is found at its line"
+    ? damaged_line (without_first_line text) <> 1i64 ?> failwith "a removed line is found"
+    ? damaged_line (without_first_line text ++# first) <> 1i64 ?> failwith "a moved line is found"
+    ? damaged_line "1\tnfe-1\th1\tauthorized\n" <> 1i64 ?> failwith "a line without its hash is refused"
+    ?= append_durably (\ (e : string) => e) path 1i64 (command_id "nfe-3") (payload_hash "h3") "two\nlines" (trial_start path) ?|
+    | Error _ => file_system::file_delete path
+    | Ok _ => failwith "an event with a line break is not saved"
+
+:~ ^ deleted_all (paths : list string) : () =
+    ?= paths ?|
+    | path :: rest =>
+        file_system::file_delete path
+        deleted_all rest
+    | [] => ()
+
+:= takeover_trial_deleted (path : string) : () =
+    := files = [ path; numbered_file path 1i32; numbered_file path 2i32; claim_file path 1i32; claim_file path 2i32 ]
+    := locks = listm::map (\ (file : string) => file ++# ".lock") files
+    deleted_all files
+    deleted_all locks
+    deleted_all [ path ++# ".held"; path ++# ".wake"; path ++# ".late" ]
+
+:= late_write (path : string) (log : event_log string) : string =
+    ?= append_durably (\ (e : string) => e) path (head_of log) (command_id "late") (payload_hash "h9") "late" log ?|
+    | Error message => message
+    | Ok _ => "saved"
+
+:= stuck_writer (path : string) : () =
+    := outcome : result () string =
+        exclusively text_event path
+            \ (log : event_log string) =>
+                := held = appended_log (trial_append path 0i64 "nfe-1" "h1" "authorized" log)
+                file_system::write_all_text (path ++# ".held") "held"
+                ? appeared (path ++# ".wake") 600i32 = !- ?> failwith "nobody woke the stuck writer"
+                durable_file::replace_atomic (path ++# ".late") (late_write path held)
+    ?= outcome ?|
+    | Ok () => ()
+    | Error message => failwith message
+
+:= successor_head (path : string) : result i64 string =
+    exclusively text_event path
+        \ (log : event_log string) =>
+            Ok (head_of (appended_log (trial_append path (head_of log) "nfe-2" "h2" "authorized" log)))
+
+///> rust -d sha2
+:# a_stuck_writer_is_replaced_and_its_late_write_is_refused =
+    := writer_path = env::get_environment_variable "SPIRAL_EVENT_LOG_WRITER"
+    ? writer_path <> ""
+    ?> stuck_writer writer_path
+    |:
+        := path = durable_file::trial_path "spiral-event-log-takeover.txt"
+        takeover_trial_deleted path
+        := child = writer_child_started (env::current_executable ()) path
+        := held = appeared (path ++# ".held") 300i32
+        := blocked = ?= exclusive_head path ?| Ok _ => !- | Error _ => !+
+        := taken = taken_over text_event path
+        := successor = successor_head path
+        file_system::write_all_text (path ++# ".wake") "wake"
+        := answered = appeared (path ++# ".late") 300i32
+        writer_child_killed child
+        ? held = !- || blocked = !- ?> failwith "the stuck writer holds the log"
+        ? taken <> Ok 1i32 ?> failwith "a successor takes over while the stuck writer still lives"
+        ? successor <> Ok 2i64 ?> failwith "the successor keeps the confirmed event and adds its own"
+        ? answered = !- ?> failwith "the stuck writer wakes up and answers"
+        ? file_system::read_all_text (path ++# ".late") <> "another writer took over the log"
+        ?> failwith "the late write of the replaced writer is refused"
+        ? exclusive_head path <> Ok 2i64 ?> failwith "the late write never reaches the log"
+        takeover_trial_deleted path
+
+///> rust -d sha2
+:# an_unfinished_takeover_is_finished_by_the_next_one =
+    := path = durable_file::trial_path "spiral-event-log-unfinished.txt"
+    takeover_trial_deleted path
+    trial_start path |> ignore
+    ? rust_claimed (claim_file path 1i32) = !- ?> failwith "the first claim is free"
+    ? exclusive_head path <> Error "a takeover of the log is not finished"
+    ?> failwith "nobody writes while a takeover is half done"
+    ? taken_over text_event path <> Ok 2i32 ?> failwith "the next takeover goes past the dead one"
+    ? exclusive_head path <> Ok 1i64 ?> failwith "the log opens with the event it had"
+    takeover_trial_deleted path

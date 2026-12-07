@@ -44,8 +44,8 @@
 :~ ^ eval (env : list (string * value)) (f : form) : evaluated =
     ?= f ?|
     | Int (n, _) => Value (VInt n)
-    | Symbol ("true", _) => Value (VBool true)
-    | Symbol ("false", _) => Value (VBool false)
+    | Symbol ("true", _) => Value (VBool !+)
+    | Symbol ("false", _) => Value (VBool !-)
     | Symbol (name, _) => lookup name env
     | List ((Symbol ("if", _) :: c :: a :: b :: []), _) => eval_if env c a b
     | List ((Symbol ("let", _) :: Vector (bindings, _) :: body :: []), _) => eval_let env bindings body

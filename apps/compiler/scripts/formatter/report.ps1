@@ -7,7 +7,10 @@ if (-not $Out) { $Out = Join-Path (Get-SpiralCacheDir) 'runs/format-check.txt' }
 New-Item -ItemType Directory -Force (Split-Path $Out) | Out-Null
 $inputs = @(Join-Path $root 'lib') + @(Get-ChildItem (Join-Path $root 'apps') -Directory | ForEach-Object FullName)
 $watch = [Diagnostics.Stopwatch]::StartNew()
-$lines = @(& (Resolve-SpiralDotnet) (Get-SpiralCompilerDll single-flight) format --check @inputs 2>&1 | ForEach-Object { "$_" })
+$native = & (Join-Path $PSScriptRoot 'native.ps1')
+$program = $native ? $native : (Resolve-SpiralDotnet)
+$arguments = @($native ? @() : @((Get-SpiralCompilerDll single-flight), 'format')) + @('--check') + $inputs
+$lines = @(& $program @arguments 2>&1 | ForEach-Object { "$_" })
 $exit = $LASTEXITCODE
 [IO.File]::WriteAllText($Out, ($lines -join "`n") + "`n")
 $changed = @($lines | Where-Object { $_.StartsWith('would change: ') }).Count

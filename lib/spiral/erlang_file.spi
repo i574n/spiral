@@ -16,6 +16,10 @@
 
 := absolute_path (path : string) : string = text_of_call "filename" "absname" [ erlang_term::of path ]
 
+///> gleam
+:# an_absolute_path_keeps_its_base_name =
+    base_name (absolute_path "x.spi") |> _assert_eq "x.spi"
+
 := joined_path (dir : string) (name : string) : string =
     text_of_call "filename" "join" [ erlang_term::of dir; erlang_term::of name ]
 
@@ -60,21 +64,27 @@
 := put_error_text (s : string) : () =
     erlang_term::apply "io" "put_chars" [ erlang_term::atom "standard_error"; erlang_term::of s ] |> ignore
 
-:= tuple_ok (r : erlang_term::term) : bool = erlang_term::equal (erlang_term::element_at 1i32 r) (erlang_term::atom "ok")
+:= tuple_ok (r : erlang_term::term) : bool =
+    erlang_term::equal (erlang_term::element_at 1i32 r) (erlang_term::atom "ok")
 
-:= is_directory (path : string) : bool = erlang_term::equal (erlang_term::apply "filelib" "is_dir" [ erlang_term::of path ]) (erlang_term::atom "true")
+:= is_directory (path : string) : bool =
+    erlang_term::equal (erlang_term::apply "filelib" "is_dir" [ erlang_term::of path ]) (erlang_term::atom "true")
 
 := make_dir_all (path : string) : bool =
     erlang_term::apply "filelib" "ensure_dir" [ erlang_term::of (joined_path path ".x") ] |> ignore
     is_directory path
 
-:= remove_tree (path : string) : bool = erlang_term::is_atom "ok" (erlang_term::apply "file" "del_dir_r" [ erlang_term::of path ])
+:= remove_tree (path : string) : bool =
+    erlang_term::is_atom "ok" (erlang_term::apply "file" "del_dir_r" [ erlang_term::of path ])
 
-:= copy_file (src : string) (dst : string) : bool = tuple_ok (erlang_term::apply "file" "copy" [ erlang_term::of src; erlang_term::of dst ])
+:= copy_file (src : string) (dst : string) : bool =
+    tuple_ok (erlang_term::apply "file" "copy" [ erlang_term::of src; erlang_term::of dst ])
 
-:= make_symlink_result (existing : string) (link : string) : erlang_term::term = erlang_term::apply "file" "make_symlink" [ erlang_term::of existing; erlang_term::of link ]
+:= make_symlink_result (existing : string) (link : string) : erlang_term::term =
+    erlang_term::apply "file" "make_symlink" [ erlang_term::of existing; erlang_term::of link ]
 
-:= make_symlink (existing : string) (link : string) : bool = erlang_term::is_atom "ok" (make_symlink_result existing link)
+:= make_symlink (existing : string) (link : string) : bool =
+    erlang_term::is_atom "ok" (make_symlink_result existing link)
 
 := read_symlink (link : string) : string =
     text_of (erlang_term::element_at 2i32 (erlang_term::apply "file" "read_link" [ erlang_term::of link ]))
@@ -87,17 +97,32 @@
 := md5_file_entry (dir : string) (ctx : erlang_term::term) (rel : string) : erlang_term::term =
     := path = joined_path dir rel
     := r = erlang_term::apply "file" "read_file" [ erlang_term::of path ]
-    ? regular_file path && tuple_ok r
-    ?> erlang_term::apply "erlang" "md5_update" [ erlang_term::apply "erlang" "md5_update" [ ctx; erlang_term::of rel ]; erlang_term::element_at 2i32 r ]
+    ? regular_file path && tuple_ok r ?>
+        erlang_term::apply "erlang" "md5_update" [
+            erlang_term::apply "erlang" "md5_update" [ ctx; erlang_term::of rel ]
+            erlang_term::element_at 2i32 r
+        ]
     |: ctx
 
 := content_digest_pair (dir : string) : option (i32 * i32) =
-    := rels = erlang_term::apply "filelib" "wildcard" [ erlang_term::charlist "**/*"; erlang_term::charlist dir ] |> erlang_term::items_of |> listm::map text_of
+    := rels =
+        erlang_term::apply "filelib" "wildcard" [ erlang_term::charlist "**/*"; erlang_term::charlist dir ]
+        |> erlang_term::items_of
+        |> listm::map text_of
     ?= rels ?|
     | [] => None
     | _ =>
-        := digest = erlang_term::apply "erlang" "md5_final" [ listm::fold (md5_file_entry dir) (erlang_term::apply "erlang" "md5_init" []) rels ]
-        Some ((erlang_term::apply "erlang" "phash2" [ digest ] |> erlang_term::cast), (erlang_term::apply "erlang" "phash2" [ erlang_term::tuple [ digest; erlang_term::of 1i32 ] ] |> erlang_term::cast))
+        := digest =
+            erlang_term::apply "erlang" "md5_final" [
+                listm::fold (md5_file_entry dir) (erlang_term::apply "erlang" "md5_init" []) rels
+            ]
+        Some (
+            (erlang_term::apply "erlang" "phash2" [ digest ] |> erlang_term::cast),
+            (
+                erlang_term::apply "erlang" "phash2" [ erlang_term::tuple [ digest; erlang_term::of 1i32 ] ]
+                |> erlang_term::cast
+            )
+        )
 
 := test_cache_directory () : string =
     text_of (
@@ -113,7 +138,8 @@
     := first = content_digest_pair dir
     := again = content_digest_pair dir
     file_written (joined_path dir "a.txt") "two" |> ignore
-    (first = again, first <> content_digest_pair dir, content_digest_pair (joined_path dir "absent")) |> _assert_eq (!+, !+, None)
+    (first = again, first <> content_digest_pair dir, content_digest_pair (joined_path dir "absent"))
+    |> _assert_eq (!+, !+, None)
 
 := test_cache_file (name : string) : string =
     := path = joined_path (test_cache_directory ()) name
@@ -127,14 +153,11 @@
     := appended = file_appended path "b"
     (wrote, appended, file_text path) |> _assert_eq (!+, !+, "ab")
 
-///> gleam
-:# an_absolute_path_keeps_its_base_name =
-    base_name (absolute_path "x.spi") |> _assert_eq "x.spi"
-
 := current_dir () : string =
     erlang_term::charlist_text (erlang_term::element_at 2i32 (erlang_term::apply "file" "get_cwd" []))
 
-:= set_current_dir (path : string) : bool = erlang_term::is_atom "ok" (erlang_term::apply "file" "set_cwd" [ erlang_term::of path ])
+:= set_current_dir (path : string) : bool =
+    erlang_term::is_atom "ok" (erlang_term::apply "file" "set_cwd" [ erlang_term::of path ])
 
 := os_process_id () : string = erlang_term::charlist_text (erlang_term::apply "os" "getpid" [])
 
@@ -156,7 +179,14 @@
     := moved = set_current_dir (dir_name here)
     := there = current_dir ()
     set_current_dir here |> ignore
-    (here <> "", moved, there = dir_name here, current_dir () = here, listm::length (environment_pairs ()) > 0i32, os_process_id () <> "")
+    (
+        here <> "",
+        moved,
+        there = dir_name here,
+        current_dir () = here,
+        listm::length (environment_pairs ()) > 0i32,
+        os_process_id () <> ""
+    )
     |> _assert_eq (!+, !+, !+, !+, !+, !+)
 
 := environment_entry_is (name : string) (e : string * string) : bool =
@@ -171,9 +201,17 @@
 :# an_environment_variable_is_put_read_back_and_dropped =
     := name = "SPIRAL_ERLANG_FILE_ENV_PROBE"
     put_environment name "one two\nthree"
-    := seen = listm::fold (\ (acc : string) (e : string * string) => ? environment_entry_is name e ?> environment_entry_value e |: acc) "" (environment_pairs ())
+    := seen =
+        listm::fold
+            \ (acc : string) (e : string * string) => ? environment_entry_is name e ?> environment_entry_value e |: acc
+            ""
+            (environment_pairs ())
     drop_environment name
-    := gone = listm::fold (\ (acc : bool) (e : string * string) => acc || environment_entry_is name e) !- (environment_pairs ())
+    := gone =
+        listm::fold
+            \ (acc : bool) (e : string * string) => acc || environment_entry_is name e
+            !-
+            (environment_pairs ())
     (seen, gone) |> _assert_eq ("one two\nthree", !-)
 
 := is_charlist (t : erlang_term::term) : bool = erlang_term::apply "erlang" "is_list" [ t ] |> erlang_term::cast
@@ -198,9 +236,18 @@
 
 := app_code_digest (app : string) : string =
     erlang_term::apply "application" "load" [ erlang_term::atom app ] |> ignore
-    := found = ok_value (erlang_term::apply "application" "get_key" [ erlang_term::atom app; erlang_term::atom "modules" ])
-    := modules = listm::fold (\ (acc : list erlang_term::term) (m : erlang_term::term) => listm::append (erlang_term::items_of m) acc) [] found
-    := md5s = listm::fold (\ (acc : list erlang_term::term) (m : erlang_term::term) => listm::append (module_md5 m) acc) [] modules
+    := found =
+        ok_value (erlang_term::apply "application" "get_key" [ erlang_term::atom app; erlang_term::atom "modules" ])
+    := modules =
+        listm::fold
+            \ (acc : list erlang_term::term) (m : erlang_term::term) => listm::append (erlang_term::items_of m) acc
+            []
+            found
+    := md5s =
+        listm::fold
+            \ (acc : list erlang_term::term) (m : erlang_term::term) => listm::append (module_md5 m) acc
+            []
+            modules
     ? listm::length md5s = 0i32 ?> "" |: digest_hex md5s
 
 ///> gleam
@@ -217,7 +264,10 @@
 :# an_executable_on_path_is_found_and_a_missing_one_is_empty =
     (find_executable "erl" <> "", find_executable "spiral_no_such_tool_on_path") |> _assert_eq (!+, "")
 
-:= unique_number () : string = erlang_term::inspect (erlang_term::apply "erlang" "unique_integer" [ erlang_term::list_term [ erlang_term::atom "positive" ] ])
+:= unique_number () : string =
+    erlang_term::inspect (
+        erlang_term::apply "erlang" "unique_integer" [ erlang_term::list_term [ erlang_term::atom "positive" ] ]
+    )
 
 ///> gleam
 :# unique_numbers_differ =
@@ -225,20 +275,34 @@
 
 := extension (path : string) : string = text_of_call "filename" "extension" [ erlang_term::of path ]
 
-:= absolute_path (path : string) : string = text_of_call "filename" "absname" [ erlang_term::of path ]
-
 ///> gleam
 :# a_path_has_an_extension_and_an_absolute_form =
-    (extension "a/b/rustc.exe", extension "a/b/rustc", absolute_path "x" <> "x", dir_name (absolute_path "x") = current_dir ())
+    (
+        extension "a/b/rustc.exe",
+        extension "a/b/rustc",
+        absolute_path "x" <> "x",
+        dir_name (absolute_path "x") = current_dir ()
+    )
     |> _assert_eq (".exe", "", !+, !+)
 
-:= delete_file (path : string) : bool = erlang_term::is_atom "ok" (erlang_term::apply "file" "delete" [ erlang_term::of path ])
+:= delete_file (path : string) : bool =
+    erlang_term::is_atom "ok" (erlang_term::apply "file" "delete" [ erlang_term::of path ])
 
-:= delete_tree (path : string) : bool = erlang_term::is_atom "ok" (erlang_term::apply "file" "del_dir_r" [ erlang_term::of path ])
+:= delete_tree (path : string) : bool =
+    erlang_term::is_atom "ok" (erlang_term::apply "file" "del_dir_r" [ erlang_term::of path ])
 
 ///> gleam
 :# a_file_and_a_tree_are_deleted_and_nothing_else =
-    := root = joined_path (joined_path (test_cache_directory ()) "erlang-file-delete") (erlang_term::inspect (erlang_term::apply "erlang" "unique_integer" [ erlang_term::list_term [ erlang_term::atom "positive" ] ]))
+    := root =
+        joined_path
+            (joined_path (test_cache_directory ()) "erlang-file-delete")
+            (
+                erlang_term::inspect (
+                    erlang_term::apply "erlang" "unique_integer" [
+                        erlang_term::list_term [ erlang_term::atom "positive" ]
+                    ]
+                )
+            )
     := keep = joined_path root "keep.txt"
     := tree = joined_path root "tree"
     make_dir_all (joined_path tree "sub") |> ignore
@@ -247,6 +311,8 @@
     file_written (joined_path root "gone.txt") "g" |> ignore
     := d1 = delete_file (joined_path root "gone.txt")
     := d2 = delete_tree tree
-    (d1, d2, regular_file (joined_path root "gone.txt"), is_directory tree, regular_file keep) |> _assert_eq (!+, !+, !-, !-, !+)
+    (d1, d2, regular_file (joined_path root "gone.txt"), is_directory tree, regular_file keep)
+    |> _assert_eq (!+, !+, !-, !-, !+)
 
-:= delete_dir (path : string) : bool = erlang_term::is_atom "ok" (erlang_term::apply "file" "del_dir" [ erlang_term::of path ])
+:= delete_dir (path : string) : bool =
+    erlang_term::is_atom "ok" (erlang_term::apply "file" "del_dir" [ erlang_term::of path ])

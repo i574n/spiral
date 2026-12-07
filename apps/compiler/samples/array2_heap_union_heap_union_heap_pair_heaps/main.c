@@ -31,10 +31,10 @@ typedef struct {
             Heap2 * v0;
         } case1; // Held
     };
-} US0;
+} US_slot;
 typedef struct {
     int refc;
-    US0 v0;
+    US_slot v0;
 } Heap3;
 typedef struct {
     int tag;
@@ -43,10 +43,10 @@ typedef struct {
             Heap3 * v0;
         } case1; // Box
     };
-} US1;
+} US_wrap;
 typedef struct {
     int refc;
-    US1 v0;
+    US_wrap v0;
 } Heap4;
 typedef struct {
     int refc;
@@ -114,15 +114,15 @@ static Heap2 * HeapCreate2(Heap1 * v0, int32_t v1){
     x->v0 = v0; x->v1 = v1;
     return x;
 }
-static inline void USIncrefBody0(US0 * x){
+static inline void US_slot_incref_body(US_slot * x){
     switch (x->tag) {
         case 1: {
-            (x->case1.v0)->refc++;
+            if ((x->case1.v0) != NULL) { (x->case1.v0)->refc++; }
             break;
         }
     }
 }
-static inline void USDecrefBody0(US0 * x){
+static inline void US_slot_decref_body(US_slot * x){
     switch (x->tag) {
         case 1: {
             HeapDecref2(x->case1.v0);
@@ -130,40 +130,40 @@ static inline void USDecrefBody0(US0 * x){
         }
     }
 }
-void USIncref0(US0 * x){ USIncrefBody0(x); }
-void USDecref0(US0 * x){ USDecrefBody0(x); }
-US0 US0_None() { // None
-    US0 x;
+void US_slot_incref(US_slot * x){ US_slot_incref_body(x); }
+void US_slot_decref(US_slot * x){ US_slot_decref_body(x); }
+US_slot US_slot_None() { // None
+    US_slot x;
     x.tag = 0;
     return x;
 }
-US0 US0_Held(Heap2 * v0) { // Held
-    US0 x;
+US_slot US_slot_Held(Heap2 * v0) { // Held
+    US_slot x;
     x.tag = 1;
     x.case1.v0 = v0;
     return x;
 }
 static inline void HeapDecrefBody3(Heap3 * x){
-    USDecref0(&(x->v0));
+    US_slot_decref(&(x->v0));
 }
 static void HeapDecref3(Heap3 * x){
     if (x != NULL && --(x->refc) == 0) { HeapDecrefBody3(x); free(x); }
 }
-static Heap3 * HeapCreate3(US0 v0){
+static Heap3 * HeapCreate3(US_slot v0){
     Heap3 * x = malloc(sizeof(Heap3));
     x->refc = 1;
     x->v0 = v0;
     return x;
 }
-static inline void USIncrefBody1(US1 * x){
+static inline void US_wrap_incref_body(US_wrap * x){
     switch (x->tag) {
         case 1: {
-            (x->case1.v0)->refc++;
+            if ((x->case1.v0) != NULL) { (x->case1.v0)->refc++; }
             break;
         }
     }
 }
-static inline void USDecrefBody1(US1 * x){
+static inline void US_wrap_decref_body(US_wrap * x){
     switch (x->tag) {
         case 1: {
             HeapDecref3(x->case1.v0);
@@ -171,26 +171,26 @@ static inline void USDecrefBody1(US1 * x){
         }
     }
 }
-void USIncref1(US1 * x){ USIncrefBody1(x); }
-void USDecref1(US1 * x){ USDecrefBody1(x); }
-US1 US1_Absent() { // Absent
-    US1 x;
+void US_wrap_incref(US_wrap * x){ US_wrap_incref_body(x); }
+void US_wrap_decref(US_wrap * x){ US_wrap_decref_body(x); }
+US_wrap US_wrap_Absent() { // Absent
+    US_wrap x;
     x.tag = 0;
     return x;
 }
-US1 US1_Box(Heap3 * v0) { // Box
-    US1 x;
+US_wrap US_wrap_Box(Heap3 * v0) { // Box
+    US_wrap x;
     x.tag = 1;
     x.case1.v0 = v0;
     return x;
 }
 static inline void HeapDecrefBody4(Heap4 * x){
-    USDecref1(&(x->v0));
+    US_wrap_decref(&(x->v0));
 }
 static void HeapDecref4(Heap4 * x){
     if (x != NULL && --(x->refc) == 0) { HeapDecrefBody4(x); free(x); }
 }
-static Heap4 * HeapCreate4(US1 v0){
+static Heap4 * HeapCreate4(US_wrap v0){
     Heap4 * x = malloc(sizeof(Heap4));
     x->refc = 1;
     x->v0 = v0;
@@ -220,49 +220,49 @@ static Array1 * ArrayLit1(uint32_t len, Heap4 * * ptr){
     memcpy(x->ptr, ptr, sizeof(Heap4 *) * len);
         for (uint32_t i=0; i < len; i++){
             Heap4 * v = ptr[i];
-            (v)->refc++;
+            if ((v) != NULL) { (v)->refc++; }
         }
     return x;
 }
 static inline void AssignArray0(Heap4 * * a, Heap4 * b){
-    (b)->refc++;
+    if ((b) != NULL) { (b)->refc++; }
     HeapDecref4(*a);
     *a = b;
 }
-static int32_t score0(US1 v0){
+static int32_t score0(US_wrap v0){
     switch (v0.tag) {
         case 0: { // Absent
-            USDecref1(&(v0));
+            US_wrap_decref(&(v0));
             return 1l;
             break;
         }
         default: { // Box
             Heap3 * v1 = v0.case1.v0;
-            (v1)->refc++;
-            USDecref1(&(v0));
-            US0 v2 = v1->v0;
-            USIncref0(&(v2));
+            if ((v1) != NULL) { (v1)->refc++; }
+            US_wrap_decref(&(v0));
+            US_slot v2 = v1->v0;
+            US_slot_incref(&(v2));
             HeapDecref3(v1);
             switch (v2.tag) {
                 case 1: { // Held
                     Heap2 * v3 = v2.case1.v0;
-                    (v3)->refc++;
-                    USDecref0(&(v2));
+                    if ((v3) != NULL) { (v3)->refc++; }
+                    US_slot_decref(&(v2));
                     Heap1 * v4; int32_t v5;
                     v4 = v3->v0; v5 = v3->v1;
-                    (v4)->refc++;
+                    if ((v4) != NULL) { (v4)->refc++; }
                     HeapDecref2(v3);
                     Heap0 * v6; Heap0 * v7;
                     v6 = v4->v0; v7 = v4->v1;
-                    (v6)->refc++; (v7)->refc++;
+                    if ((v6) != NULL) { (v6)->refc++; } if ((v7) != NULL) { (v7)->refc++; }
                     HeapDecref1(v4);
                     int32_t v8; String * v9;
                     v8 = v6->v0; v9 = v6->v1;
-                    (v9)->refc++;
+                    if ((v9) != NULL) { (v9)->refc++; }
                     HeapDecref0(v6);
                     int32_t v10; String * v11;
                     v10 = v7->v0; v11 = v7->v1;
-                    (v11)->refc++;
+                    if ((v11) != NULL) { (v11)->refc++; }
                     HeapDecref0(v7);
                     bool v12 = v8 == 7l;
                     bool v14;
@@ -303,7 +303,7 @@ static int32_t score0(US1 v0){
                     break;
                 }
                 default: { // None
-                    USDecref0(&(v2));
+                    US_slot_decref(&(v2));
                     return 1l;
                     break;
                 }
@@ -312,40 +312,40 @@ static int32_t score0(US1 v0){
         }
     }
 }
-static int32_t score_b1(US1 v0){
+static int32_t score_b1(US_wrap v0){
     switch (v0.tag) {
         case 0: { // Absent
-            USDecref1(&(v0));
+            US_wrap_decref(&(v0));
             return 1l;
             break;
         }
         default: { // Box
             Heap3 * v1 = v0.case1.v0;
-            (v1)->refc++;
-            USDecref1(&(v0));
-            US0 v2 = v1->v0;
-            USIncref0(&(v2));
+            if ((v1) != NULL) { (v1)->refc++; }
+            US_wrap_decref(&(v0));
+            US_slot v2 = v1->v0;
+            US_slot_incref(&(v2));
             HeapDecref3(v1);
             switch (v2.tag) {
                 case 1: { // Held
                     Heap2 * v3 = v2.case1.v0;
-                    (v3)->refc++;
-                    USDecref0(&(v2));
+                    if ((v3) != NULL) { (v3)->refc++; }
+                    US_slot_decref(&(v2));
                     Heap1 * v4; int32_t v5;
                     v4 = v3->v0; v5 = v3->v1;
-                    (v4)->refc++;
+                    if ((v4) != NULL) { (v4)->refc++; }
                     HeapDecref2(v3);
                     Heap0 * v6; Heap0 * v7;
                     v6 = v4->v0; v7 = v4->v1;
-                    (v6)->refc++; (v7)->refc++;
+                    if ((v6) != NULL) { (v6)->refc++; } if ((v7) != NULL) { (v7)->refc++; }
                     HeapDecref1(v4);
                     int32_t v8; String * v9;
                     v8 = v6->v0; v9 = v6->v1;
-                    (v9)->refc++;
+                    if ((v9) != NULL) { (v9)->refc++; }
                     HeapDecref0(v6);
                     int32_t v10; String * v11;
                     v10 = v7->v0; v11 = v7->v1;
-                    (v11)->refc++;
+                    if ((v11) != NULL) { (v11)->refc++; }
                     HeapDecref0(v7);
                     bool v12 = v8 == 8l;
                     bool v14;
@@ -386,7 +386,7 @@ static int32_t score_b1(US1 v0){
                     break;
                 }
                 default: { // None
-                    USDecref0(&(v2));
+                    US_slot_decref(&(v2));
                     return 1l;
                     break;
                 }
@@ -395,90 +395,90 @@ static int32_t score_b1(US1 v0){
         }
     }
 }
-int32_t main(){
-    int32_t v0 = 7l;
-    String * v1 = StringLit(3, "hi");
-    (v1)->refc++;
-    Heap0 * v2 = HeapCreate0(v0, v1);
-    StringDecref(v1);
-    int32_t v3 = 4l;
-    String * v4 = StringLit(3, "yo");
-    (v4)->refc++;
-    Heap0 * v5 = HeapCreate0(v3, v4);
-    (v2)->refc++; (v5)->refc++;
-    StringDecref(v4);
-    Heap1 * v6 = HeapCreate1(v2, v5);
-    HeapDecref0(v2); HeapDecref0(v5);
-    int32_t v7 = 2l;
-    (v6)->refc++;
-    Heap2 * v8 = HeapCreate2(v6, v7);
-    (v8)->refc++;
-    HeapDecref1(v6);
-    US0 v9 = US0_Held(v8);
-    USIncref0(&(v9));
-    HeapDecref2(v8);
-    Heap3 * v10 = HeapCreate3(v9);
-    (v10)->refc++;
-    USDecref0(&(v9));
-    US1 v11 = US1_Box(v10);
-    USIncref1(&(v11));
-    HeapDecref3(v10);
-    Heap4 * v12 = HeapCreate4(v11);
-    USDecref1(&(v11));
-    int32_t v13 = 8l;
-    String * v14 = StringLit(3, "ok");
-    (v14)->refc++;
-    Heap0 * v15 = HeapCreate0(v13, v14);
-    StringDecref(v14);
-    int32_t v16 = 5l;
-    String * v17 = StringLit(3, "no");
-    (v17)->refc++;
-    Heap0 * v18 = HeapCreate0(v16, v17);
-    (v15)->refc++; (v18)->refc++;
-    StringDecref(v17);
-    Heap1 * v19 = HeapCreate1(v15, v18);
-    HeapDecref0(v15); HeapDecref0(v18);
-    int32_t v20 = 9l;
-    (v19)->refc++;
-    Heap2 * v21 = HeapCreate2(v19, v20);
-    (v21)->refc++;
-    HeapDecref1(v19);
-    US0 v22 = US0_Held(v21);
-    USIncref0(&(v22));
-    HeapDecref2(v21);
-    Heap3 * v23 = HeapCreate3(v22);
-    (v23)->refc++;
-    USDecref0(&(v22));
-    US1 v24 = US1_Box(v23);
-    USIncref1(&(v24));
-    HeapDecref3(v23);
-    Heap4 * v25 = HeapCreate4(v24);
-    USDecref1(&(v24));
-    Array1 * v26 = ArrayCreate1(2l, true);
-    AssignArray0(&(v26->ptr[0l]), v12);
-    HeapDecref4(v12);
-    AssignArray0(&(v26->ptr[1l]), v25);
-    HeapDecref4(v25);
-    Heap4 * v27 = v26->ptr[0l];
-    (v27)->refc++;
-    Heap4 * v28 = v26->ptr[1l];
-    (v28)->refc++;
-    ArrayDecref1(v26);
-    US1 v29 = v27->v0;
-    USIncref1(&(v29));
-    HeapDecref4(v27);
-    US1 v30 = v28->v0;
-    USIncref1(&(v29)); USIncref1(&(v30));
-    HeapDecref4(v28);
-    int32_t v31 = score0(v29);
-    USIncref1(&(v30));
-    USDecref1(&(v29));
-    int32_t v32 = score_b1(v30);
-    USDecref1(&(v30));
-    bool v33 = v31 == 0l;
+static int32_t spiral_int_main(void){
+    int32_t a0_v0 = 7l;
+    String * b0_v1 = StringLit(3, "hi");
+    if ((b0_v1) != NULL) { (b0_v1)->refc++; }
+    Heap0 * left_heap_v2 = HeapCreate0(a0_v0, b0_v1);
+    StringDecref(b0_v1);
+    int32_t c0_v3 = 4l;
+    String * d0_v4 = StringLit(3, "yo");
+    if ((d0_v4) != NULL) { (d0_v4)->refc++; }
+    Heap0 * right_heap_v5 = HeapCreate0(c0_v3, d0_v4);
+    if ((left_heap_v2) != NULL) { (left_heap_v2)->refc++; } if ((right_heap_v5) != NULL) { (right_heap_v5)->refc++; }
+    StringDecref(d0_v4);
+    Heap1 * inner_v6 = HeapCreate1(left_heap_v2, right_heap_v5);
+    HeapDecref0(left_heap_v2); HeapDecref0(right_heap_v5);
+    int32_t e0_v7 = 2l;
+    if ((inner_v6) != NULL) { (inner_v6)->refc++; }
+    Heap2 * outer_v8 = HeapCreate2(inner_v6, e0_v7);
+    if ((outer_v8) != NULL) { (outer_v8)->refc++; }
+    HeapDecref1(inner_v6);
+    US_slot v9 = US_slot_Held(outer_v8);
+    US_slot_incref(&(v9));
+    HeapDecref2(outer_v8);
+    Heap3 * box_v10 = HeapCreate3(v9);
+    if ((box_v10) != NULL) { (box_v10)->refc++; }
+    US_slot_decref(&(v9));
+    US_wrap v11 = US_wrap_Box(box_v10);
+    US_wrap_incref(&(v11));
+    HeapDecref3(box_v10);
+    Heap4 * first_v12 = HeapCreate4(v11);
+    US_wrap_decref(&(v11));
+    int32_t a1_v13 = 8l;
+    String * b1_v14 = StringLit(3, "ok");
+    if ((b1_v14) != NULL) { (b1_v14)->refc++; }
+    Heap0 * left_heap_b_v15 = HeapCreate0(a1_v13, b1_v14);
+    StringDecref(b1_v14);
+    int32_t c1_v16 = 5l;
+    String * d1_v17 = StringLit(3, "no");
+    if ((d1_v17) != NULL) { (d1_v17)->refc++; }
+    Heap0 * right_heap_b_v18 = HeapCreate0(c1_v16, d1_v17);
+    if ((left_heap_b_v15) != NULL) { (left_heap_b_v15)->refc++; } if ((right_heap_b_v18) != NULL) { (right_heap_b_v18)->refc++; }
+    StringDecref(d1_v17);
+    Heap1 * inner_b_v19 = HeapCreate1(left_heap_b_v15, right_heap_b_v18);
+    HeapDecref0(left_heap_b_v15); HeapDecref0(right_heap_b_v18);
+    int32_t e1_v20 = 9l;
+    if ((inner_b_v19) != NULL) { (inner_b_v19)->refc++; }
+    Heap2 * outer_b_v21 = HeapCreate2(inner_b_v19, e1_v20);
+    if ((outer_b_v21) != NULL) { (outer_b_v21)->refc++; }
+    HeapDecref1(inner_b_v19);
+    US_slot v22 = US_slot_Held(outer_b_v21);
+    US_slot_incref(&(v22));
+    HeapDecref2(outer_b_v21);
+    Heap3 * box_b_v23 = HeapCreate3(v22);
+    if ((box_b_v23) != NULL) { (box_b_v23)->refc++; }
+    US_slot_decref(&(v22));
+    US_wrap v24 = US_wrap_Box(box_b_v23);
+    US_wrap_incref(&(v24));
+    HeapDecref3(box_b_v23);
+    Heap4 * second_v25 = HeapCreate4(v24);
+    US_wrap_decref(&(v24));
+    Array1 * values_v26 = ArrayCreate1(2l, true);
+    AssignArray0(&(values_v26->ptr[0l]), first_v12);
+    HeapDecref4(first_v12);
+    AssignArray0(&(values_v26->ptr[1l]), second_v25);
+    HeapDecref4(second_v25);
+    Heap4 * loaded0_v27 = values_v26->ptr[0l];
+    if ((loaded0_v27) != NULL) { (loaded0_v27)->refc++; }
+    Heap4 * loaded1_v28 = values_v26->ptr[1l];
+    if ((loaded1_v28) != NULL) { (loaded1_v28)->refc++; }
+    ArrayDecref1(values_v26);
+    US_wrap opened0_v29 = loaded0_v27->v0;
+    US_wrap_incref(&(opened0_v29));
+    HeapDecref4(loaded0_v27);
+    US_wrap opened1_v30 = loaded1_v28->v0;
+    US_wrap_incref(&(opened0_v29)); US_wrap_incref(&(opened1_v30));
+    HeapDecref4(loaded1_v28);
+    int32_t s0_v31 = score0(opened0_v29);
+    US_wrap_incref(&(opened1_v30));
+    US_wrap_decref(&(opened0_v29));
+    int32_t s1_v32 = score_b1(opened1_v30);
+    US_wrap_decref(&(opened1_v30));
+    bool v33 = s0_v31 == 0l;
     bool v35;
     if (v33){
-        bool v34 = v32 == 0l;
+        bool v34 = s1_v32 == 0l;
         v35 = v34;
     } else {
         v35 = false;
@@ -488,4 +488,9 @@ int32_t main(){
     } else {
         return 1l;
     }
+}
+int32_t main(){
+    int32_t spiral_result = spiral_int_main();
+    if (fflush(stdout) != 0 || ferror(stdout)) { return 1; }
+    return spiral_result;
 }

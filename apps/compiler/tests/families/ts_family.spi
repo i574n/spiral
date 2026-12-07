@@ -1,0 +1,274 @@
+///- --package .
+:# ts_family static =
+    :< testing
+
+:< sm'_operators
+
+:| ts_array_union_payload =
+    | TsArrayUnionEmpty
+    | TsArrayUnionValues : array i32
+
+:~ ts_array_union_score x : i32 =
+    ?= x ?|
+    | TsArrayUnionEmpty => 0i32
+    | TsArrayUnionValues values => length values +. index values 0i32 +. index values 1i32
+
+///> wasm
+///> lua
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# ts_array_union_returns_zero =
+    := program () : i32 =
+        := ~n = 2i32
+        := ~values : array i32 = create n
+        set values 0i32 4i32
+        set values 1i32 5i32
+        := wrapped = TsArrayUnionValues values
+        ts_array_union_score wrapped -. 11i32
+    program () |> _assert_eq 0i32
+
+:= ts_closure_capture_add (a : i32) (b : i32) : i32 = a +. b
+
+///> wasm
+///> lua
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# ts_closure_capture_returns_42 =
+    := program () : i32 =
+        := ~x = 1i32
+        := ~y = 2i32
+        := f (z : i32) : i32 = ts_closure_capture_add x y +. z
+        := ~g = f
+        g 39i32
+    program () |> _assert_eq 42i32
+
+///> wasm
+///> lua
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# ts_closure_return_returns_42 =
+    := program () : i32 =
+        := make = (\ name => (\ z => sm::length name +. z) : i32 -> i32) : string -> i32 -> i32
+        := ~maker = make
+        := ~g = maker "abc"
+        ~~ g 39i32
+    program () |> _assert_eq 42i32
+
+:= ts_float_nan_nan_is32 (x : f32) : bool = !!!!NanIs(x)
+:= ts_float_nan_nan_is64 (x : f64) : bool = !!!!NanIs(x)
+:= ts_float_nan_make_nan32 () : f32 =
+    !!!!BackendSwitch({
+        Fsharp = \ () => $"nanf" : f32
+        C = \ () => $"nanf(\"\")" : f32
+        Rust = \ () => $"f32::NAN" : f32
+        Pascal = \ () => $"NaN" : f32
+        TypeScript = \ () => $"NaN" : f32
+        CppHost = \ () => $"nanf(\"\")" : f32
+        Python = \ () => $"float('nan')" : f32
+        Zig = \ () => $"std.math.nan(f32)" : f32
+        Lean = \ () => $"(0.0 / 0.0 : Float32)" : f32
+        OpenQasm = \ () => $"((1e308 * 10.0) - (1e308 * 10.0))" : f32
+        })
+:= ts_float_nan_make_nan64 () : f64 =
+    !!!!BackendSwitch({
+        Fsharp = \ () => $"nan" : f64
+        C = \ () => $"nan(\"\")" : f64
+        Rust = \ () => $"f64::NAN" : f64
+        Pascal = \ () => $"NaN" : f64
+        TypeScript = \ () => $"NaN" : f64
+        CppHost = \ () => $"nan(\"\")" : f64
+        Python = \ () => $"float('nan')" : f64
+        Zig = \ () => $"std.math.nan(f64)" : f64
+        Lean = \ () => $"(0.0 / 0.0 : Float)" : f64
+        OpenQasm = \ () => $"((1e308 * 10.0) - (1e308 * 10.0))" : f64
+        })
+
+///> lean
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# ts_float_nan_returns_zero =
+    := program () : i32 =
+        := nan32 = ts_float_nan_make_nan32 ()
+        := nan64 = ts_float_nan_make_nan64 ()
+        := ~finite32 = 1f32
+        := ~finite64 = 1f64
+        ? ts_float_nan_nan_is32 nan32 && ts_float_nan_nan_is64 nan64 ?>
+            ? ts_float_nan_nan_is32 finite32 || ts_float_nan_nan_is64 finite64 ?> 2i32 |: 0i32
+        |: 1i32
+    program () |> _assert_eq 0i32
+
+///> wasm
+///> lua
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# ts_int_wrap_returns_zero =
+    := program () : i32 =
+        := ~c = 250u8
+        := ~d = 10u8
+        := ~e = 4294967295u32
+        := ~g = 18446744073709551615u64
+        := ~p = 127i8
+        := ~q = 1i8
+        := ~h = 7i32
+        := ~k = 2i32
+        := ~f = 9223372036854775807i64
+        := nh = 0i32 -. h
+        := nf = 0i64 -. f
+        ? (c +. d) =. 4u8 ?>
+            ? (e +. 1u32) =. 0u32 ?>
+                ? (e *. e) =. 1u32 ?>
+                    ? (g +. 1u64) =. 0u64 ?>
+                        ? (g *. g) =. 1u64 ?>
+                            ? (g /. 3u64) =. 6148914691236517205u64 ?>
+                                ? (p +. q) < 0i8 ?>
+                                    ? (nh /. k) =. (0i32 -. 3i32) ?>
+                                        ? (nh % k) =. (0i32 -. 1i32) ?>
+                                            ? (nf % 10i64) =. (0i64 -. 7i64) ?>
+                                                ? !!!!ShiftRight(e, 28i32) =. 15u32 ?>
+                                                    ? !!!!ShiftRight(nh, 1i32) =. (0i32 -. 4i32)
+                                                    ?> 0i32
+                                                    |: 12i32
+                                                |: 11i32
+                                            |: 10i32
+                                        |: 9i32
+                                    |: 8i32
+                                |: 7i32
+                            |: 6i32
+                        |: 5i32
+                    |: 4i32
+                |: 3i32
+            |: 2i32
+        |: 1i32
+    program () |> _assert_eq 0i32
+
+:= ^ ts_tail_loop_sum_down ~n ~acc =
+    ? n =. 0i32
+    ?> acc
+    |: ~~ ts_tail_loop_sum_down (n -. 1i32) (acc +. n)
+
+///> wasm
+///> lua
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# ts_tail_loop_returns_zero =
+    := program () : i32 =
+        := ~n = 10i32
+        ~~ ts_tail_loop_sum_down n 0i32 -. 55i32
+    program () |> _assert_eq 0i32
+
+:= ts_tuple_mixed_classify ~x =
+    x >= 3.5f32, x, 7i32
+
+:= ts_tuple_mixed_score ~(ok, value, bias) : i32 =
+    ? ok ?>
+        ? value >= 3.5f32 ?> bias -. 7i32 |: 1i32
+    |:
+        2i32
+
+///> wasm
+///> lua
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# ts_tuple_mixed_returns_zero =
+    := program () : i32 =
+        := ~x = 4.0f32
+        := state = ~~ ts_tuple_mixed_classify x
+        ~~ ts_tuple_mixed_score state
+    program () |> _assert_eq 0i32
+
+:| ^ ts_union_recursive_int_list =
+    | TsUnionRecursiveNil
+    | TsUnionRecursiveCons : i32 * ts_union_recursive_int_list
+
+:~ ^ ts_union_recursive_sum xs : i32 =
+    ?= xs ?|
+    | TsUnionRecursiveNil => 0i32
+    | TsUnionRecursiveCons (head, tail) => head +. ts_union_recursive_sum tail
+
+///> wasm
+///> lua
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# ts_union_recursive_returns_zero =
+    := program () : i32 =
+        := ~a = 1i32
+        := ~b = 2i32
+        := ~c = 3i32
+        := xs = TsUnionRecursiveCons (a, TsUnionRecursiveCons (b, TsUnionRecursiveCons (c, TsUnionRecursiveNil)))
+        ts_union_recursive_sum xs -. 6i32
+    program () |> _assert_eq 0i32
+
+:= ts_while_loop_while' (cond : () -> bool) (body : () -> ()) : () =
+    !!!!While((~~ cond ()), (body ()))
+
+:= ts_while_loop_set' \* t. (a : t) ~(b : t) : () =
+    !!!!BackendSwitch({
+        Fsharp = \ () => $"!a <- !b" : ()
+        C = \ () => $"!a = !b" : ()
+        Rust = \ () => $"!a = !b" : ()
+        Pascal = \ () => $"!a := !b" : ()
+        TypeScript = \ () => $"!a = !b" : ()
+        CppHost = \ () => $"!a = !b" : ()
+        Python = \ () => $"!a = !b" : ()
+        Wgsl = \ () => $"!a = !b" : ()
+        Kotlin = \ () => $"!a = !b" : ()
+        Swift = \ () => $"!a = !b" : ()
+        OpenQasm = \ () => $"!a = !b" : ()
+        Ebpf = \ () => $"!a = !b" : ()
+        Zig = \ () => $"!a = !b" : ()
+        Lean = \ () => $"!a := !b" : ()
+    })
+
+///> lean
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# ts_while_loop_returns_zero =
+    := program () : i32 =
+        := ~i = 0i32
+        := ~acc = 0i32
+        ts_while_loop_while' (\ () => i < 10i32) \ () =>
+            ts_while_loop_set' acc (acc +. i)
+            ts_while_loop_set' i (i +. 1i32)
+        acc -. 45i32
+    program () |> _assert_eq 0i32

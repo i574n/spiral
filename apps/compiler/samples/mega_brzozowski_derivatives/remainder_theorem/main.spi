@@ -127,8 +127,7 @@
     := suffix = derivative_remainder_proof_suffix proof
     := local_candidate = derivative_remainder_proof_candidate proof
     := local_law = derivative_remainder_candidate_law source symbol suffix local_candidate
-    ? local_law
-    ?>
+    ? local_law ?>
         ?= proof ?|
         | RemainderProofEmpty _ => !+
         | RemainderProofEpsilon _ => !+
@@ -140,8 +139,7 @@
                 |: !-
             |: !-
         | RemainderProofCat (_, _, branch, left, right) =>
-            ? derivative_cat_branch_same branch (derivative_cat_branch_of (derivative_remainder_proof_source left))
-            ?>
+            ? derivative_cat_branch_same branch (derivative_cat_branch_of (derivative_remainder_proof_source left)) ?>
                 ? derivative_remainder_proof_context_same proof left ?>
                     ? derivative_remainder_proof_context_same proof right ?>
                         ? derivative_remainder_proof_valid left ?> derivative_remainder_proof_valid right |: !-

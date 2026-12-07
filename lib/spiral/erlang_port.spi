@@ -30,7 +30,8 @@
     := r = erlang_term::try_term (\ () => erlang_term::apply "erlang" "port_close" [ term_of p ])
     erlang_term::is_tuple r && erlang_term::is_atom "ok" (erlang_term::element_at 1i32 r)
 
-:= write (p : port) (data : string) : bool = erlang_term::apply "erlang" "port_command" [ term_of p; erlang_term::of data ] |> erlang_term::cast
+:= write (p : port) (data : string) : bool =
+    erlang_term::apply "erlang" "port_command" [ term_of p; erlang_term::of data ] |> erlang_term::cast
 
 := unlink (p : port) : bool = erlang_term::apply "erlang" "unlink" [ term_of p ] |> erlang_term::cast
 
@@ -199,13 +200,18 @@
 
 := launch_options (l : launch) (o : launch_opts) : list erlang_term::term =
     := base = listm::map erlang_term::atom [ "binary"; "exit_status"; "stderr_to_stdout"; "use_stdio"; "hide" ]
-    := args = ?= l ?| Executable (_path, a) => [ erlang_term::tuple [ erlang_term::atom "args"; erlang_term::list_term (listm::map erlang_term::of a) ] ] | CommandLine _ => []
+    := args =
+        ?= l ?|
+        | Executable (_path, a) =>
+            [ erlang_term::tuple [ erlang_term::atom "args"; erlang_term::list_term (listm::map erlang_term::of a) ] ]
+        | CommandLine _ => []
     := env = [ erlang_term::tuple [ erlang_term::atom "env"; erlang_term::list_term (listm::map env_entry o::env) ] ]
     := cd = ?= o::cwd ?| Some d => [ erlang_term::tuple [ erlang_term::atom "cd"; erlang_term::of d ] ] | None => []
     listm::append base (listm::append args (listm::append env cd))
 
 := open_launch (l : launch) (o : launch_opts) : opened =
-    := r = erlang_term::try_term (\ () => erlang_term::apply "erlang" "open_port" [ launch_name l; erlang_term::list_term (launch_options l o) ])
+    := r = erlang_term::try_term \ () =>
+        erlang_term::apply "erlang" "open_port" [ launch_name l; erlang_term::list_term (launch_options l o) ]
     ? erlang_term::is_tuple r && erlang_term::is_atom "ok" (erlang_term::element_at 1i32 r)
     ?> Opened (erlang_term::cast (erlang_term::element_at 2i32 r))
     |: OpenFailed (erlang_term::inspect (erlang_term::element_at 2i32 r))
@@ -223,7 +229,9 @@
 ///> gleam -d exception=">= 2.0.0 and < 3.0.0"
 :# closing_a_port_twice_answers_false_instead_of_raising =
     := erl = erlang_term::charlist_text (erlang_term::apply "os" "find_executable" [ erlang_term::charlist "erl" ])
-    ?= open_launch (Executable (erl, [ "-noshell"; "-eval"; "timer:sleep(3000), halt(0)." ])) { env = []; cwd = None } ?|
+    ?=
+        open_launch (Executable (erl, [ "-noshell"; "-eval"; "timer:sleep(3000), halt(0)." ])) { env = []; cwd = None }
+    ?|
     | Opened p =>
         := first = close p
         (first, close p) |> _assert_eq (!+, !-)

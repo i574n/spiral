@@ -3,6 +3,7 @@ packages:
     |core-
     spiral-
 modules:
+    model
     manifest
     derived
     resolve
@@ -21,9 +22,13 @@ modules:
     fit
     literals
     literals_macro
+    aswritten
     blocks
     ops
     ast
+    options
+    context
+    stages
     cursor
     parse_types
     patterns
@@ -32,6 +37,8 @@ modules:
     shape
     check
     convert
+    bare_tree
+    reading
     guard
     dedup_score
     dedup_gold
@@ -44,3 +51,14 @@ modules:
     peval_oracle
     infer_core
     infer_parity
+    binding_rename
+    prepass_read
+    residual_read
+    prepass
+    laid
+    opens
+    layout_block
+    reflow
+    format_proof
+    format_cli
+    signature

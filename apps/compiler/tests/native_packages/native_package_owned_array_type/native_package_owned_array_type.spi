@@ -1,0 +1,20 @@
+///- --package .
+:# native_package_owned_array_type_notebook static =
+    :< testing
+
+:< sm'_operators
+
+:= native_package_owned_array_type_main () = 42i32
+
+///> pascal
+///> wasm
+///> gleam
+///> lua
+///> typescript
+///> python
+///> lean
+///> rust
+///> c
+///> zig
+:# native_package_owned_array_type_returns_42 =
+    native_package_owned_array_type_main () |> _assert_eq 42i32

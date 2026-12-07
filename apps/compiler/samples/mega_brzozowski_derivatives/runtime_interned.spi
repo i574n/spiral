@@ -61,11 +61,9 @@
 :~ interned_node (store : interned_store) (kind : i32) (left : i32) (right : i32) : i32 =
     :~ ^ probe (slot : i32) : i32 =
         := entry = i32_array_get (interned_table store) slot
-        ? i32_eq entry 0i32
-        ?>
+        ? i32_eq entry 0i32 ?>
             := node = i32_array_get (interned_count store) 0i32
-            ? i32_lt node (interned_node_capacity ())
-            ?>
+            ? i32_lt node (interned_node_capacity ()) ?>
                 i32_array_set (interned_kinds store) node kind
                 i32_array_set (interned_lefts store) node left
                 i32_array_set (interned_rights store) node right
@@ -74,8 +72,7 @@
                     ?> !+
                     |? i32_eq kind 5i32
                     ?> !+
-                    |? i32_eq kind 3i32
-                    ?>
+                    |? i32_eq kind 3i32 ?>
                         ? interned_nullable store left
                         ?> !+
                         |: interned_nullable store right
@@ -116,33 +113,45 @@
     i32_array_fill (interned_count store) 1i32 0i32
     := empty = interned_node store 0i32 0i32 0i32
     := epsilon = interned_node store 1i32 0i32 0i32
-    ? i32_eq empty (interned_empty ()) && i32_eq epsilon (interned_epsilon ()) ?> store
+    ? i32_eq empty (interned_empty ()) && i32_eq epsilon (interned_epsilon ())
+    ?> store
     |: failwith "brzozowski-interned-store-init"
 
 :~ ^ interned_alt_insert (store : interned_store) (term : i32) (value : i32) : i32 =
-    ? i32_eq value (interned_empty ()) ?> term
+    ? i32_eq value (interned_empty ())
+    ?> term
     |? i32_eq (interned_kind store value) 3i32 ?>
         := head = interned_left store value
-        ? i32_lt term head ?> interned_node store 3i32 term value
-        |? i32_eq term head ?> value
+        ? i32_lt term head
+        ?> interned_node store 3i32 term value
+        |? i32_eq term head
+        ?> value
         |: interned_node store 3i32 head (interned_alt_insert store term (interned_right store value))
-    |? i32_lt term value ?> interned_node store 3i32 term value
-    |? i32_eq term value ?> value
+    |? i32_lt term value
+    ?> interned_node store 3i32 term value
+    |? i32_eq term value
+    ?> value
     |: interned_node store 3i32 value term
 
 :~ ^ interned_make_alt (store : interned_store) (left : i32) (right : i32) : i32 =
-    ? i32_eq left (interned_empty ()) ?> right
+    ? i32_eq left (interned_empty ())
+    ?> right
     |? i32_eq (interned_kind store left) 3i32 ?>
         interned_make_alt store (interned_right store left) (interned_alt_insert store (interned_left store left) right)
     |: interned_alt_insert store left right
 
 :~ ^ interned_make_cat (store : interned_store) (left : i32) (right : i32) : i32 =
-    ? i32_eq left (interned_empty ()) ?> interned_empty ()
-    |? i32_eq right (interned_empty ()) ?> interned_empty ()
-    |? i32_eq left (interned_epsilon ()) ?> right
-    |? i32_eq right (interned_epsilon ()) ?> left
+    ? i32_eq left (interned_empty ())
+    ?> interned_empty ()
+    |? i32_eq right (interned_empty ())
+    ?> interned_empty ()
+    |? i32_eq left (interned_epsilon ())
+    ?> right
+    |? i32_eq right (interned_epsilon ())
+    ?> left
     |? i32_eq (interned_kind store left) 5i32 && i32_eq (interned_kind store right) 5i32 ?>
-        ? i32_eq (interned_left store left) (interned_left store right) ?> left
+        ? i32_eq (interned_left store left) (interned_left store right)
+        ?> left
         |: interned_node store 4i32 left right
     |? i32_eq (interned_kind store left) 4i32 ?>
         interned_node store 4i32 (interned_left store left) (interned_make_cat store (interned_right store left) right)
@@ -150,8 +159,10 @@
 
 := interned_make_star (store : interned_store) (value : i32) : i32 =
     := kind = interned_kind store value
-    ? i32_lt kind 2i32 ?> interned_epsilon ()
-    |? i32_eq kind 5i32 ?> value
+    ? i32_lt kind 2i32
+    ?> interned_epsilon ()
+    |? i32_eq kind 5i32
+    ?> value
     |: interned_node store 5i32 value 0i32
 
 := bit_symbol_index (symbol : bit_alphabet) : i32 =
@@ -183,24 +194,20 @@
 :~ ^ interned_derivative_raw (store : interned_store) (node : i32) (symbol : i32) : i32 =
     := slot = i32_add (i32_mul node 2i32) symbol
     := cached = i32_array_get (interned_derivatives store) slot
-    ? i32_eq cached 0i32
-    ?>
+    ? i32_eq cached 0i32 ?>
         := kind = interned_kind store node
         := result =
             ? i32_lt kind 2i32
             ?> interned_empty ()
-            |? i32_eq kind 2i32
-            ?>
+            |? i32_eq kind 2i32 ?>
                 ? i32_eq (interned_left store node) symbol
                 ?> interned_epsilon ()
                 |: interned_empty ()
-            |? i32_eq kind 3i32
-            ?>
+            |? i32_eq kind 3i32 ?>
                 interned_make_alt store
                     (interned_derivative_raw store (interned_left store node) symbol)
                     (interned_derivative_raw store (interned_right store node) symbol)
-            |? i32_eq kind 4i32
-            ?>
+            |? i32_eq kind 4i32 ?>
                 := left = interned_left store node
                 := right = interned_right store node
                 := left_then_right = interned_make_cat store (interned_derivative_raw store left symbol) right
@@ -220,7 +227,8 @@
     :~ ^ loop (node : interned_regex) (input : linear_input bit_alphabet) : bool =
         ?= node ?|
         | interned_regex raw_node =>
-            ? i32_eq raw_node (interned_empty ()) ?> !-
+            ? i32_eq raw_node (interned_empty ())
+            ?> !-
             |:
                 ?= input ?|
                 | InputEmpty => interned_nullable store raw_node

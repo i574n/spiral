@@ -18,9 +18,12 @@
 :~ byte_at (s : string) (i : i32) : i32 = sm'::convert_to_utf32 (sm'::index i s)
 
 :~ ^ before_from (a : string) (b : string) (i : i32) : bool =
-    ? i >= sm'::length a ?> i < sm'::length b
-    |? i >= sm'::length b ?> !-
-    |? byte_at a i <> byte_at b i ?> byte_at a i < byte_at b i
+    ? i >= sm'::length a
+    ?> i < sm'::length b
+    |? i >= sm'::length b
+    ?> !-
+    |? byte_at a i <> byte_at b i
+    ?> byte_at a i < byte_at b i
     |: before_from a b (i + 1i32)
 
 :~ ordinal_first (a : string) (b : string) : bool = before_from a b 0i32
@@ -30,7 +33,7 @@
 :~ is_module_file (name : string) : bool = sm'::ends_with ".spi" name || sm'::ends_with ".spir" name
 
 :~ skipped_dir (name : string) : bool =
-    listm'::contains name ["target"; "node_modules"; "deps"; "bin"; "obj"; "_build"; "build"; ".git"; ".history"]
+    listm'::contains name [ "target"; "node_modules"; "deps"; "bin"; "obj"; "_build"; "build"; ".git"; ".history" ]
 
 :~ holds_manifest (dir : string) : bool =
     file_system::file_exists (dir ++# "/spiral.toml") || file_system::file_exists (dir ++# "/package.spiproj")
@@ -62,7 +65,7 @@
         | WalkFile f => walked rest (f :: acc)
         | WalkDir d => walked (listm::append (walk_items d) rest) acc
 
-:~ module_files (root : string) : list string = walked [WalkDir root] []
+:~ module_files (root : string) : list string = walked [ WalkDir root ] []
 
 :~ leaf_of (id : string) : string =
     := cut = sm'::last_index_of "/" id
@@ -142,9 +145,12 @@
 
 :~ literal_body_end (s : string) (n : i32) (j : i32) : i32 =
     := escaped = byte_at s j = 92i32
-    ? escaped && j + 1i32 >= n ?> missing ()
-    |? escaped ?> close_quote_at s n (unit_end s n (j + 1i32))
-    |? byte_at s j = 39i32 ?> missing ()
+    ? escaped && j + 1i32 >= n
+    ?> missing ()
+    |? escaped
+    ?> close_quote_at s n (unit_end s n (j + 1i32))
+    |? byte_at s j = 39i32
+    ?> missing ()
     |: close_quote_at s n (unit_end s n j)
 
 :~ char_literal_at (s : string) (n : i32) (i : i32) : i32 =
@@ -175,8 +181,10 @@
     : string
     =
     := e = ? i < n ?> finder s n i |: missing ()
-    ? i >= n ?> acc ++# part s from n
-    |? e >= 0i32 ?> stripped_by finder s n e e (acc ++# part s from i)
+    ? i >= n
+    ?> acc ++# part s from n
+    |? e >= 0i32
+    ?> stripped_by finder s n e e (acc ++# part s from i)
     |: stripped_by finder s n (i + 1i32) from acc
 
 :~ strip_pass (finder : string -> i32 -> i32 -> i32) (s : string) : string =
@@ -207,8 +215,10 @@
     := macro : i32 = sm'::index_of "$'" c
     := text : i32 = sm'::index_of "\"" c
     := macro_first = continued && macro >= 0i32 && (text < 0i32 || macro < text)
-    ? macro_first ?> { st ?| closing = Some "'"; kept = part c 0i32 macro :: st::kept }
-    |? continued && text >= 0i32 ?> { st ?| closing = Some "\""; kept = part c 0i32 text :: st::kept }
+    ? macro_first
+    ?> { st ?| closing = Some "'"; kept = part c 0i32 macro :: st::kept }
+    |? continued && text >= 0i32
+    ?> { st ?| closing = Some "\""; kept = part c 0i32 text :: st::kept }
     |: { st ?| kept = c :: st::kept }
 
 :~ triple_opened (st : scan) (rest : string) (triple : i32) : scan =
@@ -238,7 +248,8 @@
 
 :~ code_step (st : scan) (line : string) : scan =
     := unclosed = is_open st::closing
-    ? unclosed && test_start line ?> { st ?| in_test = !+ }
+    ? unclosed && test_start line
+    ?> { st ?| in_test = !+ }
     |: after_test_check { st ?| in_test = st::in_test && not (unclosed && unindented line) } line
 
 :~ file_lines (path : string) : list string =
@@ -303,8 +314,10 @@
 
 :~ ^ uses_from (s : string) (n : i32) (i : i32) (acc : list string) : list string =
     := e = ? i < n ?> use_at s n i |: missing ()
-    ? i >= n ?> acc
-    |? e >= 0i32 ?> uses_from s n e (part s i (ident_end s n (i + 1i32)) :: acc)
+    ? i >= n
+    ?> acc
+    |? e >= 0i32
+    ?> uses_from s n e (part s i (ident_end s n (i + 1i32)) :: acc)
     |: uses_from s n (i + 1i32) acc
 
 :~ ^ run_end (s : string) (n : i32) (k : i32) : i32 =
@@ -487,8 +500,10 @@
     ? e > 0i32 && not (sm'::starts_with "#" t) ?> sm'::trim (part t 0i32 e) |: ""
 
 :~ ^ trimmed_both (c : string) (s : string) : string =
-    ? sm'::starts_with c s && sm'::length s > 0i32 ?> trimmed_both c (part s 1i32 (sm'::length s))
-    |? sm'::ends_with c s && sm'::length s > 0i32 ?> trimmed_both c (part s 0i32 (sm'::length s - 1i32))
+    ? sm'::starts_with c s && sm'::length s > 0i32
+    ?> trimmed_both c (part s 1i32 (sm'::length s))
+    |? sm'::ends_with c s && sm'::length s > 0i32
+    ?> trimmed_both c (part s 0i32 (sm'::length s - 1i32))
     |: s
 
 :~ unquote_value (value : string) : string = sm'::trim value |> trimmed_both "'" |> trimmed_both "\""
@@ -523,8 +538,10 @@
     | line :: rest =>
         := key = key_of_line line
         := collected, after = ? key = "prelude" ?> prelude_text (after_equals line) rest |: "", rest
-        ? key = "prelude" ?> derived_settings after (prelude_list collected) dir
-        |? key = "moduleDir" ?> derived_settings rest prelude (Some (unquote_value (after_equals line)))
+        ? key = "prelude"
+        ?> derived_settings after (prelude_list collected) dir
+        |? key = "moduleDir"
+        ?> derived_settings rest prelude (Some (unquote_value (after_equals line)))
         |: derived_settings rest prelude dir
 
 :~ is_derived (text : string) : bool =

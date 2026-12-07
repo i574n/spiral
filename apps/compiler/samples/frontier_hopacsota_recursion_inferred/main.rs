@@ -7,15 +7,15 @@ fn count_0(mut v0: i32) -> i32 {
         if v1 {
             return 0i32;
         } else {
-            let v2: i32 = v0.wrapping_sub(1i32);
-            v0 = v2;
+            let mut n: i32 = v0.wrapping_sub(1i32);
+            v0 = n;
             continue;
         }
     }
 }
 fn spiral_main() -> i32 {
-    let mut v0: i32 = 5i32;
-    count_0(v0)
+    let mut x: i32 = 5i32;
+    count_0(x)
 }
 fn main() { #[cfg(target_arch = "wasm32")] { spiral_main(); return; }
     let main = std::thread::Builder::new().stack_size(1 << 30).spawn(spiral_main).unwrap();

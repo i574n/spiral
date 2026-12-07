@@ -154,18 +154,30 @@ fn toast_line(text: &str) -> String {
     text.lines().next().unwrap_or("").chars().take(180).collect()
 }
 
+fn spiral_formatter() -> Option<PathBuf> {
+    let cache = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache")))?;
+    let program = cache
+        .join("spiral-bin/tools/spiral-format")
+        .join(format!("spiral-format{}", std::env::consts::EXE_SUFFIX));
+    program.is_file().then_some(program)
+}
+
 fn formatted_text(options: &Options, path: &Path, text: &str) -> Result<String, String> {
+    let file = path.to_string_lossy();
+    let limit = Duration::from_secs(60);
+    if let Some(program) = spiral_formatter() {
+        let output = run_with_input(&program.to_string_lossy(), &["--stdin", "--path", &file], Some(text), limit);
+        if output.status == 0 {
+            return Ok(output.stdout);
+        }
+    }
     let output = run_with_input(
-        options,
-        &[
-            &options.compiler,
-            "format",
-            "--stdin",
-            "--path",
-            &path.to_string_lossy(),
-        ],
+        &options.dotnet,
+        &[&options.compiler, "format", "--stdin", "--path", &file],
         Some(text),
-        Duration::from_secs(60),
+        limit,
     );
     if output.status == 0 {
         Ok(output.stdout)
@@ -709,11 +721,11 @@ struct RunOutput {
 }
 
 fn run(options: &Options, args: &[&str], timeout: Duration) -> RunOutput {
-    run_with_input(options, args, None, timeout)
+    run_with_input(&options.dotnet, args, None, timeout)
 }
 
-fn run_with_input(options: &Options, args: &[&str], input: Option<&str>, timeout: Duration) -> RunOutput {
-    let mut command = Command::new(&options.dotnet);
+fn run_with_input(program: &str, args: &[&str], input: Option<&str>, timeout: Duration) -> RunOutput {
+    let mut command = Command::new(program);
     command
         .args(args)
         .env("DOTNET_NOLOGO", "1")
@@ -723,7 +735,7 @@ fn run_with_input(options: &Options, args: &[&str], input: Option<&str>, timeout
     if input.is_some() {
         command.stdin(std::process::Stdio::piped());
     }
-    if let Some(root) = Path::new(&options.dotnet).parent() {
+    if let Some(root) = Path::new(program).parent() {
         command.env("DOTNET_ROOT", root);
     }
     let mut child = match command.spawn() {
@@ -732,7 +744,7 @@ fn run_with_input(options: &Options, args: &[&str], input: Option<&str>, timeout
             return RunOutput {
                 status: 1,
                 stdout: String::new(),
-                stderr: format!("failed to start dotnet: {error}"),
+                stderr: format!("failed to start {program}: {error}"),
             };
         }
     };

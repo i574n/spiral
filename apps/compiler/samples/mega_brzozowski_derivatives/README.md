@@ -180,7 +180,7 @@ cases by position while every use went by tag (fixed 2026-10-06). The Rust backe
 (`enum US5 { US5_1(..) }`) and was never affected.
 ## Reproduce
 
-From `apps/compiler/tmp`:
+From `apps/compiler`:
 
 ```powershell
 # the sample's rows in the suite: every sub-package compiled to F#, runtime_native/runtime_bench also built and run on C, Rust, Pascal

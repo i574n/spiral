@@ -209,10 +209,14 @@
 
 := listen_frames_local () : result listener tcp_failure =
     := extra = [ pair "reuseaddr" (atom "true"); pair "ip" (loopback ()) ]
-    apply "gen_tcp" "listen" [ of 0i32; list_term (listm::append (frame_options ()) extra) ] |> outcome_of |> resultm::map listener
+    apply "gen_tcp" "listen" [ of 0i32; list_term (listm::append (frame_options ()) extra) ]
+    |> outcome_of
+    |> resultm::map listener
 
 := connect_frames_local (port : i32) (timeout_ms : i32) : result socket tcp_failure =
-    apply "gen_tcp" "connect" [ loopback (); of port; list_term (frame_options ()); of timeout_ms ] |> outcome_of |> resultm::map socket
+    apply "gen_tcp" "connect" [ loopback (); of port; list_term (frame_options ()); of timeout_ms ]
+    |> outcome_of
+    |> resultm::map socket
 
 := send_frame (s : socket) (payload : string) : result () tcp_failure = send_text s payload
 

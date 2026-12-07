@@ -5,5 +5,6 @@
     := bor = !!!!BitwiseOr(a, b)
     := bxor = !!!!BitwiseXor(a, b)
     := inv = !!!!BitwiseComplement(b)
-    ? band =. 15u32 && bor =. a && bxor =. inv && inv =. 4294967280u32 ?> 0i32
+    ? band =. 15u32 && bor =. a && bxor =. inv && inv =. 4294967280u32
+    ?> 0i32
     |: 1i32

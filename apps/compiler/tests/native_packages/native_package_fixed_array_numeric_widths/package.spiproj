@@ -1,0 +1,7 @@
+packageDir: ../../../../../lib
+packages:
+    |core-
+    spiral-
+    ./packages/worker
+modules:
+    native_package_fixed_array_numeric_widths

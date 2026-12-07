@@ -297,6 +297,11 @@
     ?> !!!!EQ(a, b) : bool
     |: $'backend_switch_has_no_Pascal_arm_in_lib_spiral' : bool
 
+:= eq_wasm \* t. (a : t) (b : t) : bool =
+    ? (~> real_core::prim_type_is `t)
+    ?> !!!!EQ(a, b) : bool
+    |: $'backend_switch_has_no_Wasm_arm_in_lib_spiral' : bool
+
 := (=.) \* t. (a : t) (b : t) : bool =
     backend_switch {
         Gleam = \ () => $'!a == !b ' : bool
@@ -310,6 +315,7 @@
         Kotlin = \ () => $'(!a == !b)' : bool
         C = \ () => eq_c a b
         Pascal = \ () => eq_pascal a b
+        Wasm = \ () => eq_wasm a b
     }
 
 ///> gleam
@@ -342,6 +348,11 @@
     ?> !!!!NEQ(a, b) : bool
     |: $'backend_switch_has_no_Pascal_arm_in_lib_spiral' : bool
 
+:= neq_wasm \* t. (a : t) (b : t) : bool =
+    ? (~> real_core::prim_type_is `t)
+    ?> !!!!NEQ(a, b) : bool
+    |: $'backend_switch_has_no_Wasm_arm_in_lib_spiral' : bool
+
 := (<>.) \* t. (a : t) (b : t) : bool =
     backend_switch {
         Gleam = \ () => $'!a \!= !b ' : bool
@@ -355,6 +366,7 @@
         Kotlin = \ () => $'(!a \!= !b)' : bool
         C = \ () => neq_c a b
         Pascal = \ () => neq_pascal a b
+        Wasm = \ () => neq_wasm a b
     }
 
 ///> gleam
@@ -366,6 +378,17 @@
 :# join_body_unit_7 =
     (($'-3' : i32) <>. ($'3' : i32))
     |> _assert_eq !+
+
+///> c
+///> pascal
+///> rust
+///> wasm
+:# dotted_equality_compares_runtime_primitives =
+    := ~a = 6i32
+    := ~b = 7i32
+    := ~x = 1.5f64
+    (a =. 6i32, a =. b, a <>. b, a <>. 6i32, x =. 1.5f64, x <>. 1.5f64)
+    |> _assert_eq (!+, !-, !+, !-, !+, !-)
 
 ///> c
 ///> pascal
@@ -731,7 +754,8 @@
 
 := try_lua \* t. (fn : () -> t) (some : t -> option t) (ex_fn : exn -> option t) : option t =
     := attempt = lua_pcall fn
-    ? lua_attempt_ok attempt ?> attempt |> lua_attempt_value |> some
+    ? lua_attempt_ok attempt
+    ?> attempt |> lua_attempt_value |> some
     |: attempt |> lua_attempt_error |> ex_fn
 
 := try_python \* t. (fn : () -> t) (some : t -> option t) (ex_fn : exn -> option t) : option t =
@@ -1033,9 +1057,6 @@
         | Lua => \ () => try_finally_lua fn finally
         | _ => \ () => try_finally_other fn finally
 
-/// ### (:>)
-:? (~:>) r : \* t. t -> r
-
 ///> gleam -d exception=">= 2.0.0 and < 3.0.0"
 :# try_finally_cleans_up_on_gleam =
     := cleaned = mut 0i32
@@ -1047,3 +1068,6 @@
     := cleaned = mut 0i32
     try_finally (\ () => ()) \ () => cleaned <- *cleaned + 1i32
     *cleaned |> _assert_eq 1i32
+
+/// ### (:>)
+:? (~:>) r : \* t. t -> r

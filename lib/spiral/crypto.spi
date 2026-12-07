@@ -356,7 +356,8 @@
 :! ed25519_signature = $'ed25519_dalek::Signature'
 
 := rust_ed25519_signature (signature : array_base u8) : ed25519_signature =
-    $'ed25519_dalek::Signature::from_bytes(&<[u8; 64]>::try_from(&(*!signature.borrow())[..]).unwrap())' : ed25519_signature
+    $'ed25519_dalek::Signature::from_bytes(&<[u8; 64]>::try_from(&(*!signature.borrow())[..]).unwrap())'
+    : ed25519_signature
 
 := rust_ed25519_verify (key : array_base u8) (message : string) (signature : array_base u8) : bool =
     := sig = rust_ed25519_signature signature
@@ -380,7 +381,8 @@
 
 := rfc8032_head () : string = "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e06522490155"
 
-:= rfc8032_signature () : string = rfc8032_head () ++# "5fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b"
+:= rfc8032_signature () : string =
+    rfc8032_head () ++# "5fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b"
 
 := rfc8032_flipped () : string = rfc8032_head () ++# "5fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100a"
 
@@ -448,7 +450,8 @@
     |> _assert_eq "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
 
 := rust_pbkdf2_sha256 (pass : string) (salt : string) (rounds : u32) : array_base u8 =
-    $'{ let mut out = [0u8; 32]; pbkdf2::pbkdf2_hmac::<sha2::Sha256>(!pass.as_bytes(), !salt.as_bytes(), !rounds, &mut out); Rc::new(RefCell::new(out.to_vec())) }'
+    $'{ let mut out = [0u8; 32]; pbkdf2::pbkdf2_hmac::<sha2::Sha256>(!pass.as_bytes(), !salt.as_bytes(), !rounds, \
+        &mut out); Rc::new(RefCell::new(out.to_vec())) }'
     : array_base u8
 
 := gleam_pbkdf2_sha256_hex (pass : string) (salt : string) (rounds : u32) : string =

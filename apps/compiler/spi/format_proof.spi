@@ -1,0 +1,107 @@
+///- --package .
+:< sm'_operators
+
+:# format_proof static =
+    :< testing
+
+:| reason =
+    | DoesNotParse
+    | ParseDiffers : i32
+    | CommentsDiffer
+    | NotIdempotent
+    | HeadersMoved
+
+:| outcome =
+    | AlreadyFormatted
+    | LayoutOnly : string
+    | Refused : list reason
+
+:~ ^ without_slashes (word : string) : string =
+    ? sm'::starts_with "/" word ?> without_slashes (sm'::substring 1i32 (sm'::length word - 1i32) word) |: word
+
+:~ words (text : string) : list string =
+    text
+    |> sm'::replace "(*" " "
+    |> sm'::replace "*)" " "
+    |> sm'::replace "\t" " "
+    |> sm'::split_list " "
+    |> listm::map without_slashes
+    |> listm'::filter \ (w : string) => w <> "" && w <> "!" && w <> "-" && w <> ">"
+
+:~ embedded_words (x : lexed::lexeme) : list string =
+    ?= x::before ?|
+    | lexed::Embedded gap => words gap
+    | lexed::Whitespace _ => []
+
+:~ line_words (l : lexed::line) : list string =
+    ?= l::shape ?|
+    | lexed::Remark text => words text
+    | lexed::Opaque (text, lexed::InComment) => words text
+    | lexed::Opaque (text, lexed::Unlexable) => words text
+    | lexed::Code (_, items, tail) => listm::append (listm'::collect embedded_words items) (words tail)
+    | _ => []
+
+:~ comment_words (text : string) : list string =
+    file_manifest::sorted (listm'::collect line_words (lexed::lex_text text))
+
+:~ headers (text : string) : list string =
+    sm'::split_list "\n" text
+    |> listm::map sm'::trim
+    |> listm'::filter \ (l : string) => sm'::starts_with "///>" l || sm'::starts_with "///-" l
+
+:~ unless (holds : bool) (r : reason) : list reason = ? holds ?> [] |: [ r ]
+
+:~ parse_reasons (text : string) (formatted : string) : list reason =
+    ?= guard::compare_parses text formatted ?|
+    | guard::ParseDiffers line => [ ParseDiffers line ]
+    | _ => []
+
+:~ parses (formatted : string) : bool =
+    ?= reading::broken_offsets (formatted ++# "\n") ?|
+    | [] => !+
+    | _ => !-
+
+:~ proof (t : width::tables) (raw : string) : outcome =
+    := text = sm'::replace "\r\n" "\n" raw
+    := formatted = reflow::format_text t text
+    ? parses formatted = !-
+    ?> Refused [ DoesNotParse ]
+    |? formatted = raw
+    ?> AlreadyFormatted
+    |:
+        := found =
+            listm::append (parse_reasons text formatted) (
+                listm::append (unless (comment_words text = comment_words formatted) CommentsDiffer) (
+                    listm::append
+                        (unless (reflow::format_text t formatted = formatted) NotIdempotent)
+                        (unless (headers text = headers formatted) HeadersMoved)
+                )
+            )
+        ?= found ?|
+        | [] => LayoutOnly formatted
+        | _ => Refused found
+
+:~ reason_text (r : reason) : string =
+    ?= r ?|
+    | DoesNotParse => "does-not-parse"
+    | ParseDiffers line => "parse-differs at line " ++# sm'::format line
+    | CommentsDiffer => "comments-differ"
+    | NotIdempotent => "not-idempotent"
+    | HeadersMoved => "cell-headers-moved"
+
+:~ outcome_text (path : string) (o : outcome) : string =
+    ?= o ?|
+    | AlreadyFormatted => "ALREADY-FORMATTED " ++# path
+    | LayoutOnly _ => "LAYOUT-ONLY " ++# path
+    | Refused reasons => "REFUSED " ++# path ++# ": " ++# sm'::concat_list ", " (listm::map reason_text reasons)
+
+///> rust
+:# a_badly_spaced_file_is_proven_layout_only =
+    := t = width::load_tables ()
+    [ ":= one  ()  : i32 =  1i32\n"; ":= one () : i32 = 1i32\n"; ":= one ( = 1i32\n" ]
+    |> listm::map (\ (text : string) => outcome_text "f" (proof t text))
+    |> _assert_eq [ "LAYOUT-ONLY f"; "ALREADY-FORMATTED f"; "REFUSED f: does-not-parse" ]
+
+///> rust
+:# comment_words_ignore_marks_and_spacing =
+    comment_words "// one  two\nx = 1 // three\n" |> _assert_eq [ "one"; "three"; "two" ]

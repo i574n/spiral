@@ -1,0 +1,108 @@
+///- --package .
+:# cell_output static =
+    :< testing
+
+:== display = { mime : string; data : string }
+
+:== output = { stdout : string; html : list string; displays : list display; value : option string }
+
+:| run_end r =
+    | Finished : output
+    | Failed : r * option output
+
+:| widget =
+    | Html : string
+    | Image : display
+    | Terminal : string
+
+:== renderer w = { html : string -> w; image : display -> w; terminal : string -> w; nothing : () -> w }
+
+:== livebook w = { print : string -> (); render : w -> (); widgets : renderer w }
+
+:~ widget_of (d : display) : widget =
+    ? d::mime = "text/html"
+    ?> Html d::data
+    |? text::starts_with d::mime "image/"
+    ?> Image d
+    |: Terminal d::data
+
+:= drawn \* w. (r : renderer w) (x : widget) : w =
+    ?= x ?|
+    | Html data => r::html data
+    | Image d => r::image d
+    | Terminal data => r::terminal data
+
+:~ line_of (s : string) : string = ? s = "" || sm'::ends_with "\n" s ?> s |: s ^^ "\n"
+
+:~ widgets_in (o : output) : list widget =
+    listm::append (listm::map (\ (data : string) => Html data) o::html) (listm::map widget_of o::displays)
+
+:= shown \* w. (l : livebook w) (o : output) : () =
+    ? o::stdout = "" ?> () |: l::print (line_of o::stdout)
+    listm::iter (\ (x : widget) => l::render (drawn l::widgets x)) (widgets_in o)
+
+:= value_shown \* w. (l : livebook w) (o : output) : w =
+    ?= o::value ?|
+    | Some v => l::widgets::terminal v
+    | None => l::widgets::nothing ()
+
+:= evaluated \* w r. (l : livebook w) (source : string) (run : string -> run_end r) : result w r =
+    ? text::trim source = ""
+    ?> Ok (l::widgets::nothing ())
+    |:
+        ?= run source ?|
+        | Finished o =>
+            shown l o
+            Ok (value_shown l o)
+        | Failed (why, Some o) =>
+            shown l o
+            Error why
+        | Failed (why, None) => Error why
+
+:~ text_widgets () : renderer string =
+    {
+        html = \ data => "html " ^^ data
+        image = \ d => d::mime ^^ " " ^^ d::data
+        terminal = \ data => "text " ^^ data
+        nothing = \ () => "nothing"
+    }
+
+:~ output_of (stdout : string) (value : option string) : output =
+    { stdout = stdout; html = [ "<b>x</b>" ]; displays = [ { mime = "image/svg+xml"; data = "<svg/>" } ]; value = value }
+
+:~ simulated (source : string) (result : run_end string) : result string string * list string =
+    := log : erlang_process::subject string = erlang_process::new_subject ()
+    := write = \ (s : string) => erlang_process::send log s
+    := end = evaluated { print = write; render = write; widgets = text_widgets () } source (\ _ => result)
+    := taken = \ () => erlang_process::receive_within log 0i32 |> erlang_process::receipt_value
+    := lines = listm'::collect (\ (x : option string) => ?= x ?| Some s => [ s ] | None => []) [ taken (); taken (); taken (); taken () ]
+    end, lines
+
+///> gleam
+:# a_finished_cell_prints_draws_and_returns_its_value =
+    simulated "x" (Finished (output_of "hi" (Some "49")))
+    |> _assert_eq (Ok "text 49", [ "hi\n"; "html <b>x</b>"; "image/svg+xml <svg/>" ])
+
+///> gleam
+:# a_cell_without_a_value_shows_nothing_and_a_blank_one_never_runs =
+    (
+        fst (simulated "x" (Finished (output_of "" None))),
+        simulated " \n" (Failed ("not reached", None))
+    )
+    |> _assert_eq (Ok "nothing", (Ok "nothing", []))
+
+///> gleam
+:# a_failed_cell_still_shows_what_it_printed =
+    (
+        simulated "x" (Failed ("boom", Some (output_of "half" None))),
+        simulated "x" (Failed ("no compiler", None))
+    )
+    |> _assert_eq ((Error "boom", [ "half\n"; "html <b>x</b>"; "image/svg+xml <svg/>" ]), (Error "no compiler", []))
+
+///> gleam
+:# other_text_goes_to_the_terminal =
+    (
+        drawn (text_widgets ()) (widget_of { mime = "text/plain"; data = "p" }),
+        drawn (text_widgets ()) (widget_of { mime = "text/html"; data = "h" })
+    )
+    |> _assert_eq ("text p", "html h")

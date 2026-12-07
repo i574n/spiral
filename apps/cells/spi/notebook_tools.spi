@@ -1,0 +1,82 @@
+///- --package .
+:# notebook_tools static =
+    :< testing
+
+:< strings
+
+:== trm = erlang_term::term
+
+:~ tests_in (path : string) : list cells_model::test_row * notebook_document::cells =
+    ?= notebook_load::load (run_options::unbounded ()) path ?|
+    | Ok n => n::tests, notebook_document::load n::raw
+    | Error why => failwith why
+
+:~ unique (names : list string) : list string =
+    listm::fold
+        \ (kept : list string) (name : string) => ? notebook_run::member name kept ?> kept |: name :: kept
+        []
+        names
+    |> listm::rev
+
+:~ test_names (path : string) : list string =
+    := tests, _ = tests_in path
+    listm::map (\ (t : cells_model::test_row) => [ t::name; t::symbol ]) tests
+    |> listm::fold listm::append []
+    |> unique
+
+:~ names_no_target (source : string) : bool =
+    ?= builders::split source ?|
+    | Ok ([], _) => !+
+    | _ => !-
+
+:~ untargeted_in (cells : notebook_document::cells) (t : cells_model::test_row) : list string =
+    ? pipeline::runnable t::mode && names_no_target (pipeline::source_from cells t::at) ?> [ t::name ] |: []
+
+:~ untargeted (path : string) : list string =
+    := tests, cells = tests_in path
+    listm::map (untargeted_in cells) tests |> listm::fold listm::append []
+
+:~ float_text (f : trm) : string =
+    erlang_term::apply "erlang" "float_to_binary" [ f; erlang_term::list_term [ erlang_term::atom "short" ] ]
+    |> erlang_term::binary_text
+
+:~ above_zero (f : trm) : bool = erlang_term::apply "erlang" ">" [ f; erlang_term::of 0i32 ] |> erlang_term::cast
+
+:~ threshold_of (given : string) : string =
+    := dotted = ? text::contains given "." ?> given |: given ++ ".0"
+    := parsed = erlang_term::apply "string" "to_float" [ erlang_term::of dotted ]
+    := value = erlang_term::element_at 1i32 parsed
+    := whole = erlang_term::equal (erlang_term::element_at 2i32 parsed) (erlang_term::of "")
+    ? given <> "" && whole && above_zero value ?> float_text value |: "0.5"
+
+:~ summary_lines (reports : list test_summary::file_reports) : list string =
+    test_summary::summary_lines reports (threshold_of (toolchain::beam_env "SPIRAL_CELLS_HEADROOM_WARN"))
+
+:~ stem (path : string) : string = erlang_file::base_name (notebook_entry::root_name path)
+
+:~ metrics_written (dir : string) (reports : list test_summary::file_reports) : () =
+    erlang_file::make_dir_all dir |> ignore
+    cell_runner::must_write
+        (erlang_file::joined_path dir "tests.tsv")
+        (test_summary::metrics_tsv stem reports)
+
+///> gleam
+:# the_headroom_warning_reads_a_positive_number_or_falls_back =
+    (threshold_of "0.75", threshold_of "1", threshold_of "", threshold_of "x", threshold_of "-1")
+    |> _assert_eq ("0.75", "1.0", "0.5", "0.5", "0.5")
+
+:~ sample_path (source : string) : string =
+    := path = erlang_file::test_cache_file "notebook_tools_sample.spi"
+    cell_runner::must_write path source
+    path
+
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
+:# a_test_without_a_target_line_is_listed_and_the_others_are_not =
+    := path =
+        sample_path
+            "///> rust\ntest one =\n    1i32 |> _assert_eq 1i32\n\n/// # two\ntest two =\n    2i32 |> _assert_eq 2i32\n"
+    untargeted path |> _assert_eq [ "two" ]
+
+///> gleam
+:# a_stem_drops_the_folder_and_the_extension =
+    stem "/a/b/cells.spi" |> _assert_eq "cells"

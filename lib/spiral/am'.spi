@@ -484,20 +484,22 @@
 :# average_divides_the_sum_by_the_count =
     ;[ 1.0f64; 2.0f64; 4.5f64 ] |> average |> _assert_eq 2.5f64
 
+:= distinct_by_scan \* el. (a : array el) : array el =
+    := r = arraym::map id a
+    := w = mut { k = 0 }
+    loop::for' { from = 0; nearTo = length r } \ i =>
+        := x = index i r
+        := s = mut { j = 0 }
+        loop::while' (\ () => s::j < w::k && index s::j r <> x) \ () =>
+            s <- { j = s::j + 1 }
+        ? s::j = w::k ?>
+            set r w::k x
+            w <- { k = w::k + 1 }
+        |: ()
+    (arraym::init w::k (\ k => index k r) : array el)
+
 := distinct \* el. (a : array el) : array el =
-    := scan () =
-        := r = arraym::map id a
-        := w = mut { k = 0 }
-        loop::for' { from = 0; nearTo = length r } \ i =>
-            := x = index i r
-            := s = mut { j = 0 }
-            loop::while' (\ () => s::j < w::k && index s::j r <> x) \ () =>
-                s <- { j = s::j + 1 }
-            ? s::j = w::k ?>
-                set r w::k x
-                w <- { k = w::k + 1 }
-            |: ()
-        (arraym::init w::k (\ k => index k r) : array el)
+    := scan () = distinct_by_scan a
     run_target \|
         | Fsharp => \ () => $'!a |> Array.distinct' : array el
         | _ => scan
@@ -520,13 +522,15 @@
         | Fsharp => \ () => $'!a |> Array.skip !n '
         | _ => \ () => failwith "am'.skip: no arm for this backend"
 
+:= skip_while_by_scan \* el. (fn : el -> bool) (a : array el) : array el =
+    := s = mut { i = 0 }
+    loop::while' (\ () => s::i < length a && fn (index s::i a)) \ () =>
+        s <- { i = s::i + 1 }
+    := from = s::i
+    (arraym::init (length a - from) (\ k => index (from + k) a) : array el)
+
 := skip_while \* el. (fn : el -> bool) (a : array el) : array el =
-    := scan () =
-        := s = mut { i = 0 }
-        loop::while' (\ () => s::i < length a && fn (index s::i a)) \ () =>
-            s <- { i = s::i + 1 }
-        := from = s::i
-        (arraym::init (length a - from) (\ k => index (from + k) a) : array el)
+    := scan () = skip_while_by_scan fn a
     run_target \|
         | Fsharp => \ () => $'!a |> Array.skipWhile !fn ' : array el
         | Rust => \ () =>
@@ -534,16 +538,18 @@
                 .cloned().collect::<Vec<_>>()))' : array el
         | _ => scan
 
+:= lua_list_of_array \* t. (items : array_base t) : listm'::list' t =
+    := len = $'##(!items)' : i32
+    := r : array t = arraym::init len \ i =>
+        := at = i + 1i32
+        $'!items[!at]' : t
+    := (array r) = r
+    $'!r ' : listm'::list' t
+
 := to_list_base' \* t. (items : array_base t) : listm'::list' t =
     backend_switch {
         Gleam = \ () => $'!items |> spiral_array_to_list' : listm'::list' t
-        Lua = \ () =>
-            := len = $'##(!items)' : i32
-            := r : array t = arraym::init len \ i =>
-                := at = i + 1i32
-                $'!items[!at]' : t
-            := (array r) = r
-            $'!r ' : listm'::list' t
+        Lua = \ () => lua_list_of_array items
         Fsharp = \ () => $'!items |> Array.toList' : listm'::list' t
         Python = \ () => $'list(!items)' : listm'::list' t
         Rust = \ () => $'Rc::new((!items).sa_to_vec())' : listm'::list' t
@@ -605,44 +611,65 @@
         | Fsharp => \ () => $'!a |> Array.map !fn ' : array el'
         | _ => \ () => arraym::map fn a
 
+:= sort_in_place_by_keys \* el key. (r : array el) (keys : array key) : () =
+    loop::for' { from = 1; nearTo = length r } \ i =>
+        := x = index i r
+        := k = index i keys
+        := s = mut { j = i }
+        loop::while' (\ () => s::j > 0 && gt_is (comp (index (s::j - 1) keys) k)) \ () =>
+            := j = s::j
+            set r j (index (j - 1) r)
+            set keys j (index (j - 1) keys)
+            s <- { j = j - 1 }
+        set r s::j x
+        set keys s::j k
+
+:= insertion_sort_by \* el key. (fn : el -> key) (a : array el) : array el =
+    := ~src = a
+    := r = arraym::map id src
+    := keys = arraym::map fn src
+    sort_in_place_by_keys r keys
+    r
+
+:= fsharp_sort_by \* el key. (fn : el -> key) (a : array el) : array el =
+    $'!a |> Array.sortBy !fn ' : array el
+
+:= python_sort_by \* el key. (fn : el -> key) (a : array el) : array el =
+    := keys = arraym::map fn ($'!a ' : array el)
+    $'!a[sorted(range(len(!a)), key=lambda __i: (lambda __k: (__k.tag, __k) if hasattr(__k, "tag") else \
+        __k)(!keys[__i]))]' : array el
+
+:= typescript_sort_by \* el key. (fn : el -> key) (a : array el) : array el =
+    := keys = arraym::map fn ($'!a ' : array el)
+    global (
+        "function spiral_compare(a: any, b: any): number { if (typeof a === 'object' && a !== null && "
+        ^^ "typeof b === 'object' && b !== null) { if (Array.isArray(a)) { for (let i = 0; i < "
+        ^^ "Math.min(a.length, b.length); i++) { const c = spiral_compare(a[i], b[i]); if (c !== 0) return c; "
+        ^^ "} return a.length - b.length; } if (a.tag !== b.tag) return a.tag - b.tag; for (const k of "
+        ^^ "Object.keys(a)) { if (k === 'tag') continue; const c = spiral_compare(a[k], b[k]); if (c !== 0) "
+        ^^ "return c; } return 0; } return a < b ? -1 : a > b ? 1 : 0; }"
+    )
+    $'!a.map((_x: any, i: number) => i).sort((i: number, j: number) => spiral_compare(!keys[i], \
+        !keys[j])).map((i: number) => !a[i])' : array el
+
+:= rust_sort_by \* el key. (fn : el -> key) (a : array el) : array el =
+    := a = $'!a ' : array el
+    := key_fn = ~~ (rust::one_param_fn fn)
+    := r = $'SpiralArray::sa_from_vec(!a.sa_to_vec())' : array el
+    := keys =
+        $'SpiralArray::sa_from_vec(!a.sa_with_slice(|s| s.iter().map(|x| !key_fn(x.clone())) \
+            .collect::<Vec<_>>()))' : array key
+    sort_in_place_by_keys r keys
+    $'!r ' : array el
+
 := sort_by \* el key. (fn : el -> key) (a : array el) : array el =
-    := fsharp () = $'!a |> Array.sortBy !fn ' : array el
-    := insertion_sort () =
-        := ~src = a
-        := r = arraym::map id src
-        := keys = arraym::map fn src
-        loop::for' { from = 1; nearTo = length r } \ i =>
-            := x = index i r
-            := k = index i keys
-            := s = mut { j = i }
-            loop::while' (\ () => s::j > 0 && gt_is (comp (index (s::j - 1) keys) k)) \ () =>
-                := j = s::j
-                set r j (index (j - 1) r)
-                set keys j (index (j - 1) keys)
-                s <- { j = j - 1 }
-            set r s::j x
-            set keys s::j k
-        r
+    := insertion_sort () = insertion_sort_by fn a
     backend_switch {
         Gleam = insertion_sort
         Lua = insertion_sort
-        Fsharp = \ () => fsharp ()
-        Python = \ () =>
-            := keys = arraym::map fn ($'!a ' : array el)
-            $'!a[sorted(range(len(!a)), key=lambda __i: (lambda __k: (__k.tag, __k) if hasattr(__k, "tag") else \
-                __k)(!keys[__i]))]' : array el
-        TypeScript = \ () =>
-            := keys = arraym::map fn ($'!a ' : array el)
-            global (
-                "function spiral_compare(a: any, b: any): number { if (typeof a === 'object' && a !== null && "
-                ^^ "typeof b === 'object' && b !== null) { if (Array.isArray(a)) { for (let i = 0; i < "
-                ^^ "Math.min(a.length, b.length); i++) { const c = spiral_compare(a[i], b[i]); if (c !== 0) return c; "
-                ^^ "} return a.length - b.length; } if (a.tag !== b.tag) return a.tag - b.tag; for (const k of "
-                ^^ "Object.keys(a)) { if (k === 'tag') continue; const c = spiral_compare(a[k], b[k]); if (c !== 0) "
-                ^^ "return c; } return 0; } return a < b ? -1 : a > b ? 1 : 0; }"
-            )
-            $'!a.map((_x: any, i: number) => i).sort((i: number, j: number) => spiral_compare(!keys[i], \
-                !keys[j])).map((i: number) => !a[i])' : array el
+        Fsharp = \ () => fsharp_sort_by fn a
+        Python = \ () => python_sort_by fn a
+        TypeScript = \ () => typescript_sort_by fn a
         Cpp = insertion_sort
         CppHost = insertion_sort
         Pascal = insertion_sort
@@ -650,25 +677,7 @@
         C = insertion_sort
         Zig = insertion_sort
         Lean = insertion_sort
-        Rust = \ () =>
-            := a = $'!a ' : array el
-            := key_fn = ~~ (rust::one_param_fn fn)
-            := r = $'SpiralArray::sa_from_vec(!a.sa_to_vec())' : array el
-            := keys =
-                $'SpiralArray::sa_from_vec(!a.sa_with_slice(|s| s.iter().map(|x| !key_fn(x.clone())) \
-                    .collect::<Vec<_>>()))' : array key
-            loop::for' { from = 1; nearTo = length a } \ i =>
-                := x = index i r
-                := k = index i keys
-                := s = mut { j = i }
-                loop::while' (\ () => s::j > 0 && gt_is (comp (index (s::j - 1) keys) k)) \ () =>
-                    := j = s::j
-                    set r j (index (j - 1) r)
-                    set keys j (index (j - 1) keys)
-                    s <- { j = j - 1 }
-                set r s::j x
-                set keys s::j k
-            $'!r ' : array el
+        Rust = \ () => rust_sort_by fn a
     }
 
 ///> pascal
@@ -705,18 +714,20 @@
     := descending = sort_descending a
     ? index 0 descending <> 3i32 || index 2 descending <> 1i32 ?> failwith "descending"
 
+:= transpose_by_index \* el. (a : array_base (array_base el)) : array_base (array_base el) =
+    := rows : array (array_base el) = array a
+    := height : int = length rows
+    := width : int = ? height = 0 ?> 0 |: length (array (index 0 rows) : array el)
+    arraym::init width (\ (c : int) =>
+        arraym::init height \ (r : int) => index c (array (index r rows) : array el)
+        |> \ (array column : array el) => column
+    )
+    |> \ (array result : array (array_base el)) => result
+
 := transpose \* el. (a : array_base (array_base el)) : array_base (array_base el) =
     run_target \|
         | Fsharp => \ () => $'!a |> Array.transpose' : array_base (array_base el)
-        | _ => \ () =>
-            := rows : array (array_base el) = array a
-            := height : int = length rows
-            := width : int = ? height = 0 ?> 0 |: length (array (index 0 rows) : array el)
-            arraym::init width (\ (c : int) =>
-                arraym::init height \ (r : int) => index c (array (index r rows) : array el)
-                |> \ (array column : array el) => column
-            )
-            |> \ (array result : array (array_base el)) => result
+        | _ => \ () => transpose_by_index a
 
 ///> rust
 :# transpose_swaps_rows_and_columns =
@@ -726,11 +737,13 @@
     := last : array i32 = array (index 2 flipped)
     (length flipped, index 0 last, index 1 last) |> _assert_eq (3, 3i32, 6i32)
 
+:= item_if_in_bounds \* el. (i : i32) (a : array el) : option el =
+    := ~a = a
+    ? i >= 0 && i < length a ?> Some (index i a) |: None
+
 := try_item \* el. (i : i32) (a : array el) : option el =
     := fsharp () : option el = $'!a |> Array.tryItem !i ' |> optionm'::unbox
-    := in_bounds_item () : option el =
-        := ~a = a
-        ? i >= 0 && i < length a ?> Some (index i a) |: None
+    := in_bounds_item () : option el = item_if_in_bounds i a
     backend_switch {
         Gleam = in_bounds_item
         Lua = in_bounds_item

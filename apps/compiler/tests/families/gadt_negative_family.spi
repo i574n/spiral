@@ -1,0 +1,2157 @@
+///- --package .
+:# gadt_negative_family static =
+    :< testing
+
+:< sm'_operators
+
+:! gadt_fiscal_lifecycle_cancel_rejected_negative_issued = ()
+:! gadt_fiscal_lifecycle_cancel_rejected_negative_authorized = ()
+:! gadt_fiscal_lifecycle_cancel_rejected_negative_rejected = ()
+:! gadt_fiscal_lifecycle_cancel_rejected_negative_cancelled = ()
+
+:! gadt_fiscal_lifecycle_cancel_rejected_negative_nfe = i32
+:! gadt_fiscal_lifecycle_cancel_rejected_negative_cfdi = i32
+:! gadt_fiscal_lifecycle_cancel_rejected_negative_ubl = i32
+
+:! gadt_fiscal_lifecycle_cancel_rejected_negative_event_code = i32
+:! gadt_fiscal_lifecycle_cancel_rejected_negative_access_key = i32
+:! gadt_fiscal_lifecycle_cancel_rejected_negative_protocol_id = i32
+
+:? cancellation_event r : r -> gadt_fiscal_lifecycle_cancel_rejected_negative_event_code
+:? correction_event r : r -> gadt_fiscal_lifecycle_cancel_rejected_negative_event_code
+
+:+ cancellation_event gadt_fiscal_lifecycle_cancel_rejected_negative_nfe =
+    \ _ => gadt_fiscal_lifecycle_cancel_rejected_negative_event_code 11i32
+:+ correction_event gadt_fiscal_lifecycle_cancel_rejected_negative_nfe =
+    \ _ => gadt_fiscal_lifecycle_cancel_rejected_negative_event_code 10i32
+:+ cancellation_event gadt_fiscal_lifecycle_cancel_rejected_negative_cfdi =
+    \ _ => gadt_fiscal_lifecycle_cancel_rejected_negative_event_code 21i32
+
+:= gadt_fiscal_lifecycle_cancel_rejected_negative_event_text
+    ((gadt_fiscal_lifecycle_cancel_rejected_negative_event_code code) :
+        gadt_fiscal_lifecycle_cancel_rejected_negative_event_code)
+    : i32
+    =
+    code
+
+:= gadt_fiscal_lifecycle_cancel_rejected_negative_key_text
+    ((gadt_fiscal_lifecycle_cancel_rejected_negative_access_key k) :
+        gadt_fiscal_lifecycle_cancel_rejected_negative_access_key)
+    : i32
+    =
+    k
+
+:| gadt_fiscal_lifecycle_cancel_rejected_negative_document r s =
+    | GadtFiscalLifecycleCancelRejectedNegativeIssued :: \* r.
+        r * gadt_fiscal_lifecycle_cancel_rejected_negative_access_key ->
+        gadt_fiscal_lifecycle_cancel_rejected_negative_document r gadt_fiscal_lifecycle_cancel_rejected_negative_issued
+    | GadtFiscalLifecycleCancelRejectedNegativeAuthorized :: \* r.
+        {
+            regime : r
+            key : gadt_fiscal_lifecycle_cancel_rejected_negative_access_key
+            protocol : gadt_fiscal_lifecycle_cancel_rejected_negative_protocol_id
+            corrections : i32
+            last : gadt_fiscal_lifecycle_cancel_rejected_negative_event_code
+        } ->
+        gadt_fiscal_lifecycle_cancel_rejected_negative_document
+            r gadt_fiscal_lifecycle_cancel_rejected_negative_authorized
+    | GadtFiscalLifecycleCancelRejectedNegativeRejected :: \* r.
+        r * gadt_fiscal_lifecycle_cancel_rejected_negative_access_key * i32 ->
+        gadt_fiscal_lifecycle_cancel_rejected_negative_document
+            r gadt_fiscal_lifecycle_cancel_rejected_negative_rejected
+    | GadtFiscalLifecycleCancelRejectedNegativeCancelled :: \* r.
+        {
+            regime : r
+            key : gadt_fiscal_lifecycle_cancel_rejected_negative_access_key
+            protocol : gadt_fiscal_lifecycle_cancel_rejected_negative_protocol_id
+            event : gadt_fiscal_lifecycle_cancel_rejected_negative_event_code
+            event_protocol : gadt_fiscal_lifecycle_cancel_rejected_negative_protocol_id
+        } ->
+        gadt_fiscal_lifecycle_cancel_rejected_negative_document
+            r gadt_fiscal_lifecycle_cancel_rejected_negative_cancelled
+
+:~ gadt_fiscal_lifecycle_cancel_rejected_negative_key_of \* r s.
+    (doc : gadt_fiscal_lifecycle_cancel_rejected_negative_document r s)
+    : gadt_fiscal_lifecycle_cancel_rejected_negative_access_key
+    =
+    ?= doc ?|
+    | GadtFiscalLifecycleCancelRejectedNegativeIssued (_, key) => key
+    | GadtFiscalLifecycleCancelRejectedNegativeAuthorized a => a::key
+    | GadtFiscalLifecycleCancelRejectedNegativeRejected (_, key, _) => key
+    | GadtFiscalLifecycleCancelRejectedNegativeCancelled c => c::key
+
+:= gadt_fiscal_lifecycle_cancel_rejected_negative_issue \* r.
+    (regime : r) (key : gadt_fiscal_lifecycle_cancel_rejected_negative_access_key)
+    : gadt_fiscal_lifecycle_cancel_rejected_negative_document r gadt_fiscal_lifecycle_cancel_rejected_negative_issued
+    =
+    GadtFiscalLifecycleCancelRejectedNegativeIssued (regime, key)
+
+:= gadt_fiscal_lifecycle_cancel_rejected_negative_authorize \* r.
+    (doc :
+        gadt_fiscal_lifecycle_cancel_rejected_negative_document r gadt_fiscal_lifecycle_cancel_rejected_negative_issued)
+    (protocol : gadt_fiscal_lifecycle_cancel_rejected_negative_protocol_id)
+    : gadt_fiscal_lifecycle_cancel_rejected_negative_document r
+        gadt_fiscal_lifecycle_cancel_rejected_negative_authorized
+    =
+    ?= doc ?|
+    | GadtFiscalLifecycleCancelRejectedNegativeIssued (regime, key) =>
+        GadtFiscalLifecycleCancelRejectedNegativeAuthorized {
+            regime = regime
+            key = key
+            protocol = protocol
+            corrections = 0
+            last = gadt_fiscal_lifecycle_cancel_rejected_negative_event_code 0
+        }
+
+:= gadt_fiscal_lifecycle_cancel_rejected_negative_reject \* r.
+    (doc :
+        gadt_fiscal_lifecycle_cancel_rejected_negative_document r gadt_fiscal_lifecycle_cancel_rejected_negative_issued)
+    (reason : i32)
+    : gadt_fiscal_lifecycle_cancel_rejected_negative_document r gadt_fiscal_lifecycle_cancel_rejected_negative_rejected
+    =
+    ?= doc ?|
+    | GadtFiscalLifecycleCancelRejectedNegativeIssued (regime, key) =>
+        GadtFiscalLifecycleCancelRejectedNegativeRejected (regime, key, reason)
+
+:= gadt_fiscal_lifecycle_cancel_rejected_negative_correct \* r {correction_event}.
+    (doc :
+        gadt_fiscal_lifecycle_cancel_rejected_negative_document
+            r gadt_fiscal_lifecycle_cancel_rejected_negative_authorized)
+    (letter : i32)
+    : gadt_fiscal_lifecycle_cancel_rejected_negative_document r
+        gadt_fiscal_lifecycle_cancel_rejected_negative_authorized
+    =
+    ?= doc ?|
+    | GadtFiscalLifecycleCancelRejectedNegativeAuthorized a =>
+        GadtFiscalLifecycleCancelRejectedNegativeAuthorized { a ?|
+            corrections = a::corrections +. letter
+            last = correction_event a::regime
+        }
+
+:= gadt_fiscal_lifecycle_cancel_rejected_negative_corrections_of \* r.
+    (doc :
+        gadt_fiscal_lifecycle_cancel_rejected_negative_document
+            r gadt_fiscal_lifecycle_cancel_rejected_negative_authorized)
+    : i32
+    =
+    ?= doc ?|
+    | GadtFiscalLifecycleCancelRejectedNegativeAuthorized a => a::corrections
+
+:= gadt_fiscal_lifecycle_cancel_rejected_negative_cancel \* r {cancellation_event}.
+    (doc :
+        gadt_fiscal_lifecycle_cancel_rejected_negative_document
+            r gadt_fiscal_lifecycle_cancel_rejected_negative_authorized)
+    (event_protocol : gadt_fiscal_lifecycle_cancel_rejected_negative_protocol_id)
+    : gadt_fiscal_lifecycle_cancel_rejected_negative_document r gadt_fiscal_lifecycle_cancel_rejected_negative_cancelled
+    =
+    ?= doc ?|
+    | GadtFiscalLifecycleCancelRejectedNegativeAuthorized a =>
+        GadtFiscalLifecycleCancelRejectedNegativeCancelled {
+            regime = a::regime
+            key = a::key
+            protocol = a::protocol
+            event = cancellation_event a::regime
+            event_protocol = event_protocol
+        }
+
+:= gadt_fiscal_lifecycle_cancel_rejected_negative_event_of \* r.
+    (doc :
+        gadt_fiscal_lifecycle_cancel_rejected_negative_document
+            r gadt_fiscal_lifecycle_cancel_rejected_negative_cancelled)
+    : gadt_fiscal_lifecycle_cancel_rejected_negative_event_code
+    =
+    ?= doc ?|
+    | GadtFiscalLifecycleCancelRejectedNegativeCancelled c => c::event
+
+:= gadt_fiscal_lifecycle_cancel_rejected_negative_reason_of \* r.
+    (doc :
+        gadt_fiscal_lifecycle_cancel_rejected_negative_document
+            r gadt_fiscal_lifecycle_cancel_rejected_negative_rejected)
+    : i32
+    =
+    ?= doc ?|
+    | GadtFiscalLifecycleCancelRejectedNegativeRejected (_, _, reason) => reason
+
+///> c
+:# gadt_fiscal_lifecycle_cancel_rejected_negative fails "Unification failure" =
+    := ~s = 0i32
+    gadt_fiscal_lifecycle_cancel_rejected_negative_event_text (
+        gadt_fiscal_lifecycle_cancel_rejected_negative_event_of (
+            gadt_fiscal_lifecycle_cancel_rejected_negative_cancel
+                (
+                    gadt_fiscal_lifecycle_cancel_rejected_negative_reject
+                        (
+                            gadt_fiscal_lifecycle_cancel_rejected_negative_issue
+                                (gadt_fiscal_lifecycle_cancel_rejected_negative_cfdi 2)
+                                (gadt_fiscal_lifecycle_cancel_rejected_negative_access_key (s +. 9))
+                        )
+                        5
+                )
+                (gadt_fiscal_lifecycle_cancel_rejected_negative_protocol_id 1)
+        )
+    )
+    |> ignore
+
+:! gadt_fiscal_lifecycle_cancel_without_event_negative_issued = ()
+:! gadt_fiscal_lifecycle_cancel_without_event_negative_authorized = ()
+:! gadt_fiscal_lifecycle_cancel_without_event_negative_rejected = ()
+:! gadt_fiscal_lifecycle_cancel_without_event_negative_cancelled = ()
+
+:! gadt_fiscal_lifecycle_cancel_without_event_negative_nfe = i32
+:! gadt_fiscal_lifecycle_cancel_without_event_negative_cfdi = i32
+:! gadt_fiscal_lifecycle_cancel_without_event_negative_ubl = i32
+
+:! gadt_fiscal_lifecycle_cancel_without_event_negative_event_code = i32
+:! gadt_fiscal_lifecycle_cancel_without_event_negative_access_key = i32
+:! gadt_fiscal_lifecycle_cancel_without_event_negative_protocol_id = i32
+
+:? cancellation_event r : r -> gadt_fiscal_lifecycle_cancel_without_event_negative_event_code
+:? correction_event r : r -> gadt_fiscal_lifecycle_cancel_without_event_negative_event_code
+
+:+ cancellation_event gadt_fiscal_lifecycle_cancel_without_event_negative_nfe =
+    \ _ => gadt_fiscal_lifecycle_cancel_without_event_negative_event_code 11i32
+:+ correction_event gadt_fiscal_lifecycle_cancel_without_event_negative_nfe =
+    \ _ => gadt_fiscal_lifecycle_cancel_without_event_negative_event_code 10i32
+:+ cancellation_event gadt_fiscal_lifecycle_cancel_without_event_negative_cfdi =
+    \ _ => gadt_fiscal_lifecycle_cancel_without_event_negative_event_code 21i32
+
+:= gadt_fiscal_lifecycle_cancel_without_event_negative_event_text
+    ((gadt_fiscal_lifecycle_cancel_without_event_negative_event_code code) :
+        gadt_fiscal_lifecycle_cancel_without_event_negative_event_code)
+    : i32
+    =
+    code
+
+:= gadt_fiscal_lifecycle_cancel_without_event_negative_key_text
+    ((gadt_fiscal_lifecycle_cancel_without_event_negative_access_key k) :
+        gadt_fiscal_lifecycle_cancel_without_event_negative_access_key)
+    : i32
+    =
+    k
+
+:| gadt_fiscal_lifecycle_cancel_without_event_negative_document r s =
+    | GadtFiscalLifecycleCancelWithoutEventNegativeIssued :: \* r.
+        r * gadt_fiscal_lifecycle_cancel_without_event_negative_access_key ->
+        gadt_fiscal_lifecycle_cancel_without_event_negative_document
+            r gadt_fiscal_lifecycle_cancel_without_event_negative_issued
+    | GadtFiscalLifecycleCancelWithoutEventNegativeAuthorized :: \* r.
+        {
+            regime : r
+            key : gadt_fiscal_lifecycle_cancel_without_event_negative_access_key
+            protocol : gadt_fiscal_lifecycle_cancel_without_event_negative_protocol_id
+            corrections : i32
+            last : gadt_fiscal_lifecycle_cancel_without_event_negative_event_code
+        } ->
+        gadt_fiscal_lifecycle_cancel_without_event_negative_document
+            r gadt_fiscal_lifecycle_cancel_without_event_negative_authorized
+    | GadtFiscalLifecycleCancelWithoutEventNegativeRejected :: \* r.
+        r * gadt_fiscal_lifecycle_cancel_without_event_negative_access_key * i32 ->
+        gadt_fiscal_lifecycle_cancel_without_event_negative_document
+            r gadt_fiscal_lifecycle_cancel_without_event_negative_rejected
+    | GadtFiscalLifecycleCancelWithoutEventNegativeCancelled :: \* r.
+        {
+            regime : r
+            key : gadt_fiscal_lifecycle_cancel_without_event_negative_access_key
+            protocol : gadt_fiscal_lifecycle_cancel_without_event_negative_protocol_id
+            event : gadt_fiscal_lifecycle_cancel_without_event_negative_event_code
+            event_protocol : gadt_fiscal_lifecycle_cancel_without_event_negative_protocol_id
+        } ->
+        gadt_fiscal_lifecycle_cancel_without_event_negative_document
+            r gadt_fiscal_lifecycle_cancel_without_event_negative_cancelled
+
+:~ gadt_fiscal_lifecycle_cancel_without_event_negative_key_of \* r s.
+    (doc : gadt_fiscal_lifecycle_cancel_without_event_negative_document r s)
+    : gadt_fiscal_lifecycle_cancel_without_event_negative_access_key
+    =
+    ?= doc ?|
+    | GadtFiscalLifecycleCancelWithoutEventNegativeIssued (_, key) => key
+    | GadtFiscalLifecycleCancelWithoutEventNegativeAuthorized a => a::key
+    | GadtFiscalLifecycleCancelWithoutEventNegativeRejected (_, key, _) => key
+    | GadtFiscalLifecycleCancelWithoutEventNegativeCancelled c => c::key
+
+:= gadt_fiscal_lifecycle_cancel_without_event_negative_issue \* r.
+    (regime : r) (key : gadt_fiscal_lifecycle_cancel_without_event_negative_access_key)
+    : gadt_fiscal_lifecycle_cancel_without_event_negative_document r
+        gadt_fiscal_lifecycle_cancel_without_event_negative_issued
+    =
+    GadtFiscalLifecycleCancelWithoutEventNegativeIssued (regime, key)
+
+:= gadt_fiscal_lifecycle_cancel_without_event_negative_authorize \* r.
+    (doc :
+        gadt_fiscal_lifecycle_cancel_without_event_negative_document
+            r gadt_fiscal_lifecycle_cancel_without_event_negative_issued)
+    (protocol : gadt_fiscal_lifecycle_cancel_without_event_negative_protocol_id)
+    : gadt_fiscal_lifecycle_cancel_without_event_negative_document r
+        gadt_fiscal_lifecycle_cancel_without_event_negative_authorized
+    =
+    ?= doc ?|
+    | GadtFiscalLifecycleCancelWithoutEventNegativeIssued (regime, key) =>
+        GadtFiscalLifecycleCancelWithoutEventNegativeAuthorized {
+            regime = regime
+            key = key
+            protocol = protocol
+            corrections = 0
+            last = gadt_fiscal_lifecycle_cancel_without_event_negative_event_code 0
+        }
+
+:= gadt_fiscal_lifecycle_cancel_without_event_negative_reject \* r.
+    (doc :
+        gadt_fiscal_lifecycle_cancel_without_event_negative_document
+            r gadt_fiscal_lifecycle_cancel_without_event_negative_issued)
+    (reason : i32)
+    : gadt_fiscal_lifecycle_cancel_without_event_negative_document r
+        gadt_fiscal_lifecycle_cancel_without_event_negative_rejected
+    =
+    ?= doc ?|
+    | GadtFiscalLifecycleCancelWithoutEventNegativeIssued (regime, key) =>
+        GadtFiscalLifecycleCancelWithoutEventNegativeRejected (regime, key, reason)
+
+:= gadt_fiscal_lifecycle_cancel_without_event_negative_correct \* r {correction_event}.
+    (doc :
+        gadt_fiscal_lifecycle_cancel_without_event_negative_document
+            r gadt_fiscal_lifecycle_cancel_without_event_negative_authorized)
+    (letter : i32)
+    : gadt_fiscal_lifecycle_cancel_without_event_negative_document r
+        gadt_fiscal_lifecycle_cancel_without_event_negative_authorized
+    =
+    ?= doc ?|
+    | GadtFiscalLifecycleCancelWithoutEventNegativeAuthorized a =>
+        GadtFiscalLifecycleCancelWithoutEventNegativeAuthorized { a ?|
+            corrections = a::corrections +. letter
+            last = correction_event a::regime
+        }
+
+:= gadt_fiscal_lifecycle_cancel_without_event_negative_corrections_of \* r.
+    (doc :
+        gadt_fiscal_lifecycle_cancel_without_event_negative_document
+            r gadt_fiscal_lifecycle_cancel_without_event_negative_authorized)
+    : i32
+    =
+    ?= doc ?|
+    | GadtFiscalLifecycleCancelWithoutEventNegativeAuthorized a => a::corrections
+
+:= gadt_fiscal_lifecycle_cancel_without_event_negative_cancel \* r {cancellation_event}.
+    (doc :
+        gadt_fiscal_lifecycle_cancel_without_event_negative_document
+            r gadt_fiscal_lifecycle_cancel_without_event_negative_authorized)
+    (event_protocol : gadt_fiscal_lifecycle_cancel_without_event_negative_protocol_id)
+    : gadt_fiscal_lifecycle_cancel_without_event_negative_document r
+        gadt_fiscal_lifecycle_cancel_without_event_negative_cancelled
+    =
+    ?= doc ?|
+    | GadtFiscalLifecycleCancelWithoutEventNegativeAuthorized a =>
+        GadtFiscalLifecycleCancelWithoutEventNegativeCancelled {
+            regime = a::regime
+            key = a::key
+            protocol = a::protocol
+            event = cancellation_event a::regime
+            event_protocol = event_protocol
+        }
+
+:= gadt_fiscal_lifecycle_cancel_without_event_negative_event_of \* r.
+    (doc :
+        gadt_fiscal_lifecycle_cancel_without_event_negative_document
+            r gadt_fiscal_lifecycle_cancel_without_event_negative_cancelled)
+    : gadt_fiscal_lifecycle_cancel_without_event_negative_event_code
+    =
+    ?= doc ?|
+    | GadtFiscalLifecycleCancelWithoutEventNegativeCancelled c => c::event
+
+:= gadt_fiscal_lifecycle_cancel_without_event_negative_reason_of \* r.
+    (doc :
+        gadt_fiscal_lifecycle_cancel_without_event_negative_document
+            r gadt_fiscal_lifecycle_cancel_without_event_negative_rejected)
+    : i32
+    =
+    ?= doc ?|
+    | GadtFiscalLifecycleCancelWithoutEventNegativeRejected (_, _, reason) => reason
+
+///> c
+:# gadt_fiscal_lifecycle_cancel_without_event_negative fails "does not have the prototype" =
+    := ~s = 0i32
+    gadt_fiscal_lifecycle_cancel_without_event_negative_event_text (
+        gadt_fiscal_lifecycle_cancel_without_event_negative_event_of (
+            gadt_fiscal_lifecycle_cancel_without_event_negative_cancel
+                (
+                    gadt_fiscal_lifecycle_cancel_without_event_negative_authorize
+                        (
+                            gadt_fiscal_lifecycle_cancel_without_event_negative_issue
+                                (gadt_fiscal_lifecycle_cancel_without_event_negative_ubl 3)
+                                (gadt_fiscal_lifecycle_cancel_without_event_negative_access_key (s +. 4))
+                        )
+                        (gadt_fiscal_lifecycle_cancel_without_event_negative_protocol_id 300)
+                )
+                (gadt_fiscal_lifecycle_cancel_without_event_negative_protocol_id 1)
+        )
+    )
+    |> ignore
+
+:! gadt_fiscal_lifecycle_correct_issued_negative_issued = ()
+:! gadt_fiscal_lifecycle_correct_issued_negative_authorized = ()
+:! gadt_fiscal_lifecycle_correct_issued_negative_rejected = ()
+:! gadt_fiscal_lifecycle_correct_issued_negative_cancelled = ()
+
+:! gadt_fiscal_lifecycle_correct_issued_negative_nfe = i32
+:! gadt_fiscal_lifecycle_correct_issued_negative_cfdi = i32
+:! gadt_fiscal_lifecycle_correct_issued_negative_ubl = i32
+
+:! gadt_fiscal_lifecycle_correct_issued_negative_event_code = i32
+:! gadt_fiscal_lifecycle_correct_issued_negative_access_key = i32
+:! gadt_fiscal_lifecycle_correct_issued_negative_protocol_id = i32
+
+:? cancellation_event r : r -> gadt_fiscal_lifecycle_correct_issued_negative_event_code
+:? correction_event r : r -> gadt_fiscal_lifecycle_correct_issued_negative_event_code
+
+:+ cancellation_event gadt_fiscal_lifecycle_correct_issued_negative_nfe =
+    \ _ => gadt_fiscal_lifecycle_correct_issued_negative_event_code 11i32
+:+ correction_event gadt_fiscal_lifecycle_correct_issued_negative_nfe =
+    \ _ => gadt_fiscal_lifecycle_correct_issued_negative_event_code 10i32
+:+ cancellation_event gadt_fiscal_lifecycle_correct_issued_negative_cfdi =
+    \ _ => gadt_fiscal_lifecycle_correct_issued_negative_event_code 21i32
+
+:= gadt_fiscal_lifecycle_correct_issued_negative_event_text
+    ((gadt_fiscal_lifecycle_correct_issued_negative_event_code code) :
+        gadt_fiscal_lifecycle_correct_issued_negative_event_code)
+    : i32
+    =
+    code
+
+:= gadt_fiscal_lifecycle_correct_issued_negative_key_text
+    ((gadt_fiscal_lifecycle_correct_issued_negative_access_key k) :
+        gadt_fiscal_lifecycle_correct_issued_negative_access_key)
+    : i32
+    =
+    k
+
+:| gadt_fiscal_lifecycle_correct_issued_negative_document r s =
+    | GadtFiscalLifecycleCorrectIssuedNegativeIssued :: \* r.
+        r * gadt_fiscal_lifecycle_correct_issued_negative_access_key ->
+        gadt_fiscal_lifecycle_correct_issued_negative_document r gadt_fiscal_lifecycle_correct_issued_negative_issued
+    | GadtFiscalLifecycleCorrectIssuedNegativeAuthorized :: \* r.
+        {
+            regime : r
+            key : gadt_fiscal_lifecycle_correct_issued_negative_access_key
+            protocol : gadt_fiscal_lifecycle_correct_issued_negative_protocol_id
+            corrections : i32
+            last : gadt_fiscal_lifecycle_correct_issued_negative_event_code
+        } ->
+        gadt_fiscal_lifecycle_correct_issued_negative_document
+            r gadt_fiscal_lifecycle_correct_issued_negative_authorized
+    | GadtFiscalLifecycleCorrectIssuedNegativeRejected :: \* r.
+        r * gadt_fiscal_lifecycle_correct_issued_negative_access_key * i32 ->
+        gadt_fiscal_lifecycle_correct_issued_negative_document r gadt_fiscal_lifecycle_correct_issued_negative_rejected
+    | GadtFiscalLifecycleCorrectIssuedNegativeCancelled :: \* r.
+        {
+            regime : r
+            key : gadt_fiscal_lifecycle_correct_issued_negative_access_key
+            protocol : gadt_fiscal_lifecycle_correct_issued_negative_protocol_id
+            event : gadt_fiscal_lifecycle_correct_issued_negative_event_code
+            event_protocol : gadt_fiscal_lifecycle_correct_issued_negative_protocol_id
+        } ->
+        gadt_fiscal_lifecycle_correct_issued_negative_document r gadt_fiscal_lifecycle_correct_issued_negative_cancelled
+
+:~ gadt_fiscal_lifecycle_correct_issued_negative_key_of \* r s.
+    (doc : gadt_fiscal_lifecycle_correct_issued_negative_document r s)
+    : gadt_fiscal_lifecycle_correct_issued_negative_access_key
+    =
+    ?= doc ?|
+    | GadtFiscalLifecycleCorrectIssuedNegativeIssued (_, key) => key
+    | GadtFiscalLifecycleCorrectIssuedNegativeAuthorized a => a::key
+    | GadtFiscalLifecycleCorrectIssuedNegativeRejected (_, key, _) => key
+    | GadtFiscalLifecycleCorrectIssuedNegativeCancelled c => c::key
+
+:= gadt_fiscal_lifecycle_correct_issued_negative_issue \* r.
+    (regime : r) (key : gadt_fiscal_lifecycle_correct_issued_negative_access_key)
+    : gadt_fiscal_lifecycle_correct_issued_negative_document r gadt_fiscal_lifecycle_correct_issued_negative_issued
+    =
+    GadtFiscalLifecycleCorrectIssuedNegativeIssued (regime, key)
+
+:= gadt_fiscal_lifecycle_correct_issued_negative_authorize \* r.
+    (doc :
+        gadt_fiscal_lifecycle_correct_issued_negative_document r gadt_fiscal_lifecycle_correct_issued_negative_issued)
+    (protocol : gadt_fiscal_lifecycle_correct_issued_negative_protocol_id)
+    : gadt_fiscal_lifecycle_correct_issued_negative_document r gadt_fiscal_lifecycle_correct_issued_negative_authorized
+    =
+    ?= doc ?|
+    | GadtFiscalLifecycleCorrectIssuedNegativeIssued (regime, key) =>
+        GadtFiscalLifecycleCorrectIssuedNegativeAuthorized {
+            regime = regime
+            key = key
+            protocol = protocol
+            corrections = 0
+            last = gadt_fiscal_lifecycle_correct_issued_negative_event_code 0
+        }
+
+:= gadt_fiscal_lifecycle_correct_issued_negative_reject \* r.
+    (doc :
+        gadt_fiscal_lifecycle_correct_issued_negative_document r gadt_fiscal_lifecycle_correct_issued_negative_issued)
+    (reason : i32)
+    : gadt_fiscal_lifecycle_correct_issued_negative_document r gadt_fiscal_lifecycle_correct_issued_negative_rejected
+    =
+    ?= doc ?|
+    | GadtFiscalLifecycleCorrectIssuedNegativeIssued (regime, key) =>
+        GadtFiscalLifecycleCorrectIssuedNegativeRejected (regime, key, reason)
+
+:= gadt_fiscal_lifecycle_correct_issued_negative_correct \* r {correction_event}.
+    (doc :
+        gadt_fiscal_lifecycle_correct_issued_negative_document
+            r gadt_fiscal_lifecycle_correct_issued_negative_authorized)
+    (letter : i32)
+    : gadt_fiscal_lifecycle_correct_issued_negative_document r gadt_fiscal_lifecycle_correct_issued_negative_authorized
+    =
+    ?= doc ?|
+    | GadtFiscalLifecycleCorrectIssuedNegativeAuthorized a =>
+        GadtFiscalLifecycleCorrectIssuedNegativeAuthorized { a ?|
+            corrections = a::corrections +. letter
+            last = correction_event a::regime
+        }
+
+:= gadt_fiscal_lifecycle_correct_issued_negative_corrections_of \* r.
+    (doc :
+        gadt_fiscal_lifecycle_correct_issued_negative_document
+            r gadt_fiscal_lifecycle_correct_issued_negative_authorized)
+    : i32
+    =
+    ?= doc ?|
+    | GadtFiscalLifecycleCorrectIssuedNegativeAuthorized a => a::corrections
+
+:= gadt_fiscal_lifecycle_correct_issued_negative_cancel \* r {cancellation_event}.
+    (doc :
+        gadt_fiscal_lifecycle_correct_issued_negative_document
+            r gadt_fiscal_lifecycle_correct_issued_negative_authorized)
+    (event_protocol : gadt_fiscal_lifecycle_correct_issued_negative_protocol_id)
+    : gadt_fiscal_lifecycle_correct_issued_negative_document r gadt_fiscal_lifecycle_correct_issued_negative_cancelled
+    =
+    ?= doc ?|
+    | GadtFiscalLifecycleCorrectIssuedNegativeAuthorized a =>
+        GadtFiscalLifecycleCorrectIssuedNegativeCancelled {
+            regime = a::regime
+            key = a::key
+            protocol = a::protocol
+            event = cancellation_event a::regime
+            event_protocol = event_protocol
+        }
+
+:= gadt_fiscal_lifecycle_correct_issued_negative_event_of \* r.
+    (doc :
+        gadt_fiscal_lifecycle_correct_issued_negative_document
+            r gadt_fiscal_lifecycle_correct_issued_negative_cancelled)
+    : gadt_fiscal_lifecycle_correct_issued_negative_event_code
+    =
+    ?= doc ?|
+    | GadtFiscalLifecycleCorrectIssuedNegativeCancelled c => c::event
+
+:= gadt_fiscal_lifecycle_correct_issued_negative_reason_of \* r.
+    (doc :
+        gadt_fiscal_lifecycle_correct_issued_negative_document r gadt_fiscal_lifecycle_correct_issued_negative_rejected)
+    : i32
+    =
+    ?= doc ?|
+    | GadtFiscalLifecycleCorrectIssuedNegativeRejected (_, _, reason) => reason
+
+///> c
+:# gadt_fiscal_lifecycle_correct_issued_negative fails "Unification failure" =
+    := ~s = 0i32
+    gadt_fiscal_lifecycle_correct_issued_negative_corrections_of (
+        gadt_fiscal_lifecycle_correct_issued_negative_correct
+            (
+                gadt_fiscal_lifecycle_correct_issued_negative_issue
+                    (gadt_fiscal_lifecycle_correct_issued_negative_nfe 1)
+                    (gadt_fiscal_lifecycle_correct_issued_negative_access_key (s +. 7))
+            )
+            1
+    )
+    |> ignore
+
+:! gadt_fiscal_lifecycle_correct_without_event_negative_issued = ()
+:! gadt_fiscal_lifecycle_correct_without_event_negative_authorized = ()
+:! gadt_fiscal_lifecycle_correct_without_event_negative_rejected = ()
+:! gadt_fiscal_lifecycle_correct_without_event_negative_cancelled = ()
+
+:! gadt_fiscal_lifecycle_correct_without_event_negative_nfe = i32
+:! gadt_fiscal_lifecycle_correct_without_event_negative_cfdi = i32
+:! gadt_fiscal_lifecycle_correct_without_event_negative_ubl = i32
+
+:! gadt_fiscal_lifecycle_correct_without_event_negative_event_code = i32
+:! gadt_fiscal_lifecycle_correct_without_event_negative_access_key = i32
+:! gadt_fiscal_lifecycle_correct_without_event_negative_protocol_id = i32
+
+:? cancellation_event r : r -> gadt_fiscal_lifecycle_correct_without_event_negative_event_code
+:? correction_event r : r -> gadt_fiscal_lifecycle_correct_without_event_negative_event_code
+
+:+ cancellation_event gadt_fiscal_lifecycle_correct_without_event_negative_nfe =
+    \ _ => gadt_fiscal_lifecycle_correct_without_event_negative_event_code 11i32
+:+ correction_event gadt_fiscal_lifecycle_correct_without_event_negative_nfe =
+    \ _ => gadt_fiscal_lifecycle_correct_without_event_negative_event_code 10i32
+:+ cancellation_event gadt_fiscal_lifecycle_correct_without_event_negative_cfdi =
+    \ _ => gadt_fiscal_lifecycle_correct_without_event_negative_event_code 21i32
+
+:= gadt_fiscal_lifecycle_correct_without_event_negative_event_text
+    ((gadt_fiscal_lifecycle_correct_without_event_negative_event_code code) :
+        gadt_fiscal_lifecycle_correct_without_event_negative_event_code)
+    : i32
+    =
+    code
+
+:= gadt_fiscal_lifecycle_correct_without_event_negative_key_text
+    ((gadt_fiscal_lifecycle_correct_without_event_negative_access_key k) :
+        gadt_fiscal_lifecycle_correct_without_event_negative_access_key)
+    : i32
+    =
+    k
+
+:| gadt_fiscal_lifecycle_correct_without_event_negative_document r s =
+    | GadtFiscalLifecycleCorrectWithoutEventNegativeIssued :: \* r.
+        r * gadt_fiscal_lifecycle_correct_without_event_negative_access_key ->
+        gadt_fiscal_lifecycle_correct_without_event_negative_document
+            r gadt_fiscal_lifecycle_correct_without_event_negative_issued
+    | GadtFiscalLifecycleCorrectWithoutEventNegativeAuthorized :: \* r.
+        {
+            regime : r
+            key : gadt_fiscal_lifecycle_correct_without_event_negative_access_key
+            protocol : gadt_fiscal_lifecycle_correct_without_event_negative_protocol_id
+            corrections : i32
+            last : gadt_fiscal_lifecycle_correct_without_event_negative_event_code
+        } ->
+        gadt_fiscal_lifecycle_correct_without_event_negative_document
+            r gadt_fiscal_lifecycle_correct_without_event_negative_authorized
+    | GadtFiscalLifecycleCorrectWithoutEventNegativeRejected :: \* r.
+        r * gadt_fiscal_lifecycle_correct_without_event_negative_access_key * i32 ->
+        gadt_fiscal_lifecycle_correct_without_event_negative_document
+            r gadt_fiscal_lifecycle_correct_without_event_negative_rejected
+    | GadtFiscalLifecycleCorrectWithoutEventNegativeCancelled :: \* r.
+        {
+            regime : r
+            key : gadt_fiscal_lifecycle_correct_without_event_negative_access_key
+            protocol : gadt_fiscal_lifecycle_correct_without_event_negative_protocol_id
+            event : gadt_fiscal_lifecycle_correct_without_event_negative_event_code
+            event_protocol : gadt_fiscal_lifecycle_correct_without_event_negative_protocol_id
+        } ->
+        gadt_fiscal_lifecycle_correct_without_event_negative_document
+            r gadt_fiscal_lifecycle_correct_without_event_negative_cancelled
+
+:~ gadt_fiscal_lifecycle_correct_without_event_negative_key_of \* r s.
+    (doc : gadt_fiscal_lifecycle_correct_without_event_negative_document r s)
+    : gadt_fiscal_lifecycle_correct_without_event_negative_access_key
+    =
+    ?= doc ?|
+    | GadtFiscalLifecycleCorrectWithoutEventNegativeIssued (_, key) => key
+    | GadtFiscalLifecycleCorrectWithoutEventNegativeAuthorized a => a::key
+    | GadtFiscalLifecycleCorrectWithoutEventNegativeRejected (_, key, _) => key
+    | GadtFiscalLifecycleCorrectWithoutEventNegativeCancelled c => c::key
+
+:= gadt_fiscal_lifecycle_correct_without_event_negative_issue \* r.
+    (regime : r) (key : gadt_fiscal_lifecycle_correct_without_event_negative_access_key)
+    : gadt_fiscal_lifecycle_correct_without_event_negative_document r
+        gadt_fiscal_lifecycle_correct_without_event_negative_issued
+    =
+    GadtFiscalLifecycleCorrectWithoutEventNegativeIssued (regime, key)
+
+:= gadt_fiscal_lifecycle_correct_without_event_negative_authorize \* r.
+    (doc :
+        gadt_fiscal_lifecycle_correct_without_event_negative_document
+            r gadt_fiscal_lifecycle_correct_without_event_negative_issued)
+    (protocol : gadt_fiscal_lifecycle_correct_without_event_negative_protocol_id)
+    : gadt_fiscal_lifecycle_correct_without_event_negative_document r
+        gadt_fiscal_lifecycle_correct_without_event_negative_authorized
+    =
+    ?= doc ?|
+    | GadtFiscalLifecycleCorrectWithoutEventNegativeIssued (regime, key) =>
+        GadtFiscalLifecycleCorrectWithoutEventNegativeAuthorized {
+            regime = regime
+            key = key
+            protocol = protocol
+            corrections = 0
+            last = gadt_fiscal_lifecycle_correct_without_event_negative_event_code 0
+        }
+
+:= gadt_fiscal_lifecycle_correct_without_event_negative_reject \* r.
+    (doc :
+        gadt_fiscal_lifecycle_correct_without_event_negative_document
+            r gadt_fiscal_lifecycle_correct_without_event_negative_issued)
+    (reason : i32)
+    : gadt_fiscal_lifecycle_correct_without_event_negative_document r
+        gadt_fiscal_lifecycle_correct_without_event_negative_rejected
+    =
+    ?= doc ?|
+    | GadtFiscalLifecycleCorrectWithoutEventNegativeIssued (regime, key) =>
+        GadtFiscalLifecycleCorrectWithoutEventNegativeRejected (regime, key, reason)
+
+:= gadt_fiscal_lifecycle_correct_without_event_negative_correct \* r {correction_event}.
+    (doc :
+        gadt_fiscal_lifecycle_correct_without_event_negative_document
+            r gadt_fiscal_lifecycle_correct_without_event_negative_authorized)
+    (letter : i32)
+    : gadt_fiscal_lifecycle_correct_without_event_negative_document r
+        gadt_fiscal_lifecycle_correct_without_event_negative_authorized
+    =
+    ?= doc ?|
+    | GadtFiscalLifecycleCorrectWithoutEventNegativeAuthorized a =>
+        GadtFiscalLifecycleCorrectWithoutEventNegativeAuthorized { a ?|
+            corrections = a::corrections +. letter
+            last = correction_event a::regime
+        }
+
+:= gadt_fiscal_lifecycle_correct_without_event_negative_corrections_of \* r.
+    (doc :
+        gadt_fiscal_lifecycle_correct_without_event_negative_document
+            r gadt_fiscal_lifecycle_correct_without_event_negative_authorized)
+    : i32
+    =
+    ?= doc ?|
+    | GadtFiscalLifecycleCorrectWithoutEventNegativeAuthorized a => a::corrections
+
+:= gadt_fiscal_lifecycle_correct_without_event_negative_cancel \* r {cancellation_event}.
+    (doc :
+        gadt_fiscal_lifecycle_correct_without_event_negative_document
+            r gadt_fiscal_lifecycle_correct_without_event_negative_authorized)
+    (event_protocol : gadt_fiscal_lifecycle_correct_without_event_negative_protocol_id)
+    : gadt_fiscal_lifecycle_correct_without_event_negative_document r
+        gadt_fiscal_lifecycle_correct_without_event_negative_cancelled
+    =
+    ?= doc ?|
+    | GadtFiscalLifecycleCorrectWithoutEventNegativeAuthorized a =>
+        GadtFiscalLifecycleCorrectWithoutEventNegativeCancelled {
+            regime = a::regime
+            key = a::key
+            protocol = a::protocol
+            event = cancellation_event a::regime
+            event_protocol = event_protocol
+        }
+
+:= gadt_fiscal_lifecycle_correct_without_event_negative_event_of \* r.
+    (doc :
+        gadt_fiscal_lifecycle_correct_without_event_negative_document
+            r gadt_fiscal_lifecycle_correct_without_event_negative_cancelled)
+    : gadt_fiscal_lifecycle_correct_without_event_negative_event_code
+    =
+    ?= doc ?|
+    | GadtFiscalLifecycleCorrectWithoutEventNegativeCancelled c => c::event
+
+:= gadt_fiscal_lifecycle_correct_without_event_negative_reason_of \* r.
+    (doc :
+        gadt_fiscal_lifecycle_correct_without_event_negative_document
+            r gadt_fiscal_lifecycle_correct_without_event_negative_rejected)
+    : i32
+    =
+    ?= doc ?|
+    | GadtFiscalLifecycleCorrectWithoutEventNegativeRejected (_, _, reason) => reason
+
+///> c
+:# gadt_fiscal_lifecycle_correct_without_event_negative fails "does not have the prototype" =
+    := ~s = 0i32
+    gadt_fiscal_lifecycle_correct_without_event_negative_corrections_of (
+        gadt_fiscal_lifecycle_correct_without_event_negative_correct
+            (
+                gadt_fiscal_lifecycle_correct_without_event_negative_authorize
+                    (
+                        gadt_fiscal_lifecycle_correct_without_event_negative_issue
+                            (gadt_fiscal_lifecycle_correct_without_event_negative_cfdi 2)
+                            (gadt_fiscal_lifecycle_correct_without_event_negative_access_key (s +. 9))
+                    )
+                    (gadt_fiscal_lifecycle_correct_without_event_negative_protocol_id 100)
+            )
+            1
+    )
+    |> ignore
+
+:| gadt_font_base_independent_vowel_negative_dual_j = DualJ
+
+:| gadt_font_base_independent_vowel_negative_right_j = RightJ
+
+:== gadt_font_base_independent_vowel_negative_forms4 = { isol : i32; init : i32; medi : i32; fina : i32 }
+
+:== gadt_font_base_independent_vowel_negative_forms2 = { isol : i32; fina : i32 }
+
+:| gadt_font_base_independent_vowel_negative_arabic j =
+    | GadtFontBaseIndependentVowelNegativeDual ::
+        gadt_font_base_independent_vowel_negative_forms4 ->
+        gadt_font_base_independent_vowel_negative_arabic gadt_font_base_independent_vowel_negative_dual_j
+    | GadtFontBaseIndependentVowelNegativeRight ::
+        gadt_font_base_independent_vowel_negative_forms2 ->
+        gadt_font_base_independent_vowel_negative_arabic gadt_font_base_independent_vowel_negative_right_j
+
+:= gadt_font_base_independent_vowel_negative_ar_isolated \* j.
+    (a : gadt_font_base_independent_vowel_negative_arabic j)
+    : i32
+    =
+    ?= a ?|
+    | GadtFontBaseIndependentVowelNegativeDual f => f::isol
+    | GadtFontBaseIndependentVowelNegativeRight f => f::isol
+
+:= gadt_font_base_independent_vowel_negative_ar_final \* j.
+    (a : gadt_font_base_independent_vowel_negative_arabic j)
+    : i32
+    =
+    ?= a ?|
+    | GadtFontBaseIndependentVowelNegativeDual f => f::fina
+    | GadtFontBaseIndependentVowelNegativeRight f => f::fina
+
+:= gadt_font_base_independent_vowel_negative_ar_initial
+    (a : gadt_font_base_independent_vowel_negative_arabic gadt_font_base_independent_vowel_negative_dual_j)
+    : i32
+    =
+    ?= a ?|
+    | GadtFontBaseIndependentVowelNegativeDual f => f::init
+
+:= gadt_font_base_independent_vowel_negative_ar_medial
+    (a : gadt_font_base_independent_vowel_negative_arabic gadt_font_base_independent_vowel_negative_dual_j)
+    : i32
+    =
+    ?= a ?|
+    | GadtFontBaseIndependentVowelNegativeDual f => f::medi
+
+:| gadt_font_base_independent_vowel_negative_cons_c = ConsC
+
+:| gadt_font_base_independent_vowel_negative_indvow_c = IndVowC
+
+:| gadt_font_base_independent_vowel_negative_matra_c = MatraC
+
+:| gadt_font_base_independent_vowel_negative_matra_pos = MPre | MPost | MAbove | MBelow
+
+:| gadt_font_base_independent_vowel_negative_deva c =
+    | GadtFontBaseIndependentVowelNegativeDevaCons ::
+        i32 ->
+        gadt_font_base_independent_vowel_negative_deva gadt_font_base_independent_vowel_negative_cons_c
+    | GadtFontBaseIndependentVowelNegativeDevaVow ::
+        i32 ->
+        gadt_font_base_independent_vowel_negative_deva gadt_font_base_independent_vowel_negative_indvow_c
+    | GadtFontBaseIndependentVowelNegativeDevaMatra ::
+        { glyph : i32; pos : gadt_font_base_independent_vowel_negative_matra_pos } ->
+        gadt_font_base_independent_vowel_negative_deva gadt_font_base_independent_vowel_negative_matra_c
+
+:= gadt_font_base_independent_vowel_negative_deva_glyph \* c.
+    (d : gadt_font_base_independent_vowel_negative_deva c)
+    : i32
+    =
+    ?= d ?|
+    | GadtFontBaseIndependentVowelNegativeDevaCons o => o
+    | GadtFontBaseIndependentVowelNegativeDevaVow o => o
+    | GadtFontBaseIndependentVowelNegativeDevaMatra m => m::glyph
+
+:= gadt_font_base_independent_vowel_negative_deva_base
+    (d : gadt_font_base_independent_vowel_negative_deva gadt_font_base_independent_vowel_negative_cons_c)
+    : i32
+    =
+    ?= d ?|
+    | GadtFontBaseIndependentVowelNegativeDevaCons o => o
+
+:= gadt_font_base_independent_vowel_negative_matra_position
+    (m : gadt_font_base_independent_vowel_negative_deva gadt_font_base_independent_vowel_negative_matra_c)
+    : gadt_font_base_independent_vowel_negative_matra_pos
+    =
+    ?= m ?|
+    | GadtFontBaseIndependentVowelNegativeDevaMatra r => r::pos
+
+:= gadt_font_base_independent_vowel_negative_beh
+    (s : i32)
+    : gadt_font_base_independent_vowel_negative_arabic gadt_font_base_independent_vowel_negative_dual_j
+    =
+    GadtFontBaseIndependentVowelNegativeDual { isol = s +. 1i32; init = s +. 2i32; medi = s +. 3i32; fina = s +. 4i32 }
+
+:= gadt_font_base_independent_vowel_negative_alef
+    (s : i32)
+    : gadt_font_base_independent_vowel_negative_arabic gadt_font_base_independent_vowel_negative_right_j
+    =
+    GadtFontBaseIndependentVowelNegativeRight { isol = s +. 10i32; fina = s +. 11i32 }
+
+:= gadt_font_base_independent_vowel_negative_ka
+    (s : i32)
+    : gadt_font_base_independent_vowel_negative_deva gadt_font_base_independent_vowel_negative_cons_c
+    =
+    GadtFontBaseIndependentVowelNegativeDevaCons (s +. 20i32)
+
+:= gadt_font_base_independent_vowel_negative_a_vow
+    (s : i32)
+    : gadt_font_base_independent_vowel_negative_deva gadt_font_base_independent_vowel_negative_indvow_c
+    =
+    GadtFontBaseIndependentVowelNegativeDevaVow (s +. 30i32)
+
+:= gadt_font_base_independent_vowel_negative_aa
+    (s : i32)
+    : gadt_font_base_independent_vowel_negative_deva gadt_font_base_independent_vowel_negative_matra_c
+    =
+    GadtFontBaseIndependentVowelNegativeDevaMatra { glyph = s +. 40i32; pos = MPost }
+
+///> c
+:# gadt_font_base_independent_vowel_negative fails "Unification failure" =
+    := ~s = 0i32
+    gadt_font_base_independent_vowel_negative_deva_base (gadt_font_base_independent_vowel_negative_a_vow s) |> ignore
+
+:| gadt_font_base_matra_negative_dual_j = DualJ
+
+:| gadt_font_base_matra_negative_right_j = RightJ
+
+:== gadt_font_base_matra_negative_forms4 = { isol : i32; init : i32; medi : i32; fina : i32 }
+
+:== gadt_font_base_matra_negative_forms2 = { isol : i32; fina : i32 }
+
+:| gadt_font_base_matra_negative_arabic j =
+    | GadtFontBaseMatraNegativeDual ::
+        gadt_font_base_matra_negative_forms4 ->
+        gadt_font_base_matra_negative_arabic gadt_font_base_matra_negative_dual_j
+    | GadtFontBaseMatraNegativeRight ::
+        gadt_font_base_matra_negative_forms2 ->
+        gadt_font_base_matra_negative_arabic gadt_font_base_matra_negative_right_j
+
+:= gadt_font_base_matra_negative_ar_isolated \* j. (a : gadt_font_base_matra_negative_arabic j) : i32 =
+    ?= a ?|
+    | GadtFontBaseMatraNegativeDual f => f::isol
+    | GadtFontBaseMatraNegativeRight f => f::isol
+
+:= gadt_font_base_matra_negative_ar_final \* j. (a : gadt_font_base_matra_negative_arabic j) : i32 =
+    ?= a ?|
+    | GadtFontBaseMatraNegativeDual f => f::fina
+    | GadtFontBaseMatraNegativeRight f => f::fina
+
+:= gadt_font_base_matra_negative_ar_initial
+    (a : gadt_font_base_matra_negative_arabic gadt_font_base_matra_negative_dual_j)
+    : i32
+    =
+    ?= a ?|
+    | GadtFontBaseMatraNegativeDual f => f::init
+
+:= gadt_font_base_matra_negative_ar_medial
+    (a : gadt_font_base_matra_negative_arabic gadt_font_base_matra_negative_dual_j)
+    : i32
+    =
+    ?= a ?|
+    | GadtFontBaseMatraNegativeDual f => f::medi
+
+:| gadt_font_base_matra_negative_cons_c = ConsC
+
+:| gadt_font_base_matra_negative_indvow_c = IndVowC
+
+:| gadt_font_base_matra_negative_matra_c = MatraC
+
+:| gadt_font_base_matra_negative_matra_pos = MPre | MPost | MAbove | MBelow
+
+:| gadt_font_base_matra_negative_deva c =
+    | GadtFontBaseMatraNegativeDevaCons ::
+        i32 ->
+        gadt_font_base_matra_negative_deva gadt_font_base_matra_negative_cons_c
+    | GadtFontBaseMatraNegativeDevaVow ::
+        i32 ->
+        gadt_font_base_matra_negative_deva gadt_font_base_matra_negative_indvow_c
+    | GadtFontBaseMatraNegativeDevaMatra ::
+        { glyph : i32; pos : gadt_font_base_matra_negative_matra_pos } ->
+        gadt_font_base_matra_negative_deva gadt_font_base_matra_negative_matra_c
+
+:= gadt_font_base_matra_negative_deva_glyph \* c. (d : gadt_font_base_matra_negative_deva c) : i32 =
+    ?= d ?|
+    | GadtFontBaseMatraNegativeDevaCons o => o
+    | GadtFontBaseMatraNegativeDevaVow o => o
+    | GadtFontBaseMatraNegativeDevaMatra m => m::glyph
+
+:= gadt_font_base_matra_negative_deva_base
+    (d : gadt_font_base_matra_negative_deva gadt_font_base_matra_negative_cons_c)
+    : i32
+    =
+    ?= d ?|
+    | GadtFontBaseMatraNegativeDevaCons o => o
+
+:= gadt_font_base_matra_negative_matra_position
+    (m : gadt_font_base_matra_negative_deva gadt_font_base_matra_negative_matra_c)
+    : gadt_font_base_matra_negative_matra_pos
+    =
+    ?= m ?|
+    | GadtFontBaseMatraNegativeDevaMatra r => r::pos
+
+:= gadt_font_base_matra_negative_beh
+    (s : i32)
+    : gadt_font_base_matra_negative_arabic gadt_font_base_matra_negative_dual_j
+    =
+    GadtFontBaseMatraNegativeDual { isol = s +. 1i32; init = s +. 2i32; medi = s +. 3i32; fina = s +. 4i32 }
+
+:= gadt_font_base_matra_negative_alef
+    (s : i32)
+    : gadt_font_base_matra_negative_arabic gadt_font_base_matra_negative_right_j
+    =
+    GadtFontBaseMatraNegativeRight { isol = s +. 10i32; fina = s +. 11i32 }
+
+:= gadt_font_base_matra_negative_ka
+    (s : i32)
+    : gadt_font_base_matra_negative_deva gadt_font_base_matra_negative_cons_c
+    =
+    GadtFontBaseMatraNegativeDevaCons (s +. 20i32)
+
+:= gadt_font_base_matra_negative_a_vow
+    (s : i32)
+    : gadt_font_base_matra_negative_deva gadt_font_base_matra_negative_indvow_c
+    =
+    GadtFontBaseMatraNegativeDevaVow (s +. 30i32)
+
+:= gadt_font_base_matra_negative_aa
+    (s : i32)
+    : gadt_font_base_matra_negative_deva gadt_font_base_matra_negative_matra_c
+    =
+    GadtFontBaseMatraNegativeDevaMatra { glyph = s +. 40i32; pos = MPost }
+
+///> c
+:# gadt_font_base_matra_negative fails "Unification failure" =
+    := ~s = 0i32
+    gadt_font_base_matra_negative_deva_base (gadt_font_base_matra_negative_aa s) |> ignore
+
+:| gadt_font_initial_right_joining_negative_dual_j = DualJ
+
+:| gadt_font_initial_right_joining_negative_right_j = RightJ
+
+:== gadt_font_initial_right_joining_negative_forms4 = { isol : i32; init : i32; medi : i32; fina : i32 }
+
+:== gadt_font_initial_right_joining_negative_forms2 = { isol : i32; fina : i32 }
+
+:| gadt_font_initial_right_joining_negative_arabic j =
+    | GadtFontInitialRightJoiningNegativeDual ::
+        gadt_font_initial_right_joining_negative_forms4 ->
+        gadt_font_initial_right_joining_negative_arabic gadt_font_initial_right_joining_negative_dual_j
+    | GadtFontInitialRightJoiningNegativeRight ::
+        gadt_font_initial_right_joining_negative_forms2 ->
+        gadt_font_initial_right_joining_negative_arabic gadt_font_initial_right_joining_negative_right_j
+
+:= gadt_font_initial_right_joining_negative_ar_isolated \* j.
+    (a : gadt_font_initial_right_joining_negative_arabic j)
+    : i32
+    =
+    ?= a ?|
+    | GadtFontInitialRightJoiningNegativeDual f => f::isol
+    | GadtFontInitialRightJoiningNegativeRight f => f::isol
+
+:= gadt_font_initial_right_joining_negative_ar_final \* j.
+    (a : gadt_font_initial_right_joining_negative_arabic j)
+    : i32
+    =
+    ?= a ?|
+    | GadtFontInitialRightJoiningNegativeDual f => f::fina
+    | GadtFontInitialRightJoiningNegativeRight f => f::fina
+
+:= gadt_font_initial_right_joining_negative_ar_initial
+    (a : gadt_font_initial_right_joining_negative_arabic gadt_font_initial_right_joining_negative_dual_j)
+    : i32
+    =
+    ?= a ?|
+    | GadtFontInitialRightJoiningNegativeDual f => f::init
+
+:= gadt_font_initial_right_joining_negative_ar_medial
+    (a : gadt_font_initial_right_joining_negative_arabic gadt_font_initial_right_joining_negative_dual_j)
+    : i32
+    =
+    ?= a ?|
+    | GadtFontInitialRightJoiningNegativeDual f => f::medi
+
+:| gadt_font_initial_right_joining_negative_cons_c = ConsC
+
+:| gadt_font_initial_right_joining_negative_indvow_c = IndVowC
+
+:| gadt_font_initial_right_joining_negative_matra_c = MatraC
+
+:| gadt_font_initial_right_joining_negative_matra_pos = MPre | MPost | MAbove | MBelow
+
+:| gadt_font_initial_right_joining_negative_deva c =
+    | GadtFontInitialRightJoiningNegativeDevaCons ::
+        i32 ->
+        gadt_font_initial_right_joining_negative_deva gadt_font_initial_right_joining_negative_cons_c
+    | GadtFontInitialRightJoiningNegativeDevaVow ::
+        i32 ->
+        gadt_font_initial_right_joining_negative_deva gadt_font_initial_right_joining_negative_indvow_c
+    | GadtFontInitialRightJoiningNegativeDevaMatra ::
+        { glyph : i32; pos : gadt_font_initial_right_joining_negative_matra_pos } ->
+        gadt_font_initial_right_joining_negative_deva gadt_font_initial_right_joining_negative_matra_c
+
+:= gadt_font_initial_right_joining_negative_deva_glyph \* c.
+    (d : gadt_font_initial_right_joining_negative_deva c)
+    : i32
+    =
+    ?= d ?|
+    | GadtFontInitialRightJoiningNegativeDevaCons o => o
+    | GadtFontInitialRightJoiningNegativeDevaVow o => o
+    | GadtFontInitialRightJoiningNegativeDevaMatra m => m::glyph
+
+:= gadt_font_initial_right_joining_negative_deva_base
+    (d : gadt_font_initial_right_joining_negative_deva gadt_font_initial_right_joining_negative_cons_c)
+    : i32
+    =
+    ?= d ?|
+    | GadtFontInitialRightJoiningNegativeDevaCons o => o
+
+:= gadt_font_initial_right_joining_negative_matra_position
+    (m : gadt_font_initial_right_joining_negative_deva gadt_font_initial_right_joining_negative_matra_c)
+    : gadt_font_initial_right_joining_negative_matra_pos
+    =
+    ?= m ?|
+    | GadtFontInitialRightJoiningNegativeDevaMatra r => r::pos
+
+:= gadt_font_initial_right_joining_negative_beh
+    (s : i32)
+    : gadt_font_initial_right_joining_negative_arabic gadt_font_initial_right_joining_negative_dual_j
+    =
+    GadtFontInitialRightJoiningNegativeDual { isol = s +. 1i32; init = s +. 2i32; medi = s +. 3i32; fina = s +. 4i32 }
+
+:= gadt_font_initial_right_joining_negative_alef
+    (s : i32)
+    : gadt_font_initial_right_joining_negative_arabic gadt_font_initial_right_joining_negative_right_j
+    =
+    GadtFontInitialRightJoiningNegativeRight { isol = s +. 10i32; fina = s +. 11i32 }
+
+:= gadt_font_initial_right_joining_negative_ka
+    (s : i32)
+    : gadt_font_initial_right_joining_negative_deva gadt_font_initial_right_joining_negative_cons_c
+    =
+    GadtFontInitialRightJoiningNegativeDevaCons (s +. 20i32)
+
+:= gadt_font_initial_right_joining_negative_a_vow
+    (s : i32)
+    : gadt_font_initial_right_joining_negative_deva gadt_font_initial_right_joining_negative_indvow_c
+    =
+    GadtFontInitialRightJoiningNegativeDevaVow (s +. 30i32)
+
+:= gadt_font_initial_right_joining_negative_aa
+    (s : i32)
+    : gadt_font_initial_right_joining_negative_deva gadt_font_initial_right_joining_negative_matra_c
+    =
+    GadtFontInitialRightJoiningNegativeDevaMatra { glyph = s +. 40i32; pos = MPost }
+
+///> c
+:# gadt_font_initial_right_joining_negative fails "Unification failure" =
+    := ~s = 0i32
+    gadt_font_initial_right_joining_negative_ar_initial (gadt_font_initial_right_joining_negative_alef s) |> ignore
+
+:| gadt_font_medial_right_joining_negative_dual_j = DualJ
+
+:| gadt_font_medial_right_joining_negative_right_j = RightJ
+
+:== gadt_font_medial_right_joining_negative_forms4 = { isol : i32; init : i32; medi : i32; fina : i32 }
+
+:== gadt_font_medial_right_joining_negative_forms2 = { isol : i32; fina : i32 }
+
+:| gadt_font_medial_right_joining_negative_arabic j =
+    | GadtFontMedialRightJoiningNegativeDual ::
+        gadt_font_medial_right_joining_negative_forms4 ->
+        gadt_font_medial_right_joining_negative_arabic gadt_font_medial_right_joining_negative_dual_j
+    | GadtFontMedialRightJoiningNegativeRight ::
+        gadt_font_medial_right_joining_negative_forms2 ->
+        gadt_font_medial_right_joining_negative_arabic gadt_font_medial_right_joining_negative_right_j
+
+:= gadt_font_medial_right_joining_negative_ar_isolated \* j.
+    (a : gadt_font_medial_right_joining_negative_arabic j)
+    : i32
+    =
+    ?= a ?|
+    | GadtFontMedialRightJoiningNegativeDual f => f::isol
+    | GadtFontMedialRightJoiningNegativeRight f => f::isol
+
+:= gadt_font_medial_right_joining_negative_ar_final \* j. (a : gadt_font_medial_right_joining_negative_arabic j) : i32 =
+    ?= a ?|
+    | GadtFontMedialRightJoiningNegativeDual f => f::fina
+    | GadtFontMedialRightJoiningNegativeRight f => f::fina
+
+:= gadt_font_medial_right_joining_negative_ar_initial
+    (a : gadt_font_medial_right_joining_negative_arabic gadt_font_medial_right_joining_negative_dual_j)
+    : i32
+    =
+    ?= a ?|
+    | GadtFontMedialRightJoiningNegativeDual f => f::init
+
+:= gadt_font_medial_right_joining_negative_ar_medial
+    (a : gadt_font_medial_right_joining_negative_arabic gadt_font_medial_right_joining_negative_dual_j)
+    : i32
+    =
+    ?= a ?|
+    | GadtFontMedialRightJoiningNegativeDual f => f::medi
+
+:| gadt_font_medial_right_joining_negative_cons_c = ConsC
+
+:| gadt_font_medial_right_joining_negative_indvow_c = IndVowC
+
+:| gadt_font_medial_right_joining_negative_matra_c = MatraC
+
+:| gadt_font_medial_right_joining_negative_matra_pos = MPre | MPost | MAbove | MBelow
+
+:| gadt_font_medial_right_joining_negative_deva c =
+    | GadtFontMedialRightJoiningNegativeDevaCons ::
+        i32 ->
+        gadt_font_medial_right_joining_negative_deva gadt_font_medial_right_joining_negative_cons_c
+    | GadtFontMedialRightJoiningNegativeDevaVow ::
+        i32 ->
+        gadt_font_medial_right_joining_negative_deva gadt_font_medial_right_joining_negative_indvow_c
+    | GadtFontMedialRightJoiningNegativeDevaMatra ::
+        { glyph : i32; pos : gadt_font_medial_right_joining_negative_matra_pos } ->
+        gadt_font_medial_right_joining_negative_deva gadt_font_medial_right_joining_negative_matra_c
+
+:= gadt_font_medial_right_joining_negative_deva_glyph \* c. (d : gadt_font_medial_right_joining_negative_deva c) : i32 =
+    ?= d ?|
+    | GadtFontMedialRightJoiningNegativeDevaCons o => o
+    | GadtFontMedialRightJoiningNegativeDevaVow o => o
+    | GadtFontMedialRightJoiningNegativeDevaMatra m => m::glyph
+
+:= gadt_font_medial_right_joining_negative_deva_base
+    (d : gadt_font_medial_right_joining_negative_deva gadt_font_medial_right_joining_negative_cons_c)
+    : i32
+    =
+    ?= d ?|
+    | GadtFontMedialRightJoiningNegativeDevaCons o => o
+
+:= gadt_font_medial_right_joining_negative_matra_position
+    (m : gadt_font_medial_right_joining_negative_deva gadt_font_medial_right_joining_negative_matra_c)
+    : gadt_font_medial_right_joining_negative_matra_pos
+    =
+    ?= m ?|
+    | GadtFontMedialRightJoiningNegativeDevaMatra r => r::pos
+
+:= gadt_font_medial_right_joining_negative_beh
+    (s : i32)
+    : gadt_font_medial_right_joining_negative_arabic gadt_font_medial_right_joining_negative_dual_j
+    =
+    GadtFontMedialRightJoiningNegativeDual { isol = s +. 1i32; init = s +. 2i32; medi = s +. 3i32; fina = s +. 4i32 }
+
+:= gadt_font_medial_right_joining_negative_alef
+    (s : i32)
+    : gadt_font_medial_right_joining_negative_arabic gadt_font_medial_right_joining_negative_right_j
+    =
+    GadtFontMedialRightJoiningNegativeRight { isol = s +. 10i32; fina = s +. 11i32 }
+
+:= gadt_font_medial_right_joining_negative_ka
+    (s : i32)
+    : gadt_font_medial_right_joining_negative_deva gadt_font_medial_right_joining_negative_cons_c
+    =
+    GadtFontMedialRightJoiningNegativeDevaCons (s +. 20i32)
+
+:= gadt_font_medial_right_joining_negative_a_vow
+    (s : i32)
+    : gadt_font_medial_right_joining_negative_deva gadt_font_medial_right_joining_negative_indvow_c
+    =
+    GadtFontMedialRightJoiningNegativeDevaVow (s +. 30i32)
+
+:= gadt_font_medial_right_joining_negative_aa
+    (s : i32)
+    : gadt_font_medial_right_joining_negative_deva gadt_font_medial_right_joining_negative_matra_c
+    =
+    GadtFontMedialRightJoiningNegativeDevaMatra { glyph = s +. 40i32; pos = MPost }
+
+///> c
+:# gadt_font_medial_right_joining_negative fails "Unification failure" =
+    := ~s = 0i32
+    gadt_font_medial_right_joining_negative_ar_medial (gadt_font_medial_right_joining_negative_alef s) |> ignore
+
+:| gadt_spell_readiness_attack_gate_from_action_negative_spell_group =
+    | GadtSpellReadinessAttackGateFromActionNegativeAttackGroup
+    | GadtSpellReadinessAttackGateFromActionNegativeHealingGroup
+    | GadtSpellReadinessAttackGateFromActionNegativeSupportGroup
+
+:! gadt_spell_readiness_attack_gate_from_action_negative_attack = ()
+:! gadt_spell_readiness_attack_gate_from_action_negative_healing = ()
+:! gadt_spell_readiness_attack_gate_from_action_negative_support = ()
+:! gadt_spell_readiness_attack_gate_from_action_negative_action_slot = ()
+
+:! gadt_spell_readiness_attack_gate_from_action_negative_ms = i32
+
+:= gadt_spell_readiness_attack_gate_from_action_negative_ms_value
+    ((gadt_spell_readiness_attack_gate_from_action_negative_ms t) :
+        gadt_spell_readiness_attack_gate_from_action_negative_ms)
+    : i32
+    =
+    t
+
+:| gadt_spell_readiness_attack_gate_from_action_negative_spell_id g =
+    | GadtSpellReadinessAttackGateFromActionNegativeStrikeSpell ::
+        gadt_spell_readiness_attack_gate_from_action_negative_spell_id
+            gadt_spell_readiness_attack_gate_from_action_negative_attack
+    | GadtSpellReadinessAttackGateFromActionNegativeLightHealingSpell ::
+        gadt_spell_readiness_attack_gate_from_action_negative_spell_id
+            gadt_spell_readiness_attack_gate_from_action_negative_healing
+    | GadtSpellReadinessAttackGateFromActionNegativeWoundCleansingSpell ::
+        gadt_spell_readiness_attack_gate_from_action_negative_spell_id
+            gadt_spell_readiness_attack_gate_from_action_negative_healing
+    | GadtSpellReadinessAttackGateFromActionNegativeHasteSpell ::
+        gadt_spell_readiness_attack_gate_from_action_negative_spell_id
+            gadt_spell_readiness_attack_gate_from_action_negative_support
+
+:= gadt_spell_readiness_attack_gate_from_action_negative_group_of \* g.
+    (id : gadt_spell_readiness_attack_gate_from_action_negative_spell_id g)
+    : gadt_spell_readiness_attack_gate_from_action_negative_spell_group
+    =
+    ?= id ?|
+    | GadtSpellReadinessAttackGateFromActionNegativeStrikeSpell =>
+        GadtSpellReadinessAttackGateFromActionNegativeAttackGroup
+    | GadtSpellReadinessAttackGateFromActionNegativeLightHealingSpell =>
+        GadtSpellReadinessAttackGateFromActionNegativeHealingGroup
+    | GadtSpellReadinessAttackGateFromActionNegativeWoundCleansingSpell =>
+        GadtSpellReadinessAttackGateFromActionNegativeHealingGroup
+    | GadtSpellReadinessAttackGateFromActionNegativeHasteSpell =>
+        GadtSpellReadinessAttackGateFromActionNegativeSupportGroup
+
+:== gadt_spell_readiness_attack_gate_from_action_negative_spell g =
+    {
+        id : gadt_spell_readiness_attack_gate_from_action_negative_spell_id g
+        own_ms : i32
+        group_ms : i32
+    }
+
+:== gadt_spell_readiness_attack_gate_from_action_negative_timers =
+    {
+        attack_at : i32
+        healing_at : i32
+        support_at : i32
+        strike_at : i32
+        light_at : i32
+        wound_at : i32
+        haste_at : i32
+    }
+
+:= gadt_spell_readiness_attack_gate_from_action_negative_idle_timers
+    ()
+    : gadt_spell_readiness_attack_gate_from_action_negative_timers
+    =
+    { attack_at = 0; healing_at = 0; support_at = 0; strike_at = 0; light_at = 0; wound_at = 0; haste_at = 0 }
+
+:= gadt_spell_readiness_attack_gate_from_action_negative_group_ready_at
+    (group : gadt_spell_readiness_attack_gate_from_action_negative_spell_group)
+    (t : gadt_spell_readiness_attack_gate_from_action_negative_timers)
+    : i32
+    =
+    ?= group ?|
+    | GadtSpellReadinessAttackGateFromActionNegativeAttackGroup => t::attack_at
+    | GadtSpellReadinessAttackGateFromActionNegativeHealingGroup => t::healing_at
+    | GadtSpellReadinessAttackGateFromActionNegativeSupportGroup => t::support_at
+
+:= gadt_spell_readiness_attack_gate_from_action_negative_own_ready_at \* g.
+    (id : gadt_spell_readiness_attack_gate_from_action_negative_spell_id g)
+    (t : gadt_spell_readiness_attack_gate_from_action_negative_timers)
+    : i32
+    =
+    ?= id ?|
+    | GadtSpellReadinessAttackGateFromActionNegativeStrikeSpell => t::strike_at
+    | GadtSpellReadinessAttackGateFromActionNegativeLightHealingSpell => t::light_at
+    | GadtSpellReadinessAttackGateFromActionNegativeWoundCleansingSpell => t::wound_at
+    | GadtSpellReadinessAttackGateFromActionNegativeHasteSpell => t::haste_at
+
+:= gadt_spell_readiness_attack_gate_from_action_negative_with_own_ready_at \* g.
+    (id : gadt_spell_readiness_attack_gate_from_action_negative_spell_id g) (at : i32)
+    (t : gadt_spell_readiness_attack_gate_from_action_negative_timers)
+    : gadt_spell_readiness_attack_gate_from_action_negative_timers
+    =
+    ?= id ?|
+    | GadtSpellReadinessAttackGateFromActionNegativeStrikeSpell => { t ?| strike_at = at }
+    | GadtSpellReadinessAttackGateFromActionNegativeLightHealingSpell => { t ?| light_at = at }
+    | GadtSpellReadinessAttackGateFromActionNegativeWoundCleansingSpell => { t ?| wound_at = at }
+    | GadtSpellReadinessAttackGateFromActionNegativeHasteSpell => { t ?| haste_at = at }
+
+:= gadt_spell_readiness_attack_gate_from_action_negative_with_group_ready_at
+    (group : gadt_spell_readiness_attack_gate_from_action_negative_spell_group) (at : i32)
+    (t : gadt_spell_readiness_attack_gate_from_action_negative_timers)
+    : gadt_spell_readiness_attack_gate_from_action_negative_timers
+    =
+    ?= group ?|
+    | GadtSpellReadinessAttackGateFromActionNegativeAttackGroup => { t ?| attack_at = at }
+    | GadtSpellReadinessAttackGateFromActionNegativeHealingGroup => { t ?| healing_at = at }
+    | GadtSpellReadinessAttackGateFromActionNegativeSupportGroup => { t ?| support_at = at }
+
+:= gadt_spell_readiness_attack_gate_from_action_negative_ready_at \* g.
+    (s : gadt_spell_readiness_attack_gate_from_action_negative_spell g)
+    (t : gadt_spell_readiness_attack_gate_from_action_negative_timers)
+    : i32
+    =
+    := own = gadt_spell_readiness_attack_gate_from_action_negative_own_ready_at s::id t
+    := group =
+        gadt_spell_readiness_attack_gate_from_action_negative_group_ready_at
+            (gadt_spell_readiness_attack_gate_from_action_negative_group_of s::id)
+            t
+    ? own > group ?> own |: group
+
+:= gadt_spell_readiness_attack_gate_from_action_negative_can_cast \* g.
+    (now : i32) (s : gadt_spell_readiness_attack_gate_from_action_negative_spell g)
+    (t : gadt_spell_readiness_attack_gate_from_action_negative_timers)
+    : bool
+    =
+    now >= gadt_spell_readiness_attack_gate_from_action_negative_ready_at s t
+
+:= gadt_spell_readiness_attack_gate_from_action_negative_after_cast \* g.
+    (now : i32) (s : gadt_spell_readiness_attack_gate_from_action_negative_spell g)
+    (t : gadt_spell_readiness_attack_gate_from_action_negative_timers)
+    : gadt_spell_readiness_attack_gate_from_action_negative_timers
+    =
+    gadt_spell_readiness_attack_gate_from_action_negative_with_group_ready_at
+        (gadt_spell_readiness_attack_gate_from_action_negative_group_of s::id)
+        (now +. s::group_ms)
+        (gadt_spell_readiness_attack_gate_from_action_negative_with_own_ready_at s::id (now +. s::own_ms) t)
+
+:= gadt_spell_readiness_attack_gate_from_action_negative_strike_spell
+    ()
+    : gadt_spell_readiness_attack_gate_from_action_negative_spell
+        gadt_spell_readiness_attack_gate_from_action_negative_attack
+    =
+    { id = GadtSpellReadinessAttackGateFromActionNegativeStrikeSpell; own_ms = 2000; group_ms = 2000 }
+
+:= gadt_spell_readiness_attack_gate_from_action_negative_light_healing_spell
+    ()
+    : gadt_spell_readiness_attack_gate_from_action_negative_spell
+        gadt_spell_readiness_attack_gate_from_action_negative_healing
+    =
+    { id = GadtSpellReadinessAttackGateFromActionNegativeLightHealingSpell; own_ms = 1000; group_ms = 1000 }
+
+:| !! gadt_spell_readiness_attack_gate_from_action_negative_ready g =
+    | GadtSpellReadinessAttackGateFromActionNegativeAttackReady ::
+        gadt_spell_readiness_attack_gate_from_action_negative_ms ->
+        gadt_spell_readiness_attack_gate_from_action_negative_ready
+            gadt_spell_readiness_attack_gate_from_action_negative_attack
+    | GadtSpellReadinessAttackGateFromActionNegativeHealingReady ::
+        gadt_spell_readiness_attack_gate_from_action_negative_ms ->
+        gadt_spell_readiness_attack_gate_from_action_negative_ready
+            gadt_spell_readiness_attack_gate_from_action_negative_healing
+    | GadtSpellReadinessAttackGateFromActionNegativeActionReady ::
+        gadt_spell_readiness_attack_gate_from_action_negative_ms ->
+        gadt_spell_readiness_attack_gate_from_action_negative_ready
+            gadt_spell_readiness_attack_gate_from_action_negative_action_slot
+
+:| gadt_spell_readiness_attack_gate_from_action_negative_gate group =
+    | GadtSpellReadinessAttackGateFromActionNegativeOpen :
+        gadt_spell_readiness_attack_gate_from_action_negative_ready group
+    | GadtSpellReadinessAttackGateFromActionNegativeClosedUntil :
+        gadt_spell_readiness_attack_gate_from_action_negative_ms
+
+:| gadt_spell_readiness_attack_gate_from_action_negative_command =
+    | GadtSpellReadinessAttackGateFromActionNegativeStrike :
+        gadt_spell_readiness_attack_gate_from_action_negative_ready
+            gadt_spell_readiness_attack_gate_from_action_negative_attack
+    | GadtSpellReadinessAttackGateFromActionNegativeHeal :
+        gadt_spell_readiness_attack_gate_from_action_negative_ready
+            gadt_spell_readiness_attack_gate_from_action_negative_healing
+    | GadtSpellReadinessAttackGateFromActionNegativeHold
+
+:= gadt_spell_readiness_attack_gate_from_action_negative_since \* group.
+    (proof : gadt_spell_readiness_attack_gate_from_action_negative_ready group)
+    : gadt_spell_readiness_attack_gate_from_action_negative_ms
+    =
+    ?= proof ?|
+    | GadtSpellReadinessAttackGateFromActionNegativeAttackReady at => at
+    | GadtSpellReadinessAttackGateFromActionNegativeHealingReady at => at
+    | GadtSpellReadinessAttackGateFromActionNegativeActionReady at => at
+
+:= gadt_spell_readiness_attack_gate_from_action_negative_attack_gate
+    (now : gadt_spell_readiness_attack_gate_from_action_negative_ms)
+    (t : gadt_spell_readiness_attack_gate_from_action_negative_timers)
+    : gadt_spell_readiness_attack_gate_from_action_negative_gate
+        gadt_spell_readiness_attack_gate_from_action_negative_attack
+    =
+    := s = gadt_spell_readiness_attack_gate_from_action_negative_strike_spell ()
+    ?
+        gadt_spell_readiness_attack_gate_from_action_negative_can_cast
+            (gadt_spell_readiness_attack_gate_from_action_negative_ms_value now)
+            s
+            t
+    ?>
+        GadtSpellReadinessAttackGateFromActionNegativeOpen (
+            GadtSpellReadinessAttackGateFromActionNegativeAttackReady now
+        )
+    |:
+        GadtSpellReadinessAttackGateFromActionNegativeClosedUntil (
+            gadt_spell_readiness_attack_gate_from_action_negative_ms (
+                gadt_spell_readiness_attack_gate_from_action_negative_ready_at s t
+            )
+        )
+
+:= gadt_spell_readiness_attack_gate_from_action_negative_healing_gate
+    (now : gadt_spell_readiness_attack_gate_from_action_negative_ms)
+    (t : gadt_spell_readiness_attack_gate_from_action_negative_timers)
+    : gadt_spell_readiness_attack_gate_from_action_negative_gate
+        gadt_spell_readiness_attack_gate_from_action_negative_healing
+    =
+    := s = gadt_spell_readiness_attack_gate_from_action_negative_light_healing_spell ()
+    ?
+        gadt_spell_readiness_attack_gate_from_action_negative_can_cast
+            (gadt_spell_readiness_attack_gate_from_action_negative_ms_value now)
+            s
+            t
+    ?>
+        GadtSpellReadinessAttackGateFromActionNegativeOpen (
+            GadtSpellReadinessAttackGateFromActionNegativeHealingReady now
+        )
+    |:
+        GadtSpellReadinessAttackGateFromActionNegativeClosedUntil (
+            gadt_spell_readiness_attack_gate_from_action_negative_ms (
+                gadt_spell_readiness_attack_gate_from_action_negative_ready_at s t
+            )
+        )
+
+:= gadt_spell_readiness_attack_gate_from_action_negative_action_gate
+    (now : gadt_spell_readiness_attack_gate_from_action_negative_ms)
+    (next : gadt_spell_readiness_attack_gate_from_action_negative_ms)
+    : gadt_spell_readiness_attack_gate_from_action_negative_gate
+        gadt_spell_readiness_attack_gate_from_action_negative_action_slot
+    =
+    ?
+        gadt_spell_readiness_attack_gate_from_action_negative_ms_value now
+        >= gadt_spell_readiness_attack_gate_from_action_negative_ms_value next
+    ?>
+        GadtSpellReadinessAttackGateFromActionNegativeOpen (
+            GadtSpellReadinessAttackGateFromActionNegativeActionReady now
+        )
+    |: GadtSpellReadinessAttackGateFromActionNegativeClosedUntil next
+
+:= gadt_spell_readiness_attack_gate_from_action_negative_gate_code \* group.
+    (g : gadt_spell_readiness_attack_gate_from_action_negative_gate group)
+    : i32
+    =
+    ?= g ?|
+    | GadtSpellReadinessAttackGateFromActionNegativeOpen proof =>
+        gadt_spell_readiness_attack_gate_from_action_negative_ms_value (
+            gadt_spell_readiness_attack_gate_from_action_negative_since proof
+        )
+    | GadtSpellReadinessAttackGateFromActionNegativeClosedUntil until =>
+        0 -. gadt_spell_readiness_attack_gate_from_action_negative_ms_value until
+
+:= gadt_spell_readiness_attack_gate_from_action_negative_decide
+    (gadt_spell_readiness_attack_gate_from_action_negative_attack :
+        gadt_spell_readiness_attack_gate_from_action_negative_gate
+            gadt_spell_readiness_attack_gate_from_action_negative_attack)
+    (heal :
+        gadt_spell_readiness_attack_gate_from_action_negative_gate
+            gadt_spell_readiness_attack_gate_from_action_negative_healing)
+    (wounded : bool)
+    : gadt_spell_readiness_attack_gate_from_action_negative_command
+    =
+    ?= heal ?|
+    | GadtSpellReadinessAttackGateFromActionNegativeOpen proof ?& wounded =>
+        GadtSpellReadinessAttackGateFromActionNegativeHeal proof
+    | _ =>
+        ?= gadt_spell_readiness_attack_gate_from_action_negative_attack ?|
+        | GadtSpellReadinessAttackGateFromActionNegativeOpen proof =>
+            GadtSpellReadinessAttackGateFromActionNegativeStrike proof
+        | GadtSpellReadinessAttackGateFromActionNegativeClosedUntil _ =>
+            GadtSpellReadinessAttackGateFromActionNegativeHold
+
+:= gadt_spell_readiness_attack_gate_from_action_negative_command_code
+    (c : gadt_spell_readiness_attack_gate_from_action_negative_command)
+    : i32
+    =
+    ?= c ?|
+    | GadtSpellReadinessAttackGateFromActionNegativeStrike _ => 1
+    | GadtSpellReadinessAttackGateFromActionNegativeHeal _ => 2
+    | GadtSpellReadinessAttackGateFromActionNegativeHold => 3
+
+///> c
+:# gadt_spell_readiness_attack_gate_from_action_negative fails "Unification failure" =
+    := ~now = 5000i32
+    := g
+        : gadt_spell_readiness_attack_gate_from_action_negative_gate
+            gadt_spell_readiness_attack_gate_from_action_negative_attack
+        =
+        GadtSpellReadinessAttackGateFromActionNegativeOpen (
+            GadtSpellReadinessAttackGateFromActionNegativeActionReady (
+                gadt_spell_readiness_attack_gate_from_action_negative_ms now
+            )
+        )
+    gadt_spell_readiness_attack_gate_from_action_negative_gate_code g |> ignore
+
+:| gadt_spell_readiness_healing_spell_as_attack_negative_spell_group =
+    | GadtSpellReadinessHealingSpellAsAttackNegativeAttackGroup
+    | GadtSpellReadinessHealingSpellAsAttackNegativeHealingGroup
+    | GadtSpellReadinessHealingSpellAsAttackNegativeSupportGroup
+
+:! gadt_spell_readiness_healing_spell_as_attack_negative_attack = ()
+:! gadt_spell_readiness_healing_spell_as_attack_negative_healing = ()
+:! gadt_spell_readiness_healing_spell_as_attack_negative_support = ()
+:! gadt_spell_readiness_healing_spell_as_attack_negative_action_slot = ()
+
+:! gadt_spell_readiness_healing_spell_as_attack_negative_ms = i32
+
+:= gadt_spell_readiness_healing_spell_as_attack_negative_ms_value
+    ((gadt_spell_readiness_healing_spell_as_attack_negative_ms t) :
+        gadt_spell_readiness_healing_spell_as_attack_negative_ms)
+    : i32
+    =
+    t
+
+:| gadt_spell_readiness_healing_spell_as_attack_negative_spell_id g =
+    | GadtSpellReadinessHealingSpellAsAttackNegativeStrikeSpell ::
+        gadt_spell_readiness_healing_spell_as_attack_negative_spell_id
+            gadt_spell_readiness_healing_spell_as_attack_negative_attack
+    | GadtSpellReadinessHealingSpellAsAttackNegativeLightHealingSpell ::
+        gadt_spell_readiness_healing_spell_as_attack_negative_spell_id
+            gadt_spell_readiness_healing_spell_as_attack_negative_healing
+    | GadtSpellReadinessHealingSpellAsAttackNegativeWoundCleansingSpell ::
+        gadt_spell_readiness_healing_spell_as_attack_negative_spell_id
+            gadt_spell_readiness_healing_spell_as_attack_negative_healing
+    | GadtSpellReadinessHealingSpellAsAttackNegativeHasteSpell ::
+        gadt_spell_readiness_healing_spell_as_attack_negative_spell_id
+            gadt_spell_readiness_healing_spell_as_attack_negative_support
+
+:= gadt_spell_readiness_healing_spell_as_attack_negative_group_of \* g.
+    (id : gadt_spell_readiness_healing_spell_as_attack_negative_spell_id g)
+    : gadt_spell_readiness_healing_spell_as_attack_negative_spell_group
+    =
+    ?= id ?|
+    | GadtSpellReadinessHealingSpellAsAttackNegativeStrikeSpell =>
+        GadtSpellReadinessHealingSpellAsAttackNegativeAttackGroup
+    | GadtSpellReadinessHealingSpellAsAttackNegativeLightHealingSpell =>
+        GadtSpellReadinessHealingSpellAsAttackNegativeHealingGroup
+    | GadtSpellReadinessHealingSpellAsAttackNegativeWoundCleansingSpell =>
+        GadtSpellReadinessHealingSpellAsAttackNegativeHealingGroup
+    | GadtSpellReadinessHealingSpellAsAttackNegativeHasteSpell =>
+        GadtSpellReadinessHealingSpellAsAttackNegativeSupportGroup
+
+:== gadt_spell_readiness_healing_spell_as_attack_negative_spell g =
+    {
+        id : gadt_spell_readiness_healing_spell_as_attack_negative_spell_id g
+        own_ms : i32
+        group_ms : i32
+    }
+
+:== gadt_spell_readiness_healing_spell_as_attack_negative_timers =
+    {
+        attack_at : i32
+        healing_at : i32
+        support_at : i32
+        strike_at : i32
+        light_at : i32
+        wound_at : i32
+        haste_at : i32
+    }
+
+:= gadt_spell_readiness_healing_spell_as_attack_negative_idle_timers
+    ()
+    : gadt_spell_readiness_healing_spell_as_attack_negative_timers
+    =
+    { attack_at = 0; healing_at = 0; support_at = 0; strike_at = 0; light_at = 0; wound_at = 0; haste_at = 0 }
+
+:= gadt_spell_readiness_healing_spell_as_attack_negative_group_ready_at
+    (group : gadt_spell_readiness_healing_spell_as_attack_negative_spell_group)
+    (t : gadt_spell_readiness_healing_spell_as_attack_negative_timers)
+    : i32
+    =
+    ?= group ?|
+    | GadtSpellReadinessHealingSpellAsAttackNegativeAttackGroup => t::attack_at
+    | GadtSpellReadinessHealingSpellAsAttackNegativeHealingGroup => t::healing_at
+    | GadtSpellReadinessHealingSpellAsAttackNegativeSupportGroup => t::support_at
+
+:= gadt_spell_readiness_healing_spell_as_attack_negative_own_ready_at \* g.
+    (id : gadt_spell_readiness_healing_spell_as_attack_negative_spell_id g)
+    (t : gadt_spell_readiness_healing_spell_as_attack_negative_timers)
+    : i32
+    =
+    ?= id ?|
+    | GadtSpellReadinessHealingSpellAsAttackNegativeStrikeSpell => t::strike_at
+    | GadtSpellReadinessHealingSpellAsAttackNegativeLightHealingSpell => t::light_at
+    | GadtSpellReadinessHealingSpellAsAttackNegativeWoundCleansingSpell => t::wound_at
+    | GadtSpellReadinessHealingSpellAsAttackNegativeHasteSpell => t::haste_at
+
+:= gadt_spell_readiness_healing_spell_as_attack_negative_with_own_ready_at \* g.
+    (id : gadt_spell_readiness_healing_spell_as_attack_negative_spell_id g) (at : i32)
+    (t : gadt_spell_readiness_healing_spell_as_attack_negative_timers)
+    : gadt_spell_readiness_healing_spell_as_attack_negative_timers
+    =
+    ?= id ?|
+    | GadtSpellReadinessHealingSpellAsAttackNegativeStrikeSpell => { t ?| strike_at = at }
+    | GadtSpellReadinessHealingSpellAsAttackNegativeLightHealingSpell => { t ?| light_at = at }
+    | GadtSpellReadinessHealingSpellAsAttackNegativeWoundCleansingSpell => { t ?| wound_at = at }
+    | GadtSpellReadinessHealingSpellAsAttackNegativeHasteSpell => { t ?| haste_at = at }
+
+:= gadt_spell_readiness_healing_spell_as_attack_negative_with_group_ready_at
+    (group : gadt_spell_readiness_healing_spell_as_attack_negative_spell_group) (at : i32)
+    (t : gadt_spell_readiness_healing_spell_as_attack_negative_timers)
+    : gadt_spell_readiness_healing_spell_as_attack_negative_timers
+    =
+    ?= group ?|
+    | GadtSpellReadinessHealingSpellAsAttackNegativeAttackGroup => { t ?| attack_at = at }
+    | GadtSpellReadinessHealingSpellAsAttackNegativeHealingGroup => { t ?| healing_at = at }
+    | GadtSpellReadinessHealingSpellAsAttackNegativeSupportGroup => { t ?| support_at = at }
+
+:= gadt_spell_readiness_healing_spell_as_attack_negative_ready_at \* g.
+    (s : gadt_spell_readiness_healing_spell_as_attack_negative_spell g)
+    (t : gadt_spell_readiness_healing_spell_as_attack_negative_timers)
+    : i32
+    =
+    := own = gadt_spell_readiness_healing_spell_as_attack_negative_own_ready_at s::id t
+    := group =
+        gadt_spell_readiness_healing_spell_as_attack_negative_group_ready_at
+            (gadt_spell_readiness_healing_spell_as_attack_negative_group_of s::id)
+            t
+    ? own > group ?> own |: group
+
+:= gadt_spell_readiness_healing_spell_as_attack_negative_can_cast \* g.
+    (now : i32) (s : gadt_spell_readiness_healing_spell_as_attack_negative_spell g)
+    (t : gadt_spell_readiness_healing_spell_as_attack_negative_timers)
+    : bool
+    =
+    now >= gadt_spell_readiness_healing_spell_as_attack_negative_ready_at s t
+
+:= gadt_spell_readiness_healing_spell_as_attack_negative_after_cast \* g.
+    (now : i32) (s : gadt_spell_readiness_healing_spell_as_attack_negative_spell g)
+    (t : gadt_spell_readiness_healing_spell_as_attack_negative_timers)
+    : gadt_spell_readiness_healing_spell_as_attack_negative_timers
+    =
+    gadt_spell_readiness_healing_spell_as_attack_negative_with_group_ready_at
+        (gadt_spell_readiness_healing_spell_as_attack_negative_group_of s::id)
+        (now +. s::group_ms)
+        (gadt_spell_readiness_healing_spell_as_attack_negative_with_own_ready_at s::id (now +. s::own_ms) t)
+
+:= gadt_spell_readiness_healing_spell_as_attack_negative_strike_spell
+    ()
+    : gadt_spell_readiness_healing_spell_as_attack_negative_spell
+        gadt_spell_readiness_healing_spell_as_attack_negative_attack
+    =
+    { id = GadtSpellReadinessHealingSpellAsAttackNegativeStrikeSpell; own_ms = 2000; group_ms = 2000 }
+
+:= gadt_spell_readiness_healing_spell_as_attack_negative_light_healing_spell
+    ()
+    : gadt_spell_readiness_healing_spell_as_attack_negative_spell
+        gadt_spell_readiness_healing_spell_as_attack_negative_healing
+    =
+    { id = GadtSpellReadinessHealingSpellAsAttackNegativeLightHealingSpell; own_ms = 1000; group_ms = 1000 }
+
+:| !! gadt_spell_readiness_healing_spell_as_attack_negative_ready g =
+    | GadtSpellReadinessHealingSpellAsAttackNegativeAttackReady ::
+        gadt_spell_readiness_healing_spell_as_attack_negative_ms ->
+        gadt_spell_readiness_healing_spell_as_attack_negative_ready
+            gadt_spell_readiness_healing_spell_as_attack_negative_attack
+    | GadtSpellReadinessHealingSpellAsAttackNegativeHealingReady ::
+        gadt_spell_readiness_healing_spell_as_attack_negative_ms ->
+        gadt_spell_readiness_healing_spell_as_attack_negative_ready
+            gadt_spell_readiness_healing_spell_as_attack_negative_healing
+    | GadtSpellReadinessHealingSpellAsAttackNegativeActionReady ::
+        gadt_spell_readiness_healing_spell_as_attack_negative_ms ->
+        gadt_spell_readiness_healing_spell_as_attack_negative_ready
+            gadt_spell_readiness_healing_spell_as_attack_negative_action_slot
+
+:| gadt_spell_readiness_healing_spell_as_attack_negative_gate group =
+    | GadtSpellReadinessHealingSpellAsAttackNegativeOpen :
+        gadt_spell_readiness_healing_spell_as_attack_negative_ready group
+    | GadtSpellReadinessHealingSpellAsAttackNegativeClosedUntil :
+        gadt_spell_readiness_healing_spell_as_attack_negative_ms
+
+:| gadt_spell_readiness_healing_spell_as_attack_negative_command =
+    | GadtSpellReadinessHealingSpellAsAttackNegativeStrike :
+        gadt_spell_readiness_healing_spell_as_attack_negative_ready
+            gadt_spell_readiness_healing_spell_as_attack_negative_attack
+    | GadtSpellReadinessHealingSpellAsAttackNegativeHeal :
+        gadt_spell_readiness_healing_spell_as_attack_negative_ready
+            gadt_spell_readiness_healing_spell_as_attack_negative_healing
+    | GadtSpellReadinessHealingSpellAsAttackNegativeHold
+
+:= gadt_spell_readiness_healing_spell_as_attack_negative_since \* group.
+    (proof : gadt_spell_readiness_healing_spell_as_attack_negative_ready group)
+    : gadt_spell_readiness_healing_spell_as_attack_negative_ms
+    =
+    ?= proof ?|
+    | GadtSpellReadinessHealingSpellAsAttackNegativeAttackReady at => at
+    | GadtSpellReadinessHealingSpellAsAttackNegativeHealingReady at => at
+    | GadtSpellReadinessHealingSpellAsAttackNegativeActionReady at => at
+
+:= gadt_spell_readiness_healing_spell_as_attack_negative_attack_gate
+    (now : gadt_spell_readiness_healing_spell_as_attack_negative_ms)
+    (t : gadt_spell_readiness_healing_spell_as_attack_negative_timers)
+    : gadt_spell_readiness_healing_spell_as_attack_negative_gate
+        gadt_spell_readiness_healing_spell_as_attack_negative_attack
+    =
+    := s = gadt_spell_readiness_healing_spell_as_attack_negative_strike_spell ()
+    ?
+        gadt_spell_readiness_healing_spell_as_attack_negative_can_cast
+            (gadt_spell_readiness_healing_spell_as_attack_negative_ms_value now)
+            s
+            t
+    ?>
+        GadtSpellReadinessHealingSpellAsAttackNegativeOpen (
+            GadtSpellReadinessHealingSpellAsAttackNegativeAttackReady now
+        )
+    |:
+        GadtSpellReadinessHealingSpellAsAttackNegativeClosedUntil (
+            gadt_spell_readiness_healing_spell_as_attack_negative_ms (
+                gadt_spell_readiness_healing_spell_as_attack_negative_ready_at s t
+            )
+        )
+
+:= gadt_spell_readiness_healing_spell_as_attack_negative_healing_gate
+    (now : gadt_spell_readiness_healing_spell_as_attack_negative_ms)
+    (t : gadt_spell_readiness_healing_spell_as_attack_negative_timers)
+    : gadt_spell_readiness_healing_spell_as_attack_negative_gate
+        gadt_spell_readiness_healing_spell_as_attack_negative_healing
+    =
+    := s = gadt_spell_readiness_healing_spell_as_attack_negative_light_healing_spell ()
+    ?
+        gadt_spell_readiness_healing_spell_as_attack_negative_can_cast
+            (gadt_spell_readiness_healing_spell_as_attack_negative_ms_value now)
+            s
+            t
+    ?>
+        GadtSpellReadinessHealingSpellAsAttackNegativeOpen (
+            GadtSpellReadinessHealingSpellAsAttackNegativeHealingReady now
+        )
+    |:
+        GadtSpellReadinessHealingSpellAsAttackNegativeClosedUntil (
+            gadt_spell_readiness_healing_spell_as_attack_negative_ms (
+                gadt_spell_readiness_healing_spell_as_attack_negative_ready_at s t
+            )
+        )
+
+:= gadt_spell_readiness_healing_spell_as_attack_negative_action_gate
+    (now : gadt_spell_readiness_healing_spell_as_attack_negative_ms)
+    (next : gadt_spell_readiness_healing_spell_as_attack_negative_ms)
+    : gadt_spell_readiness_healing_spell_as_attack_negative_gate
+        gadt_spell_readiness_healing_spell_as_attack_negative_action_slot
+    =
+    ?
+        gadt_spell_readiness_healing_spell_as_attack_negative_ms_value now
+        >= gadt_spell_readiness_healing_spell_as_attack_negative_ms_value next
+    ?>
+        GadtSpellReadinessHealingSpellAsAttackNegativeOpen (
+            GadtSpellReadinessHealingSpellAsAttackNegativeActionReady now
+        )
+    |: GadtSpellReadinessHealingSpellAsAttackNegativeClosedUntil next
+
+:= gadt_spell_readiness_healing_spell_as_attack_negative_gate_code \* group.
+    (g : gadt_spell_readiness_healing_spell_as_attack_negative_gate group)
+    : i32
+    =
+    ?= g ?|
+    | GadtSpellReadinessHealingSpellAsAttackNegativeOpen proof =>
+        gadt_spell_readiness_healing_spell_as_attack_negative_ms_value (
+            gadt_spell_readiness_healing_spell_as_attack_negative_since proof
+        )
+    | GadtSpellReadinessHealingSpellAsAttackNegativeClosedUntil until =>
+        0 -. gadt_spell_readiness_healing_spell_as_attack_negative_ms_value until
+
+:= gadt_spell_readiness_healing_spell_as_attack_negative_decide
+    (gadt_spell_readiness_healing_spell_as_attack_negative_attack :
+        gadt_spell_readiness_healing_spell_as_attack_negative_gate
+            gadt_spell_readiness_healing_spell_as_attack_negative_attack)
+    (heal :
+        gadt_spell_readiness_healing_spell_as_attack_negative_gate
+            gadt_spell_readiness_healing_spell_as_attack_negative_healing)
+    (wounded : bool)
+    : gadt_spell_readiness_healing_spell_as_attack_negative_command
+    =
+    ?= heal ?|
+    | GadtSpellReadinessHealingSpellAsAttackNegativeOpen proof ?& wounded =>
+        GadtSpellReadinessHealingSpellAsAttackNegativeHeal proof
+    | _ =>
+        ?= gadt_spell_readiness_healing_spell_as_attack_negative_attack ?|
+        | GadtSpellReadinessHealingSpellAsAttackNegativeOpen proof =>
+            GadtSpellReadinessHealingSpellAsAttackNegativeStrike proof
+        | GadtSpellReadinessHealingSpellAsAttackNegativeClosedUntil _ =>
+            GadtSpellReadinessHealingSpellAsAttackNegativeHold
+
+:= gadt_spell_readiness_healing_spell_as_attack_negative_command_code
+    (c : gadt_spell_readiness_healing_spell_as_attack_negative_command)
+    : i32
+    =
+    ?= c ?|
+    | GadtSpellReadinessHealingSpellAsAttackNegativeStrike _ => 1
+    | GadtSpellReadinessHealingSpellAsAttackNegativeHeal _ => 2
+    | GadtSpellReadinessHealingSpellAsAttackNegativeHold => 3
+
+///> c
+:# gadt_spell_readiness_healing_spell_as_attack_negative fails "Unification failure" =
+    := ~now = 5000i32
+    := s
+        : gadt_spell_readiness_healing_spell_as_attack_negative_spell
+            gadt_spell_readiness_healing_spell_as_attack_negative_attack
+        =
+        { id = GadtSpellReadinessHealingSpellAsAttackNegativeLightHealingSpell; own_ms = 1000; group_ms = 1000 }
+    gadt_spell_readiness_healing_spell_as_attack_negative_ready_at s (
+        gadt_spell_readiness_healing_spell_as_attack_negative_idle_timers ()
+    )
+    |> ignore
+
+:| gadt_spell_readiness_strike_with_healing_proof_negative_spell_group =
+    | GadtSpellReadinessStrikeWithHealingProofNegativeAttackGroup
+    | GadtSpellReadinessStrikeWithHealingProofNegativeHealingGroup
+    | GadtSpellReadinessStrikeWithHealingProofNegativeSupportGroup
+
+:! gadt_spell_readiness_strike_with_healing_proof_negative_attack = ()
+:! gadt_spell_readiness_strike_with_healing_proof_negative_healing = ()
+:! gadt_spell_readiness_strike_with_healing_proof_negative_support = ()
+:! gadt_spell_readiness_strike_with_healing_proof_negative_action_slot = ()
+
+:! gadt_spell_readiness_strike_with_healing_proof_negative_ms = i32
+
+:= gadt_spell_readiness_strike_with_healing_proof_negative_ms_value
+    ((gadt_spell_readiness_strike_with_healing_proof_negative_ms t) :
+        gadt_spell_readiness_strike_with_healing_proof_negative_ms)
+    : i32
+    =
+    t
+
+:| gadt_spell_readiness_strike_with_healing_proof_negative_spell_id g =
+    | GadtSpellReadinessStrikeWithHealingProofNegativeStrikeSpell ::
+        gadt_spell_readiness_strike_with_healing_proof_negative_spell_id
+            gadt_spell_readiness_strike_with_healing_proof_negative_attack
+    | GadtSpellReadinessStrikeWithHealingProofNegativeLightHealingSpell ::
+        gadt_spell_readiness_strike_with_healing_proof_negative_spell_id
+            gadt_spell_readiness_strike_with_healing_proof_negative_healing
+    | GadtSpellReadinessStrikeWithHealingProofNegativeWoundCleansingSpell ::
+        gadt_spell_readiness_strike_with_healing_proof_negative_spell_id
+            gadt_spell_readiness_strike_with_healing_proof_negative_healing
+    | GadtSpellReadinessStrikeWithHealingProofNegativeHasteSpell ::
+        gadt_spell_readiness_strike_with_healing_proof_negative_spell_id
+            gadt_spell_readiness_strike_with_healing_proof_negative_support
+
+:= gadt_spell_readiness_strike_with_healing_proof_negative_group_of \* g.
+    (id : gadt_spell_readiness_strike_with_healing_proof_negative_spell_id g)
+    : gadt_spell_readiness_strike_with_healing_proof_negative_spell_group
+    =
+    ?= id ?|
+    | GadtSpellReadinessStrikeWithHealingProofNegativeStrikeSpell =>
+        GadtSpellReadinessStrikeWithHealingProofNegativeAttackGroup
+    | GadtSpellReadinessStrikeWithHealingProofNegativeLightHealingSpell =>
+        GadtSpellReadinessStrikeWithHealingProofNegativeHealingGroup
+    | GadtSpellReadinessStrikeWithHealingProofNegativeWoundCleansingSpell =>
+        GadtSpellReadinessStrikeWithHealingProofNegativeHealingGroup
+    | GadtSpellReadinessStrikeWithHealingProofNegativeHasteSpell =>
+        GadtSpellReadinessStrikeWithHealingProofNegativeSupportGroup
+
+:== gadt_spell_readiness_strike_with_healing_proof_negative_spell g =
+    {
+        id : gadt_spell_readiness_strike_with_healing_proof_negative_spell_id g
+        own_ms : i32
+        group_ms : i32
+    }
+
+:== gadt_spell_readiness_strike_with_healing_proof_negative_timers =
+    {
+        attack_at : i32
+        healing_at : i32
+        support_at : i32
+        strike_at : i32
+        light_at : i32
+        wound_at : i32
+        haste_at : i32
+    }
+
+:= gadt_spell_readiness_strike_with_healing_proof_negative_idle_timers
+    ()
+    : gadt_spell_readiness_strike_with_healing_proof_negative_timers
+    =
+    { attack_at = 0; healing_at = 0; support_at = 0; strike_at = 0; light_at = 0; wound_at = 0; haste_at = 0 }
+
+:= gadt_spell_readiness_strike_with_healing_proof_negative_group_ready_at
+    (group : gadt_spell_readiness_strike_with_healing_proof_negative_spell_group)
+    (t : gadt_spell_readiness_strike_with_healing_proof_negative_timers)
+    : i32
+    =
+    ?= group ?|
+    | GadtSpellReadinessStrikeWithHealingProofNegativeAttackGroup => t::attack_at
+    | GadtSpellReadinessStrikeWithHealingProofNegativeHealingGroup => t::healing_at
+    | GadtSpellReadinessStrikeWithHealingProofNegativeSupportGroup => t::support_at
+
+:= gadt_spell_readiness_strike_with_healing_proof_negative_own_ready_at \* g.
+    (id : gadt_spell_readiness_strike_with_healing_proof_negative_spell_id g)
+    (t : gadt_spell_readiness_strike_with_healing_proof_negative_timers)
+    : i32
+    =
+    ?= id ?|
+    | GadtSpellReadinessStrikeWithHealingProofNegativeStrikeSpell => t::strike_at
+    | GadtSpellReadinessStrikeWithHealingProofNegativeLightHealingSpell => t::light_at
+    | GadtSpellReadinessStrikeWithHealingProofNegativeWoundCleansingSpell => t::wound_at
+    | GadtSpellReadinessStrikeWithHealingProofNegativeHasteSpell => t::haste_at
+
+:= gadt_spell_readiness_strike_with_healing_proof_negative_with_own_ready_at \* g.
+    (id : gadt_spell_readiness_strike_with_healing_proof_negative_spell_id g) (at : i32)
+    (t : gadt_spell_readiness_strike_with_healing_proof_negative_timers)
+    : gadt_spell_readiness_strike_with_healing_proof_negative_timers
+    =
+    ?= id ?|
+    | GadtSpellReadinessStrikeWithHealingProofNegativeStrikeSpell => { t ?| strike_at = at }
+    | GadtSpellReadinessStrikeWithHealingProofNegativeLightHealingSpell => { t ?| light_at = at }
+    | GadtSpellReadinessStrikeWithHealingProofNegativeWoundCleansingSpell => { t ?| wound_at = at }
+    | GadtSpellReadinessStrikeWithHealingProofNegativeHasteSpell => { t ?| haste_at = at }
+
+:= gadt_spell_readiness_strike_with_healing_proof_negative_with_group_ready_at
+    (group : gadt_spell_readiness_strike_with_healing_proof_negative_spell_group) (at : i32)
+    (t : gadt_spell_readiness_strike_with_healing_proof_negative_timers)
+    : gadt_spell_readiness_strike_with_healing_proof_negative_timers
+    =
+    ?= group ?|
+    | GadtSpellReadinessStrikeWithHealingProofNegativeAttackGroup => { t ?| attack_at = at }
+    | GadtSpellReadinessStrikeWithHealingProofNegativeHealingGroup => { t ?| healing_at = at }
+    | GadtSpellReadinessStrikeWithHealingProofNegativeSupportGroup => { t ?| support_at = at }
+
+:= gadt_spell_readiness_strike_with_healing_proof_negative_ready_at \* g.
+    (s : gadt_spell_readiness_strike_with_healing_proof_negative_spell g)
+    (t : gadt_spell_readiness_strike_with_healing_proof_negative_timers)
+    : i32
+    =
+    := own = gadt_spell_readiness_strike_with_healing_proof_negative_own_ready_at s::id t
+    := group =
+        gadt_spell_readiness_strike_with_healing_proof_negative_group_ready_at
+            (gadt_spell_readiness_strike_with_healing_proof_negative_group_of s::id)
+            t
+    ? own > group ?> own |: group
+
+:= gadt_spell_readiness_strike_with_healing_proof_negative_can_cast \* g.
+    (now : i32) (s : gadt_spell_readiness_strike_with_healing_proof_negative_spell g)
+    (t : gadt_spell_readiness_strike_with_healing_proof_negative_timers)
+    : bool
+    =
+    now >= gadt_spell_readiness_strike_with_healing_proof_negative_ready_at s t
+
+:= gadt_spell_readiness_strike_with_healing_proof_negative_after_cast \* g.
+    (now : i32) (s : gadt_spell_readiness_strike_with_healing_proof_negative_spell g)
+    (t : gadt_spell_readiness_strike_with_healing_proof_negative_timers)
+    : gadt_spell_readiness_strike_with_healing_proof_negative_timers
+    =
+    gadt_spell_readiness_strike_with_healing_proof_negative_with_group_ready_at
+        (gadt_spell_readiness_strike_with_healing_proof_negative_group_of s::id)
+        (now +. s::group_ms)
+        (gadt_spell_readiness_strike_with_healing_proof_negative_with_own_ready_at s::id (now +. s::own_ms) t)
+
+:= gadt_spell_readiness_strike_with_healing_proof_negative_strike_spell
+    ()
+    : gadt_spell_readiness_strike_with_healing_proof_negative_spell
+        gadt_spell_readiness_strike_with_healing_proof_negative_attack
+    =
+    { id = GadtSpellReadinessStrikeWithHealingProofNegativeStrikeSpell; own_ms = 2000; group_ms = 2000 }
+
+:= gadt_spell_readiness_strike_with_healing_proof_negative_light_healing_spell
+    ()
+    : gadt_spell_readiness_strike_with_healing_proof_negative_spell
+        gadt_spell_readiness_strike_with_healing_proof_negative_healing
+    =
+    { id = GadtSpellReadinessStrikeWithHealingProofNegativeLightHealingSpell; own_ms = 1000; group_ms = 1000 }
+
+:| !! gadt_spell_readiness_strike_with_healing_proof_negative_ready g =
+    | GadtSpellReadinessStrikeWithHealingProofNegativeAttackReady ::
+        gadt_spell_readiness_strike_with_healing_proof_negative_ms ->
+        gadt_spell_readiness_strike_with_healing_proof_negative_ready
+            gadt_spell_readiness_strike_with_healing_proof_negative_attack
+    | GadtSpellReadinessStrikeWithHealingProofNegativeHealingReady ::
+        gadt_spell_readiness_strike_with_healing_proof_negative_ms ->
+        gadt_spell_readiness_strike_with_healing_proof_negative_ready
+            gadt_spell_readiness_strike_with_healing_proof_negative_healing
+    | GadtSpellReadinessStrikeWithHealingProofNegativeActionReady ::
+        gadt_spell_readiness_strike_with_healing_proof_negative_ms ->
+        gadt_spell_readiness_strike_with_healing_proof_negative_ready
+            gadt_spell_readiness_strike_with_healing_proof_negative_action_slot
+
+:| gadt_spell_readiness_strike_with_healing_proof_negative_gate group =
+    | GadtSpellReadinessStrikeWithHealingProofNegativeOpen :
+        gadt_spell_readiness_strike_with_healing_proof_negative_ready group
+    | GadtSpellReadinessStrikeWithHealingProofNegativeClosedUntil :
+        gadt_spell_readiness_strike_with_healing_proof_negative_ms
+
+:| gadt_spell_readiness_strike_with_healing_proof_negative_command =
+    | GadtSpellReadinessStrikeWithHealingProofNegativeStrike :
+        gadt_spell_readiness_strike_with_healing_proof_negative_ready
+            gadt_spell_readiness_strike_with_healing_proof_negative_attack
+    | GadtSpellReadinessStrikeWithHealingProofNegativeHeal :
+        gadt_spell_readiness_strike_with_healing_proof_negative_ready
+            gadt_spell_readiness_strike_with_healing_proof_negative_healing
+    | GadtSpellReadinessStrikeWithHealingProofNegativeHold
+
+:= gadt_spell_readiness_strike_with_healing_proof_negative_since \* group.
+    (proof : gadt_spell_readiness_strike_with_healing_proof_negative_ready group)
+    : gadt_spell_readiness_strike_with_healing_proof_negative_ms
+    =
+    ?= proof ?|
+    | GadtSpellReadinessStrikeWithHealingProofNegativeAttackReady at => at
+    | GadtSpellReadinessStrikeWithHealingProofNegativeHealingReady at => at
+    | GadtSpellReadinessStrikeWithHealingProofNegativeActionReady at => at
+
+:= gadt_spell_readiness_strike_with_healing_proof_negative_attack_gate
+    (now : gadt_spell_readiness_strike_with_healing_proof_negative_ms)
+    (t : gadt_spell_readiness_strike_with_healing_proof_negative_timers)
+    : gadt_spell_readiness_strike_with_healing_proof_negative_gate
+        gadt_spell_readiness_strike_with_healing_proof_negative_attack
+    =
+    := s = gadt_spell_readiness_strike_with_healing_proof_negative_strike_spell ()
+    ?
+        gadt_spell_readiness_strike_with_healing_proof_negative_can_cast
+            (gadt_spell_readiness_strike_with_healing_proof_negative_ms_value now)
+            s
+            t
+    ?>
+        GadtSpellReadinessStrikeWithHealingProofNegativeOpen (
+            GadtSpellReadinessStrikeWithHealingProofNegativeAttackReady now
+        )
+    |:
+        GadtSpellReadinessStrikeWithHealingProofNegativeClosedUntil (
+            gadt_spell_readiness_strike_with_healing_proof_negative_ms (
+                gadt_spell_readiness_strike_with_healing_proof_negative_ready_at s t
+            )
+        )
+
+:= gadt_spell_readiness_strike_with_healing_proof_negative_healing_gate
+    (now : gadt_spell_readiness_strike_with_healing_proof_negative_ms)
+    (t : gadt_spell_readiness_strike_with_healing_proof_negative_timers)
+    : gadt_spell_readiness_strike_with_healing_proof_negative_gate
+        gadt_spell_readiness_strike_with_healing_proof_negative_healing
+    =
+    := s = gadt_spell_readiness_strike_with_healing_proof_negative_light_healing_spell ()
+    ?
+        gadt_spell_readiness_strike_with_healing_proof_negative_can_cast
+            (gadt_spell_readiness_strike_with_healing_proof_negative_ms_value now)
+            s
+            t
+    ?>
+        GadtSpellReadinessStrikeWithHealingProofNegativeOpen (
+            GadtSpellReadinessStrikeWithHealingProofNegativeHealingReady now
+        )
+    |:
+        GadtSpellReadinessStrikeWithHealingProofNegativeClosedUntil (
+            gadt_spell_readiness_strike_with_healing_proof_negative_ms (
+                gadt_spell_readiness_strike_with_healing_proof_negative_ready_at s t
+            )
+        )
+
+:= gadt_spell_readiness_strike_with_healing_proof_negative_action_gate
+    (now : gadt_spell_readiness_strike_with_healing_proof_negative_ms)
+    (next : gadt_spell_readiness_strike_with_healing_proof_negative_ms)
+    : gadt_spell_readiness_strike_with_healing_proof_negative_gate
+        gadt_spell_readiness_strike_with_healing_proof_negative_action_slot
+    =
+    ?
+        gadt_spell_readiness_strike_with_healing_proof_negative_ms_value now
+        >= gadt_spell_readiness_strike_with_healing_proof_negative_ms_value next
+    ?>
+        GadtSpellReadinessStrikeWithHealingProofNegativeOpen (
+            GadtSpellReadinessStrikeWithHealingProofNegativeActionReady now
+        )
+    |: GadtSpellReadinessStrikeWithHealingProofNegativeClosedUntil next
+
+:= gadt_spell_readiness_strike_with_healing_proof_negative_gate_code \* group.
+    (g : gadt_spell_readiness_strike_with_healing_proof_negative_gate group)
+    : i32
+    =
+    ?= g ?|
+    | GadtSpellReadinessStrikeWithHealingProofNegativeOpen proof =>
+        gadt_spell_readiness_strike_with_healing_proof_negative_ms_value (
+            gadt_spell_readiness_strike_with_healing_proof_negative_since proof
+        )
+    | GadtSpellReadinessStrikeWithHealingProofNegativeClosedUntil until =>
+        0 -. gadt_spell_readiness_strike_with_healing_proof_negative_ms_value until
+
+:= gadt_spell_readiness_strike_with_healing_proof_negative_decide
+    (gadt_spell_readiness_strike_with_healing_proof_negative_attack :
+        gadt_spell_readiness_strike_with_healing_proof_negative_gate
+            gadt_spell_readiness_strike_with_healing_proof_negative_attack)
+    (heal :
+        gadt_spell_readiness_strike_with_healing_proof_negative_gate
+            gadt_spell_readiness_strike_with_healing_proof_negative_healing)
+    (wounded : bool)
+    : gadt_spell_readiness_strike_with_healing_proof_negative_command
+    =
+    ?= heal ?|
+    | GadtSpellReadinessStrikeWithHealingProofNegativeOpen proof ?& wounded =>
+        GadtSpellReadinessStrikeWithHealingProofNegativeHeal proof
+    | _ =>
+        ?= gadt_spell_readiness_strike_with_healing_proof_negative_attack ?|
+        | GadtSpellReadinessStrikeWithHealingProofNegativeOpen proof =>
+            GadtSpellReadinessStrikeWithHealingProofNegativeStrike proof
+        | GadtSpellReadinessStrikeWithHealingProofNegativeClosedUntil _ =>
+            GadtSpellReadinessStrikeWithHealingProofNegativeHold
+
+:= gadt_spell_readiness_strike_with_healing_proof_negative_command_code
+    (c : gadt_spell_readiness_strike_with_healing_proof_negative_command)
+    : i32
+    =
+    ?= c ?|
+    | GadtSpellReadinessStrikeWithHealingProofNegativeStrike _ => 1
+    | GadtSpellReadinessStrikeWithHealingProofNegativeHeal _ => 2
+    | GadtSpellReadinessStrikeWithHealingProofNegativeHold => 3
+
+///> c
+:# gadt_spell_readiness_strike_with_healing_proof_negative fails "Unification failure" =
+    := ~now = 5000i32
+    gadt_spell_readiness_strike_with_healing_proof_negative_command_code (
+        GadtSpellReadinessStrikeWithHealingProofNegativeStrike (
+        GadtSpellReadinessStrikeWithHealingProofNegativeHealingReady (
+        gadt_spell_readiness_strike_with_healing_proof_negative_ms now)))
+    |> ignore

@@ -24,7 +24,8 @@
         ? as_u > 1u32 && back =. m && from_hi =. neg1 && from_neg =. hi ?>
             ? trunc =. neg1 && trunc_pos =. 2i32 ?>
                 ? half =. 1073741824u32 && q =. 2147483647u32 && r =. 2u32 ?>
-                    ? flipped =. hi && top =. 1u32 ?> 0i32
+                    ? flipped =. hi && top =. 1u32
+                    ?> 0i32
                     |: 5i32
                 |: 4i32
             |: 3i32

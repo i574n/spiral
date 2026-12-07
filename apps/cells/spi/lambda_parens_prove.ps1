@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory)] [string] $File,
-    [string] $LiveLib = (Join-Path $PSScriptRoot '../../../lib/spiral'),
+    [string] $LiveLib = (Join-Path (& { . (Join-Path $PSScriptRoot 'spiral_root.ps1'); Get-SpiralRoot }) 'lib/spiral'),
     [string] $Work = (Join-Path $env:TEMP 'lambda-parens-prove'),
     [switch] $KeepEdited,
     [string[]] $Site = @()

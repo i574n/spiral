@@ -1,5 +1,8 @@
 :< sm'_operators
 
+:# main static =
+    :< testing
+
 :| load_verdict =
     | LoadOk
     | HostBuildFail
@@ -36,17 +39,23 @@
 
 := sudo (args : list string) : process::captured = run "sudo" args
 
-:= exit_symbol (dump : string) : option i32 =
-    := key = "\"spiral_exit_code\":"
-    := at = (sm'::index_of key dump : i32)
-    ? at < 0 ?> None
-    |:
-        := from = at +. (sm'::length key : i32)
-        := left = (sm'::length dump : i32) -. from
-        := rest = sm'::trim (sm'::substring from (? left < 24 ?> left |: 24) dump)
-        := number = rest |> sm'::split_list "," |> first_or "" |> sm'::split_list "}" |> first_or "" |> sm'::trim
-        (convert::try_convert number : option i32)
+:~ ^ exit_code_in (v : json_tree::json) : option i32 =
+    ?= v ?|
+    | json_tree::JObj members =>
+        ?= json_tree::field "spiral_exit_code" v ?|
+        | Some (json_tree::JNum number) => convert::try_convert number
+        | _ => first_exit_code (listm::map snd members)
+    | json_tree::JArr items => first_exit_code items
+    | _ => None
+:& :~ first_exit_code (items : list json_tree::json) : option i32 =
+    ?= items ?|
+    | [] => None
+    | v :: rest => ?= exit_code_in v ?| | None => first_exit_code rest | found => found
 
+:= exit_symbol (dump : string) : option i32 =
+    ?= json_tree::parse dump ?|
+    | Some v => exit_code_in v
+    | None => None
 := sample_id (samples : string) (path : string) : string =
     := from = (sm'::length samples : i32) +. 1
     := relative = sm'::substring from ((sm'::length path : i32) -. from) path
@@ -81,10 +90,12 @@
     := host = work ++# "/" ++# name ++# ".host"
     := pin = "/sys/fs/bpf/" ++# name
     := maps = "/sys/fs/bpf/" ++# name ++# "_maps"
-    ? not (ok "gcc" [ "-std=c11"; "-O2"; "-w"; "-x"; "c"; source; "-o"; host ]) ?> HostBuildFail
+    ? not (ok "gcc" [ "-std=c11"; "-O2"; "-w"; "-x"; "c"; source; "-o"; host ])
+    ?> HostBuildFail
     |:
         := host_exit = (run host []).code
-        ? not (ok "clang" [ "-O2"; "-g"; "-target"; "bpf"; "-x"; "c"; "-c"; source; "-o"; object ]) ?> BpfBuildFail
+        ? not (ok "clang" [ "-O2"; "-g"; "-target"; "bpf"; "-x"; "c"; "-c"; source; "-o"; object ])
+        ?> BpfBuildFail
         |? not (process::succeeded (sudo [ "bpftool"; "prog"; "load"; object; pin; "type"; "socket"; "pinmaps"; maps ]))
         ?> VerifierReject
         |: pinned_verdict host_exit packet pin maps
@@ -93,7 +104,8 @@
     xs |> listm::fold (\ (acc : string) (s : string) => ? acc = "" ?> s |: acc ++# sep ++# s) ""
 
 := main () : i32 =
-    := samples = env::try_get_environment_variable "SPIRAL_EBPF_SAMPLES" |> optionm'::default_value "apps/compiler/samples"
+    := samples =
+        env::try_get_environment_variable "SPIRAL_EBPF_SAMPLES" |> optionm'::default_value "apps/compiler/samples"
     := work = sm'::trim (run "mktemp" [ "-d" ]).stdout
     := packet = work ++# "/packet.bin"
     run "sh" [ "-c"; "head -c 64 /dev/zero > " ++# packet ] |> ignore
@@ -114,7 +126,9 @@
 ///> rust
 :# the_exit_symbol_is_read_from_a_bpftool_json_dump =
     := dump = "[{\"value\":[],\"formatted\":{\"value\":{\"spiral_exit_code\": 42,\"other\": 1}}}]"
-    (exit_symbol dump, exit_symbol "[]", exit_symbol "{\"spiral_exit_code\": -3}") |> _assert_eq (Some 42i32, None, Some -3i32)
+    (exit_symbol dump, exit_symbol "[]", exit_symbol "{\"spiral_exit_code\": -3}")
+    |> _assert_eq (Some 42i32, None, Some -3i32)
+    exit_symbol "{\"note\":\"\\\"spiral_exit_code\\\":7\",\"spiral_exit_code\":5}" |> _assert_eq (Some 5i32)
 
 ///> rust
 :# a_kernel_value_is_judged_against_the_host_exit_low_byte =

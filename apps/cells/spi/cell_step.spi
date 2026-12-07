@@ -7,10 +7,12 @@
     | NoTarget : string
     | Blank
     | BuilderFailed : string
+    | LeftOut
 
 :== cell_step = { plan : cells_model::plan_step; source : string; test_name : option string; work : step_work }
 
-:~ untargeted_text (name : string) : string = "NoTestTarget: test " ^^ name ^^ " names no target: add a ///> <lang> line to it"
+:~ untargeted_text (name : string) : string =
+    "NoTestTarget: test " ^^ name ^^ " names no target: add a ///> <lang> line to it"
 
 :~ empty_work (test_name : option string) : step_work =
     ?= test_name ?|
@@ -30,6 +32,11 @@
 :~ step_of (p : cells_model::plan_step) (source : string) (test_name : option string) : cell_step =
     := w = work_of source test_name
     { plan = blanked p w; source = source; test_name = test_name; work = w }
+
+:~ left_out (p : cells_model::plan_step) (source : string) (test_name : option string) : cell_step =
+    { plan = p; source = source; test_name = test_name; work = LeftOut }
+
+:~ is_left_out (s : cell_step) : bool = ?= s::work ?| LeftOut => !+ | _ => !-
 
 :~ index_of (s : cell_step) : i32 =
     := p = s::plan
@@ -52,6 +59,7 @@
     | NoTarget name => "no target " ^^ name
     | Blank => "blank"
     | BuilderFailed _ => "builder failed"
+    | LeftOut => "left out"
 
 :~ plan_at (i : i32) : cells_model::plan_step = { index = i; timeout_ms = None; program = "p"; real_code = "r" }
 

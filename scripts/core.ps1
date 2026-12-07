@@ -313,7 +313,7 @@ function Invoke-Notebook {
         [int] $Retries = 1
     )
     $fullPath = (Resolve-Path $Path).Path
-    $runNotebook = Join-Path ($env:SPIRAL_CELLS_ROOT ? $env:SPIRAL_CELLS_ROOT : (Join-Path $PSScriptRoot "../apps/cells")) "spi/run_notebook.ps1"
+    $runNotebook = @('', 'spi/' | ForEach-Object { Join-Path ($env:SPIRAL_CELLS_ROOT ? $env:SPIRAL_CELLS_ROOT : ((Test-Path ($cellsBesideRig = Join-Path $PSScriptRoot "../../rig/apps/cells")) ? $cellsBesideRig : (Join-Path $PSScriptRoot "../apps/cells"))) "${_}run_notebook.ps1" } | Where-Object { Test-Path $_ } | Select-Object -First 1 -OutVariable cellsRunner)[0]
     { pwsh -NoProfile -File $runNotebook --path $fullPath @Arguments } | Invoke-Block -Retries $Retries
 }
 
@@ -370,20 +370,11 @@ function Invoke-PwshNotebook {
         }
         [IO.File]::WriteAllText($ipynb, ($notebook | ConvertTo-Json -Depth 10).Replace("`r`n", "`n") + "`n")
         $homeDir = if ($env:USERPROFILE) { $env:USERPROFILE } else { $env:HOME }
-        foreach ($bin in "scoop/apps/erlang/current/bin", "scoop/apps/elixir/current/bin") {
-            $dir = Join-Path $homeDir $bin
-            if (Test-Path $dir) { $env:PATH = "$dir$([IO.Path]::PathSeparator)$env:PATH" }
-        }
-        if (Search-Command "mix") {
-            $cellsDir = ResolveLink ($env:SPIRAL_CELLS_ROOT ? $env:SPIRAL_CELLS_ROOT : (Join-Path $PSScriptRoot "../apps/cells"))
-            if (-not (Test-Path (Join-Path $cellsDir "deps/kino/mix.exs"))) {
-                { mix local.hex --force --if-missing } | Invoke-Block -Location $cellsDir -OnError Continue
-                { mix local.rebar --force --if-missing } | Invoke-Block -Location $cellsDir -OnError Continue
-                { mix deps.get } | Invoke-Block -Location $cellsDir -OnError Continue
-            }
-            { mix spiral.html $ipynb } | Invoke-Block -Location $cellsDir -OnError Continue
+        if ((Search-Command "erl") -or (Test-Path (Join-Path $homeDir "scoop/apps/erlang/current/bin"))) {
+            $cellsDir = ResolveLink ($env:SPIRAL_CELLS_ROOT ? $env:SPIRAL_CELLS_ROOT : ((Test-Path ($cellsBesideRig = Join-Path $PSScriptRoot "../../rig/apps/cells")) ? $cellsBesideRig : (Join-Path $PSScriptRoot "../apps/cells")))
+            { pwsh -NoProfile -File (@('', 'spi/' | ForEach-Object { Join-Path $cellsDir "${_}cells.ps1" } | Where-Object { Test-Path $_ } | Select-Object -First 1 -OutVariable cellsRunner)[0]) html $ipynb } | Invoke-Block -OnError Continue
         } else {
-            Write-Output "spiral/scripts/core.ps1/Invoke-PwshNotebook / no mix: $ipynb written, no html"
+            Write-Output "spiral/scripts/core.ps1/Invoke-PwshNotebook / no erl: $ipynb written, no html"
         }
     } finally {
         Remove-Item $script, $log -Force -ErrorAction Ignore

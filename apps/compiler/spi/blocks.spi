@@ -46,7 +46,18 @@
         blocks_from rest (offset + (listm::length next::lines : i32)) (next :: found)
 
 :~ triple_balance (b : block) : i32 =
-    listm::fold (\ (acc : i32) (line : line_rows) => listm::fold (\ (n : i32) ((_, t) : tokens::token_row) => ?= t ?| | tokens::TokStringOpen => n + 1 | tokens::TokStringClose => n - 1 | _ => n) acc line) 0 b::lines
+    listm::fold
+        \ (acc : i32) (line : line_rows) =>
+            listm::fold
+                \ (n : i32) ((_, t) : tokens::token_row) =>
+                    ?= t ?|
+                    | tokens::TokStringOpen => n + 1
+                    | tokens::TokStringClose => n - 1
+                    | _ => n
+                acc
+                line
+        0
+        b::lines
 
 :~ ^ merge_triple (pending : option (block * i32)) (bs : list block) (found : list block) : list block =
     ?= pending, bs ?|
@@ -70,7 +81,10 @@
         lexed_lines lexed::state rest (lexed::tokens :: rows)
 
 :~ file_lines (text : string) : list line_rows =
-    lexed_lines (tokens::lex_state_init ()) (sm'::split_list "\n" (sm'::replace "\r" "\n" (sm'::replace "\r\n" "\n" text))) []
+    lexed_lines
+        (tokens::lex_state_init ())
+        (sm'::split_list "\n" (sm'::replace "\r" "\n" (sm'::replace "\r\n" "\n" text)))
+        []
 
 :~ block_shape (b : block) : string = sm'::format b::offset ++# "+" ++# sm'::format (listm::length b::lines : i32)
 

@@ -42,8 +42,10 @@
 
 :~ ^ slot_of \* k v. (t : table k v) (key : k) (at : i32) (tries : i32) : i32 =
     := state = index t::states at
-    ? tries >= capacity t || state = empty_slot () ?> 0i32 - 1i32
-    |? state = full_slot () && equal_keys t::ops (index t::keys at) key ?> at
+    ? tries >= capacity t || state = empty_slot ()
+    ?> 0i32 - 1i32
+    |? state = full_slot () && equal_keys t::ops (index t::keys at) key
+    ?> at
     |: slot_of t key ((at + 1i32) % capacity t) (tries + 1i32)
 
 := find_slot \* k v. (t : table k v) (key : k) : i32 = slot_of t key (home t key) 0i32

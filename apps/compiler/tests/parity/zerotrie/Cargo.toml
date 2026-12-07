@@ -4,6 +4,10 @@ version = "0.1.0"
 edition = "2021"
 publish = false
 
+[[bin]]
+name = "zerotrie-baseline"
+path = "zerotrie.rs"
+
 [dependencies]
 zerotrie = { version = "=0.2.5", default-features = false, features = ["alloc"] }
 

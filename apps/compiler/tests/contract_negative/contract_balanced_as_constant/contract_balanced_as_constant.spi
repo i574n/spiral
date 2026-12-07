@@ -1,0 +1,28 @@
+///- --package .
+:# contract_balanced_as_constant_notebook static =
+    :< testing
+
+:! constant = ()
+:! balanced = ()
+
+:| oracle promise =
+    | ConstantOracle :: oracle constant
+    | BalancedOracle :: oracle balanced
+
+:| algorithm_result promise =
+    | ConstantWitness :: algorithm_result constant
+    | BalancedWitness :: algorithm_result balanced
+
+:= classify \* promise. (oracle : oracle promise) : algorithm_result promise =
+    ?= oracle ?|
+    | ConstantOracle => ConstantWitness
+    | BalancedOracle => BalancedWitness
+
+:= accept_constant (result : algorithm_result constant) : string = "unreachable"
+
+
+///> zig
+:# contract_balanced_as_constant_is_rejected fails "Unification failure" =
+    := program () : string =
+        accept_constant (classify BalancedOracle)
+    program ()

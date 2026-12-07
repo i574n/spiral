@@ -18,22 +18,19 @@ $env:SPIRAL_REFERENCES_OUT = $References
 $env:SPIRAL_CELLS_COMPILER = 'process'
 $env:SPIRAL_CELLS_MEMO = '0'
 if ($PackageDir) { $env:SPIRAL_COMPILER_PACKAGE_DIR = (Resolve-Path $PackageDir).Path }
-$env:MIX_BUILD_PATH = Join-Path ([IO.Path]::GetTempPath()) 'spiral-consumer-census-build'
-$env:PATH = "$HOME\scoop\apps\erlang\current\bin;$HOME\scoop\apps\elixir\current\bin;$env:PATH"
 $watch = [Diagnostics.Stopwatch]::StartNew()
-Push-Location ($env:SPIRAL_CELLS_ROOT ? $env:SPIRAL_CELLS_ROOT : (Join-Path $spiral 'apps/cells'))
+$cells = @('', 'spi/' | ForEach-Object { Join-Path ($env:SPIRAL_CELLS_ROOT ? $env:SPIRAL_CELLS_ROOT : ((Test-Path ($cellsBesideRig = Join-Path $spiral '../rig/apps/cells')) ? $cellsBesideRig : (Join-Path $spiral 'apps/cells'))) "${_}cells.ps1" } | Where-Object { Test-Path $_ } | Select-Object -First 1 -OutVariable cellsRunner)[0]
 try {
     for ($at = 0; $at -lt $Paths.Count; $at += $PathsPerRun) {
         $chunk = $Paths[$at..([Math]::Min($at + $PathsPerRun, $Paths.Count) - 1)]
-        $mixArgs = @('spiral.notebook', '--gate') + ($chunk | ForEach-Object { '--path'; $_ })
-        & mix @mixArgs 2>&1 | Select-String -Pattern 'spiral-tests total' | ForEach-Object { $_.Line.Substring(0, [Math]::Min(160, $_.Line.Length)) }
+        $cellsArgs = @('notebook', '--gate') + ($chunk | ForEach-Object { '--path'; $_ })
+        pwsh -NoProfile -NonInteractive -File $cells @cellsArgs 2>&1 | Select-String -Pattern 'spiral-tests total' | ForEach-Object { $_.Line.Substring(0, [Math]::Min(160, $_.Line.Length)) }
         $firstChunkRecordedNothing = $at -eq 0 -and -not ((Test-Path -LiteralPath $References) -and (Get-Item -LiteralPath $References).Length -gt 0)
         if ($firstChunkRecordedNothing) {
             throw "first chunk recorded no reference rows in ${References}: the compiler Cells ran predates the recorder; stopping before the remaining chunks"
         }
     }
 } finally {
-    Pop-Location
     $env:SPIRAL_REFERENCES_OUT = $null
     $env:SPIRAL_COMPILER_PACKAGE_DIR = $null
 }

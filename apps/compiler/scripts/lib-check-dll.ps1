@@ -2,19 +2,17 @@ param(
     [Parameter(Mandatory)] [string] $Dll,
     [Parameter(Mandatory)] [string[]] $Files,
     [Parameter(Mandatory)] [string] $Out,
-    [string] $Detail = '',
-    [string] $Tag = 'dll'
+    [string] $Detail = ''
 )
 $ErrorActionPreference = 'Stop'
 if (-not (Test-Path $Dll)) { throw "no compiler at $Dll" }
 $Files = @($Files | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
 $env:SPIRAL_COMPILER_DLL = $Dll
-$build = Join-Path $env:LOCALAPPDATA "spiral-bin/mix-builds/lib-gate-$Tag"
 $checker = (Resolve-Path (Join-Path $PSScriptRoot '..\..\cells\spi\lib_check.ps1')).Path
-"lib-check-dll $(Get-Date -Format 'HH:mm') dll=$Dll core=$((Get-FileHash (Join-Path (Split-Path $Dll) 'SpiralCompilerCore.dll')).Hash.Substring(0, 16)) files=$($Files.Count) build=$build" | Set-Content $Out
+"lib-check-dll $(Get-Date -Format 'HH:mm') dll=$Dll core=$((Get-FileHash (Join-Path (Split-Path $Dll) 'SpiralCompilerCore.dll')).Hash.Substring(0, 16)) files=$($Files.Count)" | Set-Content $Out
 foreach ($f in $Files) {
     $t0 = Get-Date
-    $checkArgs = @('-NoProfile', '-File', $checker, '-File', $f, '-Compiler', 'process', '-BuildPath', $build)
+    $checkArgs = @('-NoProfile', '-File', $checker, '-File', $f, '-Compiler', 'process')
     if ($Detail) { $checkArgs += @('-Detail', $Detail) }
     $lines = @(pwsh @checkArgs 2>&1 | ForEach-Object { "$_" })
     $code = $LASTEXITCODE

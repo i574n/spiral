@@ -1,0 +1,56 @@
+///- --package .
+:# managed_family static =
+    :< testing
+
+:< sm'_operators
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# managed_string_array_returns_zero =
+    := program () : i32 =
+        := ~items : array string = create 2i32
+        set items 0i32 "ab"
+        set items 1i32 "cde"
+        := first = index items 0i32
+        := second = index items 1i32
+        sm::length first +. sm::length second -. 5i32
+    program () |> _assert_eq 0i32
+
+:| ^ managed_string_recursive_text_tree =
+    | ManagedStringRecursiveEmpty
+    | ManagedStringRecursiveNode : string * managed_string_recursive_text_tree * managed_string_recursive_text_tree
+
+:~ ^ managed_string_recursive_score tree : i32 =
+    ?= tree ?|
+    | ManagedStringRecursiveEmpty => 0i32
+    | ManagedStringRecursiveNode (text, left, right) =>
+        sm::length text +. managed_string_recursive_score left +. managed_string_recursive_score right
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# managed_string_recursive_returns_zero =
+    := program () : i32 =
+        := leaf = ManagedStringRecursiveEmpty
+        := branch = ManagedStringRecursiveNode ("qwe", leaf, leaf)
+        := root = ManagedStringRecursiveNode ("ab", branch, branch)
+        := alias = root
+        managed_string_recursive_score root +. managed_string_recursive_score alias -. 16i32
+    program () |> _assert_eq 0i32

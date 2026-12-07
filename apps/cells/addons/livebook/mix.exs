@@ -6,7 +6,7 @@ defmodule Spiral.Cells.Livebook.MixProject do
       app: :spiral_cells_livebook,
       version: "0.1.0",
       elixir: "~> 1.18",
-      deps: [{:kino, "~> 0.19.1"}, {:spiral_cells, path: "../.."}],
+      deps: [{:kino, "~> 0.19.1"}],
       description: "Livebook smart cell and Kino rendering for Spiral Cells"
     ]
   end

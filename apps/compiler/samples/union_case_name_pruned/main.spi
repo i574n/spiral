@@ -9,4 +9,6 @@
     := ~first : pick i32 = First
     := ~second : pick i32 = Second
     := ~third : pick string = Third
-    ? !!!!EQ(pick_name first, "First") && !!!!EQ(pick_name second, "Second") && !!!!EQ(pick_name third, "Third") ?> 42i32 |: 1i32
+    ? !!!!EQ(pick_name first, "First") && !!!!EQ(pick_name second, "Second") && !!!!EQ(pick_name third, "Third")
+    ?> 42i32
+    |: 1i32

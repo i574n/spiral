@@ -1,0 +1,7 @@
+/.elixir/
+/.mix/
+/.hex/
+/_build/
+/build/
+/deps/
+/src/

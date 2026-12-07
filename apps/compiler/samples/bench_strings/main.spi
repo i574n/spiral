@@ -1,22 +1,65 @@
 := failwith \* t. (msg : string) : t = !!!!FailWith(`t, msg)
 
 := code (c : char) : u32 =
-    ? !!!!EQ(c, ':') ?> 58u32
+    ? !!!!EQ(c, ':')
+    ?> 58u32
     |:
-        ? !!!!EQ(c, '-') ?> 45u32
+        ? !!!!EQ(c, '-')
+        ?> 45u32
         |:
-            ? !!!!EQ(c, 's') ?> 115u32
+            ? !!!!EQ(c, 's')
+            ?> 115u32
             |: 1u32
 
 := fnv1a (s : string) : u32 =
     := n = !!!!StringLength(`i32, s)
     :~ ^ go (i : i32) (h : u32) : u32 =
-        ? i >= n ?> h
+        ? i >= n
+        ?> h
         |: go (i +. 1) (!!!!Mult(!!!!BitwiseXor(h, code !!!!StringIndex(s, i)), 16777619u32))
     go 0 2166136261u32
 
 := main () : i32 =
-    := ~text = "spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:"
+    := ~text =
+        "spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:s"
+        ^^ "piral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:sp"
+        ^^ "iral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spi"
+        ^^ "ral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spir"
+        ^^ "al-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spira"
+        ^^ "l-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral"
+        ^^ "-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-"
+        ^^ "bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-b"
+        ^^ "ench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-be"
+        ^^ "nch-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-ben"
+        ^^ "ch-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-benc"
+        ^^ "h-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench"
+        ^^ "-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-"
+        ^^ "strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-s"
+        ^^ "trings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-st"
+        ^^ "rings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-str"
+        ^^ "ings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-stri"
+        ^^ "ngs:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strin"
+        ^^ "gs:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-string"
+        ^^ "s:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings"
+        ^^ ":spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:"
+        ^^ "spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:s"
+        ^^ "piral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:sp"
+        ^^ "iral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spi"
+        ^^ "ral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spir"
+        ^^ "al-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spira"
+        ^^ "l-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral"
+        ^^ "-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-"
+        ^^ "bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-b"
+        ^^ "ench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-be"
+        ^^ "nch-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-ben"
+        ^^ "ch-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-benc"
+        ^^ "h-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench"
+        ^^ "-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-"
+        ^^ "strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-s"
+        ^^ "trings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-st"
+        ^^ "rings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-str"
+        ^^ "ings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:spiral-bench-stri"
+        ^^ "ngs:spiral-bench-strings:spiral-bench-strings:spiral-bench-strings:"
     := ~rounds = !!!!BackendSwitch({
         Gleam = \ () => 1i32
         Lua = \ () => 1i32
@@ -38,11 +81,13 @@
     := n = !!!!StringLength(`i32, text)
     ? !!!!EQ(n, 4095i32) ?> () |: failwith "bench-strings-wrong-length"
     :~ ^ suffixes (k : i32) (acc : u32) : u32 =
-        ? k >= n ?> acc
+        ? k >= n
+        ?> acc
         |: suffixes (k +. 1) (!!!!BitwiseXor(acc, fnv1a !!!!StringSlice(text, k, n -. 1)))
     := first = suffixes 0 0u32
     :~ ^ repeat (r : i32) (last : u32) : () =
-        ? r >= rounds ?> ()
+        ? r >= rounds
+        ?> ()
         |:
             := h = suffixes !!!!Conv(`i32, last /. 4294967295u32) 0u32
             ? !!!!EQ(h, first) ?> () |: failwith "bench-strings-hash-drift"

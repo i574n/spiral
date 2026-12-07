@@ -26,10 +26,10 @@ fn walk_0(mut v0: i32) -> i32 {
     }
 }
 fn spiral_main() -> i32 {
-    let v0: i32 = 5i32;
-    let v1: i32 = walk_0(v0);
-    let v2: i32 = v0.wrapping_sub(4i32);
-    let v3: i32 = walk_0(v2);
+    let mut n: i32 = 5i32;
+    let v1: i32 = walk_0(n);
+    let mut x: i32 = n.wrapping_sub(4i32);
+    let v3: i32 = walk_0(x);
     let v4: i32 = v1.wrapping_add(v3);
     v4
 }

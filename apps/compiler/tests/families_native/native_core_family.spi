@@ -1,0 +1,1365 @@
+///- --package .
+:# native_core_family static =
+    :< testing
+
+:< sm'_operators
+
+:! native_cube_frame_direct_rotation =
+    {
+        a : f64
+        b : f64
+        c : f64
+    }
+
+:! native_cube_frame_direct_cube =
+    {
+        cube_width : f64
+        horizontal_offset : f64
+        marker : i32
+    }
+
+:| native_cube_frame_direct_projected =
+    | NativeCubeFrameDirectHidden
+    | NativeCubeFrameDirectVisible : f64 * f64 * f64
+
+:= native_cube_frame_direct_get_width () = 160i32
+:= native_cube_frame_direct_get_height () = 44i32
+:= native_cube_frame_direct_get_distance_from_cam () = 100f64
+:= native_cube_frame_direct_get_k1 () = 40f64
+
+:= native_cube_frame_direct_while' (cond : () -> bool) (body : () -> ()) : () =
+    !!!!While((~~ cond ()), (body ()))
+
+:= native_cube_frame_direct_set' \* t. (a : t) ~(b : t) : () =
+    !!!!BackendSwitch({
+        Fsharp = \ () => $"!a <- !b" : ()
+        C = \ () => $"!a = !b" : ()
+        Zig = \ () => $"!a = !b" : ()
+        Lean = \ () => $"!a := !b" : ()
+        Rust = \ () => $"!a = !b" : ()
+        Pascal = \ () => $"!a := !b" : ()
+    })
+
+:= native_cube_frame_direct_sin64 (x : f64) : f64 = !!!!Sin(x)
+:= native_cube_frame_direct_cos64 (x : f64) : f64 = !!!!Cos(x)
+:= native_cube_frame_direct_to_i32 (x : f64) : i32 = !!!!Conv(`i32, x)
+
+:= native_cube_frame_direct_calculate_x (i : f64) (j : f64) (k : f64) (native_cube_frame_direct_rotation rot) : f64 =
+    := a, b, c = rot::a, rot::b, rot::c
+    j *. native_cube_frame_direct_sin64 a *. native_cube_frame_direct_sin64 b *. native_cube_frame_direct_cos64 c
+    -. k *. native_cube_frame_direct_cos64 a *. native_cube_frame_direct_sin64 b *. native_cube_frame_direct_cos64 c
+    +. j *. native_cube_frame_direct_cos64 a *. native_cube_frame_direct_sin64 c
+    +. k *. native_cube_frame_direct_sin64 a *. native_cube_frame_direct_sin64 c
+    +. i *. native_cube_frame_direct_cos64 b *. native_cube_frame_direct_cos64 c
+
+:= native_cube_frame_direct_calculate_y (i : f64) (j : f64) (k : f64) (native_cube_frame_direct_rotation rot) : f64 =
+    := a, b, c = rot::a, rot::b, rot::c
+    j *. native_cube_frame_direct_cos64 a *. native_cube_frame_direct_cos64 c
+    +. k *. native_cube_frame_direct_sin64 a *. native_cube_frame_direct_cos64 c
+    -. j *. native_cube_frame_direct_sin64 a *. native_cube_frame_direct_sin64 b *. native_cube_frame_direct_sin64 c
+    +. k *. native_cube_frame_direct_cos64 a *. native_cube_frame_direct_sin64 b *. native_cube_frame_direct_sin64 c
+    -. i *. native_cube_frame_direct_cos64 b *. native_cube_frame_direct_sin64 c
+
+:= native_cube_frame_direct_calculate_z (i : f64) (j : f64) (k : f64) (native_cube_frame_direct_rotation rot) : f64 =
+    := a, b = rot::a, rot::b
+    k *. native_cube_frame_direct_cos64 a *. native_cube_frame_direct_cos64 b
+    -. j *. native_cube_frame_direct_sin64 a *. native_cube_frame_direct_cos64 b
+    +. i *. native_cube_frame_direct_sin64 b
+
+:= native_cube_frame_direct_calculate_for_surface cube_x cube_y cube_z rot horizontal_offset =
+    := x = native_cube_frame_direct_calculate_x cube_x cube_y cube_z rot
+    := y = native_cube_frame_direct_calculate_y cube_x cube_y cube_z rot
+    := z =
+        native_cube_frame_direct_calculate_z cube_x cube_y cube_z rot
+        +. native_cube_frame_direct_get_distance_from_cam ()
+    := ooz = 1f64 /. z
+    := xp = 80f64 +. horizontal_offset +. native_cube_frame_direct_get_k1 () *. ooz *. x *. 2f64
+    := yp = 22f64 +. native_cube_frame_direct_get_k1 () *. ooz *. y
+    ? xp >= 0f64 && xp < 160f64 && yp >= 0f64 && yp < 44f64
+    ?> NativeCubeFrameDirectVisible (xp, yp, ooz)
+    |: NativeCubeFrameDirectHidden
+
+:= native_cube_frame_direct_make_frame (size : i32) : array i32 =
+    := ~frame : array i32 = create size
+    := ~i = 0i32
+    native_cube_frame_direct_while' (\ () => i < size) \ () =>
+        set frame i 46i32
+        native_cube_frame_direct_set' i (i +. 1i32)
+    frame
+
+:= native_cube_frame_direct_draw_cube (frame : array i32) rot (native_cube_frame_direct_cube value) : i32 =
+    := cw = value::cube_width
+    ?= native_cube_frame_direct_calculate_for_surface cw cw (0f64 -. cw) rot value::horizontal_offset ?|
+    | NativeCubeFrameDirectVisible (xp, yp, depth) ?& xp >= 0f64 && yp >= 0f64 && depth > 0f64 =>
+        := ix = native_cube_frame_direct_to_i32 xp
+        := iy = native_cube_frame_direct_to_i32 yp
+        := idx = ix +. iy *. native_cube_frame_direct_get_width ()
+        set frame idx value::marker
+        idx
+    | _ => 0i32
+
+:= native_cube_frame_direct_frame_cell_text (value : i32) : string =
+    ? value =. 35i32
+    ?> "#"
+    |? value =. 43i32
+    ?> "+"
+    |? value =. 64i32
+    ?> "@"
+    |: "."
+
+:~ ^ native_cube_frame_direct_frame_text_loop
+    (frame : array i32) (width : i32) (size : i32) (i : i32) (text : string)
+    : string
+    =
+    ? i =. size
+    ?> text
+    |:
+        := text = sm::concat text (native_cube_frame_direct_frame_cell_text (index frame i))
+        := next = i +. 1i32
+        ? i % width =. width -. 1i32 && next < size
+        ?> native_cube_frame_direct_frame_text_loop frame width size next (sm::concat text "\n")
+        |: native_cube_frame_direct_frame_text_loop frame width size next text
+
+:= native_cube_frame_direct_frame_text (frame : array i32) : string =
+    := width = native_cube_frame_direct_get_width ()
+    native_cube_frame_direct_frame_text_loop frame width (width *. native_cube_frame_direct_get_height ()) 0i32 ""
+
+///> lean
+///> rust
+///> c
+///> zig
+:# native_cube_frame_direct_returns_42 =
+    := program () : i32 =
+        := rot = native_cube_frame_direct_rotation { a = 0f64; b = 0f64; c = 0f64 }
+        := frame_size = native_cube_frame_direct_get_width () *. native_cube_frame_direct_get_height ()
+        := ~frame = ~~ native_cube_frame_direct_make_frame frame_size
+        := draw = (\ value => native_cube_frame_direct_draw_cube frame rot value) : native_cube_frame_direct_cube -> i32
+        := i0 =
+            ~~
+                draw (
+                    native_cube_frame_direct_cube {
+                        cube_width = 20f64
+                        horizontal_offset = 0f64 -. 40f64
+                        marker = 35i32
+                    }
+                )
+        := i1 =
+            ~~ draw (native_cube_frame_direct_cube { cube_width = 10f64; horizontal_offset = 10f64; marker = 64i32 })
+        := i2 = ~~ draw (native_cube_frame_direct_cube { cube_width = 5f64; horizontal_offset = 40f64; marker = 43i32 })
+        := p0 = index frame 0i32
+        := p1 = index frame 5180i32
+        := p2 = index frame 4258i32
+        := p3 = index frame 3964i32
+        := text = native_cube_frame_direct_frame_text frame
+        := text_length = sm::length text : i32
+        := checksum = sm::utf8_fold (\ state scalar => state +. scalar) 0i32 text
+        := t0 = sm::utf8_scalar_at_byte_offset text 0i32
+        := t1 = sm::utf8_scalar_at_byte_offset text 160i32
+        := t2 = sm::utf8_scalar_at_byte_offset text 3988i32
+        := t3 = sm::utf8_scalar_at_byte_offset text 4284i32
+        := t4 = sm::utf8_scalar_at_byte_offset text 5212i32
+        := t5 = sm::utf8_scalar_at_byte_offset text 7082i32
+        ?
+            i0 =. 5180i32
+            && i1 =. 4258i32
+            && i2 =. 3964i32
+            && p0 =. 46i32
+            && p1 =. 35i32
+            && p2 =. 64i32
+            && p3 =. 43i32
+            && text_length =. 7083i32
+            && checksum =. 324274i32
+            && t0 =. 46i32
+            && t1 =. 10i32
+            && t2 =. 43i32
+            && t3 =. 64i32
+            && t4 =. 35i32
+            && t5 =. 46i32
+        ?> 42i32
+        |: 1i32
+    program () |> _assert_eq 42i32
+
+:! native_cube_frame_reuse_direct_rotation =
+    {
+        a : f64
+        b : f64
+        c : f64
+    }
+
+:! native_cube_frame_reuse_direct_cube =
+    {
+        cube_width : f64
+        horizontal_offset : f64
+        marker : i32
+    }
+
+:| native_cube_frame_reuse_direct_projected =
+    | NativeCubeFrameReuseDirectHidden
+    | NativeCubeFrameReuseDirectVisible : f64 * f64 * f64
+
+:= native_cube_frame_reuse_direct_get_width () = 160i32
+:= native_cube_frame_reuse_direct_get_height () = 44i32
+:= native_cube_frame_reuse_direct_get_distance_from_cam () = 100f64
+:= native_cube_frame_reuse_direct_get_k1 () = 40f64
+
+:= native_cube_frame_reuse_direct_while' (cond : () -> bool) (body : () -> ()) : () =
+    !!!!While((~~ cond ()), (body ()))
+
+:= native_cube_frame_reuse_direct_set' \* t. (a : t) ~(b : t) : () =
+    !!!!BackendSwitch({
+        Fsharp = \ () => $"!a <- !b" : ()
+        C = \ () => $"!a = !b" : ()
+        Zig = \ () => $"!a = !b" : ()
+        Lean = \ () => $"!a := !b" : ()
+        Rust = \ () => $"!a = !b" : ()
+        Pascal = \ () => $"!a := !b" : ()
+    })
+
+:= native_cube_frame_reuse_direct_sin64 (x : f64) : f64 = !!!!Sin(x)
+:= native_cube_frame_reuse_direct_cos64 (x : f64) : f64 = !!!!Cos(x)
+:= native_cube_frame_reuse_direct_to_i32 (x : f64) : i32 = !!!!Conv(`i32, x)
+
+:= native_cube_frame_reuse_direct_calculate_x
+    (i : f64) (j : f64) (k : f64) (native_cube_frame_reuse_direct_rotation rot)
+    : f64
+    =
+    := a, b, c = rot::a, rot::b, rot::c
+    j
+    *. native_cube_frame_reuse_direct_sin64 a
+    *. native_cube_frame_reuse_direct_sin64 b
+    *. native_cube_frame_reuse_direct_cos64 c
+    -. k
+       *. native_cube_frame_reuse_direct_cos64 a
+       *. native_cube_frame_reuse_direct_sin64 b
+       *. native_cube_frame_reuse_direct_cos64 c
+    +. j *. native_cube_frame_reuse_direct_cos64 a *. native_cube_frame_reuse_direct_sin64 c
+    +. k *. native_cube_frame_reuse_direct_sin64 a *. native_cube_frame_reuse_direct_sin64 c
+    +. i *. native_cube_frame_reuse_direct_cos64 b *. native_cube_frame_reuse_direct_cos64 c
+
+:= native_cube_frame_reuse_direct_calculate_y
+    (i : f64) (j : f64) (k : f64) (native_cube_frame_reuse_direct_rotation rot)
+    : f64
+    =
+    := a, b, c = rot::a, rot::b, rot::c
+    j *. native_cube_frame_reuse_direct_cos64 a *. native_cube_frame_reuse_direct_cos64 c
+    +. k *. native_cube_frame_reuse_direct_sin64 a *. native_cube_frame_reuse_direct_cos64 c
+    -. j
+       *. native_cube_frame_reuse_direct_sin64 a
+       *. native_cube_frame_reuse_direct_sin64 b
+       *. native_cube_frame_reuse_direct_sin64 c
+    +. k
+       *. native_cube_frame_reuse_direct_cos64 a
+       *. native_cube_frame_reuse_direct_sin64 b
+       *. native_cube_frame_reuse_direct_sin64 c
+    -. i *. native_cube_frame_reuse_direct_cos64 b *. native_cube_frame_reuse_direct_sin64 c
+
+:= native_cube_frame_reuse_direct_calculate_z
+    (i : f64) (j : f64) (k : f64) (native_cube_frame_reuse_direct_rotation rot)
+    : f64
+    =
+    := a, b = rot::a, rot::b
+    k *. native_cube_frame_reuse_direct_cos64 a *. native_cube_frame_reuse_direct_cos64 b
+    -. j *. native_cube_frame_reuse_direct_sin64 a *. native_cube_frame_reuse_direct_cos64 b
+    +. i *. native_cube_frame_reuse_direct_sin64 b
+
+:= native_cube_frame_reuse_direct_calculate_for_surface cube_x cube_y cube_z rot horizontal_offset =
+    := x = native_cube_frame_reuse_direct_calculate_x cube_x cube_y cube_z rot
+    := y = native_cube_frame_reuse_direct_calculate_y cube_x cube_y cube_z rot
+    := z =
+        native_cube_frame_reuse_direct_calculate_z cube_x cube_y cube_z rot
+        +. native_cube_frame_reuse_direct_get_distance_from_cam ()
+    := ooz = 1f64 /. z
+    := xp = 80f64 +. horizontal_offset +. native_cube_frame_reuse_direct_get_k1 () *. ooz *. x *. 2f64
+    := yp = 22f64 +. native_cube_frame_reuse_direct_get_k1 () *. ooz *. y
+    ? xp >= 0f64 && xp < 160f64 && yp >= 0f64 && yp < 44f64
+    ?> NativeCubeFrameReuseDirectVisible (xp, yp, ooz)
+    |: NativeCubeFrameReuseDirectHidden
+
+:= native_cube_frame_reuse_direct_clear_frame (frame : array i32) (size : i32) : () =
+    := ~i = 0i32
+    native_cube_frame_reuse_direct_while' (\ () => i < size) \ () =>
+        set frame i 46i32
+        native_cube_frame_reuse_direct_set' i (i +. 1i32)
+
+:= native_cube_frame_reuse_direct_draw_cube (frame : array i32) rot (native_cube_frame_reuse_direct_cube value) : i32 =
+    := cw = value::cube_width
+    ?= native_cube_frame_reuse_direct_calculate_for_surface cw cw (0f64 -. cw) rot value::horizontal_offset ?|
+    | NativeCubeFrameReuseDirectVisible (xp, yp, depth) ?& xp >= 0f64 && yp >= 0f64 && depth > 0f64 =>
+        := ix = native_cube_frame_reuse_direct_to_i32 xp
+        := iy = native_cube_frame_reuse_direct_to_i32 yp
+        := idx = ix +. iy *. native_cube_frame_reuse_direct_get_width ()
+        set frame idx value::marker
+        idx
+    | _ => 0i32
+
+:= native_cube_frame_reuse_direct_frame_cell_text (value : i32) : string =
+    ? value =. 35i32
+    ?> "#"
+    |? value =. 43i32
+    ?> "+"
+    |? value =. 64i32
+    ?> "@"
+    |: "."
+
+:~ ^ native_cube_frame_reuse_direct_frame_text_loop
+    (frame : array i32) (width : i32) (size : i32) (i : i32) (text : string)
+    : string
+    =
+    ? i =. size
+    ?> text
+    |:
+        := text = sm::concat text (native_cube_frame_reuse_direct_frame_cell_text (index frame i))
+        := next = i +. 1i32
+        ? i % width =. width -. 1i32 && next < size
+        ?> native_cube_frame_reuse_direct_frame_text_loop frame width size next (sm::concat text "\n")
+        |: native_cube_frame_reuse_direct_frame_text_loop frame width size next text
+
+:= native_cube_frame_reuse_direct_frame_text (frame : array i32) : string =
+    := width = native_cube_frame_reuse_direct_get_width ()
+    native_cube_frame_reuse_direct_frame_text_loop frame width
+        (width *. native_cube_frame_reuse_direct_get_height ())
+        0i32
+        ""
+
+:= native_cube_frame_reuse_direct_render_frame_checksum (frame : array i32) rot : i32 =
+    := frame_size = native_cube_frame_reuse_direct_get_width () *. native_cube_frame_reuse_direct_get_height ()
+    native_cube_frame_reuse_direct_clear_frame frame frame_size
+    := draw = (\ value => native_cube_frame_reuse_direct_draw_cube frame rot value) : native_cube_frame_reuse_direct_cube -> i32
+    := i0 = ~~ draw (native_cube_frame_reuse_direct_cube { cube_width = 20f64; horizontal_offset = 0f64 -. 40f64; marker = 35i32 })
+    := i1 = ~~ draw (native_cube_frame_reuse_direct_cube { cube_width = 10f64; horizontal_offset = 10f64; marker = 64i32 })
+    := i2 = ~~ draw (native_cube_frame_reuse_direct_cube { cube_width = 5f64; horizontal_offset = 40f64; marker = 43i32 })
+    := text = native_cube_frame_reuse_direct_frame_text frame
+    := text_length = sm::length text : i32
+    := text_checksum = sm::utf8_fold (\ state scalar => state +. scalar) 0i32 text
+    := spatial_checksum = i0 +. i1 *. 3i32 +. i2 *. 7i32
+    ? text_length =. 7083i32 && text_checksum =. 324274i32
+    ?> spatial_checksum
+    |: 0i32
+
+:= native_cube_frame_reuse_direct_rotation_for_step step =
+    ? step =. 0i32
+    ?> native_cube_frame_reuse_direct_rotation { a = 0f64; b = 0f64; c = 0f64 }
+    |? step =. 1i32
+    ?> native_cube_frame_reuse_direct_rotation { a = 0.1f64; b = 0.05f64; c = 0.02f64 }
+    |: native_cube_frame_reuse_direct_rotation { a = 0.2f64; b = 0.1f64; c = 0.04f64 }
+
+///> lean
+///> rust
+///> c
+///> zig
+:# native_cube_frame_reuse_direct_returns_42 =
+    := program () : i32 =
+        := frame_size = native_cube_frame_reuse_direct_get_width () *. native_cube_frame_reuse_direct_get_height ()
+        := ~frame : array i32 = create frame_size
+        := ~checksums : array i32 = create 3i32
+        := ~step = 0i32
+        native_cube_frame_reuse_direct_while'
+            \ () => step < 3i32
+            \ () =>
+                set checksums step (
+                    native_cube_frame_reuse_direct_render_frame_checksum frame (
+                        native_cube_frame_reuse_direct_rotation_for_step step
+                    )
+                )
+                native_cube_frame_reuse_direct_set' step (step +. 1i32)
+        := c0 = index checksums 0i32
+        := c1 = index checksums 1i32
+        := c2 = index checksums 2i32
+        ? c0 =. 45702i32 && c1 =. 43786i32 && c2 =. 43631i32
+        ?> 42i32
+        |: 1i32
+    program () |> _assert_eq 42i32
+
+:! native_cube_multiframe_direct_rotation =
+    {
+        a : f64
+        b : f64
+        c : f64
+    }
+
+:! native_cube_multiframe_direct_cube =
+    {
+        cube_width : f64
+        horizontal_offset : f64
+        marker : i32
+    }
+
+:| native_cube_multiframe_direct_projected =
+    | NativeCubeMultiframeDirectHidden
+    | NativeCubeMultiframeDirectVisible : f64 * f64 * f64
+
+:= native_cube_multiframe_direct_get_width () = 160i32
+:= native_cube_multiframe_direct_get_height () = 44i32
+:= native_cube_multiframe_direct_get_distance_from_cam () = 100f64
+:= native_cube_multiframe_direct_get_k1 () = 40f64
+
+:= native_cube_multiframe_direct_while' (cond : () -> bool) (body : () -> ()) : () =
+    !!!!While((~~ cond ()), (body ()))
+
+:= native_cube_multiframe_direct_set' \* t. (a : t) ~(b : t) : () =
+    !!!!BackendSwitch({
+        Fsharp = \ () => $"!a <- !b" : ()
+        C = \ () => $"!a = !b" : ()
+        Zig = \ () => $"!a = !b" : ()
+        Lean = \ () => $"!a := !b" : ()
+        Rust = \ () => $"!a = !b" : ()
+        Pascal = \ () => $"!a := !b" : ()
+    })
+
+:= native_cube_multiframe_direct_sin64 (x : f64) : f64 = !!!!Sin(x)
+:= native_cube_multiframe_direct_cos64 (x : f64) : f64 = !!!!Cos(x)
+:= native_cube_multiframe_direct_to_i32 (x : f64) : i32 = !!!!Conv(`i32, x)
+
+:= native_cube_multiframe_direct_calculate_x
+    (i : f64) (j : f64) (k : f64) (native_cube_multiframe_direct_rotation rot)
+    : f64
+    =
+    := a, b, c = rot::a, rot::b, rot::c
+    j
+    *. native_cube_multiframe_direct_sin64 a
+    *. native_cube_multiframe_direct_sin64 b
+    *. native_cube_multiframe_direct_cos64 c
+    -. k
+       *. native_cube_multiframe_direct_cos64 a
+       *. native_cube_multiframe_direct_sin64 b
+       *. native_cube_multiframe_direct_cos64 c
+    +. j *. native_cube_multiframe_direct_cos64 a *. native_cube_multiframe_direct_sin64 c
+    +. k *. native_cube_multiframe_direct_sin64 a *. native_cube_multiframe_direct_sin64 c
+    +. i *. native_cube_multiframe_direct_cos64 b *. native_cube_multiframe_direct_cos64 c
+
+:= native_cube_multiframe_direct_calculate_y
+    (i : f64) (j : f64) (k : f64) (native_cube_multiframe_direct_rotation rot)
+    : f64
+    =
+    := a, b, c = rot::a, rot::b, rot::c
+    j *. native_cube_multiframe_direct_cos64 a *. native_cube_multiframe_direct_cos64 c
+    +. k *. native_cube_multiframe_direct_sin64 a *. native_cube_multiframe_direct_cos64 c
+    -. j
+       *. native_cube_multiframe_direct_sin64 a
+       *. native_cube_multiframe_direct_sin64 b
+       *. native_cube_multiframe_direct_sin64 c
+    +. k
+       *. native_cube_multiframe_direct_cos64 a
+       *. native_cube_multiframe_direct_sin64 b
+       *. native_cube_multiframe_direct_sin64 c
+    -. i *. native_cube_multiframe_direct_cos64 b *. native_cube_multiframe_direct_sin64 c
+
+:= native_cube_multiframe_direct_calculate_z
+    (i : f64) (j : f64) (k : f64) (native_cube_multiframe_direct_rotation rot)
+    : f64
+    =
+    := a, b = rot::a, rot::b
+    k *. native_cube_multiframe_direct_cos64 a *. native_cube_multiframe_direct_cos64 b
+    -. j *. native_cube_multiframe_direct_sin64 a *. native_cube_multiframe_direct_cos64 b
+    +. i *. native_cube_multiframe_direct_sin64 b
+
+:= native_cube_multiframe_direct_calculate_for_surface cube_x cube_y cube_z rot horizontal_offset =
+    := x = native_cube_multiframe_direct_calculate_x cube_x cube_y cube_z rot
+    := y = native_cube_multiframe_direct_calculate_y cube_x cube_y cube_z rot
+    := z =
+        native_cube_multiframe_direct_calculate_z cube_x cube_y cube_z rot
+        +. native_cube_multiframe_direct_get_distance_from_cam ()
+    := ooz = 1f64 /. z
+    := xp = 80f64 +. horizontal_offset +. native_cube_multiframe_direct_get_k1 () *. ooz *. x *. 2f64
+    := yp = 22f64 +. native_cube_multiframe_direct_get_k1 () *. ooz *. y
+    ? xp >= 0f64 && xp < 160f64 && yp >= 0f64 && yp < 44f64
+    ?> NativeCubeMultiframeDirectVisible (xp, yp, ooz)
+    |: NativeCubeMultiframeDirectHidden
+
+:= native_cube_multiframe_direct_make_frame (size : i32) : array i32 =
+    := ~frame : array i32 = create size
+    := ~i = 0i32
+    native_cube_multiframe_direct_while' (\ () => i < size) \ () =>
+        set frame i 46i32
+        native_cube_multiframe_direct_set' i (i +. 1i32)
+    frame
+
+:= native_cube_multiframe_direct_draw_cube (frame : array i32) rot (native_cube_multiframe_direct_cube value) : i32 =
+    := cw = value::cube_width
+    ?= native_cube_multiframe_direct_calculate_for_surface cw cw (0f64 -. cw) rot value::horizontal_offset ?|
+    | NativeCubeMultiframeDirectVisible (xp, yp, depth) ?& xp >= 0f64 && yp >= 0f64 && depth > 0f64 =>
+        := ix = native_cube_multiframe_direct_to_i32 xp
+        := iy = native_cube_multiframe_direct_to_i32 yp
+        := idx = ix +. iy *. native_cube_multiframe_direct_get_width ()
+        set frame idx value::marker
+        idx
+    | _ => 0i32
+
+:= native_cube_multiframe_direct_frame_cell_text (value : i32) : string =
+    ? value =. 35i32
+    ?> "#"
+    |? value =. 43i32
+    ?> "+"
+    |? value =. 64i32
+    ?> "@"
+    |: "."
+
+:~ ^ native_cube_multiframe_direct_frame_text_loop
+    (frame : array i32) (width : i32) (size : i32) (i : i32) (text : string)
+    : string
+    =
+    ? i =. size
+    ?> text
+    |:
+        := text = sm::concat text (native_cube_multiframe_direct_frame_cell_text (index frame i))
+        := next = i +. 1i32
+        ? i % width =. width -. 1i32 && next < size
+        ?> native_cube_multiframe_direct_frame_text_loop frame width size next (sm::concat text "\n")
+        |: native_cube_multiframe_direct_frame_text_loop frame width size next text
+
+:= native_cube_multiframe_direct_frame_text (frame : array i32) : string =
+    := width = native_cube_multiframe_direct_get_width ()
+    native_cube_multiframe_direct_frame_text_loop frame width
+        (width *. native_cube_multiframe_direct_get_height ())
+        0i32
+        ""
+
+:= native_cube_multiframe_direct_render_frame_checksum rot : i32 =
+    := frame_size = native_cube_multiframe_direct_get_width () *. native_cube_multiframe_direct_get_height ()
+    := ~frame = ~~ native_cube_multiframe_direct_make_frame frame_size
+    := draw =
+        (\ value => native_cube_multiframe_direct_draw_cube frame rot value) : native_cube_multiframe_direct_cube -> i32
+    := i0 =
+        ~~
+            draw (
+                native_cube_multiframe_direct_cube {
+                    cube_width = 20f64
+                    horizontal_offset = 0f64 -. 40f64
+                    marker = 35i32
+                }
+            )
+    := i1 =
+        ~~ draw (native_cube_multiframe_direct_cube { cube_width = 10f64; horizontal_offset = 10f64; marker = 64i32 })
+    := i2 =
+        ~~ draw (native_cube_multiframe_direct_cube { cube_width = 5f64; horizontal_offset = 40f64; marker = 43i32 })
+    := text = native_cube_multiframe_direct_frame_text frame
+    := text_length = sm::length text : i32
+    := text_checksum = sm::utf8_fold (\ state scalar => state +. scalar) 0i32 text
+    := spatial_checksum = i0 +. i1 *. 3i32 +. i2 *. 7i32
+    ? text_length =. 7083i32 && text_checksum =. 324274i32
+    ?> spatial_checksum
+    |: 0i32
+
+:= native_cube_multiframe_direct_rotation_for_step step =
+    ? step =. 0i32
+    ?> native_cube_multiframe_direct_rotation { a = 0f64; b = 0f64; c = 0f64 }
+    |? step =. 1i32
+    ?> native_cube_multiframe_direct_rotation { a = 0.1f64; b = 0.05f64; c = 0.02f64 }
+    |: native_cube_multiframe_direct_rotation { a = 0.2f64; b = 0.1f64; c = 0.04f64 }
+
+///> lean
+///> rust
+///> c
+///> zig
+:# native_cube_multiframe_direct_returns_42 =
+    := program () : i32 =
+        := ~checksums : array i32 = create 3i32
+        := ~step = 0i32
+        native_cube_multiframe_direct_while'
+            \ () => step < 3i32
+            \ () =>
+                set checksums step (
+                    native_cube_multiframe_direct_render_frame_checksum (
+                        native_cube_multiframe_direct_rotation_for_step step
+                    )
+                )
+                native_cube_multiframe_direct_set' step (step +. 1i32)
+        := c0 = index checksums 0i32
+        := c1 = index checksums 1i32
+        := c2 = index checksums 2i32
+        ? c0 =. 45702i32 && c1 =. 43786i32 && c2 =. 43631i32
+        ?> 42i32
+        |: 1i32
+    program () |> _assert_eq 42i32
+
+:! native_cube_paced_stream_direct_rotation =
+    {
+        a : f64
+        b : f64
+        c : f64
+    }
+
+:! native_cube_paced_stream_direct_cube =
+    {
+        cube_width : f64
+        horizontal_offset : f64
+        marker : i32
+    }
+
+:| native_cube_paced_stream_direct_projected =
+    | NativeCubePacedStreamDirectHidden
+    | NativeCubePacedStreamDirectVisible : f64 * f64 * f64
+
+:= native_cube_paced_stream_direct_get_width () = 160i32
+:= native_cube_paced_stream_direct_get_height () = 44i32
+:= native_cube_paced_stream_direct_get_distance_from_cam () = 100f64
+:= native_cube_paced_stream_direct_get_k1 () = 40f64
+
+:= native_cube_paced_stream_direct_while' (cond : () -> bool) (body : () -> ()) : () =
+    !!!!While((~~ cond ()), (body ()))
+
+:= native_cube_paced_stream_direct_set' \* t. (a : t) ~(b : t) : () =
+    !!!!BackendSwitch({
+        Fsharp = \ () => $"!a <- !b" : ()
+        C = \ () => $"!a = !b" : ()
+        Zig = \ () => $"!a = !b" : ()
+        Lean = \ () => $"!a := !b" : ()
+        Rust = \ () => $"!a = !b" : ()
+        Pascal = \ () => $"!a := !b" : ()
+    })
+
+:= native_cube_paced_stream_direct_sin64 (x : f64) : f64 = !!!!Sin(x)
+:= native_cube_paced_stream_direct_cos64 (x : f64) : f64 = !!!!Cos(x)
+:= native_cube_paced_stream_direct_to_i32 (x : f64) : i32 = !!!!Conv(`i32, x)
+
+:= native_cube_paced_stream_direct_calculate_x
+    (i : f64) (j : f64) (k : f64) (native_cube_paced_stream_direct_rotation rot)
+    : f64
+    =
+    := a, b, c = rot::a, rot::b, rot::c
+    j
+    *. native_cube_paced_stream_direct_sin64 a
+    *. native_cube_paced_stream_direct_sin64 b
+    *. native_cube_paced_stream_direct_cos64 c
+    -. k
+       *. native_cube_paced_stream_direct_cos64 a
+       *. native_cube_paced_stream_direct_sin64 b
+       *. native_cube_paced_stream_direct_cos64 c
+    +. j *. native_cube_paced_stream_direct_cos64 a *. native_cube_paced_stream_direct_sin64 c
+    +. k *. native_cube_paced_stream_direct_sin64 a *. native_cube_paced_stream_direct_sin64 c
+    +. i *. native_cube_paced_stream_direct_cos64 b *. native_cube_paced_stream_direct_cos64 c
+
+:= native_cube_paced_stream_direct_calculate_y
+    (i : f64) (j : f64) (k : f64) (native_cube_paced_stream_direct_rotation rot)
+    : f64
+    =
+    := a, b, c = rot::a, rot::b, rot::c
+    j *. native_cube_paced_stream_direct_cos64 a *. native_cube_paced_stream_direct_cos64 c
+    +. k *. native_cube_paced_stream_direct_sin64 a *. native_cube_paced_stream_direct_cos64 c
+    -. j
+       *. native_cube_paced_stream_direct_sin64 a
+       *. native_cube_paced_stream_direct_sin64 b
+       *. native_cube_paced_stream_direct_sin64 c
+    +. k
+       *. native_cube_paced_stream_direct_cos64 a
+       *. native_cube_paced_stream_direct_sin64 b
+       *. native_cube_paced_stream_direct_sin64 c
+    -. i *. native_cube_paced_stream_direct_cos64 b *. native_cube_paced_stream_direct_sin64 c
+
+:= native_cube_paced_stream_direct_calculate_z
+    (i : f64) (j : f64) (k : f64) (native_cube_paced_stream_direct_rotation rot)
+    : f64
+    =
+    := a, b = rot::a, rot::b
+    k *. native_cube_paced_stream_direct_cos64 a *. native_cube_paced_stream_direct_cos64 b
+    -. j *. native_cube_paced_stream_direct_sin64 a *. native_cube_paced_stream_direct_cos64 b
+    +. i *. native_cube_paced_stream_direct_sin64 b
+
+:= native_cube_paced_stream_direct_calculate_for_surface cube_x cube_y cube_z rot horizontal_offset =
+    := x = native_cube_paced_stream_direct_calculate_x cube_x cube_y cube_z rot
+    := y = native_cube_paced_stream_direct_calculate_y cube_x cube_y cube_z rot
+    := z =
+        native_cube_paced_stream_direct_calculate_z cube_x cube_y cube_z rot
+        +. native_cube_paced_stream_direct_get_distance_from_cam ()
+    := ooz = 1f64 /. z
+    := xp = 80f64 +. horizontal_offset +. native_cube_paced_stream_direct_get_k1 () *. ooz *. x *. 2f64
+    := yp = 22f64 +. native_cube_paced_stream_direct_get_k1 () *. ooz *. y
+    ? xp >= 0f64 && xp < 160f64 && yp >= 0f64 && yp < 44f64
+    ?> NativeCubePacedStreamDirectVisible (xp, yp, ooz)
+    |: NativeCubePacedStreamDirectHidden
+
+:= native_cube_paced_stream_direct_clear_frame (frame : array i32) (size : i32) : () =
+    := ~i = 0i32
+    native_cube_paced_stream_direct_while' (\ () => i < size) \ () =>
+        set frame i 46i32
+        native_cube_paced_stream_direct_set' i (i +. 1i32)
+
+:= native_cube_paced_stream_direct_draw_cube
+    (frame : array i32) rot (native_cube_paced_stream_direct_cube value)
+    : i32
+    =
+    := cw = value::cube_width
+    ?= native_cube_paced_stream_direct_calculate_for_surface cw cw (0f64 -. cw) rot value::horizontal_offset ?|
+    | NativeCubePacedStreamDirectVisible (xp, yp, depth) ?& xp >= 0f64 && yp >= 0f64 && depth > 0f64 =>
+        := ix = native_cube_paced_stream_direct_to_i32 xp
+        := iy = native_cube_paced_stream_direct_to_i32 yp
+        := idx = ix +. iy *. native_cube_paced_stream_direct_get_width ()
+        set frame idx value::marker
+        idx
+    | _ => 0i32
+
+:= native_cube_paced_stream_direct_frame_cell_text (value : i32) : string =
+    ? value =. 35i32
+    ?> "#"
+    |? value =. 43i32
+    ?> "+"
+    |? value =. 64i32
+    ?> "@"
+    |: "."
+
+:~ ^ native_cube_paced_stream_direct_frame_text_loop
+    (frame : array i32) (width : i32) (size : i32) (i : i32) (text : string)
+    : string
+    =
+    ? i =. size
+    ?> text
+    |:
+        := text = sm::concat text (native_cube_paced_stream_direct_frame_cell_text (index frame i))
+        := next = i +. 1i32
+        ? i % width =. width -. 1i32 && next < size
+        ?> native_cube_paced_stream_direct_frame_text_loop frame width size next (sm::concat text "\n")
+        |: native_cube_paced_stream_direct_frame_text_loop frame width size next text
+
+:= native_cube_paced_stream_direct_frame_text (frame : array i32) : string =
+    := width = native_cube_paced_stream_direct_get_width ()
+    native_cube_paced_stream_direct_frame_text_loop frame width
+        (width *. native_cube_paced_stream_direct_get_height ())
+        0i32
+        ""
+
+:= native_cube_paced_stream_direct_terminal_prefix () : string = "[H"
+:= native_cube_paced_stream_direct_terminal_write (text : string) : () = !!!!Printf("%s", text)
+
+:= native_cube_paced_stream_direct_get_pace_ticks () : i32 = 4096i32
+
+:= native_cube_paced_stream_direct_pace_work (step : i32) : i32 =
+    := ~i = 0i32
+    := ~state = step +. 1i32
+    native_cube_paced_stream_direct_while' (\ () => i < native_cube_paced_stream_direct_get_pace_ticks ()) \ () =>
+        native_cube_paced_stream_direct_set' state ((state +. (i % 17i32) +. 1i32) % 997i32)
+        native_cube_paced_stream_direct_set' i (i +. 1i32)
+    state
+
+:= native_cube_paced_stream_direct_render_frame_checksum (frame : array i32) rot : i32 =
+    := frame_size = native_cube_paced_stream_direct_get_width () *. native_cube_paced_stream_direct_get_height ()
+    native_cube_paced_stream_direct_clear_frame frame frame_size
+    := draw =
+        \ value => native_cube_paced_stream_direct_draw_cube frame rot value
+        : native_cube_paced_stream_direct_cube -> i32
+    := i0 =
+        ~~
+            draw (
+                native_cube_paced_stream_direct_cube {
+                    cube_width = 20f64
+                    horizontal_offset = 0f64 -. 40f64
+                    marker = 35i32
+                }
+            )
+    := i1 =
+        ~~ draw (native_cube_paced_stream_direct_cube { cube_width = 10f64; horizontal_offset = 10f64; marker = 64i32 })
+    := i2 =
+        ~~ draw (native_cube_paced_stream_direct_cube { cube_width = 5f64; horizontal_offset = 40f64; marker = 43i32 })
+    := text = native_cube_paced_stream_direct_frame_text frame
+    := text_length = sm::length text : i32
+    := text_checksum = sm::utf8_fold (\ state scalar => state +. scalar) 0i32 text
+    := output = sm::concat (native_cube_paced_stream_direct_terminal_prefix ()) text
+    native_cube_paced_stream_direct_terminal_write output
+    := spatial_checksum = i0 +. i1 *. 3i32 +. i2 *. 7i32
+    ? text_length =. 7083i32 && text_checksum =. 324274i32
+    ?> spatial_checksum
+    |: 0i32
+
+:= native_cube_paced_stream_direct_rotation_for_step step =
+    ? step =. 0i32
+    ?> native_cube_paced_stream_direct_rotation { a = 0f64; b = 0f64; c = 0f64 }
+    |? step =. 1i32
+    ?> native_cube_paced_stream_direct_rotation { a = 0.1f64; b = 0.05f64; c = 0.02f64 }
+    |: native_cube_paced_stream_direct_rotation { a = 0.2f64; b = 0.1f64; c = 0.04f64 }
+
+///> lean
+///> rust
+///> c
+///> zig
+:# native_cube_paced_stream_direct_returns_42 =
+    := program () : i32 =
+        := frame_size = native_cube_paced_stream_direct_get_width () *. native_cube_paced_stream_direct_get_height ()
+        := ~frame : array i32 = create frame_size
+        := ~checksums : array i32 = create 3i32
+        := ~pace_checksum = 0i32
+        := ~step = 0i32
+        native_cube_paced_stream_direct_while'
+            \ () => step < 3i32
+            \ () =>
+                set checksums step (
+                    native_cube_paced_stream_direct_render_frame_checksum frame (
+                        native_cube_paced_stream_direct_rotation_for_step step
+                    )
+                )
+                ? step < 2i32 ?>
+                    native_cube_paced_stream_direct_set' pace_checksum (
+                        pace_checksum +. native_cube_paced_stream_direct_pace_work step
+                    )
+                native_cube_paced_stream_direct_set' step (step +. 1i32)
+        := c0 = index checksums 0i32
+        := c1 = index checksums 1i32
+        := c2 = index checksums 2i32
+        ? c0 =. 45702i32 && c1 =. 43786i32 && c2 =. 43631i32 && pace_checksum =. 1931i32
+        ?> 42i32
+        |: 1i32
+    program () |> _assert_eq 42i32
+
+:! native_cube_terminal_stream_direct_rotation =
+    {
+        a : f64
+        b : f64
+        c : f64
+    }
+
+:! native_cube_terminal_stream_direct_cube =
+    {
+        cube_width : f64
+        horizontal_offset : f64
+        marker : i32
+    }
+
+:| native_cube_terminal_stream_direct_projected =
+    | NativeCubeTerminalStreamDirectHidden
+    | NativeCubeTerminalStreamDirectVisible : f64 * f64 * f64
+
+:= native_cube_terminal_stream_direct_get_width () = 160i32
+:= native_cube_terminal_stream_direct_get_height () = 44i32
+:= native_cube_terminal_stream_direct_get_distance_from_cam () = 100f64
+:= native_cube_terminal_stream_direct_get_k1 () = 40f64
+
+:= native_cube_terminal_stream_direct_while' (cond : () -> bool) (body : () -> ()) : () =
+    !!!!While((~~ cond ()), (body ()))
+
+:= native_cube_terminal_stream_direct_set' \* t. (a : t) ~(b : t) : () =
+    !!!!BackendSwitch({
+        Fsharp = \ () => $"!a <- !b" : ()
+        C = \ () => $"!a = !b" : ()
+        Zig = \ () => $"!a = !b" : ()
+        Lean = \ () => $"!a := !b" : ()
+        Rust = \ () => $"!a = !b" : ()
+        Pascal = \ () => $"!a := !b" : ()
+    })
+
+:= native_cube_terminal_stream_direct_sin64 (x : f64) : f64 = !!!!Sin(x)
+:= native_cube_terminal_stream_direct_cos64 (x : f64) : f64 = !!!!Cos(x)
+:= native_cube_terminal_stream_direct_to_i32 (x : f64) : i32 = !!!!Conv(`i32, x)
+
+:= native_cube_terminal_stream_direct_calculate_x
+    (i : f64) (j : f64) (k : f64) (native_cube_terminal_stream_direct_rotation rot)
+    : f64
+    =
+    := a, b, c = rot::a, rot::b, rot::c
+    j
+    *. native_cube_terminal_stream_direct_sin64 a
+    *. native_cube_terminal_stream_direct_sin64 b
+    *. native_cube_terminal_stream_direct_cos64 c
+    -. k
+       *. native_cube_terminal_stream_direct_cos64 a
+       *. native_cube_terminal_stream_direct_sin64 b
+       *. native_cube_terminal_stream_direct_cos64 c
+    +. j *. native_cube_terminal_stream_direct_cos64 a *. native_cube_terminal_stream_direct_sin64 c
+    +. k *. native_cube_terminal_stream_direct_sin64 a *. native_cube_terminal_stream_direct_sin64 c
+    +. i *. native_cube_terminal_stream_direct_cos64 b *. native_cube_terminal_stream_direct_cos64 c
+
+:= native_cube_terminal_stream_direct_calculate_y
+    (i : f64) (j : f64) (k : f64) (native_cube_terminal_stream_direct_rotation rot)
+    : f64
+    =
+    := a, b, c = rot::a, rot::b, rot::c
+    j *. native_cube_terminal_stream_direct_cos64 a *. native_cube_terminal_stream_direct_cos64 c
+    +. k *. native_cube_terminal_stream_direct_sin64 a *. native_cube_terminal_stream_direct_cos64 c
+    -. j
+       *. native_cube_terminal_stream_direct_sin64 a
+       *. native_cube_terminal_stream_direct_sin64 b
+       *. native_cube_terminal_stream_direct_sin64 c
+    +. k
+       *. native_cube_terminal_stream_direct_cos64 a
+       *. native_cube_terminal_stream_direct_sin64 b
+       *. native_cube_terminal_stream_direct_sin64 c
+    -. i *. native_cube_terminal_stream_direct_cos64 b *. native_cube_terminal_stream_direct_sin64 c
+
+:= native_cube_terminal_stream_direct_calculate_z
+    (i : f64) (j : f64) (k : f64) (native_cube_terminal_stream_direct_rotation rot)
+    : f64
+    =
+    := a, b = rot::a, rot::b
+    k *. native_cube_terminal_stream_direct_cos64 a *. native_cube_terminal_stream_direct_cos64 b
+    -. j *. native_cube_terminal_stream_direct_sin64 a *. native_cube_terminal_stream_direct_cos64 b
+    +. i *. native_cube_terminal_stream_direct_sin64 b
+
+:= native_cube_terminal_stream_direct_calculate_for_surface cube_x cube_y cube_z rot horizontal_offset =
+    := x = native_cube_terminal_stream_direct_calculate_x cube_x cube_y cube_z rot
+    := y = native_cube_terminal_stream_direct_calculate_y cube_x cube_y cube_z rot
+    := z =
+        native_cube_terminal_stream_direct_calculate_z cube_x cube_y cube_z rot
+        +. native_cube_terminal_stream_direct_get_distance_from_cam ()
+    := ooz = 1f64 /. z
+    := xp = 80f64 +. horizontal_offset +. native_cube_terminal_stream_direct_get_k1 () *. ooz *. x *. 2f64
+    := yp = 22f64 +. native_cube_terminal_stream_direct_get_k1 () *. ooz *. y
+    ? xp >= 0f64 && xp < 160f64 && yp >= 0f64 && yp < 44f64
+    ?> NativeCubeTerminalStreamDirectVisible (xp, yp, ooz)
+    |: NativeCubeTerminalStreamDirectHidden
+
+:= native_cube_terminal_stream_direct_clear_frame (frame : array i32) (size : i32) : () =
+    := ~i = 0i32
+    native_cube_terminal_stream_direct_while' (\ () => i < size) \ () =>
+        set frame i 46i32
+        native_cube_terminal_stream_direct_set' i (i +. 1i32)
+
+:= native_cube_terminal_stream_direct_draw_cube
+    (frame : array i32) rot (native_cube_terminal_stream_direct_cube value)
+    : i32
+    =
+    := cw = value::cube_width
+    ?= native_cube_terminal_stream_direct_calculate_for_surface cw cw (0f64 -. cw) rot value::horizontal_offset ?|
+    | NativeCubeTerminalStreamDirectVisible (xp, yp, depth) ?& xp >= 0f64 && yp >= 0f64 && depth > 0f64 =>
+        := ix = native_cube_terminal_stream_direct_to_i32 xp
+        := iy = native_cube_terminal_stream_direct_to_i32 yp
+        := idx = ix +. iy *. native_cube_terminal_stream_direct_get_width ()
+        set frame idx value::marker
+        idx
+    | _ => 0i32
+
+:= native_cube_terminal_stream_direct_frame_cell_text (value : i32) : string =
+    ? value =. 35i32
+    ?> "#"
+    |? value =. 43i32
+    ?> "+"
+    |? value =. 64i32
+    ?> "@"
+    |: "."
+
+:~ ^ native_cube_terminal_stream_direct_frame_text_loop
+    (frame : array i32) (width : i32) (size : i32) (i : i32) (text : string)
+    : string
+    =
+    ? i =. size
+    ?> text
+    |:
+        := text = sm::concat text (native_cube_terminal_stream_direct_frame_cell_text (index frame i))
+        := next = i +. 1i32
+        ? i % width =. width -. 1i32 && next < size
+        ?> native_cube_terminal_stream_direct_frame_text_loop frame width size next (sm::concat text "\n")
+        |: native_cube_terminal_stream_direct_frame_text_loop frame width size next text
+
+:= native_cube_terminal_stream_direct_frame_text (frame : array i32) : string =
+    := width = native_cube_terminal_stream_direct_get_width ()
+    native_cube_terminal_stream_direct_frame_text_loop frame width
+        (width *. native_cube_terminal_stream_direct_get_height ())
+        0i32
+        ""
+
+:= native_cube_terminal_stream_direct_terminal_prefix () : string = "[H"
+:= native_cube_terminal_stream_direct_terminal_write (text : string) : () = !!!!Printf("%s", text)
+
+:= native_cube_terminal_stream_direct_render_frame_checksum (frame : array i32) rot : i32 =
+    := frame_size = native_cube_terminal_stream_direct_get_width () *. native_cube_terminal_stream_direct_get_height ()
+    native_cube_terminal_stream_direct_clear_frame frame frame_size
+    := draw =
+        \ value => native_cube_terminal_stream_direct_draw_cube frame rot value
+        : native_cube_terminal_stream_direct_cube -> i32
+    := i0 =
+        ~~
+            draw (
+                native_cube_terminal_stream_direct_cube {
+                    cube_width = 20f64
+                    horizontal_offset = 0f64 -. 40f64
+                    marker = 35i32
+                }
+            )
+    := i1 =
+        ~~
+            draw (
+                native_cube_terminal_stream_direct_cube {
+                    cube_width = 10f64
+                    horizontal_offset = 10f64
+                    marker = 64i32
+                }
+            )
+    := i2 =
+        ~~
+            draw (
+                native_cube_terminal_stream_direct_cube { cube_width = 5f64; horizontal_offset = 40f64; marker = 43i32 }
+            )
+    := text = native_cube_terminal_stream_direct_frame_text frame
+    := text_length = sm::length text : i32
+    := text_checksum = sm::utf8_fold (\ state scalar => state +. scalar) 0i32 text
+    := output = sm::concat (native_cube_terminal_stream_direct_terminal_prefix ()) text
+    native_cube_terminal_stream_direct_terminal_write output
+    := spatial_checksum = i0 +. i1 *. 3i32 +. i2 *. 7i32
+    ? text_length =. 7083i32 && text_checksum =. 324274i32
+    ?> spatial_checksum
+    |: 0i32
+
+:= native_cube_terminal_stream_direct_rotation_for_step step =
+    ? step =. 0i32
+    ?> native_cube_terminal_stream_direct_rotation { a = 0f64; b = 0f64; c = 0f64 }
+    |? step =. 1i32
+    ?> native_cube_terminal_stream_direct_rotation { a = 0.1f64; b = 0.05f64; c = 0.02f64 }
+    |: native_cube_terminal_stream_direct_rotation { a = 0.2f64; b = 0.1f64; c = 0.04f64 }
+
+///> lean
+///> rust
+///> c
+///> zig
+:# native_cube_terminal_stream_direct_returns_42 =
+    := program () : i32 =
+        := frame_size =
+            native_cube_terminal_stream_direct_get_width () *. native_cube_terminal_stream_direct_get_height ()
+        := ~frame : array i32 = create frame_size
+        := ~checksums : array i32 = create 3i32
+        := ~step = 0i32
+        native_cube_terminal_stream_direct_while'
+            \ () => step < 3i32
+            \ () =>
+                set checksums step (
+                    native_cube_terminal_stream_direct_render_frame_checksum frame (
+                        native_cube_terminal_stream_direct_rotation_for_step step
+                    )
+                )
+                native_cube_terminal_stream_direct_set' step (step +. 1i32)
+        := c0 = index checksums 0i32
+        := c1 = index checksums 1i32
+        := c2 = index checksums 2i32
+        ? c0 =. 45702i32 && c1 =. 43786i32 && c2 =. 43631i32
+        ?> 42i32
+        |: 1i32
+    program () |> _assert_eq 42i32
+
+///> wasm
+///> gleam
+///> lua
+///> typescript
+///> python
+///> lean
+///> rust
+///> c
+///> zig
+:# native_replay_repeat_call_returns_zero =
+    := program () : i32 =
+        := a = sm::utf8_validate "abc"
+        ? (=.) a 3i32 ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32
+
+///> wasm
+///> gleam
+///> lua
+///> typescript
+///> python
+///> lean
+///> rust
+///> c
+///> zig
+:# native_string_utf8_canonical_equal_bounded_source_returns_zero =
+    := program () : i32 =
+        := exact = sm::utf8_canonical_equal_bounded "plain" "plain"
+        := empty = sm::utf8_canonical_equal_bounded "" ""
+        := decomposed = sm::utf8_canonical_equal_bounded "éõç" "éõç"
+        := consecutive = sm::utf8_canonical_equal_bounded "é̃" "é̃"
+        := uppercase = sm::utf8_canonical_equal_bounded "À" "À"
+        := unsupported = sm::utf8_canonical_equal_bounded "Ω" "Ω"
+        := order_differs = sm::utf8_canonical_equal_bounded "é̃" "ẽ́"
+        := base_differs = sm::utf8_canonical_equal_bounded "é" "á"
+        := unsupported_differs = sm::utf8_canonical_equal_bounded "Ω" "ω"
+        := exhausted_differs = sm::utf8_canonical_equal_bounded "é" "e"
+        ? exact ?>
+            ? empty ?>
+                ? decomposed ?>
+                    ? consecutive ?>
+                        ? uppercase ?>
+                            ? unsupported ?>
+                                ? order_differs
+                                ?> 7i32
+                                |? base_differs
+                                ?> 8i32
+                                |? unsupported_differs
+                                ?> 9i32
+                                |? exhausted_differs
+                                ?> 10i32
+                                |: 0i32
+                            |: 6i32
+                        |: 5i32
+                    |: 4i32
+                |: 3i32
+            |: 2i32
+        |: 1i32
+    program () |> _assert_eq 0i32
+
+:= native_string_utf8_fold_source_fold_scalar (state : i32 * i32) (scalar : i32) : i32 * i32 =
+    := count, hash = state
+    (+.) count 1i32, (+.) ((*.) hash 3i32) ((%) scalar 17i32)
+
+///> wasm
+///> gleam
+///> lua
+///> typescript
+///> python
+///> lean
+///> rust
+///> c
+///> zig
+:# native_string_utf8_fold_source_returns_zero =
+    := program () : i32 =
+        := count, hash = sm::utf8_fold native_string_utf8_fold_source_fold_scalar (0i32, 0i32) "Aéλ🙂Z"
+        := empty_count, empty_hash = sm::utf8_fold native_string_utf8_fold_source_fold_scalar (0i32, 0i32) ""
+        := resumed_count, resumed_hash =
+            sm::utf8_fold_from_byte_offset native_string_utf8_fold_source_fold_scalar (0i32, 0i32) "Aéλ🙂Z" 5i32
+        ? (=.) count 5i32 ?>
+            ? (=.) hash 1511i32 ?>
+                ? (=.) empty_count 0i32 ?>
+                    ? (=.) empty_hash 0i32 ?>
+                        ? (=.) resumed_count 2i32 ?>
+                            ? (=.) resumed_hash 26i32 ?> 0i32 |: 6i32
+                        |: 5i32
+                    |: 4i32
+                |: 3i32
+            |: 2i32
+        |: 1i32
+    program () |> _assert_eq 0i32
+
+///> wasm
+///> gleam
+///> lua
+///> typescript
+///> python
+///> lean
+///> rust
+///> c
+///> zig
+:# native_string_utf8_grapheme_bounded_source_returns_zero =
+    := program () : i32 =
+        := full = sm::utf8_grapheme_count_bounded "Aéé☕️👍🏽Z"
+        := leading = sm::utf8_grapheme_count_bounded "́̈A"
+        := empty = sm::utf8_grapheme_count_bounded ""
+        := resumed = sm::utf8_grapheme_count_bounded_from_byte_offset "Aé🙂Z" 4i32
+        ? (=.) full 6i32 ?>
+            ? (=.) leading 2i32 ?>
+                ? (=.) empty 0i32 ?>
+                    ? (=.) resumed 2i32 ?> 0i32 |: 4i32
+                |: 3i32
+            |: 2i32
+        |: 1i32
+    program () |> _assert_eq 0i32
+
+///> wasm
+///> gleam
+///> lua
+///> typescript
+///> python
+///> lean
+///> rust
+///> c
+///> zig
+:# native_string_utf8_normalization_bounded_source_returns_zero =
+    := program () : i32 =
+        := e_acute = sm::utf8_scalar_at_byte_offset "é" 0i32
+        := o_tilde = sm::utf8_scalar_at_byte_offset "õ" 0i32
+        := c_cedilla = sm::utf8_scalar_at_byte_offset "ç" 0i32
+        := acute = sm::utf8_scalar_at_byte_offset "́" 0i32
+        := tilde = sm::utf8_scalar_at_byte_offset "̃" 0i32
+        := cedilla = sm::utf8_scalar_at_byte_offset "̧" 0i32
+        := e_base, e_mark = sm::utf8_normalize_scalar_nfd_bounded e_acute
+        := o_base, o_mark = sm::utf8_normalize_scalar_nfd_bounded o_tilde
+        := c_base, c_mark = sm::utf8_normalize_scalar_nfd_bounded c_cedilla
+        := e_nfc, e_tail = sm::utf8_normalize_pair_nfc_bounded 101i32 acute
+        := o_nfc, o_tail = sm::utf8_normalize_pair_nfc_bounded 111i32 tilde
+        := c_nfc, c_tail = sm::utf8_normalize_pair_nfc_bounded 99i32 cedilla
+        := z_nfd, z_mark = sm::utf8_normalize_scalar_nfd_bounded 90i32
+        := z_nfc, z_tail = sm::utf8_normalize_pair_nfc_bounded 90i32 acute
+        ? (=.) e_base 101i32 && (=.) e_mark acute ?>
+            ? (=.) o_base 111i32 && (=.) o_mark tilde ?>
+                ? (=.) c_base 99i32 && (=.) c_mark cedilla ?>
+                    ? (=.) e_nfc e_acute && (=.) e_tail -1i32 ?>
+                        ? (=.) o_nfc o_tilde && (=.) o_tail -1i32 ?>
+                            ? (=.) c_nfc c_cedilla && (=.) c_tail -1i32 ?>
+                                ? (=.) z_nfd 90i32 && (=.) z_mark -1i32 ?>
+                                    ? (=.) z_nfc 90i32 && (=.) z_tail acute ?> 0i32 |: 8i32
+                                |: 7i32
+                            |: 6i32
+                        |: 5i32
+                    |: 4i32
+                |: 3i32
+            |: 2i32
+        |: 1i32
+    program () |> _assert_eq 0i32
+
+///> wasm
+///> gleam
+///> lua
+///> typescript
+///> python
+///> lean
+///> rust
+///> c
+///> zig
+:# native_string_utf8_scalar_source_returns_zero =
+    := program () : i32 =
+        := value = "Aéλ🙂Z"
+        := a = sm::utf8_scalar_at_byte_offset value 0i32
+        := e = sm::utf8_scalar_at_byte_offset value 1i32
+        := lambda = sm::utf8_scalar_at_byte_offset value 3i32
+        := smile = sm::utf8_scalar_at_byte_offset value 5i32
+        := z = sm::utf8_scalar_at_byte_offset value 9i32
+        ? (=.) a 65i32 ?>
+            ? (=.) e 233i32 ?>
+                ? (=.) lambda 955i32 ?>
+                    ? (=.) smile 128578i32 ?>
+                        ? (=.) z 90i32 ?> 0i32 |: 5i32
+                    |: 4i32
+                |: 3i32
+            |: 2i32
+        |: 1i32
+    program () |> _assert_eq 0i32
+
+///> wasm
+///> gleam
+///> lua
+///> typescript
+///> python
+///> lean
+///> rust
+///> c
+///> zig
+:# native_string_utf8_validate_source_returns_zero =
+    := program () : i32 =
+        := mixed_count = sm::utf8_validate "Aéλ🙂Z"
+        := empty_count = sm::utf8_validate ""
+        ? (=.) mixed_count 5i32 ?>
+            ? (=.) empty_count 0i32 ?> 0i32 |: 2i32
+        |: 1i32
+    program () |> _assert_eq 0i32
+
+:~ native_literal_join_args_f (str : string) (i : i32) : i32 =
+    := n = sm::length str : i32
+    (+.) n i
+
+///> pascal
+///> wasm
+///> gleam
+///> lua
+///> typescript
+///> python
+///> lean
+///> rust
+///> c
+///> zig
+:# native_literal_join_args_returns_4 =
+    := program () : i32 =
+        native_literal_join_args_f "abc" 1i32
+    program () |> _assert_eq 4i32
+
+:= native_float_math_f32_sqrt32 (x : f32) : f32 = !!!!Sqrt(x)
+:= native_float_math_f32_exp32 (x : f32) : f32 = !!!!Exp(x)
+:= native_float_math_f32_log32 (x : f32) : f32 = !!!!Log(x)
+:= native_float_math_f32_sin32 (x : f32) : f32 = !!!!Sin(x)
+:= native_float_math_f32_cos32 (x : f32) : f32 = !!!!Cos(x)
+:= native_float_math_f32_tanh32 (x : f32) : f32 = !!!!Tanh(x)
+:= native_float_math_f32_pow32 (x : f32) (y : f32) : f32 = !!!!Pow(x, y)
+:= native_float_math_f32_nan32 (x : f32) : bool = !!!!NanIs(x)
+
+///> fsharp
+///> pascal
+///> rust
+///> c
+:# native_float_math_f32_returns_zero =
+    := program () : i32 =
+        := ~zero = 0f32
+        := ~one = 1f32
+        := ~four = 4f32
+        := ~three = 3f32
+        := ~inf : f32 = !!!!Infinity(`f32)
+        := nan = inf -. inf
+        ? native_float_math_f32_sqrt32 four =. 2f32
+            && native_float_math_f32_exp32 zero =. one
+            && native_float_math_f32_log32 one =. zero
+            && native_float_math_f32_sin32 zero =. zero
+            && native_float_math_f32_cos32 zero =. one
+            && native_float_math_f32_tanh32 zero =. zero
+            && native_float_math_f32_pow32 three one =. three
+            && native_float_math_f32_nan32 nan
+        ?> (? native_float_math_f32_nan32 one ?> 2i32 |: 0i32)
+        |: 1i32
+    program () |> _assert_eq 0i32
+
+:! native_prototype_record_callback_state =
+    {
+        position : i32
+        velocity : i32
+    }
+
+:! native_prototype_record_callback_delta =
+    {
+        position : i32
+        velocity : i32
+    }
+
+:? shift s : \* ds. ds -> s -> s
+
+:+ shift native_prototype_record_callback_state = \ ds (native_prototype_record_callback_state s) =>
+    := dposition, dvelocity =
+        ~>
+            ?= ds ?|
+            | native_prototype_record_callback_delta d => d::position, d::velocity
+            | native_prototype_record_callback_state d => d::position, d::velocity
+    native_prototype_record_callback_state {
+        position = s::position +. dposition
+        velocity = s::velocity +. dvelocity
+    }
+
+:= native_prototype_record_callback_advance \* s {shift} ds. (derive : s -> ds) (current : s) : s =
+    shift (~~ derive current) current
+
+///> pascal
+///> wasm
+///> gleam
+///> lua
+///> typescript
+///> python
+///> lean
+///> rust
+///> c
+///> zig
+:# native_prototype_record_callback_returns_42 =
+    := program () : i32 =
+        := initial = native_prototype_record_callback_state { position = 10i32; velocity = 20i32 }
+        := ~bias = 1i32
+        := ~derive =
+            (\ (native_prototype_record_callback_state s) =>
+                native_prototype_record_callback_delta {
+                    position = s::position -. 8i32 +. bias
+                    velocity = s::velocity -. 18i32
+                }
+            ) : native_prototype_record_callback_state -> native_prototype_record_callback_delta
+        := (native_prototype_record_callback_state next) = native_prototype_record_callback_advance derive initial
+        next::position +. next::velocity +. 7i32
+    program () |> _assert_eq 42i32
+
+:| native_prototype_union_closure_method_outcome =
+    | NativePrototypeUnionClosureMethodIdle
+    | NativePrototypeUnionClosureMethodHit : i32
+    | NativePrototypeUnionClosureMethodFlag : bool
+
+:? score a : a -> i32
+
+:+ score native_prototype_union_closure_method_outcome = \ x =>
+    ?= x ?|
+    | NativePrototypeUnionClosureMethodIdle => 3i32
+    | NativePrototypeUnionClosureMethodHit value => value
+    | NativePrototypeUnionClosureMethodFlag value => ? value ?> 11i32 |: 5i32
+
+///> pascal
+///> wasm
+///> gleam
+///> lua
+///> typescript
+///> python
+///> lean
+///> rust
+///> c
+///> zig
+:# native_prototype_union_closure_method_returns_42 =
+    := program () : i32 =
+        := ~selector = 2i32
+        := captured =
+            ? selector =. 0i32
+            ?> NativePrototypeUnionClosureMethodIdle
+            |? selector =. 1i32
+            ?> NativePrototypeUnionClosureMethodHit 7i32
+            |: NativePrototypeUnionClosureMethodFlag !+
+        := ~apply = (\ addend => score captured +. addend) : i32 -> i32
+        ~~ apply 31i32
+    program () |> _assert_eq 42i32

@@ -1,0 +1,51 @@
+///- --package .
+:# nominal_family static =
+    :< testing
+
+:< sm'_operators
+
+:! nominal_record_field_order_point = { x : i32; y : i32 }
+
+///> wasm
+///> pascal
+///> lua
+///> fsharp
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# nominal_record_field_order_returns_43 =
+    := program () : i32 =
+        := p = nominal_record_field_order_point { y = 3i32; x = 4i32 }
+        ?= p ?|
+        | nominal_record_field_order_point { x y } => !!!!Add(!!!!Mult(x, 10i32), y)
+    program () |> _assert_eq 43i32
+
+:| nominal_union_case_pattern_bit =
+    | NominalUnionCasePatternZero
+    | NominalUnionCasePatternOne
+
+:! nominal_union_case_pattern_wrapped = nominal_union_case_pattern_bit
+
+:= nominal_union_case_pattern_classify (value : nominal_union_case_pattern_wrapped) : bool =
+    ?= value ?|
+    | nominal_union_case_pattern_wrapped NominalUnionCasePatternZero => !+
+    | nominal_union_case_pattern_wrapped NominalUnionCasePatternOne => !-
+
+///> wasm
+///> lua
+///> lean
+///> gleam
+///> python
+///> typescript
+///> rust
+///> c
+///> zig
+:# nominal_union_case_pattern_returns_zero =
+    := program () : i32 =
+        := ~value = nominal_union_case_pattern_wrapped NominalUnionCasePatternZero
+        ? nominal_union_case_pattern_classify value ?> 0i32 |: 1i32
+    program () |> _assert_eq 0i32

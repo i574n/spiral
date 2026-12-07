@@ -44,7 +44,7 @@
     { users = []; articles = []; comments = []; follows = []; favorites = []; next_id = 1i32 }
 
 := create_user (s : store) (u : user) : store =
-    { s with users = (Id (s::next_id), u) :: s::users; next_id = s::next_id + 1i32 }
+    { s ?| users = (Id (s::next_id), u) :: s::users; next_id = s::next_id + 1i32 }
 
 := sample_user () : user =
     { username = "jake"; email = "jake@jake.jake"; bio = None; image = None; password_hash = "x" }
@@ -86,43 +86,43 @@
     | None => None
 
 := create_article (s : store) (a : article) : store =
-    { s with articles = (Id (s::next_id), a) :: s::articles; next_id = s::next_id + 1i32 }
+    { s ?| articles = (Id (s::next_id), a) :: s::articles; next_id = s::next_id + 1i32 }
 
 := follow (s : store) (follower : id user) (followed : id user) : store =
-    { s with follows = (follower, followed) :: s::follows }
+    { s ?| follows = (follower, followed) :: s::follows }
 
 := is_following (s : store) (follower : id user) (followed : id user) : bool =
-    ?= find_by (\ p => ? id_eq (pair_key p) follower ?> id_eq (pair_val p) followed |: false) s::follows ?|
-    | Some _ => true
-    | None => false
+    ?= find_by (\ p => ? id_eq (pair_key p) follower ?> id_eq (pair_val p) followed |: !-) s::follows ?|
+    | Some _ => !+
+    | None => !-
 
 := favorite (s : store) (u : id user) (a : id article) : store =
-    { s with favorites = (u, a) :: s::favorites }
+    { s ?| favorites = (u, a) :: s::favorites }
 
 := is_favorited (s : store) (u : id user) (a : id article) : bool =
-    ?= find_by (\ p => ? id_eq (pair_key p) u ?> id_eq (pair_val p) a |: false) s::favorites ?|
-    | Some _ => true
-    | None => false
+    ?= find_by (\ p => ? id_eq (pair_key p) u ?> id_eq (pair_val p) a |: !-) s::favorites ?|
+    | Some _ => !+
+    | None => !-
 
 := unfollow (s : store) (follower : id user) (followed : id user) : store =
-    { s with
+    { s ?|
         follows =
             keep_where
-                \ p => ? id_eq (pair_key p) follower ?> (? id_eq (pair_val p) followed ?> false |: true) |: true
+                \ p => ? id_eq (pair_key p) follower ?> (? id_eq (pair_val p) followed ?> !- |: !+) |: !+
                 s::follows
     }
 
 := unfavorite (s : store) (u : id user) (a : id article) : store =
-    { s with
+    { s ?|
         favorites =
-            keep_where (\ p => ? id_eq (pair_key p) u ?> (? id_eq (pair_val p) a ?> false |: true) |: true) s::favorites
+            keep_where (\ p => ? id_eq (pair_key p) u ?> (? id_eq (pair_val p) a ?> !- |: !+) |: !+) s::favorites
     }
 
 := delete_user (s : store) (uid : id user) : store =
-    { s with users = keep_where (\ p => ? id_eq (pair_key p) uid ?> false |: true) s::users }
+    { s ?| users = keep_where (\ p => ? id_eq (pair_key p) uid ?> !- |: !+) s::users }
 
 := update_user (s : store) (uid : id user) (u : user) : store =
-    { s with users = (uid, u) :: keep_where (\ p => ? id_eq (pair_key p) uid ?> false |: true) s::users }
+    { s ?| users = (uid, u) :: keep_where (\ p => ? id_eq (pair_key p) uid ?> !- |: !+) s::users }
 
 := list_users (s : store) : list user =
     values_of s::users
@@ -131,7 +131,7 @@
     { body = "nice"; author = Id 1i32; article = Id 2i32; created_at = ""; updated_at = "" }
 
 := add_comment (s : store) (c : comment) : store =
-    { s with comments = (Id (s::next_id), c) :: s::comments; next_id = s::next_id + 1i32 }
+    { s ?| comments = (Id (s::next_id), c) :: s::comments; next_id = s::next_id + 1i32 }
 
 := get_comment (s : store) (cid : id comment) : option comment =
     ?= find_by (\ p => id_eq (pair_key p) cid) s::comments ?|
@@ -139,7 +139,7 @@
     | None => None
 
 := delete_comment (s : store) (cid : id comment) : store =
-    { s with comments = keep_where (\ p => ? id_eq (pair_key p) cid ?> false |: true) s::comments }
+    { s ?| comments = keep_where (\ p => ? id_eq (pair_key p) cid ?> !- |: !+) s::comments }
 
 := str_distinct (xs : list string) : list string =
     listm::fold (\ acc x => ?= find_by (\ y => y = x) acc ?| Some _ => acc | None => x :: acc) [] xs
@@ -171,7 +171,7 @@
 :# phantom_ids_distinguish_entities =
     := u : id user = Id 1i32
     (id_raw u, id_eq u (Id 1i32), id_eq u (Id 2i32))
-    |> _assert_eq (1i32, true, false)
+    |> _assert_eq (1i32, !+, !-)
 
 ///> rust
 :# empty_store_starts_at_id_one =
@@ -194,7 +194,7 @@
 :# follow_then_is_following_is_directional =
     := s = follow (empty_store ()) (Id 1i32) (Id 2i32)
     (is_following s (Id 1i32) (Id 2i32), is_following s (Id 2i32) (Id 1i32))
-    |> _assert_eq (true, false)
+    |> _assert_eq (!+, !-)
 
 ///> rust
 :# create_article_advances_the_counter =
@@ -204,14 +204,14 @@
 ///> rust
 :# unfollow_removes_the_edge =
     := s = unfollow (follow (empty_store ()) (Id 1i32) (Id 2i32)) (Id 1i32) (Id 2i32)
-    is_following s (Id 1i32) (Id 2i32) |> _assert_eq false
+    is_following s (Id 1i32) (Id 2i32) |> _assert_eq !-
 
 ///> rust
 :# favorite_toggle_round_trips =
     := s1 = favorite (empty_store ()) (Id 1i32) (Id 7i32)
     := s2 = unfavorite s1 (Id 1i32) (Id 7i32)
     (is_favorited s1 (Id 1i32) (Id 7i32), is_favorited s2 (Id 1i32) (Id 7i32))
-    |> _assert_eq (true, false)
+    |> _assert_eq (!+, !-)
 
 ///> rust
 :# update_user_replaces_in_place =

@@ -8,6 +8,9 @@
 
 := rust_renamed (to : string) (from : string) : bool = $'std::fs::rename(&*!from, &*!to).is_ok()'
 
+:= rust_folder_synced (path : string) : bool =
+    $'std::path::Path::new(&*!path).parent().and_then(|folder| std::fs::File::open(folder).ok()).map(|folder| folder.sync_all().is_ok()).unwrap_or(false)'
+
 := rust_write_then_sync (file : file_system::rust_open_file) (text : string) : result () string =
     ? file_system::rust_written_all file text |> file_system::rust_io_ok |> not
     ?> Error "the write failed"
@@ -20,7 +23,11 @@
 
 := durable_append (path : string) (text : string) : result () string =
     run_target_args' (path, text) \|
-        | Rust => \ path, text => rust_written_and_synced (file_system::rust_append_opened path) text
+        | Rust => \ path, text =>
+            := fresh = file_system::file_exists path |> not
+            := saved = rust_written_and_synced (file_system::rust_append_opened path) text
+            ? fresh ?> rust_folder_synced path |> ignore
+            saved
         | _ => \ _ => failwith "durable_file.durable_append: only the Rust backend syncs today"
 
 := dropped_temp (temp : string) (message : string) : result () string =
@@ -30,7 +37,12 @@
 := rust_replace (path : string) (text : string) : result () string =
     := temp = path ++# ".tmp"
     ?= rust_written_and_synced (rust_created temp) text ?|
-    | Ok () => ? rust_renamed path temp ?> Ok () |: dropped_temp temp "the rename failed"
+    | Ok () =>
+        ? rust_renamed path temp
+        ?>
+            rust_folder_synced path |> ignore
+            Ok ()
+        |: dropped_temp temp "the rename failed"
     | Error message => dropped_temp temp message
 
 := replace_atomic (path : string) (text : string) : result () string =
@@ -46,21 +58,28 @@
     | None => ()
 
 := append_problem (trial : string) : option string =
-    ? durable_append trial "a" <> Ok () || durable_append trial "b" <> Ok () ?> Some "both appends are synced"
-    |? file_system::read_all_text trial <> "ab" ?> Some "the appends read back in order"
+    ? durable_append trial "a" <> Ok () || durable_append trial "b" <> Ok ()
+    ?> Some "both appends are synced"
+    |? file_system::read_all_text trial <> "ab"
+    ?> Some "the appends read back in order"
     |: None
 
 := temp_left (trial : string) : bool = file_system::file_exists (trial ++# ".tmp")
 
 := replace_problem (trial : string) : option string =
-    ? replace_atomic trial "new" <> Ok () ?> Some "the replacement is synced and renamed"
-    |? file_system::read_all_text trial <> "new" ?> Some "the file holds the new text"
-    |? temp_left trial ?> Some "no temp file is left behind"
+    ? replace_atomic trial "new" <> Ok ()
+    ?> Some "the replacement is synced and renamed"
+    |? file_system::read_all_text trial <> "new"
+    ?> Some "the file holds the new text"
+    |? temp_left trial
+    ?> Some "no temp file is left behind"
     |: None
 
 := missing_problem (missing : string) : option string =
-    ? durable_append missing "a" <> Error "the file could not be opened" ?> Some "append reports the open failure"
-    |? replace_atomic missing "a" <> Error "the file could not be opened" ?> Some "replace reports the open failure"
+    ? durable_append missing "a" <> Error "the file could not be opened"
+    ?> Some "append reports the open failure"
+    |? replace_atomic missing "a" <> Error "the file could not be opened"
+    ?> Some "replace reports the open failure"
     |: None
 
 ///> rust

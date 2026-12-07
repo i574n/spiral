@@ -2,24 +2,163 @@
 :# pipeline static =
     :< testing
 
+:< strings
+
 :== step_runner = cell_step::cell_step -> cells_model::run_reply
 
-:~ built_verdict (run : step_runner) (s : cell_step::cell_step) : cells_model::verdict =
-    ? notebook::bare_no_agree s::source ?> cells_model::FailedRun (cell_verdict::no_agree_text ()) |: cell_verdict::judged s::source (run s)
+:~ expected_text (source : string) (message : string) : string =
+    ?= cell_verdict::expectation_of source ?|
+    | Some x => verdict_text::cet_ok (cell_verdict::label_of x) message
+    | None => message
 
-:~ step_verdict (run : step_runner) (s : cell_step::cell_step) : cells_model::verdict =
+:~ shown_by (source : string) (reply : cells_model::run_reply) (v : cells_model::verdict) : cell_entry::shown =
+    ?= v, reply ?|
+    | (cells_model::PassedRun _), (cells_model::RunFailed (cells_model::SpiralFailed x)) =>
+        cell_entry::text_shown (expected_text source x::message)
+    | _, (cells_model::RunOk r) => cell_entry::result_shown r
+    | _ => cell_entry::nothing_shown ()
+
+:~ judged_run (run : step_runner) (s : cell_step::cell_step) : cells_model::verdict * cell_entry::shown =
+    := reply = run s
+    := verdict = cell_verdict::judged s::source reply
+    verdict, shown_by s::source reply verdict
+
+:~ unshown (v : cells_model::verdict) : cells_model::verdict * cell_entry::shown = v, cell_entry::nothing_shown ()
+
+:~ built_verdict (run : step_runner) (s : cell_step::cell_step) : cells_model::verdict * cell_entry::shown =
+    ? notebook::bare_no_agree s::source
+    ?> unshown (cells_model::FailedRun (cell_verdict::no_agree_text ()))
+    |: judged_run run s
+
+:~ idle_verdict (s : cell_step::cell_step) : cells_model::verdict =
+    ?= s::work, cell_step::failed_text s ?|
+    | (cell_step::Blank), _ => cells_model::PassedRun cells_model::Fresh
+    | _, (Some why) => cells_model::FailedRun why
+    | _ => cells_model::NotRunYet "no work"
+
+:~ step_verdict (run : step_runner) (s : cell_step::cell_step) : cells_model::verdict * cell_entry::shown =
     ?= s::work ?|
     | cell_step::Build _ => built_verdict run s
-    | cell_step::Blank => cells_model::PassedRun cells_model::Fresh
-    | _ => ?= cell_step::failed_text s ?| Some why => cells_model::FailedRun why | None => cells_model::NotRunYet "no work"
+    | _ => unshown (idle_verdict s)
 
-:~ row_of (v : cells_model::verdict) : cells_model::verdict_row = { status = cells_model::status_of v; hit = false; no_agree = None }
+:~ row_of (v : cells_model::verdict) : cells_model::verdict_row =
+    { status = cells_model::status_of v; hit = false; no_agree = None }
 
-:~ ran (run : step_runner) (steps : list cell_step::cell_step) : list (i32 * cells_model::verdict) =
-    listm::map (\ (s : cell_step::cell_step) => (cell_step::index_of s, step_verdict run s)) steps
+:~ failure_line (s : cell_step::cell_step) (why : string) : string =
+    "typed-failed / " ++ why ++ " / source " ++ s::source ++ "\n"
+
+:~ traced (s : cell_step::cell_step) (v : cells_model::verdict) : cells_model::verdict =
+    ?= v ?|
+    | cells_model::FailedRun why =>
+        ? toolchain::beam_env "SPIRAL_CELLS_PIPELINE_TRACE" = "1"
+        ?> erlang_file::put_error_text (failure_line s why)
+        |: ()
+        v
+    | _ => v
+
+:== step_end =
+    {
+        verdict : cells_model::verdict
+        shown : cell_entry::shown
+        targets : list target_record::row
+        memo : option test_report::memo_mark
+        ms : i32
+        phases : phase_clock::phases
+    }
+
+:~ recorded_targets () : list target_record::row = target_record::last ()
+
+:~ ended (run : step_runner) (s : cell_step::cell_step) : i32 * step_end =
+    := began = erlang_process::monotonic_ms ()
+    := found, shown = step_verdict run s
+    := one : step_end =
+        {
+            verdict = traced s found
+            shown = shown
+            targets = recorded_targets ()
+            memo = None
+            ms = conv (erlang_process::monotonic_ms () - began)
+            phases = phase_clock::last ()
+        }
+    cell_step::index_of s, one
+
+:~ lost (s : cell_step::cell_step) : i32 * step_end =
+    := died, shown = unshown (cells_model::FailedRun "the cell's process ended before it answered")
+    cell_step::index_of s, { verdict = died; shown = shown; targets = []; memo = None; ms = 0i32; phases = [] }
+
+:== cache = { context : memo_key::context; last : i32 }
+
+:~ last_index (steps : list cell_step::cell_step) : i32 =
+    listm::fold (\ (_ : i32) (s : cell_step::cell_step) => cell_step::index_of s) -1i32 steps
+
+:~ cache_for (opts : run_options::options) (steps : list cell_step::cell_step) : option cache =
+    := last = last_index steps
+    := wanted =
+        listm::map (\ (s : cell_step::cell_step) => cell_entry::memo_step_of s (cell_step::index_of s = last)) steps
+    ?= memo_context::context opts wanted ?| Some context => Some { context = context; last = last } | None => None
+
+:~ key_for (c : cache) (s : cell_step::cell_step) : option string =
+    := made =
+        erlang_term::try_term \ () =>
+            erlang_term::of (cell_entry::key_of c::context s (cell_step::index_of s = c::last))
+    ? erlang_term::has_tag "ok" made ?> Some (erlang_term::binary_text (erlang_term::element_at 2i32 made)) |: None
+
+:~ replayed (e : cell_entry::entry) : step_end =
+    {
+        verdict = e::verdict
+        shown = e::shown
+        targets = e::targets
+        memo = Some test_report::MemoHit
+        ms = 0i32
+        phases = []
+    }
+
+:~ entry_of (e : step_end) : cell_entry::entry =
+    { verdict = e::verdict; shown = e::shown; targets = e::targets }
+
+:~ keyed (c : cache) (run : step_runner) (key : string) (s : cell_step::cell_step) : i32 * step_end =
+    ?= cell_entry::recalled c::context::dir key ?|
+    | Some e => cell_step::index_of s, replayed e
+    | None =>
+        := index, fresh = ended run s
+        cell_entry::remembered c::context::dir key (entry_of fresh)
+        index, { fresh with memo = Some test_report::MemoMiss }
+
+:~ cached (c : option cache) (run : step_runner) (s : cell_step::cell_step) : i32 * step_end =
+    ?= c, s::work ?|
+    | (Some kept), (cell_step::Build _) => ?= key_for kept s ?| Some key => keyed kept run key s | None => ended run s
+    | _ => ended run s
+
+:~ concurrency () : i32 =
+    := given = toolchain::beam_env "SPIRAL_CELLS_CELL_CONCURRENCY"
+    := asked = ? given = "" ?> 4i32 |: text::parse_i32 given
+    ? asked > 0i32 ?> asked |: 4i32
+
+:~ stops_the_run (v : cells_model::verdict) : bool = ?= v ?| cells_model::FailedRun _ => !+ | _ => !-
+
+:~ ^ ran_serially
+    (one : cell_step::cell_step -> i32 * step_end) (steps : list cell_step::cell_step) (done : list (i32 * step_end))
+    : list (i32 * step_end)
+    =
+    ?= steps ?|
+    | [] => listm::rev done
+    | s :: rest =>
+        ?= cell_pool::ordered 1i32 one lost [ s ] ?|
+        | (index, e) :: _ =>
+            ? stops_the_run e::verdict
+            ?> listm::rev ((index, e) :: done)
+            |: ran_serially one rest ((index, e) :: done)
+        | [] => listm::rev done
+
+:~ ran_with (c : option cache) (run : step_runner) (steps : list cell_step::cell_step) : list (i32 * step_end) =
+    ? toolchain::beam_env "SPIRAL_CELLS_CELLS" = "serial"
+    ?> ran_serially (cached c run) steps []
+    |: cell_pool::ordered (concurrency ()) (cached c run) lost steps
+
+:~ ran (run : step_runner) (steps : list cell_step::cell_step) : list (i32 * step_end) = ran_with None run steps
 
 :~ ran_rows (run : step_runner) (steps : list cell_step::cell_step) : list cells_model::verdict_row =
-    listm::map (\ (pair : i32 * cells_model::verdict) => ?= pair ?| (_, v) => row_of v) (ran run steps)
+    listm::map (\ (pair : i32 * step_end) => ?= pair ?| (_, e) => row_of e::verdict) (ran run steps)
 
 :~ ran_status (v : option cells_model::verdict) : cells_model::verdict_status =
     ?= v ?|
@@ -30,7 +169,10 @@
     | Some (cells_model::TimedOutRun _) => cells_model::TimedOutVerdict
     | _ => cells_model::NotRun
 
-:~ test_status (mode : cells_model::test_mode) (filtered : bool) (v : option cells_model::verdict) : cells_model::verdict_status =
+:~ test_status
+    (mode : cells_model::test_mode) (filtered : bool) (v : option cells_model::verdict)
+    : cells_model::verdict_status
+    =
     ?= mode ?|
     | cells_model::IgnoredTest => cells_model::SkippedVerdict
     | cells_model::StaticTest => cells_model::StaticVerdict
@@ -58,13 +200,30 @@
     | None => ""
 
 :~ all_modes () : list cells_model::test_mode =
-    [ cells_model::IgnoredTest; cells_model::StaticTest; cells_model::PreludeTest; cells_model::FailingTest; cells_model::BuildOnlyTest; cells_model::PlainTest ]
+    [
+        cells_model::IgnoredTest
+        cells_model::StaticTest
+        cells_model::PreludeTest
+        cells_model::FailingTest
+        cells_model::BuildOnlyTest
+        cells_model::PlainTest
+    ]
 
 :~ all_verdicts () : list (option cells_model::verdict) =
-    [ None; Some (cells_model::PassedRun cells_model::Fresh); Some cells_model::BuiltRun; Some (cells_model::FailedRun "x"); Some (cells_model::UnsupportedRun "x"); Some (cells_model::TimedOutRun "x"); Some (cells_model::AcceptedRun cells_model::Fresh); Some (cells_model::NotRunYet "x") ]
+    [
+        None
+        Some (cells_model::PassedRun cells_model::Fresh)
+        Some cells_model::BuiltRun
+        Some (cells_model::FailedRun "x")
+        Some (cells_model::UnsupportedRun "x")
+        Some (cells_model::TimedOutRun "x")
+        Some (cells_model::AcceptedRun cells_model::Fresh)
+        Some (cells_model::NotRunYet "x")
+    ]
 
 :~ agrees (mode : cells_model::test_mode) (filtered : bool) (v : option cells_model::verdict) : bool =
-    cell_verdict::status_name (test_status mode filtered v) = notebook::test_state (mode_text mode) filtered (kind_text v)
+    cell_verdict::status_name (test_status mode filtered v)
+    = notebook::test_state (mode_text mode) filtered (kind_text v)
 
 :~ disagreements () : i32 =
     listm::fold (\ (n : i32) (mode : cells_model::test_mode) =>
@@ -83,37 +242,99 @@
     | cells_model::BuildOnlyTest => true
     | _ => false
 
-:~ name_step (i : i32) (acc : option string) (t : cells_model::test_row) : option string = ? t::at = i && runnable t::mode ?> Some t::name |: acc
+:~ name_step (i : i32) (acc : option string) (t : cells_model::test_row) : option string =
+    ? t::at = i && runnable t::mode
+    ?> Some t::name
+    |: acc
 
 :~ test_name_at (tests : list cells_model::test_row) (i : i32) : option string = listm::fold (name_step i) None tests
 
-:~ verdict_step (i : i32) (acc : option cells_model::verdict) (pair : i32 * cells_model::verdict) : option cells_model::verdict =
-    ?= pair ?| (k, v) => ? k = i ?> Some v |: acc
+:~ end_step (i : i32) (acc : option step_end) (pair : i32 * step_end) : option step_end =
+    ?= pair ?| (k, e) => ? k = i ?> Some e |: acc
 
-:~ verdict_at (verdicts : list (i32 * cells_model::verdict)) (i : i32) : option cells_model::verdict = listm::fold (verdict_step i) None verdicts
+:~ end_at (ends : list (i32 * step_end)) (i : i32) : option step_end = listm::fold (end_step i) None ends
 
 :~ not_static (s : cell_step::cell_step) : bool = not (notebook::directive_flag s::source "--test static")
 
-:~ steps_of (lib : string) (encoded : string) (tests : list cells_model::test_row) : list cell_step::cell_step =
+:~ steps_in
+    (scope : notebook::plan_scope) (lib : string) (encoded : string) (tests : list cells_model::test_row)
+    (chosen : list string)
+    : list cell_step::cell_step
+    =
     := cells = notebook_document::load encoded
-    := planned = notebook::typed_plan notebook::TestsOnly (lib ^^ "\n" ^^ encoded)
-    := steps = listm::map (\ (p : cells_model::plan_step) => cell_step::step_of p (source_from cells p::index) (test_name_at tests p::index)) planned
-    listm::rev (listm::fold (\ (acc : list cell_step::cell_step) (s : cell_step::cell_step) => ? not_static s ?> s :: acc |: acc) [] steps)
+    := planned = notebook::typed_plan scope (lib ++ "\n" ++ encoded)
+    := steps =
+        listm::map
+            \ (p : cells_model::plan_step) =>
+                := source = source_from cells p::index
+                := name = test_name_at tests p::index
+                ?= target_filter::narrowed_to chosen source ?|
+                | target_filter::Kept kept => cell_step::step_of p kept name
+                | target_filter::NoneLeft => cell_step::left_out p source name
+            planned
+    listm::rev (
+        listm::fold
+            \ (acc : list cell_step::cell_step) (s : cell_step::cell_step) => ? not_static s ?> s :: acc |: acc
+            []
+            steps
+    )
 
-:~ report_rows (tests : list cells_model::test_row) (verdicts : list (i32 * cells_model::verdict)) : list cells_model::verdict_row =
-    listm::map (\ (t : cells_model::test_row) => { status = test_status t::mode false (verdict_at verdicts t::at); hit = false; no_agree = None }) tests
+:~ steps_of (lib : string) (encoded : string) (tests : list cells_model::test_row) : list cell_step::cell_step =
+    steps_in notebook::TestsOnly lib encoded tests []
+
+:~ no_agree_of (source : string) : option string =
+    := reason = notebook::no_agree_reason source
+    ? sm'::starts_with "R" reason ?> Some (sm'::substring 1i32 (sm'::length reason - 1i32) reason) |: None
+
+///> gleam
+:# a_no_agree_reason_reaches_the_typed_row =
+    (no_agree_of "///- --test --no-agree \"why\"\n1i32", no_agree_of "///- --test\n1i32")
+    |> _assert_eq (Some "why", None)
+
+:== picked = { filtered : i32 -> bool; budget : i32 -> option i32; stopped : option string }
+
+:~ whole_run () : picked = { filtered = (\ _ => !-); budget = (\ _ => None); stopped = None }
+
+:~ report_of
+    (p : picked) (cells : notebook_document::cells) (ends : list (i32 * step_end)) (t : cells_model::test_row)
+    : test_report::test_report
+    =
+    := found = end_at ends t::at
+    := verdict = ?= found ?| Some e => Some e::verdict | None => None
+    {
+        test = t
+        status = test_status t::mode (p::filtered t::at) verdict
+        verdict = verdict
+        stopped = p::stopped
+        memo = ?= found ?| Some e => e::memo | None => None
+        no_agree = no_agree_of (source_from cells t::at)
+        targets = ?= found ?| Some e => e::targets | None => []
+        unavailable = ?= found ?| Some e => cell_entry::unavailable_names e::shown | None => []
+        budget_ms = p::budget t::at
+        accept = None
+    }
+
+:~ counted (r : test_report::test_report) : cells_model::verdict_row =
+    { status = r::status; hit = r::memo = Some test_report::MemoHit; no_agree = r::no_agree }
+
+:~ reports (run : step_runner) (lib : string) (encoded : string) : list test_report::test_report =
+    := tests = notebook_document::typed_tests encoded
+    := ends = ran run (steps_of lib encoded tests)
+    listm::map (report_of (whole_run ()) (notebook_document::load encoded) ends) tests
 
 :~ evaluate (run : step_runner) (lib : string) (encoded : string) : cells_model::test_totals =
-    := tests = notebook_document::typed_tests encoded
-    cell_totals::totals_of (report_rows tests (ran run (steps_of lib encoded tests))) 1i32
+    cell_totals::totals_of (listm::map counted (reports run lib encoded)) 1i32
 
 :~ plan_at (i : i32) : cells_model::plan_step = { index = i; timeout_ms = None; program = "p"; real_code = "" }
 
 :~ replied (code : i32) : cells_model::run_reply =
     := e = cells_model::empty_result ()
-    cells_model::RunOk { e with status = cells_model::Finished { exit_status = code; duration_ms = 1i32; value = None } }
+    cells_model::RunOk { e with
+        status = cells_model::Finished { exit_status = code; duration_ms = 1i32; value = None }
+    }
 
-:~ fake_runner (s : cell_step::cell_step) : cells_model::run_reply = ? cell_step::index_of s = 1i32 ?> replied 4i32 |: replied 0i32
+:~ fake_runner (s : cell_step::cell_step) : cells_model::run_reply =
+    ? cell_step::index_of s = 1i32 ?> replied 4i32 |: replied 0i32
 
 :~ sample_steps () : list cell_step::cell_step =
     [
@@ -125,18 +346,20 @@
     ]
 
 :~ sample_statuses () : list string =
-    listm::map (\ (r : cells_model::verdict_row) => cell_verdict::status_name r::status) (ran_rows fake_runner (sample_steps ()))
+    listm::map
+        \ (r : cells_model::verdict_row) => cell_verdict::status_name r::status
+        (ran_rows fake_runner (sample_steps ()))
 
 :~ runs_counted () : i32 =
     := t = cell_totals::totals_of (ran_rows fake_runner (sample_steps ())) 1i32
     := x = t::tests
     x::executed
 
-///> gleam
-:# each_step_gets_the_verdict_the_elixir_run_step_gives =
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
+:# each_step_gets_its_verdict =
     sample_statuses () |> _assert_eq [ "passed"; "failed"; "failed"; "passed"; "failed" ]
 
-///> gleam
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
 :# passed_and_failed_steps_all_count_as_executed =
     runs_counted () |> _assert_eq 5i32
 
@@ -144,13 +367,42 @@
 :# every_mode_filter_and_verdict_gets_the_state_the_string_report_gives =
     disagreements () |> _assert_eq 0i32
 
-:~ always_ok (s : cell_step::cell_step) : cells_model::run_reply = replied 0i32
+:~ always_ok (_s : cell_step::cell_step) : cells_model::run_reply = replied 0i32
 
 :~ two_test_counts () : i32 * i32 * i32 =
     := t = evaluate always_ok "-" (notebook_document::parse_dib (notebook_document::two_test_dib ()))
     := x = t::tests
     (x::discovered, x::skipped, x::passed + x::failed)
 
-///> gleam
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
 :# a_notebook_evaluates_end_to_end_on_typed_values =
     two_test_counts () |> _assert_eq (2i32, 1i32, 1i32)
+
+:~ temp_cache () : cache =
+    := dir = erlang_file::joined_path (source_blocks::temp_root ()) ("cells-pipeline-cache-" ++ unique_name::fresh ())
+    := context : memo_key::context =
+        { dir = dir; base = ""; packages = erlang_map::map_new (); bounds = mount_text::NoRows }
+    { context = context; last = 0i32 }
+
+:~ run_twice () : list (cells_model::verdict_status * option test_report::memo_mark) =
+    := s = cell_step::step_of (plan_at 0i32) "///> rust\n1i32" (Some "adds")
+    := c = temp_cache ()
+    [ 1i32; 2i32 ]
+    |> cell_pool::in_order \ (_ : i32) =>
+        := _, e = keyed c always_ok "00aa11bb" s
+        cells_model::status_of e::verdict, e::memo
+
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
+:# the_second_run_of_a_passing_cell_comes_from_the_cache =
+    run_twice ()
+    |> _assert_eq [
+        (cells_model::Passed, Some test_report::MemoMiss)
+        (cells_model::Passed, Some test_report::MemoHit)
+    ]
+
+:~ indices_ran () : list i32 =
+    ran_serially (ended fake_runner) (sample_steps ()) [] |> listm::map (\ (p : i32 * step_end) => ?= p ?| (i, _) => i)
+
+///> gleam -d exception=">= 2.0.0 and < 3.0.0"
+:# a_serial_run_stops_at_the_first_failed_cell =
+    indices_ran () |> _assert_eq [ 0i32; 1i32 ]

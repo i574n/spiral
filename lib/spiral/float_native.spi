@@ -164,10 +164,11 @@
 := typescript_shortest \* t. (v : t) : string =
     ~>
         ?: t ?|
-        | f32 => $'((x: number) => { for (let p = 1; p <= 9; p++) { const s = x.toPrecision(p); if (Math.fround(Number(s)) === x) { return String(Number(s)); } } return String(x); })(!v)' : string
+        | f32 => $'((x: number) => { for (let p = 1; p <= 9; p++) { const s = x.toPrecision(p); \
+            if (Math.fround(Number(s)) === x) { return String(Number(s)); } } return String(x); })(!v)' : string
         | _ => $'String(!v)' : string
 
-:= native_shortest \* t. (v : t) : string =    backend_switch {
+:= native_shortest \* t. (v : t) : string = backend_switch {
         Lua = \ () => shortest_by_precision (lua_format_g v) lua_parse v
         Fsharp = \ () => $'(!v).ToString("R", System.Globalization.CultureInfo.InvariantCulture)' : string
         Python = \ () => $'repr(float(!v))' : string

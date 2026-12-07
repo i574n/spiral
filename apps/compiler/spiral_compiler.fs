@@ -37,6 +37,7 @@ module spiral_compiler =
     type WarningCode =
         | UnneededRecMarker
         | RedundantLiteralSuffix
+        | RedundantAnnotation
         | UnusedBinding
         | UnreachableArm
         | UnusedOpen
@@ -44,10 +45,12 @@ module spiral_compiler =
         | WideGpuState
         | DuplicatedSpecialization
         | NoArm
+        | StaticUnroll
     module WarningCodeOps =
         let name = function
             | WarningCode.UnneededRecMarker -> nameof WarningCode.UnneededRecMarker
             | WarningCode.RedundantLiteralSuffix -> nameof WarningCode.RedundantLiteralSuffix
+            | WarningCode.RedundantAnnotation -> nameof WarningCode.RedundantAnnotation
             | WarningCode.UnusedBinding -> nameof WarningCode.UnusedBinding
             | WarningCode.UnreachableArm -> nameof WarningCode.UnreachableArm
             | WarningCode.UnusedOpen -> nameof WarningCode.UnusedOpen
@@ -55,6 +58,7 @@ module spiral_compiler =
             | WarningCode.WideGpuState -> nameof WarningCode.WideGpuState
             | WarningCode.DuplicatedSpecialization -> nameof WarningCode.DuplicatedSpecialization
             | WarningCode.NoArm -> nameof WarningCode.NoArm
+            | WarningCode.StaticUnroll -> nameof WarningCode.StaticUnroll
         let message (code : WarningCode) (text : string) = $"WTY-{name code}: {text}"
         let code_text (code : WarningCode) = $"WTY-{name code}"
         let wide_gpu_state_params = 50
@@ -1548,12 +1552,23 @@ module spiral_compiler =
 
     /// ### tokenizeEol
     /// ### shared_token
-    let token_pool = System.Collections.Concurrent.ConcurrentDictionary<SpiralToken, SpiralToken> HashIdentity.Structural
+    let shared_keywords = System.Collections.Concurrent.ConcurrentDictionary<TokenKeyword, SpiralToken> HashIdentity.Reference
+    let shared_parentheses =
+        [| for p in [ Round; Square; Curly ] do for s in [ Open; Close ] -> TokParenthesis (p, s) |]
+    let shared_escaped_chars = Array.init 256 (fun i -> TokEscapedChar (char i))
+    let shared_unescaped_chars = Array.init 256 (fun i -> TokUnescapedChar (char i))
     let shared_token (token : SpiralToken) =
         match token with
-        | TokKeyword _ | TokParenthesis _ | TokEscapedChar _ | TokUnescapedChar _ | TokValueSuffix | TokStringOpen | TokStringClose | TokMacroOpen | TokMacroClose | TokEscapedVar -> token_pool.GetOrAdd(token, token)
+        | TokKeyword k ->
+            match shared_keywords.TryGetValue k with
+            | true, shared -> shared
+            | _ -> shared_keywords.GetOrAdd (k, token)
+        | TokParenthesis (p, s) ->
+            let row = match p with Round -> 0 | Square -> 2 | Curly -> 4
+            shared_parentheses.[row + (match s with Open -> 0 | Close -> 1)]
+        | TokEscapedChar c when int c < 256 -> shared_escaped_chars.[int c]
+        | TokUnescapedChar c when int c < 256 -> shared_unescaped_chars.[int c]
         | _ -> token
-
     let tokenizeEol s = if peek s = lineParsersEol then Ok [] else Error [range_char (index s), "end of line"]
 
     let inline with_advance (p: Tokenizer -> Result<'a,(TokenizerRange * string) list>) : Tokenizer -> Result<'a,(TokenizerRange * string) list> =
@@ -2496,7 +2511,7 @@ module spiral_compiler =
             | p, _ -> Error [p, ExpectedOperator']
 
     /// ### update_semantic
-    let update_semantic (d : BlockParsingEnv) = let i = d.Index in fun x -> d.semantic_updates.Add(d.tokens_cords.[i], x)
+    let update_semantic (d : BlockParsingEnv) = if isNull d.semantic_updates then ignore else let i = d.Index in fun x -> d.semantic_updates.Add(d.tokens_cords.[i], x)
 
     /// ### read_op_type
     let read_op_type d =
@@ -2678,7 +2693,7 @@ module spiral_compiler =
     let record_var d = (read_var_as_symbol <|> rounds read_op) d
 
     /// ### patterns_validate
-    let patterns_validate pats =
+    let patterns_validate_in_full pats =
         let pos = Collections.Generic.Dictionary(HashIdentity.Reference)
         let errors = ResizeArray()
         let rec loop is_type pat =
@@ -2740,6 +2755,17 @@ module spiral_compiler =
                 ) Set.empty pats |> ignore
         validate true; validate false
         errors |> Seq.toList
+
+    let patterns_validate pats =
+        let names = ResizeArray()
+        let rec distinct_names pat =
+            match pat with
+            | PatFilledDefaultValue _ | PatDefaultValue _ | PatValue _ | PatSymbol _ | PatE _ | PatB _ -> true
+            | PatVar(_,x) -> if names.Contains (x : string) then false else (names.Add x; true)
+            | PatDyn(_,p) | PatAnnot (_,p,_) | PatNominal(_,_,_,p) | PatUnbox(_,_,p) | PatWhen(_,p,_) -> distinct_names p
+            | PatPair(_,a,b) | PatAnd(_,a,b) -> distinct_names a && distinct_names b
+            | PatArray _ | PatExists _ | PatRecordMembers _ | PatOr _ -> false
+        if List.forall distinct_names pats then [] else patterns_validate_in_full pats
 
     /// ### join_point
     let join_point is_let name = function // Has the effect of removing nested join points due to not duplicating them.
@@ -4583,6 +4609,8 @@ module spiral_compiler =
 
     /// ### check_lean
     let mutable check_lean = CompilerFlagOps.enabled CompilerFlag.CheckLean
+    let mutable source_lean = false
+    let source_released () = check_lean || source_lean
     let mutable incremental_cutoff = false
 
     /// ### check_stream
@@ -4601,7 +4629,7 @@ module spiral_compiler =
         let empty = {state=wdiff_block_bundle_init; tmp=[]; errors=[]}
         let move_temp (s : BlockBundleStateInner) next =
             let o' = List.rev s.tmp
-            let fl () = ((if check_lean then [] else o'),{bundle=bundle_blocks o'; errors=Seq.toList s.errors}), next empty
+            let fl () = ((if source_released () then [] else o'),{bundle=bundle_blocks o'; errors=Seq.toList s.errors}), next empty
             if Promise.Now.isFulfilled s.state then
                 match Promise.Now.get s.state with
                 | Cons((o,q),xs) when o = o' -> (o,{bundle=q.bundle; errors=Seq.toList s.errors}), next {state=xs; tmp=[]; errors=[]}
@@ -4648,7 +4676,7 @@ module spiral_compiler =
         | Printf | Add | Sub | Mult | Div | Mod | Pow | LT | LTE | EQ | NEQ | GT | GTE
         | BitwiseAnd | BitwiseOr | BitwiseXor | BitwiseComplement | ShiftLeft | ShiftRight
         | Neg | Log | Exp | Tanh | Sqrt | Sin | Cos | NanIs | Conv
-        | StringLength | StringIndex | StringSlice | ArrayCreate | ArrayIndex | ArrayIndexSet | ArrayAtomicAdd | GpuStageBoundary | GpuCarryIn | GpuCarryOut | ArrayLength | MonotonicDelayMs | Export | Assign -> true
+        | StringLength | StringIndex | StringSlice | StaticStringConcat | ArrayCreate | ArrayIndex | ArrayIndexSet | ArrayAtomicAdd | GpuStageBoundary | GpuCarryIn | GpuCarryOut | ArrayLength | MonotonicDelayMs | Export | Assign -> true
         | _ -> false
 
     /// ### semantic_tokens
@@ -5812,6 +5840,7 @@ module spiral_compiler =
             | _ -> t)
 
     let literal_suffix_warn = CompilerFlagOps.enabled CompilerFlag.WarnLiteralSuffix
+    let unused_binding_warn = CompilerFlagOps.enabled CompilerFlag.WarnUnusedBindings
 
     let upstreamDialectPids = System.Collections.Concurrent.ConcurrentDictionary<int, bool>()
 
@@ -6608,7 +6637,13 @@ module spiral_compiler =
                     | TyFun(domain,range,_) -> unify (range_of_expr a') range s; f domain b
                     | a -> let v = fresh_var scope in unify (range_of_expr a') a (TyFun(v,s,FT_Vanilla)); f v b
                 loop (f'' a')
-            | RawAnnot(r,a,b) ->  ty_init scope env s b; f s a
+            | RawAnnot(r,a,b) ->
+                let known_before = literal_suffix_warn && top_down_bundle && not (has_metavars s)
+                let before = if known_before then show_t top_env s else ""
+                ty_init scope env s b
+                if known_before && not (has_metavars s) && show_t top_env s = before then
+                    warnings.Add(r, WarningCodeOps.message WarningCode.RedundantAnnotation $"the context already gives this expression the type {before}, so the annotation is redundant; drop it")
+                f s a
             | RawOpen(_,(r,a),l,on_succ) ->
                 match inferModule_open (Some hover_types) (loc_env top_env) env.ty r a l with
                 | Ok x ->
@@ -6858,7 +6893,7 @@ module spiral_compiler =
             | RawMatch(_,body,l) ->
                 let body_var = fresh_var scope
                 f body_var body
-                if CompilerFlagOps.enabled CompilerFlag.WarnUnusedBindings && not (upstreamDialectPids.ContainsKey package_id) then
+                if unused_binding_warn && not (upstreamDialectPids.ContainsKey package_id) then
                     match l with
                     | [ PatVar(pr, name), on_succ ] when not (name.StartsWith "_") ->
                         let others = Map.fold (fun s k _ -> Set.add (TermNameIdOps.text k) s) Set.empty env.term |> Set.remove name
@@ -8958,7 +8993,7 @@ module spiral_compiler =
         and term env x =
             let f = term env
             match x with
-            | RawDefaultLit(r,a) -> failwith "Compiler error: Default values should have been annotated in `fill` by prepass time."
+            | RawDefaultLit(r,a) -> (let at = range_start r in failwith $"The literal {a} at line {at.line + 1}, column {at.character + 1} never got a type: type inference of the definition holding it stopped at an earlier error, and the build went on anyway (a test cell built with --test is the usual case). Fix the type error in that definition; the build reports it once the literal can be typed.")
             | RawAnnot(_,RawDefaultLit(r,a),b) -> EDefaultLit(p r,a,ty env b)
             | RawAnnot(_,RawLit(r,a),b) -> EDefaultLit(p r,a.LitToString(),ty env b)
             | RawB r -> EB(p r)
@@ -10096,6 +10131,115 @@ module spiral_compiler =
                 if warned.Value.Add (where + name) then eprintfn "warning: %s%s" where (WarningCodeOps.no_arm name s.backend.node)
             | _ -> ()
 
+    module FeatureParity =
+
+        type Feature =
+            | Export
+            | Printf
+            | Global
+            | ArrayLiteral
+            | PrimToString
+
+        type Support =
+            | Supported
+            | Unsupported
+            | Unclassified
+
+        let classified =
+            [ BendBackend; CBackend; CppCudaBackend; FsharpBackend; GleamBackend; LeanBackend; LuaBackend
+              PascalBackend; PythonCudaBackend; RustBackend; TypeScriptBackend; WasmBackend; WgslBackend; ZigBackend ]
+
+        let unsupportedOn (feature : Feature) : Backend list =
+            match feature with
+            | Export -> [ BendBackend; CBackend; CppCudaBackend; LeanBackend; LuaBackend; PascalBackend; PythonCudaBackend; WasmBackend; WgslBackend ]
+            | Printf -> [ WgslBackend ]
+            | Global -> [ BendBackend ]
+            | ArrayLiteral -> [ BendBackend ]
+            | PrimToString -> [ CppCudaBackend; WgslBackend ]
+
+        let support (feature : Feature) (backend : Backend) : Support =
+            if not (List.contains backend classified) then Unclassified
+            elif List.contains backend (unsupportedOn feature) then Unsupported
+            else Supported
+
+        let featureName (feature : Feature) =
+            match feature with
+            | Export -> "Export"
+            | Printf -> "Printf"
+            | Global -> "Global"
+            | ArrayLiteral -> "ArrayLiteral"
+            | PrimToString -> "PrimToString"
+
+        let all = [ Export; Printf; Global; ArrayLiteral; PrimToString ]
+
+        let nodeBackend (node : string) : Backend option =
+            match node with
+            | "CppHost" | "Cpp" -> Some CppCudaBackend
+            | "Python" -> Some PythonCudaBackend
+            | "Cuda" | "CudaHost" | "CudaDevice" -> None
+            | other -> Backend.parse other
+    module FeatureWarnings =
+        let enabled = System.Environment.GetEnvironmentVariable "SPIRAL_WARN_FEATURE_PARITY" <> "0"
+        let warned = new System.Threading.ThreadLocal<HashSet<string>>(fun () -> HashSet<string>())
+        let featureOf (op : TypedOp) =
+            match op with
+            | TyOp(Op.Export, _) -> Some FeatureParity.Export
+            | TyOp(Op.Printf, _) -> Some FeatureParity.Printf
+            | TyOp(Op.Global, _) -> Some FeatureParity.Global
+            | TyOp(Op.PrimToString, _) -> Some FeatureParity.PrimToString
+            | TyArrayLiteral _ -> Some FeatureParity.ArrayLiteral
+            | _ -> None
+        let check (s : LangEnv) (op : TypedOp) =
+            if enabled then
+                match featureOf op, FeatureParity.nodeBackend s.backend.node with
+                | Some feature, Some backend when FeatureParity.support feature backend = FeatureParity.Unsupported ->
+                    let inLib (r : Range) = let p = r.path.Replace('\\', '/') in p.Contains "/lib/spiral/" || p.Contains "/VS Code Plugin/"
+                    let frame = match List.tryFind (inLib >> not) s.trace with Some r -> Some r | None -> List.tryHead s.trace
+                    let where = match frame with Some r -> $"{r.path}:{(range_start r.range).line + 1}:{(range_start r.range).character + 1}: " | None -> ""
+                    let name = FeatureParity.featureName feature
+                    if warned.Value.Add (where + name) then
+                        eprintfn "warning: %sWFEAT-Unsupported: %s is not supported on the %s backend (the FeatureParity table), so this program will not build or run there; keep the call off the %s build, or add the support and its table row" where name s.backend.node s.backend.node
+                | _ -> ()
+
+    module StringVocab =
+        let output = System.Environment.GetEnvironmentVariable "SPIRAL_STRING_VOCAB"
+        let enabled = not (System.String.IsNullOrEmpty output)
+        let rows = System.Collections.Concurrent.ConcurrentQueue<string>()
+        let flushAtExit =
+            lazy (System.AppDomain.CurrentDomain.ProcessExit.Add(fun _ ->
+                let lines = rows |> Seq.distinct |> Seq.toArray
+                let rec append attempt =
+                    try System.IO.File.AppendAllLines(output, lines)
+                    with :? System.IO.IOException when attempt < 100 ->
+                        System.Threading.Thread.Sleep 20
+                        append (attempt + 1)
+                append 0))
+        let escape (text : string) = text.Replace("\\", "\\\\").Replace("\t", "\\t").Replace("\r", "\\r").Replace("\n", "\\n")
+        let site (r : Range) = $"{r.path.Replace('\\', '/')}:{(range_start r.range).line + 1}:{(range_start r.range).character + 1}"
+        let record (s : LangEnv) (op : string) (a : Data) (b : Data) =
+            if enabled then
+                let literal =
+                    match a, b with
+                    | DLit(LitString lit), DV(L(_, YPrim StringT)) | DV(L(_, YPrim StringT)), DLit(LitString lit) -> Some lit
+                    | _ -> None
+                match literal with
+                | Some lit ->
+                    flushAtExit.Force()
+                    let inLib (r : Range) = let p = r.path.Replace('\\', '/') in p.Contains "/lib/spiral/" || p.Contains "/VS Code Plugin/"
+                    let inner = match List.tryHead s.trace with Some r -> site r | None -> ""
+                    let user = match List.tryFind (inLib >> not) s.trace with Some r -> site r | None -> inner
+                    rows.Enqueue $"{inner}\t{user}\t{op}\t{escape lit}"
+                | None -> ()
+        let tap (s : LangEnv) (op : string) ((a, b) : Data * Data) = record s op a b; (a, b)
+    module StaticUnrollWarnings =
+        let prefix = "WTY-StaticUnroll: "
+        let warned = new System.Threading.ThreadLocal<HashSet<string>>(fun () -> HashSet<string>())
+        let warn (s : LangEnv) (text : string) =
+            let inLib (r : Range) = let p = r.path.Replace('\\', '/') in p.Contains "/lib/spiral/" || p.Contains "/VS Code Plugin/"
+            let frame = match List.tryFind (inLib >> not) s.trace with Some r -> Some r | None -> List.tryHead s.trace
+            let where = match frame with Some r -> $"{r.path}:{(range_start r.range).line + 1}:{(range_start r.range).character + 1}: " | None -> ""
+            if warned.Value.Add (where + text) then eprintfn "warning: %s%s" where (WarningCodeOps.message WarningCode.StaticUnroll (text.Substring prefix.Length))
+
     let data_has_var (m : Dictionary<Data, bool>) =
         let rec f x =
             Utils.memoize m (function
@@ -10153,6 +10297,8 @@ module spiral_compiler =
                 | true, c -> c
                 | _ -> let c = Array.zeroCreate 5 in sites.[key] <- c; c
             let inlines = Dictionary<E, struct (int64 [] * HashConsTable * HashSet<obj>)>(HashIdentity.Reference)
+            let switches = new System.Threading.ThreadLocal<int64 ref>(fun () -> ref 0L)
+            let dispatching = HashSet<E>(HashIdentity.Reference)
             let duplicated_specialization_binds = 256
             let duplicated_specialization_floor = 8L
             let range_of_body (body : E) =
@@ -10171,7 +10317,7 @@ module spiral_compiler =
                             let path, line, column = match range_of_body kv.Key with Some r -> let p = range_start r.range in r.path, p.line + 1, p.character + 1 | None -> "?", 0, 0
                             let specializations = int64 keys.Count
                             let saves = c.[1] - c.[1] * specializations / c.[0]
-                            let candidate = c.[0] >= 3L && specializations * 2L <= c.[0] && c.[1] >= duplicated_specialization_floor * c.[0] && saves >= int64 duplicated_specialization_binds
+                            let candidate = c.[0] >= 3L && specializations * 2L <= c.[0] && c.[1] >= duplicated_specialization_floor * c.[0] && saves >= int64 duplicated_specialization_binds && not (dispatching.Contains kv.Key)
                             Some (struct (path, line, column, c.[0], specializations, c.[1], c.[2], saves, candidate))) |> Seq.toArray)
             member _.Call (r : Range) (name : string option) (args : TyV []) (fresh : bool) =
                 let distinct = args |> Array.distinctBy (fun (L(i, _)) -> i) |> Array.length
@@ -10182,8 +10328,11 @@ module spiral_compiler =
                     if distinct < args.Length then c.[2] <- c.[2] + 1L
                     c.[3] <- max c.[3] (int64 args.Length))
             member _.Binds (r : Range) (name : string option) (n : int) = lock gate (fun () -> let c = counts r name in c.[4] <- c.[4] + int64 n)
-            member _.Inline (body : E) (key : HashConsTable -> obj) (binds : int) =
+            member _.Switch () = switches.Value.Value <- switches.Value.Value + 1L
+            member _.Switches = switches.Value.Value
+            member _.Inline (body : E) (key : HashConsTable -> obj) (binds : int) (dispatched : bool) =
                 lock gate (fun () ->
+                    if dispatched then dispatching.Add body |> ignore
                     let struct (c, hc, keys) =
                         match inlines.TryGetValue body with
                         | true, x -> x
@@ -10757,7 +10906,10 @@ module spiral_compiler =
     /// ### ResidualDump
     module ResidualDump =
         let output () = System.Environment.GetEnvironmentVariable "SPIRAL_RESIDUAL_OUT"
-        let write (path : string) (b : PartEvalResult) (a : TypedBind []) =
+        let detail () = System.Environment.GetEnvironmentVariable "SPIRAL_RESIDUAL_DETAIL" = "1"
+        let write (closureName : E -> string option) (path : string) (b : PartEvalResult) (a : TypedBind []) =
+            let watch = System.Diagnostics.Stopwatch.StartNew()
+            let detailed = detail ()
             let sb = System.Text.StringBuilder()
             let tags = Dictionary<JoinPointKey, int>()
             let pending = Queue<JoinPointKey * int>()
@@ -10770,8 +10922,23 @@ module spiral_compiler =
                     pending.Enqueue((k, t))
                     t
             let tyv (L(i, t) : TyV) = $"v{i} : {show_ty t}"
+            let quoted (text : string) =
+                let q = System.Text.StringBuilder "\""
+                for c in text do
+                    match c with
+                    | '"' -> q.Append "\\\"" |> ignore
+                    | '\\' -> q.Append "\\\\" |> ignore
+                    | '\n' -> q.Append "\\n" |> ignore
+                    | '\r' -> q.Append "\\r" |> ignore
+                    | '\t' -> q.Append "\\t" |> ignore
+                    | c when c < ' ' -> q.Append(sprintf "\\u%04x" (int c)) |> ignore
+                    | c -> q.Append c |> ignore
+                q.Append('"').ToString ()
             let rec data (d : Data) =
                 match d with
+                | DLit(LitString text) -> quoted text
+                | DLit(LitChar c) -> "c" + quoted (string c)
+                | DRecord fields -> fields |> Map.toList |> List.map (fun ((_, name), value) -> $"{name} = {data value}") |> String.concat "; " |> sprintf "{%s}"
                 | DV(L(i, _)) -> $"v{i}"
                 | DPair(x, y) -> $"({data x}, {data y})"
                 | DNominal(x, _) | DUnion(x, _) -> data x
@@ -10781,6 +10948,9 @@ module spiral_compiler =
             let rec binds depth (xs : TypedBind []) = for x in xs do bind depth x
             and bind depth x =
                 match x with
+                | TyLet(d, _, o) when detailed ->
+                    let ts = data_free_vars d |> Seq.map (fun (L(_, t)) -> show_ty t) |> String.concat ", "
+                    op depth $"let {data d} : {ts} = " o
                 | TyLet(d, _, o) -> op depth $"let {data d} = " o
                 | TyLocalReturnOp(_, o, _) -> op depth "return " o
                 | TyLocalReturnData(d, _) -> line depth $"return {data d}"
@@ -10810,6 +10980,19 @@ module spiral_compiler =
                         line depth $"| {k}"
                         binds (depth + 1) body
                     fallback |> Option.iter (fun body -> line depth "| _"; binds (depth + 1) body)
+                | TyUnionBox(case, payload, u) when detailed -> line depth $"{lead}TyUnionBox {case} {data payload} : {show_ty (YUnion u)}"
+                | TyToLayout(x, t) when detailed -> line depth $"{lead}TyToLayout {data x} : {show_ty t}"
+                | TyLayoutIndexAll v when detailed -> line depth $"{lead}TyLayoutIndexAll {tyv v}"
+                | TyLayoutIndexByKey(v, k) when detailed -> line depth $"{lead}TyLayoutIndexByKey {tyv v} .{k}"
+                | TyLayoutMutableSet(v, path, x) when detailed -> line depth $"""{lead}TyLayoutMutableSet {tyv v} .{String.concat "." path} <- {data x}"""
+                | TyApply(v, x) when detailed -> line depth $"{lead}TyApply {tyv v} {data x}"
+                | TyConv(t, x) when detailed -> line depth $"{lead}TyConv {show_ty t} {data x}"
+                | TyFailwith(t, x) when detailed -> line depth $"{lead}TyFailwith {show_ty t} {data x}"
+                | TySizeOf t when detailed -> line depth $"{lead}TySizeOf {show_ty t}"
+                | TyArrayLiteral(t, xs) when detailed -> line depth $"""{lead}TyArrayLiteral {show_ty t} [{xs |> List.map data |> String.concat "; "}]"""
+                | TyArrayCreate(t, x) when detailed -> line depth $"{lead}TyArrayCreate {show_ty t} {data x}"
+                | TyArrayLength(t, x) when detailed -> line depth $"{lead}TyArrayLength {show_ty t} {data x}"
+                | TyStringLength(t, x) when detailed -> line depth $"{lead}TyStringLength {show_ty t} {data x}"
                 | _ -> line depth $"{lead}{caseName o}"
             line 0 "main"
             binds 1 a
@@ -10830,13 +11013,216 @@ module spiral_compiler =
                     | true, (d, _) ->
                         match d.TryGetValue c with
                         | true, Some (args, body) ->
-                            line 0 $"jp{t} closure {data args}"
+                            line 0 (if detailed then $"""jp{t} closure {defaultArg (closureName (snd key)) "?"} {data args}""" else $"jp{t} closure {data args}")
                             binds 1 body
                         | _ -> line 0 $"jp{t} closure (no body)"
                     | _ -> line 0 $"jp{t} closure (no body)"
             line 0 $"globals {b.globals.Count}"
             System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)) |> ignore
             System.IO.File.WriteAllText(path, sb.ToString())
+            eprintfn "residual-dump %d us %s" (watch.Elapsed.Ticks / 10L) (System.IO.Path.GetFileName path)
+    /// ### StringProvenance
+    module StringProvenance =
+        type Producer =
+            | Literal of string
+            | Opaque of string
+
+        type Provenance =
+            | Closed of Set<string>
+            | Open of literals : Set<string> * producers : Set<string>
+
+        let verdict (producers : Producer seq) =
+            let literals = producers |> Seq.choose (function Literal x -> Some x | Opaque _ -> None) |> Set.ofSeq
+            let opaque = producers |> Seq.choose (function Opaque x -> Some x | Literal _ -> None) |> Set.ofSeq
+            if opaque.IsEmpty && not literals.IsEmpty then Closed literals
+            elif opaque.IsEmpty then Open (literals, Set.singleton "no producer reached")
+            else Open (literals, opaque)
+
+        let rows (file : string) (b : PartEvalResult) (a : TypedBind []) =
+            let isString (L(_, t) : TyV) = match t with YPrim StringT -> true | _ -> false
+            let direct = Dictionary<int * int, HashSet<Producer>>(HashIdentity.Structural)
+            let edges = ResizeArray<(int * int) * (int * int)>()
+            let consumers = ResizeArray<(int * int) * string * string * string>()
+            let scopes = Dictionary<JoinPointKey, int>(HashIdentity.Structural)
+            let scopeNames = Dictionary<int, string>()
+            let results = HashSet<JoinPointKey>(HashIdentity.Structural)
+            scopeNames.[0] <- "main"
+            let produce key p =
+                match direct.TryGetValue key with
+                | true, set -> set.Add p |> ignore
+                | _ -> direct.[key] <- HashSet [ p ]
+            let inLib (r : Range) = let p = r.path.Replace('\\', '/') in p.Contains "/lib/spiral/" || p.Contains "/VS Code Plugin/"
+            let siteOf (trace : Trace) =
+                match List.tryFind (inLib >> not) trace, List.tryHead trace with
+                | Some r, _ | None, Some r -> StringVocab.site r
+                | None, None -> file
+            let caseName (o : TypedOp) = (fst (Microsoft.FSharp.Reflection.FSharpValue.GetUnionFields(o, typeof<TypedOp>))).Name
+            let opaqueVars scope (d : Data) label = data_free_vars d |> Array.iter (fun v -> if isString v then let (L(i, _)) = v in produce (scope, i) (Opaque label))
+            let flowArguments callerScope calleeScope (parameters : TyV []) (args : TyV []) =
+                args |> Array.iteri (fun n arg ->
+                    if n < parameters.Length && isString arg && isString parameters.[n] then
+                        let (L(from, _)) = arg
+                        let (L(into, _)) = parameters.[n]
+                        edges.Add(((callerScope, from), (calleeScope, into))))
+            let layouts = Dictionary<Ty, int * Data>(HashIdentity.Structural)
+            let layoutOf (t : Ty) =
+                match t with
+                | YLayout(inner, _) ->
+                    match layouts.TryGetValue t with
+                    | true, known -> Some known
+                    | _ ->
+                        let fresh = -(layouts.Count + 1), b.ty_to_data inner
+                        layouts.[t] <- fresh
+                        Some fresh
+                | _ -> None
+            let rec fieldAt (d : Data) path =
+                match path, d with
+                | [], _ -> Some d
+                | key :: rest, DRecord l -> l |> Map.tryPick (fun (_, k) v -> if k = key then Some v else None) |> Option.bind (fun v -> fieldAt v rest)
+                | _ -> None
+            let slotsAt t path = layoutOf t |> Option.bind (fun (id, data) -> fieldAt data path |> Option.map (fun d -> id, data_free_vars d))
+            let store scope t path (value : Data) =
+                match slotsAt t path with
+                | Some (id, slots) ->
+                    let terms = data_term_vars value
+                    let matched = slots.Length = terms.Length
+                    slots |> Array.iteri (fun n slot ->
+                        if isString slot then
+                            let (L(s, _)) = slot
+                            match (if matched then Some terms.[n] else None) with
+                            | Some (WV (L(i, _))) -> edges.Add(((scope, i), (id, s)))
+                            | Some (WLit (LitString lit)) -> produce (id, s) (Literal lit)
+                            | _ -> produce (id, s) (Opaque "layout write of an unexpected shape"))
+                | None -> ()
+            let load t path (targets : (int * int) option []) =
+                match slotsAt t path with
+                | Some (id, slots) when slots.Length = targets.Length ->
+                    Array.iter2 (fun (L(s, _)) target -> Option.iter (fun into -> edges.Add(((id, s), into))) target) slots targets
+                    true
+                | _ -> false
+            let targetsOf scope (d : Data) = data_free_vars d |> Array.map (fun v -> if isString v then (let (L(i, _)) = v in Some (scope, i)) else None)
+            let filled = HashSet<Producer * Ty>(HashIdentity.Structural)
+            let rec fillLayout (value : Producer) (t : Ty) =
+                if filled.Add((value, t)) then
+                    layoutOf t |> Option.iter (fun (id, data) ->
+                        data_free_vars data |> Array.iter (fun slot ->
+                            let (L(s, st)) = slot
+                            if isString slot then produce (id, s) value else fillLayout value st))
+            let methodBody key c =
+                match b.join_point_method.TryGetValue key with
+                | true, (d, _) -> match d.TryGetValue c with | true, (Some body, _, name) -> Some (body, name) | _ -> None
+                | _ -> None
+            let closureBody key c =
+                match b.join_point_closure.TryGetValue key with
+                | true, (d, _) -> match d.TryGetValue c with | true, Some (domain, body) -> Some (domain, body) | _ -> None
+                | _ -> None
+            let rec scopeOf (k : JoinPointKey) =
+                match scopes.TryGetValue k with
+                | true, s -> s
+                | _ ->
+                    let s = scopes.Count + 1
+                    scopes.[k] <- s
+                    enter s k
+                    s
+            and enter s k =
+                match k with
+                | JPMethod(key, c) ->
+                    match methodBody key c with
+                    | Some (body, name) -> scopeNames.[s] <- defaultArg name $"method{s}"; visit s body
+                    | None -> scopeNames.[s] <- $"method{s}"
+                | JPClosure(key, c) ->
+                    scopeNames.[s] <- $"closure{s}"
+                    match closureBody key c with
+                    | Some (domain, body) -> opaqueVars s domain "closure argument"; visit s body
+                    | None -> ()
+            and visit scope (xs : TypedBind []) = for x in xs do bind scope x
+            and bind scope x =
+                match x with
+                | TyLet(d, _, TyLayoutIndexAll(L(_, t))) when load t [] (targetsOf scope d) -> ()
+                | TyLet(d, _, TyLayoutIndexByKey(L(_, t), key)) when load t [ key ] (targetsOf scope d) -> ()
+                | TyLet(DV(L(i, YPrim StringT)), trace, o) -> into scope (scope, i) trace o; op scope trace o
+                | TyLet(d, trace, o) ->
+                    opaqueVars scope d $"{caseName o} at {siteOf trace}"
+                    match o with
+                    | TyMacro _ -> data_free_vars d |> Array.iter (fun (L(_, t)) -> fillLayout (Opaque $"layout from host code at {siteOf trace}") t)
+                    | _ -> ()
+                    op scope trace o
+                | TyLocalReturnOp(trace, o, _) -> op scope trace o
+                | TyLocalReturnData _ -> ()
+            and op scope trace o =
+                match o with
+                | TyOp((EQ | NEQ) as which, [ x; y ]) ->
+                    match x, y with
+                    | DV(L(i, YPrim StringT)), DLit(LitString lit) | DLit(LitString lit), DV(L(i, YPrim StringT)) -> consumers.Add(((scope, i), string which, lit, siteOf trace))
+                    | _ -> ()
+                | TyIf(_, tr, fl) -> visit scope tr; visit scope fl
+                | TyIntSwitch(_, cases, fallback) -> Array.iter (visit scope) cases; visit scope fallback
+                | TyUnionUnbox(_, _, arms, fallback) ->
+                    arms |> Map.iter (fun case (vars, body) -> vars |> List.iter (fun d -> opaqueVars scope d $"union payload {case} at {siteOf trace}"); visit scope body)
+                    fallback |> Option.iter (visit scope)
+                | TyWhile(cond, body) -> call scope cond; visit scope body
+                | TyDo body | TyIndent body -> visit scope body
+                | TyJoinPoint c -> call scope c
+                | TyToLayout(value, t) -> store scope t [] value
+                | TyArrayCreate(element, _) -> b.ty_to_data element |> data_free_vars |> Array.iter (fun (L(_, t)) -> fillLayout (Literal "") t)
+                | TyLayoutMutableSet(L(_, t), path, value) -> store scope t path value
+                | _ -> ()
+            and call scope ((k, args) : JoinPointCall) =
+                let callee = scopeOf k
+                match k with
+                | JPMethod(_, c) -> flowArguments scope callee (rdata_free_vars (fst c.node)) args
+                | JPClosure(_, c) -> let captured, _, _ = c.node in flowArguments scope callee (rdata_free_vars captured) args
+            and into scope target trace o =
+                match o with
+                | TyOp(Dyn, [ DLit(LitString lit) ]) -> produce target (Literal lit)
+                | TyIf(_, tr, fl) -> returns scope target tr; returns scope target fl
+                | TyIntSwitch(_, cases, fallback) -> Array.iter (returns scope target) cases; returns scope target fallback
+                | TyUnionUnbox(_, _, arms, fallback) -> arms |> Map.iter (fun _ (_, body) -> returns scope target body); fallback |> Option.iter (returns scope target)
+                | TyDo body | TyIndent body -> returns scope target body
+                | TyJoinPoint(JPMethod(key, c) as k, _) ->
+                    let callee = scopeOf k
+                    if results.Add k then methodBody key c |> Option.iter (fun (body, _) -> returns callee (callee, -1) body)
+                    edges.Add(((callee, -1), target))
+                | TyFailwith _ -> ()
+                | TyLayoutIndexAll(L(_, t)) when load t [] [| Some target |] -> ()
+                | TyLayoutIndexByKey(L(_, t), key) when load t [ key ] [| Some target |] -> ()
+                | TyOp(which, _) -> produce target (Opaque $"{which} at {siteOf trace}")
+                | other -> produce target (Opaque $"{caseName other} at {siteOf trace}")
+            and returns scope target (body : TypedBind []) =
+                if body.Length > 0 then
+                    match body.[body.Length - 1] with
+                    | TyLocalReturnData(DV(L(j, YPrim StringT)), _) -> edges.Add(((scope, j), target))
+                    | TyLocalReturnData(DLit(LitString lit), _) -> produce target (Literal lit)
+                    | TyLocalReturnData(_, trace) -> produce target (Opaque $"return at {siteOf trace}")
+                    | TyLocalReturnOp(trace, o, _) -> into scope target trace o
+                    | TyLet _ -> ()
+            visit 0 a
+            let reached = Dictionary<int * int, HashSet<Producer>>(HashIdentity.Structural)
+            for KeyValue(key, set) in direct do reached.[key] <- HashSet set
+            let mutable changed = true
+            while changed do
+                changed <- false
+                for from, target in edges do
+                    match reached.TryGetValue from with
+                    | true, source ->
+                        let dest = match reached.TryGetValue target with | true, d -> d | _ -> (let d = HashSet() in reached.[target] <- d; d)
+                        for p in Seq.toArray source do if dest.Add p then changed <- true
+                    | _ -> ()
+            let quote (x : string) = "\"" + StringVocab.escape x + "\""
+            [ for (scope, i), which, lit, site in Seq.distinct consumers do
+                let producers = match reached.TryGetValue ((scope, i)) with | true, set -> Seq.toList set | _ -> []
+                let kind, literals, opaque =
+                    match verdict producers with
+                    | Closed literals -> "closed", literals, Set.empty
+                    | Open (literals, opaque) -> "open", literals, opaque
+                let where = match scopeNames.TryGetValue scope with | true, name -> name | _ -> $"scope{scope}"
+                String.concat "\t" [ "prov"; site; which; StringVocab.escape lit; $"{where}.v{i}"; kind; literals |> Seq.map quote |> String.concat ","; opaque |> Seq.map StringVocab.escape |> String.concat "; " ] ]
+
+        let write (file : string) (b : PartEvalResult) (a : TypedBind []) =
+            if StringVocab.enabled then
+                StringVocab.flushAtExit.Force()
+                for row in rows file b a do StringVocab.rows.Enqueue row
+
     /// ### peval
     /// Rust-style report for partial evaluation that unrolls without end (typically an `inl` recursion on a
     /// value only known at run time): the source span, the repeating cycle with counts, the entry path, why it
@@ -10946,6 +11332,11 @@ module spiral_compiler =
         let peval_ms = ref (-1L)
         let codegen_ms = ref (-1L)
         let reset () = peval_ms.Value <- -1L; codegen_ms.Value <- -1L
+        let enabled = System.Environment.GetEnvironmentVariable "SPIRAL_PHASE_TIMES" = "1"
+        let mark (name : string) =
+            if enabled then
+                let started = System.Diagnostics.Process.GetCurrentProcess().StartTime
+                eprintfn "phase-time %s %d ms" name (int64 (System.DateTime.Now - started).TotalMilliseconds)
 
     module RustGapTrace =
         let enabled = CompilerFlagOps.enabled CompilerFlag.RustGapTrace
@@ -10970,8 +11361,10 @@ module spiral_compiler =
                     | Some r -> $"{frames} (the call in your code: {r.path}:{(range_start r.range).line + 1}:{(range_start r.range).character + 1})"
                     | None -> frames
                 missing_arm_sites.AddOrUpdate(site_key text, site, fun _ old -> if System.String.CompareOrdinal(site, old) < 0 then site else old) |> ignore
+        let reached_marker (code : string) =
+            missing_arm.Matches(code) |> Seq.tryFind (fun m -> missing_arm_sites.ContainsKey (site_key m.Value)) |> Option.map (fun m -> m.Value)
         let missing_arm_error (backend : string) (code : string) =
-            let marker = missing_arm.Match(code).Value
+            let marker = defaultArg (reached_marker code) (missing_arm.Match(code).Value)
             let site = match missing_arm_sites.TryGetValue (site_key code) with | true, frames -> $"\nReached from: {frames}" | _ -> ""
             $"This program reaches a lib/spiral backend_switch that has no arm for the {backend} backend, so its output would not build or would fail at run time.\nMacro: {marker}{site}"
         let private seen = System.Collections.Generic.HashSet<string>()
@@ -11017,10 +11410,12 @@ module spiral_compiler =
             | YNominal _ | YApply _ as x -> nominal_type_apply s x |> assert_ty_lit s
             | x -> raise_type_error s <| sprintf "Expected a type literal or a symbol.\nGot: %s" (show_ty x)
         and push_typedop_no_rewrite d op ret_ty =
+            FeatureWarnings.check d op
             let ret = ty_to_data d ret_ty
             d.seq.Add(TyLet(ret,d.trace,op))
             ret
         and push_typedop (d: LangEnv) key ret_ty =
+            FeatureWarnings.check d key
             match cse_tryfind d key with
             | Some x -> x
             | None ->
@@ -11536,8 +11931,9 @@ module spiral_compiler =
                         | None -> term s body
                         | Some t ->
                             let mark = s.seq.Count
+                            let switched = t.Switches
                             let x = term s body
-                            t.Inline body (fun hc -> try let _, rdata = data_to_rdata s hc (Array.append gl_term [|b|]) in box (hc.Add(rdata, gl_ty)) with _ -> obj ()) (s.seq.Count - mark)
+                            t.Inline body (fun hc -> try let _, rdata = data_to_rdata s hc (Array.append gl_term [|b|]) in box (hc.Add(rdata, gl_ty)) with _ -> obj ()) (s.seq.Count - mark) (t.Switches <> switched)
                             x)
                 | DV(L(_,YForall)), _ -> raise_type_error s "Cannot apply a runtime forall, and not with a term. Foralls have to be known at compile time and applied with a type."
                 | DForall _, _ -> raise_type_error s "Cannot apply a forall with a term. Inside a `( ) or ~> block there is no type inference, so a bare operator such as >, +, - or = names the typed prototype, which is a forall: write real_core::(>), real_core::(+) and so on there. Elsewhere, apply the forall's types before its terms."
@@ -12271,6 +12667,7 @@ module spiral_compiler =
             | EOp(_,PragmaUnrollPop,[]) ->
                 push_op_no_rewrite' s PragmaUnrollPop [] YB
             | EOp(_,BackendSwitch,[a]) ->
+                jp_stats |> Option.iter (fun t -> t.Switch ())
                 let mutable t = None
                 let mutable d = None
                 let validate_type t' =
@@ -12315,6 +12712,7 @@ module spiral_compiler =
                 | Some cur -> cur
                 | None -> raise_type_error s $"Cannot find the backend {s.backend.node} in the backend switch op."
             | EOp(_,UnsafeBackendSwitch,[a]) ->
+                jp_stats |> Option.iter (fun t -> t.Switch ())
                 match term s a with // Unsafe version of the backend switch. Shouldn't ever be mixed with type level computations and bottom up inference.
                 | DRecord l -> // Only use it if the code is backend agnostic.
                     // match Map.tryFind s.backend.node l with
@@ -12529,9 +12927,11 @@ module spiral_compiler =
                 let a = term s a
                 if s.backend.node = "Wgsl" then push_op_no_rewrite' s carry [a] (data_to_ty s a) else a
             | EOp(_,ArrayAtomicAdd,[a;b;c]) ->
-                match s.backend.node with
-                | "Fsharp" | "C" | "Cpp" | "CppHost" | "Cuda" | "CudaHost" | "CudaDevice" | "Rust" -> ()
-                | other -> raise_type_error s $"ArrayAtomicAdd is not supported on the {other} backend yet; it is on Fsharp, C, Cpp/Cuda and Rust."
+                let native =
+                    match s.backend.node with
+                    | "Fsharp" | "C" | "Cpp" | "CppHost" | "Cuda" | "CudaHost" | "CudaDevice" | "Rust" -> true
+                    | "TypeScript" | "Lua" | "Python" | "Gleam" | "Zig" | "Kotlin" | "Swift" -> false
+                    | other -> raise_type_error s $"ArrayAtomicAdd is not supported on the {other} backend yet; it is on Fsharp, C, Cpp/Cuda and Rust natively, and as a single-threaded read-add-write on TypeScript, Lua, Python, Gleam, Zig, Kotlin and Swift."
                 match term s a with
                 | DV(L(_,YArray ty)) & a ->
                     match ty with
@@ -12542,7 +12942,13 @@ module spiral_compiler =
                     | bt when is_any_int bt ->
                         let c = term s c |> dyn false s
                         let ty' = data_to_ty s c
-                        if ty' = ty then push_triop_no_rewrite s ArrayAtomicAdd (a,b,c) ty
+                        if ty' = ty then
+                            if native then push_triop_no_rewrite s ArrayAtomicAdd (a,b,c) ty
+                            else
+                                let old = push_binop_no_rewrite s ArrayIndex (a,b) ty
+                                let sum = push_binop s Add (old,c) ty
+                                push_triop_no_rewrite s ArrayIndexSet (a,b,sum) YB |> ignore
+                                old
                         else raise_type_error s <| sprintf "The array and the value being added do not have the same type.\nGot: %s\nExpected: %s" (show_ty ty') (show_ty ty)
                     | b -> raise_type_error s <| sprintf "Expected an int as the index argument.\nGot: %s" (show_ty b)
                 | a -> raise_type_error s <| sprintf "Expected an array_base.\nGot: %s" (show_data a)
@@ -12858,10 +13264,10 @@ module spiral_compiler =
                         else raise_type_error s <| sprintf "The type of the two arguments needs to be a primitive type.\nGot: %s" (show_ty a_ty)
                     else
                         raise_type_error s <| sprintf "The two sides need to have the same primitive types.\nGot: %s and %s." (show_ty a_ty) (show_ty b_ty)
-            | EOp(_,EQ,[a;b]) -> eq s (term s a) (term s b)
+            | EOp(_,EQ,[a;b]) -> let a = term s a in let b = term s b in StringVocab.record s "EQ" a b; eq s a b
             | EOp(_,NEQ,[a;b]) ->
                 let inline op a b = a <> b
-                match term2 s a b with
+                match term2 s a b |> StringVocab.tap s "NEQ" with
                 | DLit a, DLit b ->
                     match a, b with
                     | LitInt8 a, LitInt8 b -> op a b |> LitBool |> DLit
@@ -13260,7 +13666,10 @@ module spiral_compiler =
             | EOp(_,FailWith,_) -> raise_type_error s "Malformed FailWith"
             | EOp(_,ErrorType,[a]) -> term s a |> show_data |> raise_type_error s
             | EOp(_,PrintStatic,[EType(_,a)]) -> PartEvalSeams.print hopacsota s (ty s a |> show_ty); DB
-            | EOp(_,PrintStatic,[a]) -> PartEvalSeams.print hopacsota s (term s a |> show_data); DB
+            | EOp(_,PrintStatic,[a]) ->
+                match term s a with
+                | DLit(LitString text) when text.StartsWith StaticUnrollWarnings.prefix -> StaticUnrollWarnings.warn s text; DB
+                | d -> PartEvalSeams.print hopacsota s (show_data d); DB
             | EOp(_,PrintRaw,[a]) -> PartEvalSeams.print hopacsota s (sprintf "%A" (Printable.eval(Choice1Of2(a,id)))); DB
             | EOp(_,UnionTag,[a]) ->
                 let eval k (h : Union) = h.Item.tags.[k] |> LitInt32 |> DLit
@@ -13447,9 +13856,23 @@ module spiral_compiler =
                 | h, _ -> raise_type_error s $"Expected a compile time HashMap.\nGot: {show_data h}"
             | EOp(_,PrimToString,[a]) ->
                 let a = term s a
-                match data_to_ty s a with
-                | YPrim (Int8T | Int16T | Int32T | Int64T | UInt8T | UInt16T | UInt32T | UInt64T | BoolT | CharT) -> push_op s PrimToString a (YPrim StringT)
-                | t -> raise_type_error s $"PrimToString expects an integer, bool or char.\nGot: {show_ty t}"
+                let folded =
+                    match a with
+                    | DLit (LitInt8 x) -> Some (string x)
+                    | DLit (LitInt16 x) -> Some (string x)
+                    | DLit (LitInt32 x) -> Some (string x)
+                    | DLit (LitInt64 x) -> Some (string x)
+                    | DLit (LitUInt8 x) -> Some (string x)
+                    | DLit (LitUInt16 x) -> Some (string x)
+                    | DLit (LitUInt32 x) -> Some (string x)
+                    | DLit (LitUInt64 x) -> Some (string x)
+                    | _ -> None
+                match folded with
+                | Some text -> DLit (LitString text)
+                | None ->
+                    match data_to_ty s a with
+                    | YPrim (Int8T | Int16T | Int32T | Int64T | UInt8T | UInt16T | UInt32T | UInt64T | BoolT | CharT) -> push_op s PrimToString a (YPrim StringT)
+                    | t -> raise_type_error s $"PrimToString expects an integer, bool or char.\nGot: {show_ty t}"
             | EOp(_,StaticStringConcat,[a;b]) ->
                 match term2 s a b with
                 | a,b when data_to_ty s a = YPrim StringT && data_to_ty s b = YPrim StringT ->
@@ -14050,7 +14473,7 @@ module spiral_compiler =
     /// What a unit with exports writes beside its input as `<stem>.unit.json`: its exports with their signatures, the units
     /// it links, and each union its exports reach (source name, concrete shape, exported name). Importers read the unions
     /// through `link:`; kit generates Cargo dependencies from the links.
-    let unitGraphJson ((entry, packages, modules) : string * string list * string list) (linked : Map<int, LinkedUnit>) (env : PartEvalResult) (x : TypedBind []) =
+    let unitGraphJson ((package, source_hash) : string * string) ((entry, packages, modules) : string * string list * string list) (linked : Map<int, LinkedUnit>) (env : PartEvalResult) (x : TypedBind []) =
         let links = linked |> Map.toList |> List.map (fun (_, l) -> l.unit)
         let closure_bodies = Dictionary<int, E>()
         x |> Array.iter (function TyLet(DV(L(i,_)),_,TyJoinPoint(JPClosure((_,e),_),_)) -> closure_bodies.[i] <- e | _ -> ())
@@ -14102,8 +14525,11 @@ module spiral_compiler =
                     | TyLet(_,_,TyOp(Export, [DLit (LitString name); DV(L(i,YFun _))])) | TyLocalReturnOp(_,TyOp(Export, [DLit (LitString name); DV(L(i,YFun _))]),_) when fst (target i) = "" ->
                         wraps i |> Option.map (fun (path, definition) -> {| export = name; path = path; name = definition |})
                     | _ -> None)
+            let interface_hash =
+                let lines = [ for e in exports |> Array.sortBy (fun e -> e.name) -> $"export {e.name} {e.signature}" ] @ [ for u in unions -> $"union {u.name} {u.shape}" ]
+                System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(String.concat "\n" lines)) |> Array.map (fun b -> b.ToString "x2") |> String.concat ""
             let options = System.Text.Json.JsonSerializerOptions(WriteIndented = true, DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)
-            let unit = {| entry = entry; packages = packages; modules = modules; exports = exports; links = links; unions = unions; wraps = (if Array.isEmpty wrapped then null else wrapped) |}
+            let unit = {| package = package; source_hash = source_hash; entry = entry; packages = packages; modules = modules; exports = exports; links = links; unions = unions; wraps = (if Array.isEmpty wrapped then null else wrapped); interface_hash = interface_hash |}
             Some (System.Text.Json.JsonSerializer.Serialize(unit, options))
 
     /// ### unitGraphDir
@@ -14121,7 +14547,24 @@ module spiral_compiler =
     /// ### writeUnitGraph
     let writeUnitGraph (packageDir : string) (file : string) (unit : string * string list * string list) (linked : Map<int, LinkedUnit>) (env : PartEvalResult) (x : TypedBind []) =
         let path = System.IO.Path.Combine(unitGraphDir packageDir, System.IO.Path.GetFileNameWithoutExtension file + ".unit.json")
-        match unitGraphJson unit linked env x with
+        let hex (bytes : byte []) = bytes |> Array.map (fun b -> b.ToString "x2") |> String.concat ""
+        let _, _, modules = unit
+        let sources =
+            [ for m in modules do
+                for ext in [ ".spi"; ".spir" ] do
+                    let p = System.IO.Path.Combine(packageDir, m + ext)
+                    if System.IO.File.Exists p then yield p
+              for manifest in [ "package.spiproj"; "spiral.toml" ] do
+                  let p = System.IO.Path.Combine(packageDir, manifest)
+                  if System.IO.File.Exists p then yield p ]
+        let lines =
+            sources
+            |> List.map (fun p -> System.IO.Path.GetRelativePath(packageDir, p).Replace('\\', '/') + " " + hex (System.Security.Cryptography.SHA256.HashData(System.IO.File.ReadAllBytes p)))
+            |> List.distinct
+            |> List.sort
+        let source_hash = hex (System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(String.concat "\n" lines)))
+        let package = System.IO.Path.GetFileName(packageDir.TrimEnd('/', '\\'))
+        match unitGraphJson (package, source_hash) unit linked env x with
         | Some json when not (System.IO.File.Exists path && System.IO.File.ReadAllText path = json) ->
             System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName path) |> ignore
             System.IO.File.WriteAllText(path, json)
@@ -14911,7 +15354,7 @@ module spiral_compiler =
     let translateFsharpInterpolations (generated : string) =
         if not (generated.Contains("= $\"", System.StringComparison.Ordinal)) then generated
         else
-            let pattern = System.Text.RegularExpressions.Regex(@"(?m)^(?<prefix>[ \t]*let mut (?:[A-Za-z_]\w*_)?v[0-9]+: Rc<str> = )\$""(?<body>(?:[^""\\]|\\.)*)"";[ \t]*\r?$")
+            let pattern = System.Text.RegularExpressions.Regex(@"(?m)^(?<prefix>[ \t]*let (?:mut )?[A-Za-z_]\w*: Rc<str> = )\$""(?<body>(?:[^""\\]|\\.)*)"";[ \t]*\r?$")
             let translate (body : string) =
                 let fmt = StringBuilder()
                 let args = ResizeArray<string>()
@@ -14936,7 +15379,7 @@ module spiral_compiler =
                     elif c = '{' then
                         let close = body.IndexOf('}', i)
                         let hole = if close < 0 then "" else body.Substring(i + 1, close - i - 1)
-                        if System.Text.RegularExpressions.Regex.IsMatch(hole, @"^((?:[A-Za-z_]\w*_)?v[0-9]+|-?[0-9]+(?:[iu](?:8|16|32|64|size))?)$") then
+                        if System.Text.RegularExpressions.Regex.IsMatch(hole, @"^([A-Za-z_]\w*|-?[0-9]+(?:[iu](?:8|16|32|64|size))?)$") then
                             fmt.Append("{}") |> ignore
                             args.Add hole
                             i <- close + 1
@@ -15305,16 +15748,18 @@ module spiral_compiler =
         let decl = System.Text.RegularExpressions.Regex(@"^\s*let (?:mut )?(v\d+): (?:(?:::)?std::rc::)?Rc<str> = (?:(?:::)?std::rc::)?Rc::<str>::from\(""(?:[^""\\]|\\.)*""\);\s*$")
         let starts (line : string) = line.StartsWith "fn " || line.StartsWith "pub fn " || line.StartsWith "pub(crate) fn "
         let lines = text.Split '\n'
+        let identifier = System.Text.RegularExpressions.Regex(@"\bv\d+\b")
         let keep = Array.create lines.Length true
         let mutable segment = 0
         let scan (first : int) (last : int) =
             if last >= first then
-                let body = System.String.Join("\n", lines, first, last - first + 1)
-                for i in first .. last do
-                    let m = decl.Match lines.[i]
-                    if m.Success then
-                        let uses = System.Text.RegularExpressions.Regex.Matches(body, @"\b" + m.Groups.[1].Value + @"\b").Count
-                        if uses = 1 then keep.[i] <- false
+                let names = [| for i in first .. last -> (let m = decl.Match lines.[i] in if m.Success then m.Groups.[1].Value else null) |]
+                if Array.exists (isNull >> not) names then
+                    let uses = Dictionary<string, int>()
+                    for i in first .. last do
+                        for m in identifier.Matches lines.[i] do
+                            uses.[m.Value] <- 1 + (match uses.TryGetValue m.Value with | true, n -> n | _ -> 0)
+                    names |> Array.iteri (fun k name -> if not (isNull name) && uses.[name] = 1 then keep.[first + k] <- false)
         for i in 0 .. lines.Length - 1 do
             if starts lines.[i] then
                 scan segment (i - 1)
@@ -16203,7 +16648,11 @@ module spiral_compiler =
                         match rust_default_expr f with
                         | Some value -> value
                         | None -> $"<{tup_ty a}>::default()"
-                    | None -> $"<{tup_ty a}>::default()"
+                    | None ->
+                        let parts = env.ty_to_data a |> data_free_vars |> Array.map (fun (L(_, t)) -> rust_default_expr t)
+                        if parts.Length > 12 && Array.forall Option.isSome parts then
+                            "(" + (parts |> Array.map Option.get |> String.concat ", ") + ")"
+                        else $"<{tup_ty a}>::default()"
                 if cell_element a then simple $"Rc::new(vec![std::cell::Cell::new({elem}); {tup b} as usize])"
                 else simple $"Rc::new(RefCell::new(vec![{elem}; {tup b} as usize]))"
             | TyArrayLength(a, DV(L(i,_))) when hoisted_reads.ContainsKey i -> simple $"({hoisted_reads.[i]}.len() as {tyv a})"
@@ -18466,6 +18915,7 @@ fn spiralCreate(comptime T: type, v: T) *T {
     /// ### leanPrelude
     let leanPrelude =
         "set_option linter.all false\n" +
+        "set_option maxHeartbeats 0\n" +
         "class SpiralToInt (α : Type) where toI : α → Int\n" +
         "instance : SpiralToInt Int8 := ⟨Int8.toInt⟩\ninstance : SpiralToInt Int16 := ⟨Int16.toInt⟩\n" +
         "instance : SpiralToInt Int32 := ⟨Int32.toInt⟩\ninstance : SpiralToInt Int64 := ⟨Int64.toInt⟩\n" +
@@ -18646,7 +19096,7 @@ fn spiralCreate(comptime T: type, v: T) *T {
             types.Add($"""inductive U{tag} where{"\n"}{String.concat "\n" ctors}{"\n"}""")
             if ctors.Length = 0 then empty_unions.Add($"U{tag}") |> ignore
             union_names.Add($"U{tag}")
-            union_tags.Add($"""def U{tag}.spiralTag : U{tag} → Int32{"\n"}{String.concat "\n" tags}{"\n"}""")))
+            union_tags.Add(if ctors.Length = 0 then $"def U{tag}.spiralTag (x : U{tag}) : Int32 := nomatch x" + "\n" else $"""def U{tag}.spiralTag : U{tag} → Int32{"\n"}{String.concat "\n" tags}{"\n"}""")))
         and union_tag (cases : Map<int * string, Ty>) : int = union_memo.Force() cases
         and layout_tags = Dictionary<Ty, ZigLayoutRec>(HashIdentity.Structural)
         and layout (x : Ty) : ZigLayoutRec =
@@ -21554,7 +22004,7 @@ def w64_xor(a: U32 & U32, b: U32 & U32) -> U32 & U32:
                     | _ -> ()
             blocks |> Array.indexed |> Array.filter (fun (index, _) -> kept.[index]) |> Array.map snd
         let luaWrapHelpers =
-            "local function spiral_wrap_unsigned(value, bits)\n    return value % (2 ^ bits)\nend\nlocal function spiral_wrap_signed(value, bits)\n    local modulus = 2 ^ bits\n    value = value % modulus\n    if value >= modulus / 2 then value = value - modulus end\n    return value\nend\nlocal function spiral_mul_mod32(a, b)\n    a = a % 4294967296\n    b = b % 4294967296\n    local a_low = a % 65536\n    local a_high = (a - a_low) / 65536\n    return (a_low * b + ((a_high * b) % 65536) * 65536) % 4294967296\nend\n"
+            "local function spiral_modulus(bits)\n    if bits == 32 then return 4294967296 elseif bits == 16 then return 65536 elseif bits == 8 then return 256 end\n    return 2 ^ bits\nend\nlocal function spiral_wrap_unsigned(value, bits)\n    return value % spiral_modulus(bits)\nend\nlocal function spiral_wrap_signed(value, bits)\n    local modulus = spiral_modulus(bits)\n    value = value % modulus\n    if value >= modulus / 2 then value = value - modulus end\n    return value\nend\nlocal function spiral_mul_mod32(a, b)\n    a = a % 4294967296\n    b = b % 4294967296\n    local a_low = a % 65536\n    local a_high = math.floor((a - a_low) / 65536)\n    return (a_low * b + ((a_high * b) % 65536) * 65536) % 4294967296\nend\n"
         let luaBitHelpers =
             "local spiral_bit_tables = {}\nlocal function spiral_bit_table(name, keep)\n    local t = spiral_bit_tables[name]\n    if t then return t end\n    t = {}\n    for x = 0, 255 do\n        for y = 0, 255 do\n            local r, place, a, b = 0, 1, x, y\n            for _ = 1, 8 do\n                local a_bit, b_bit = a % 2, b % 2\n                if keep(a_bit, b_bit) then r = r + place end\n                a = (a - a_bit) / 2\n                b = (b - b_bit) / 2\n                place = place * 2\n            end\n            t[x * 256 + y] = r\n        end\n    end\n    spiral_bit_tables[name] = t\n    return t\nend\nlocal function spiral_bit_bytes(t, a, b)\n    a = a % 4294967296\n    b = b % 4294967296\n    local result, place = 0, 1\n    for _ = 1, 4 do\n        local a_byte, b_byte = a % 256, b % 256\n        result = result + t[a_byte * 256 + b_byte] * place\n        a = (a - a_byte) / 256\n        b = (b - b_byte) / 256\n        place = place * 256\n    end\n    return result\nend\nlocal bit = bit32 or bit or {\n    band = function(a, b) return spiral_bit_bytes(spiral_bit_table(\"band\", function(x, y) return x == 1 and y == 1 end), a, b) end,\n    bor = function(a, b) return spiral_bit_bytes(spiral_bit_table(\"bor\", function(x, y) return x == 1 or y == 1 end), a, b) end,\n    bxor = function(a, b) return spiral_bit_bytes(spiral_bit_table(\"bxor\", function(x, y) return x ~= y end), a, b) end,\n    bnot = function(a) return 4294967295 - a % 4294967296 end,\n    lshift = function(a, n) return (a % 4294967296) * 2 ^ n % 4294967296 end,\n    rshift = function(a, n) return math.floor((a % 4294967296) / 2 ^ n) end,\n}\n"
         let luaIntegerWidth (d : Data) =
@@ -22437,18 +22887,9 @@ end
         let helperLocals = usedHelpers |> Seq.sumBy (fun (x : string) -> System.Text.RegularExpressions.Regex.Matches(x, @"(?m)^local\s").Count)
         if definitions.Length > 0 && definitions.Length + chunkLocals + helperLocals < 190 then
             program.Append("local ").Append(String.concat ", " definitions).Append("\n") |> ignore
-        types |> Seq.iteri (fun i x -> program.Append(x).Append("\n") |> ignore)
-        functions |> Seq.iteri (fun i x -> program.Append(x).Append("\n") |> ignore)
-        let spillChunkLocals (code : string) =
-            let code = code.Replace("\r\n", "\n")
-            let declared =
-                System.Text.RegularExpressions.Regex.Matches(code, @"(?m)^local\s+([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s*=")
-                |> Seq.collect (fun m -> m.Groups.[1].Value.Split(',') |> Seq.map (fun s -> s.Trim()))
-                |> HashSet
-            if declared.Count < 150 then code
-            else
+        let spillNames (declared : HashSet<string>) (header : string) (code : string) =
                 let isNamePart (c : char) = Char.IsLetterOrDigit c || c = '_'
-                let rewritten = StringBuilder("local spilled = {}\n")
+                let rewritten = StringBuilder(header)
                 let mutable i = 0
                 while i < code.Length do
                     let c = code.[i]
@@ -22470,7 +22911,23 @@ end
                     else
                         rewritten.Append(c) |> ignore
                         i <- i + 1
-                System.Text.RegularExpressions.Regex.Replace(rewritten.ToString(), @"(?m)^local\s+(spilled\.)", "$1")
+                System.Text.RegularExpressions.Regex.Replace(rewritten.ToString(), @"(?m)^(\s*)local\s+(spilled\.)", "$1$2")
+        let declaredAt (indent : string) (code : string) =
+            System.Text.RegularExpressions.Regex.Matches(code, @"(?m)^" + indent + @"local\s+([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s*=")
+            |> Seq.collect (fun m -> m.Groups.[1].Value.Split(',') |> Seq.map (fun s -> s.Trim()))
+            |> HashSet
+        let spillChunkLocals (code : string) =
+            let code = code.Replace("\r\n", "\n")
+            let declared = declaredAt "" code
+            if declared.Count < 150 then code else spillNames declared "local spilled = {}\n" code
+        let spillFunctionLocals (code : string) =
+            let code = code.Replace("\r\n", "\n")
+            let declared = declaredAt "    " code
+            let firstBreak = code.IndexOf '\n'
+            if declared.Count < 150 || firstBreak < 0 || not (code.StartsWith "function ") then code
+            else code.Substring(0, firstBreak + 1) + spillNames declared "    local spilled = {}\n" (code.Substring(firstBreak + 1))
+        types |> Seq.iteri (fun i x -> program.Append(x).Append("\n") |> ignore)
+        functions |> Seq.iteri (fun i x -> program.Append(spillFunctionLocals x).Append("\n") |> ignore)
         program.Append(spillChunkLocals (main.ToString())).ToString()
 
     /// ## CodegenWasm
@@ -24244,10 +24701,21 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
             let saved = self_loop.Value
             let tail = match tag with Some t when self_tail t body -> true | _ -> false
             if tail then self_loop.Value <- Some (tag.Value, parameters)
+            let word (L(_, ty) : TyV) = match tyv ty with "i32" | "u32" | "f32" | "bool" as w -> Some w | _ -> None
+            let descend =
+                match tag with
+                | Some t when not tail && System.Environment.GetEnvironmentVariable "SPIRAL_WGSL_DESCEND" <> "0" && body.Length > 0 ->
+                    let isSelf ((jp, _) : JoinPointCall) = match jp with JPMethod(a,c) -> (method (a,c)).tag = t | JPClosure _ -> false
+                    match WgslSelfCallShape.find isSelf body, Array.last body with
+                    | Some shape, TyLocalReturnOp(trace, TyUnionUnbox(vs, u, arms, fail), _)
+                        when shape.live |> Set.forall (fun v -> (word v).IsSome) && shape.args.Length = parameters.Length ->
+                        Some (shape, trace, vs, u, arms, fail, body.[.. body.Length - 2])
+                    | _ -> None
+                | _ -> None
             let saved_reassigned = reassigned.Value
             let fresh = HashSet<int>()
             assigned_ids body fresh
-            if tail then parameters |> Array.iter (fun (L(i,_)) -> fresh.Add i |> ignore)
+            if tail || descend.IsSome then parameters |> Array.iter (fun (L(i,_)) -> fresh.Add i |> ignore)
             reassigned.Value <- fresh
             let saved_names = var_names.Value
             var_names.Value <-
@@ -24278,7 +24746,63 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
                                 let zeros = tys |> Array.map zero |> String.concat ", "
                                 $"{result}({zeros})"
                         line s0 $"return {dead};"
-                else binds s0 (WgslTail range) body
+                else
+                    match descend with
+                    | Some (shape, trace, vs, u, arms, fail, prefix) ->
+                        uses_heap.Value <- true
+                        let k = fresh_id ()
+                        let accs = flatten_ty range |> Array.mapi (fun i ty -> L(1900000000 + k * 64 + i, ty) : TyV)
+                        let accData = DeadPureLetElision.dataOfLeaves (accs |> Array.map DV)
+                        let live = Set.toArray shape.live
+                        let encode (v : TyV) =
+                            let (L(i, _)) = v
+                            match word v with
+                            | Some "i32" | Some "f32" -> $"bitcast<u32>({var_name i})"
+                            | Some "bool" -> $"select(0u, 1u, {var_name i})"
+                            | _ -> var_name i
+                        let decode (w : string) (x : string) =
+                            match w with
+                            | "i32" -> $"bitcast<i32>({x})"
+                            | "f32" -> $"bitcast<f32>({x})"
+                            | "bool" -> $"({x} != 0u)"
+                            | _ -> x
+                        let push =
+                            let frame = $"spiral_f{k}"
+                            let stores = live |> Array.mapi (fun j v -> $"spiral_heap[{frame} + 2u + {j}u] = {encode v}; ") |> String.concat ""
+                            let moves = shape.args |> Array.mapi (fun j (L(a, _)) -> $"let spiral_m{k}_{j} = {var_name a}; ") |> String.concat ""
+                            let assigns = parameters |> Array.mapi (fun j (L(p, _)) -> $"{var_name p} = spiral_m{k}_{j}; ") |> String.concat ""
+                            $"let {frame} = spiral_array_create({live.Length + 1}i, 1u); spiral_heap[{frame} + 1u] = spiral_frame{k}; {stores}spiral_frame{k} = {frame}; spiral_depth{k} = spiral_depth{k} + 1u; {moves}{assigns}spiral_go{k} = true"
+                        let recursive = Array.concat [ shape.pre; [| TyLet(DB, trace, TyMacro [ CMText push ]); TyLocalReturnData(accData, trace) |] ]
+                        let arms' = arms |> Map.map (fun case (pattern, block) -> if case = shape.case then pattern, recursive else pattern, block)
+                        line s0 $"var spiral_depth{k}: u32 = 0u;"
+                        line s0 $"var spiral_frame{k}: u32 = 0u;"
+                        accs |> Array.iter (fun (L(i, ty)) -> line s0 $"var {var_name i}: {tyv ty} = {zero (tyv ty)};")
+                        line s0 "loop {"
+                        let s1 = indent s0
+                        line s1 $"var spiral_go{k}: bool = false;"
+                        binds s1 (WgslLocal accs) (Array.append prefix [| TyLocalReturnOp(trace, TyUnionUnbox(vs, u, arms', fail), accData) |])
+                        line s1 $"if (!spiral_go{k}) {{ break; }}"
+                        line s0 "}"
+                        line s0 "loop {"
+                        line s1 $"if (spiral_depth{k} == 0u) {{ break; }}"
+                        line s1 $"spiral_depth{k} = spiral_depth{k} - 1u;"
+                        line s1 $"let spiral_f{k} = spiral_frame{k};"
+                        live |> Array.iteri (fun j v ->
+                            let (L(i, ty)) = v
+                            let w = (word v).Value
+                            let slot = $"spiral_heap[spiral_f{k} + 2u + {j}u]"
+                            line s1 $"var {var_name i}: {tyv ty} = {decode w slot};")
+                        line s1 $"spiral_frame{k} = spiral_heap[spiral_f{k} + 1u];"
+                        let results = data_free_vars shape.result
+                        if results.Length <> accs.Length then raise_codegen_error "Compiler error: A descended call returns the wrong number of values."
+                        Array.iter2 (fun (L(r, ty)) (L(a, _)) -> line s1 $"var {var_name r}: {tyv ty} = {var_name a};") results accs
+                        binds s1 (WgslLocal accs) shape.post
+                        line s0 "}"
+                        match accs with
+                        | [||] -> ()
+                        | [| L(a, _) |] -> line s0 $"return {var_name a};"
+                        | many -> line s0 $"""return {result}({many |> Array.map (fun (L(a, _)) -> var_name a) |> String.concat ", "});"""
+                    | None -> binds s0 (WgslTail range) body
                 text.AppendLine("}") |> ignore
                 functions.Add(text.ToString())
             finally
@@ -29114,6 +29638,7 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
                     cstring()
                     lit_stringC x |> sprintf "StringLit(%i, %s)" (System.Text.Encoding.UTF8.GetByteCount x + 1)
                 | LitChar x ->
+                    if int x > 127 then raise_codegen_error $"The C backend represents chars as bytes; '{x}' is not ASCII."
                     match x with
                     | '\b' -> @"\b"
                     | '\n' -> @"\n"
@@ -30598,6 +31123,7 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
                     else x.ToString("R") |> add_dec_point
                 | LitString x -> lit_string x
                 | LitChar x ->
+                    if int x > 127 then raise_codegen_error $"The Cpp backend represents chars as bytes; '{x}' is not ASCII."
                     match x with
                     | '\b' -> @"\b"
                     | '\n' -> @"\n"
@@ -30793,6 +31319,14 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
                     | TypeToVar, _ -> raise_codegen_error "The use of `` should never appear in generated code."
                     | StringIndex, [a;b] -> sprintf "%s[%s]" (tup_data a) (tup_data b)
                     | StringSlice, [a;b;c] -> raise_codegen_error "String slice is not supported natively in the C++ backend. Use a library implementation instead."
+                    | StaticStringConcat, [a;b] ->
+                        match backend() with
+                        | backend_cpp.CudaDevice -> raise_codegen_error "String concatenation is not supported in Cuda device code."
+                        | backend_cpp.CppHost | backend_cpp.CudaHost ->
+                            import "cstring"
+                            global' cpp_host_runtime |> ignore
+                            global' "static inline const char * spiral_string_concat(const char * a, const char * b) { size_t n = strlen(a), m = strlen(b); char * r = (char *)spiral_host_alloc(n + m + 1); memcpy(r, a, n); memcpy(r + n, b, m + 1); return r; }" |> ignore
+                            sprintf "spiral_string_concat(%s, %s)" (tup_data a) (tup_data b)
                     | ArrayIndex, [DV(L(_,YArray t)) & a;b] ->
                         match tup_ty t with
                         | "void" -> "/* void array index */"
@@ -32327,7 +32861,7 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
         let cords, tokens = Array.unzip (Array.concat cords_tokens)
         let layout_columns, raw_string_errors = raw_string_layout tokens
 
-        let semantic_updates = ResizeArray()
+        let semantic_updates = if source_released () then null else ResizeArray()
         let env = {
             tokens_cords = cords; semantic_updates = semantic_updates
             comments = comments; tokens = tokens; layout_columns = layout_columns; i = ref 0; is_top_down = is_top_down
@@ -32337,7 +32871,7 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
             }
         assert (env.tokens_cords.Length = env.tokens.Length)
         let result = if List.isEmpty raw_string_errors then blockParsingParse env else Error raw_string_errors
-        {result=result; semantic_tokens=(if check_lean then PersistentVector.empty else semantic_updates_apply block semantic_updates)}
+        {result=result; semantic_tokens=(if source_released () then PersistentVector.empty else semantic_updates_apply block semantic_updates)}
     
 
     /// ### wdiff_parse_init
@@ -32350,7 +32884,7 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
         // Offset should be ignored when memoizing the results of parsing.
         List.iter (fun (a,b) -> dict.TryAdd(a,b.block) |> ignore) state.blocks
         let blocks = unparsed_blocks |> List.map (fun x ->
-            (if check_lean then PersistentVector.empty else x.block), {block=memoize dict (fun a -> if check_stream then Hopac.Hopac.memo (Hopac.Job.thunk (fun () -> parse_block default_env state.is_top_down a)) else Promise.Now.withValue ((parse_block default_env state.is_top_down) a)) x.block; offset=x.offset}
+            (if source_released () then PersistentVector.empty else x.block), {block=memoize dict (fun a -> if check_stream then Hopac.Hopac.memo (Hopac.Job.thunk (fun () -> parse_block default_env state.is_top_down a)) else Promise.Now.withValue ((parse_block default_env state.is_top_down) a)) x.block; offset=x.offset}
             )
         {state with blocks = blocks }
     
@@ -32368,7 +32902,7 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
         if state.tokenizer = tokenizer then state else
         let parser = wdiff_parse default_env state.parser tokenizer.blocks
         let bundler = wdiff_block_bundle state.bundler parser
-        if check_lean then {tokenizer={tokenizer with lines_token=PersistentVector.empty; blocks=[]}; parser={parser with blocks=[]}; bundler=bundler}
+        if source_released () then {tokenizer={tokenizer with lines_token=PersistentVector.empty; blocks=[]}; parser={parser with blocks=[]}; bundler=bundler}
         else {tokenizer=tokenizer; parser=parser; bundler=bundler}
     
 
@@ -33543,6 +34077,7 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
                 "edition", directory |>> fun x s -> {s with edition=x}
                 "dialect", directory |>> fun x s -> {s with dialect=x}
                 "crates", crate_lines |>> fun _ s -> s
+                "standards", crate_lines |>> fun _ s -> s
                 "auto-export", directory |>> fun x s -> {s with autoExport=x}
                 ]
             let necessary = []
@@ -33643,21 +34178,23 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
             let mutable closing : string option = None
 
             let strip (line : string) =
-                let c = System.Text.RegularExpressions.Regex.Replace (line, @"(?<![\w'])'(?:\\.|[^'\\])'", "")
-                let c = System.Text.RegularExpressions.Regex.Replace (c, @"\$'[^']*'", "")
-                let c = System.Text.RegularExpressions.Regex.Replace (c, "\\$\"(?:[^\"\\\\]|\\\\.)*\"", "")
-                let c = System.Text.RegularExpressions.Regex.Replace (c, "\"(?:[^\"\\\\]|\\\\.)*\"", "")
-                let cut = c.IndexOf "//"
+                let replace (needs : char) (pattern : string) (text : string) =
+                    if text.IndexOf needs < 0 then text else System.Text.RegularExpressions.Regex.Replace (text, pattern, "")
+                let c = replace '\'' @"(?<![\w'])'(?:\\.|[^'\\])'" line
+                let c = replace '\'' @"\$'[^']*'" c
+                let c = replace '"' "\\$\"(?:[^\"\\\\]|\\\\.)*\"" c
+                let c = replace '"' "\"(?:[^\"\\\\]|\\\\.)*\"" c
+                let cut = c.IndexOf ("//", StringComparison.Ordinal)
                 if cut >= 0 then c.Substring (0, cut) else c
             for line in File.ReadAllLines file do
-                if closing.IsNone && System.Text.RegularExpressions.Regex.IsMatch (line, @"^(test|:#) ") then inTest <- true
+                if closing.IsNone && (line.StartsWith ("test ", StringComparison.Ordinal) || line.StartsWith (":# ", StringComparison.Ordinal)) then inTest <- true
                 else
                     if closing.IsNone && line.Length > 0 && not (Char.IsWhiteSpace line.[0]) then inTest <- false
-                    if not inTest && (closing.IsSome || not (line.TrimStart().StartsWith "//")) then
+                    if not inTest && (closing.IsSome || not (line.TrimStart().StartsWith ("//", StringComparison.Ordinal))) then
                         let rest =
                             match closing with
                             | Some close ->
-                                match line.IndexOf (close : string) with
+                                match line.IndexOf ((close : string), StringComparison.Ordinal) with
                                 | -1 -> None
                                 | k ->
                                     closing <- None
@@ -33666,15 +34203,15 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
                         match rest with
                         | None -> ()
                         | Some rest ->
-                            let triple = rest.IndexOf "\"\"\""
+                            let triple = rest.IndexOf ("\"\"\"", StringComparison.Ordinal)
                             let triples = (rest.Length - rest.Replace("\"\"\"", "").Length) / 3
                             if triple >= 0 && triples % 2 = 1 then
                                 closing <- Some "\"\"\""
                                 kept.Add (strip (rest.Substring (0, triple)))
                             else
                                 let c = strip rest
-                                let continued = rest.TrimEnd().EndsWith "\\"
-                                let macro = c.IndexOf "$'"
+                                let continued = rest.TrimEnd().EndsWith ("\\", StringComparison.Ordinal)
+                                let macro = c.IndexOf ("$'", StringComparison.Ordinal)
                                 let text = c.IndexOf '"'
                                 if continued && macro >= 0 && (text < 0 || macro < text) then
                                     closing <- Some "'"
@@ -33688,10 +34225,10 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
             let kept = ResizeArray<string> ()
             let mutable inTest = false
             for line in File.ReadAllLines file do
-                if System.Text.RegularExpressions.Regex.IsMatch (line, @"^(test|:#) ") then inTest <- true
+                if (line.StartsWith ("test ", StringComparison.Ordinal) || line.StartsWith (":# ", StringComparison.Ordinal)) then inTest <- true
                 elif line.Length > 0 && not (Char.IsWhiteSpace line.[0]) then inTest <- false
-                if inTest && not (line.TrimStart().StartsWith "//") then
-                    kept.Add (System.Text.RegularExpressions.Regex.Replace (line, "\"(?:[^\"\\\\]|\\\\.)*\"", ""))
+                if inTest && not (line.TrimStart().StartsWith ("//", StringComparison.Ordinal)) then
+                    kept.Add (if line.IndexOf '"' < 0 then line else System.Text.RegularExpressions.Regex.Replace (line, "\"(?:[^\"\\\\]|\\\\.)*\"", ""))
             String.concat "\n" kept
         let referenced (id : string) (text : string) =
             let names =
@@ -33699,8 +34236,9 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
                     (System.Text.RegularExpressions.Regex.Matches (text, @"(?m)^\s*:<\s+([\w':]+)") |> Seq.collect (fun m -> m.Groups.[1].Value.Split ([| "::" |], StringSplitOptions.RemoveEmptyEntries)))
                     (System.Text.RegularExpressions.Regex.Matches (text, @"(?<![\w'.!$])([a-z_][\w']*)(?:\.|::)[a-z_(]") |> Seq.map (fun m -> m.Groups.[1].Value))
             names |> Seq.collect (fun name -> match Map.tryFind name byLeaf with Some targets -> targets | None -> []) |> Seq.filter (fun target -> target <> id) |> Set.ofSeq
-        let deps = modules |> Map.map (fun id (_, _, file) -> referenced id (codeText file))
-        let testDeps = modules |> Map.map (fun id (_, _, file) -> referenced id (testText file))
+        let scanned = modules |> Map.toArray |> Array.Parallel.map (fun (id, (_, _, file)) -> id, referenced id (codeText file), referenced id (testText file))
+        let deps = scanned |> Array.map (fun (id, code, _) -> id, code) |> Map.ofArray
+        let testDeps = scanned |> Array.map (fun (id, _, tests) -> id, tests) |> Map.ofArray
         let closure (id : string) =
             let rec go seen = function
                 | [] -> seen
@@ -34356,6 +34894,7 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
             let ordinals = Collections.Generic.Dictionary<string, int> ()
             let unionCases = Collections.Generic.HashSet<string> ()
             let caseDefs = Collections.Generic.Dictionary<string, Bound> ()
+            let fieldDefs = Collections.Generic.Dictionary<string, Bound> ()
             let mutable currentTokens : LineTokens = PersistentVector.empty
             let modulePath = IO.Path.GetFileNameWithoutExtension path
             let mutable place : int -> int -> int * int = fun line col -> line, col
@@ -34379,6 +34918,27 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
                 match found with
                 | Some (id, key, k, exposure) -> rows.Add { BindingId = id; Kind = k; Name = name; Line = line + 1; Col = col + 1; NearTo = near + 1; Role = "use"; Exposure = exposure; StableKey = key }
                 | None -> rows.Add { BindingId = "unresolved"; Kind = kind; Name = name; Line = line + 1; Col = col + 1; NearTo = near + 1; Role = "use"; Exposure = "external"; StableKey = "" }
+            let fieldToken (within : VSCRange) (name : string) : VSCRange =
+                let struct (a, b) = within
+                let mutable found = None
+                for line in max 0 a.line .. min (currentTokens.Length - 1) b.line do
+                    let row = currentTokens.[line]
+                    for index in 0 .. row.Length - 2 do
+                        if found.IsNone then
+                            let range = fst row.[index]
+                            let inside = (line > a.line || range.from >= a.character) && (line < b.line || range.nearTo <= b.character)
+                            let named = match snd row.[index] with TokVar (v, _) | TokSymbol (v, _) -> v = name | _ -> false
+                            let typed = match snd row.[index + 1] with TokOperator (":", _) -> true | _ -> false
+                            if inside && named && typed then
+                                found <- Some (struct (struct {| line = line; character = range.from |}, struct {| line = line; character = range.nearTo |}))
+                defaultArg found within
+            let fieldUse (r : VSCRange) (name : string) =
+                useOf "record_field" (match fieldDefs.TryGetValue name with | true, found -> Some found | _ -> None) r name
+            let fieldSeen (within : VSCRange) (name : string) =
+                let r = fieldToken within name
+                match fieldDefs.TryGetValue name with
+                | true, found -> useOf "record_field" (Some found) r name
+                | _ -> fieldDefs.[name] <- def "record_field" "fields" r name
             let hovarDef (chain : string) (types : Map<string, Bound>) ((r, (name, _)) : HoVar) = types.Add (name, def "type_var" chain r name)
             let typeVarDef (chain : string) (types : Map<string, Bound>) ((h, _) : TypeVar) = hovarDef chain types h
             let rec texpr (chain : string) (terms : Map<string, Bound>) (types : Map<string, Bound>) (t : RawTExpr) : unit =
@@ -34393,7 +34953,7 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
                      | None -> ())
                 | RawTPair (_, a, b) | RawTFun (_, a, b, _) | RawTApply (_, a, b) -> texpr chain terms types a; texpr chain terms types b
                 | RawTArray (_, a) | RawTLayout (_, a, _) -> texpr chain terms types a
-                | RawTRecord (_, fields) -> fields |> Map.iter (fun _ v -> texpr chain terms types v)
+                | RawTRecord (r, fields) -> fields |> Map.toList |> List.sortBy (fun ((i, _), _) -> i) |> List.iter (fun ((_, name), v) -> fieldSeen r name; texpr chain terms types v)
                 | RawTUnion (_, cases, _, this) ->
                     cases |> Map.iter (fun (_, name) (_, v) -> unionCases.Add name |> ignore; texpr chain terms types v)
                     texpr chain terms types this
@@ -34434,7 +34994,7 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
                 | PatRecordMembers (_, members) ->
                     members |> List.fold (fun (te, ty) m ->
                         match m with
-                        | PatRecordMembersSymbol (_, q) -> pattern chain te ty q
+                        | PatRecordMembersSymbol ((r, name), q) -> fieldUse r name; pattern chain te ty q
                         | PatRecordMembersInjectVar ((r, name), q) -> useOf "term" (te.TryFind name) r name; pattern chain te ty q) (terms, types)
                 | PatWhen (_, a, e) ->
                     let terms, types = pattern chain terms types a
@@ -34473,9 +35033,9 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
                 | RawRecordWith (_, xs, withs, withouts) ->
                     xs |> List.iter go
                     withs |> List.iter (function
-                        | RawRecordWithSymbol (_, v) | RawRecordWithSymbolModify (_, v) -> go v
+                        | RawRecordWithSymbol ((r, name), v) | RawRecordWithSymbolModify ((r, name), v) -> fieldUse r name; go v
                         | RawRecordWithInjectVar ((r, name), v) | RawRecordWithInjectVarModify ((r, name), v) -> useOf "term" (terms.TryFind name) r name; go v)
-                    withouts |> List.iter (function RawRecordWithoutInjectVar (r, name) -> useOf "term" (terms.TryFind name) r name | RawRecordWithoutSymbol _ -> ())
+                    withouts |> List.iter (function RawRecordWithoutInjectVar (r, name) -> useOf "term" (terms.TryFind name) r name | RawRecordWithoutSymbol (r, name) -> fieldUse r name)
                 | RawOp (_, _, xs) | RawArray (_, xs) -> xs |> List.iter go
                 | RawJoinPoint (_, _, a, _) | RawReal (_, a) | RawLayoutIndex (_, a) | RawFilledForall (_, _, a) -> go a
                 | RawAnnot (_, a, t) -> go a; texpr chain terms types t
@@ -34488,6 +35048,7 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
                     (match imports.TryFind name |> Option.bind (fun exported -> exported.TryFind sym) with
                      | Some ((_, _, kind, _) as found) -> useOf kind (Some found) (tailRange rs sym.Length) sym
                      | None -> ())
+                | RawApply (_, a, RawSymbol (rs, sym)) when fieldDefs.ContainsKey sym -> go a; fieldUse (tailRange rs sym.Length) sym
                 | RawApply (_, a, b) | RawPair (_, a, b) | RawSeq (_, a, b) | RawIfThen (_, a, b) -> go a; go b
                 | RawIfThenElse (_, a, b, c) -> go a; go b; go c
                 | RawTypeIfThenElse (_, a, b, c, d) -> texpr chain terms types a; texpr chain terms types b; go c; go d
@@ -34589,6 +35150,9 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
                                 unionCases.Add sym |> ignore
                                 caseDefs.[sym] <- found
                                 te, ty
+                            | "record_field" ->
+                                if not (fieldDefs.ContainsKey sym) then fieldDefs.[sym] <- found
+                                te, ty
                             | "type" -> te, ty.Add (sym, found)
                             | "nominal" -> te.Add (sym, found), ty.Add (sym, found)
                             | _ -> te.Add (sym, found), ty) (te, ty)) (Map.empty, Map.empty)
@@ -34599,7 +35163,8 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
                         place <- mapping
                         currentTokens <- tokens
                         topDefs scope statement) seeded
-            for (isTest, mapping, testName, header, offset, statement, _) in parsed do
+            for (isTest, mapping, testName, header, offset, statement, tokens) in parsed do
+                currentTokens <- tokens
                 if isTest then
                     place <- (fun _ col -> offset + header, col)
                     let chain =
@@ -34640,14 +35205,21 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
               Include : bool
               TopLevel : bool }
 
+        let fieldsOf (seed : Map<string, Bound>) (rows : Row list) : Map<string, Bound> =
+            rows
+            |> List.filter (fun r -> r.Role = "def" && r.Kind = "record_field")
+            |> List.fold (fun (m : Map<string, Bound>) r -> if m.ContainsKey r.Name then m else m.Add (r.Name, (r.BindingId, r.StableKey, r.Kind, r.Exposure))) seed
+
         let packageFold (included0 : Map<string, Bound> list) (imports0 : Map<string, Map<string, Bound>>) (edition : Edition) (files : PackageModule list) =
-            files
-            |> List.fold (fun (included : Map<string, Bound> list, imports : Map<string, Map<string, Bound>>, acc) file ->
-                let rows = rowsOfScope included imports edition file.Unit file.Path file.Text
-                let modulePath = IO.Path.GetFileNameWithoutExtension file.Path
-                let exported = exportsOf modulePath rows
-                let included = if file.Include then included @ [ exported ] else included
-                included, (if file.TopLevel then imports.Add (modulePath, exported) else imports), (file.Path, rows) :: acc) (included0, imports0, [])
+            let included, imports, fields, acc =
+                files
+                |> List.fold (fun (included : Map<string, Bound> list, imports : Map<string, Map<string, Bound>>, fields : Map<string, Bound>, acc) file ->
+                    let rows = rowsOfScope (included @ [ fields ]) imports edition file.Unit file.Path file.Text
+                    let modulePath = IO.Path.GetFileNameWithoutExtension file.Path
+                    let exported = exportsOf modulePath rows
+                    let included = if file.Include then included @ [ exported ] else included
+                    included, (if file.TopLevel then imports.Add (modulePath, exported) else imports), fieldsOf fields rows, (file.Path, rows) :: acc) (included0, imports0, Map.empty, [])
+            included @ [ fields ], imports, acc
 
         let rowsOfPackageSeeded (included0 : Map<string, Bound> list) (imports0 : Map<string, Map<string, Bound>>) (edition : Edition) (files : PackageModule list) : (string * Row list) list =
             let _, _, acc = packageFold included0 imports0 edition files
@@ -34665,36 +35237,62 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
             let header = "binding_id\tkind\tname\tpath\tline\tcol\tnear_to\trole\texposure\tstable_key\tstable_hash"
             header :: (rows |> List.sortBy (fun r -> r.Line, r.Col, r.Role) |> List.map (fun r -> String.Join ("\t", [| r.BindingId; r.Kind; r.Name; path; string r.Line; string r.Col; string r.NearTo; r.Role; r.Exposure; r.StableKey; hash r.StableKey |])))
 
-    module FeatureParity =
+        type CellPlacement = { Cell : string; CellLine : int; DefinedAt : int; Between : int }
 
-        type Feature =
-            | Export
-            | Printf
-            | Global
-            | ArrayLiteral
-            | PrimToString
+        let cellPlacements (path : string) (text : string) (rows : Row list) : CellPlacement list =
+            let lines = text.Replace("\r\n", "\n").Split '\n'
+            let isStart (line : string) = line.Length > 0 && not (Char.IsWhiteSpace line.[0]) && not (line.StartsWith ("//", StringComparison.Ordinal))
+            let isCell (line : string) = line.StartsWith (":# ", StringComparison.Ordinal) || line.StartsWith ("test ", StringComparison.Ordinal)
+            let starts = lines |> Array.indexed |> Array.filter (fun (_, line) -> isStart line) |> Array.map (fun (i, line) -> i + 1, isCell line)
+            let definedLine (id : string) =
+                let colonBeforeColumn = id.LastIndexOf ':'
+                let colonBeforeLine = if colonBeforeColumn <= 0 then -1 else id.LastIndexOf (':', colonBeforeColumn - 1)
+                if colonBeforeLine > 0 && id.Substring (0, colonBeforeLine) = path then
+                    match Int32.TryParse (id.Substring (colonBeforeLine + 1, colonBeforeColumn - colonBeforeLine - 1)) with
+                    | true, line -> Some line
+                    | _ -> None
+                else None
+            let uses =
+                rows
+                |> List.filter (fun r -> r.Role = "use" && List.contains r.Kind topKinds)
+                |> List.choose (fun r -> definedLine r.BindingId |> Option.map (fun defined -> r.Line, defined))
+            let name (line : string) =
+                let words = line.Split ([| ' ' |], StringSplitOptions.RemoveEmptyEntries)
+                if words.Length > 1 then words.[1] else line
+            starts
+            |> Array.indexed
+            |> Array.filter (fun (_, (_, cell)) -> cell)
+            |> Array.choose (fun (k, (cellLine, _)) ->
+                let cellEnd = if k + 1 < starts.Length then fst starts.[k + 1] - 1 else lines.Length
+                let latest = uses |> List.filter (fun (used, defined) -> used >= cellLine && used <= cellEnd && defined < cellLine) |> List.map snd
+                if List.isEmpty latest then None
+                else
+                    let definedAt = List.max latest
+                    let owner = starts |> Array.filter (fun (line, _) -> line <= definedAt) |> Array.tryLast |> Option.map fst |> Option.defaultValue definedAt
+                    let between = starts |> Array.filter (fun (line, cell) -> line > owner && line < cellLine && not cell) |> Array.length
+                    Some { Cell = name lines.[cellLine - 1]; CellLine = cellLine; DefinedAt = definedAt; Between = between })
+            |> Array.toList
+        type DuplicateDefinition = { Name : string; Kind : string; First : int; Second : int }
 
-        let allBackends = [ "Bend"; "C"; "Cpp"; "Fsharp"; "Gleam"; "Lean"; "Lua"; "Pascal"; "Python"; "Rust"; "Typescript"; "Wasm"; "Wgsl"; "Zig" ]
-
-        let supportedBy (feature : Feature) : string list =
-            match feature with
-            | Export -> [ "Fsharp"; "Gleam"; "Rust"; "Typescript"; "Zig" ]
-            | Printf -> allBackends |> List.filter (fun b -> b <> "Bend" && b <> "Lean")
-            | Global -> allBackends |> List.filter (fun b -> b <> "Bend")
-            | ArrayLiteral -> allBackends |> List.filter (fun b -> b <> "Bend")
-            | PrimToString -> allBackends |> List.filter (fun b -> b <> "Cpp")
-
-        let supports (feature : Feature) (backend : string) = supportedBy feature |> List.contains backend
-
-        let featureName (feature : Feature) =
-            match feature with
-            | Export -> "Export"
-            | Printf -> "Printf"
-            | Global -> "Global"
-            | ArrayLiteral -> "ArrayLiteral"
-            | PrimToString -> "PrimToString"
-
-        let all = [ Export; Printf; Global; ArrayLiteral; PrimToString ]
+        let duplicateDefinitions (text : string) (rows : Row list) : DuplicateDefinition list =
+            let lines = text.Replace("\r\n", "\n").Split '\n'
+            let isStart (line : string) = line.Length > 0 && not (Char.IsWhiteSpace line.[0]) && not (line.StartsWith ("//", StringComparison.Ordinal))
+            let starts = lines |> Array.indexed |> Array.filter (fun (_, line) -> isStart line) |> Array.map (fun (i, _) -> i + 1)
+            let heads = rows |> List.filter (fun r -> r.Role = "def" && List.contains r.Kind topKinds) |> List.groupBy (fun r -> r.Line) |> Map.ofList
+            let seen = Collections.Generic.Dictionary<string, int> ()
+            starts
+            |> Array.indexed
+            |> Array.choose (fun (k, start) ->
+                match Map.tryFind start heads with
+                | None -> None
+                | Some defs ->
+                    let head = defs |> List.minBy (fun r -> r.Col)
+                    let last = if k + 1 < starts.Length then starts.[k + 1] - 1 else lines.Length
+                    let block = lines.[start - 1 .. last - 1] |> Array.filter (fun line -> not (line.StartsWith ("//", StringComparison.Ordinal))) |> String.concat "\n"
+                    match seen.TryGetValue (block.TrimEnd ()) with
+                    | true, first -> Some { Name = head.Name; Kind = head.Kind; First = first; Second = start }
+                    | _ -> seen.[block.TrimEnd ()] <- start; None)
+            |> Array.toList
     module FormatterSpacing =
 
         open FormatterLexed
@@ -36871,7 +37469,7 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
             | [ Group (opening, inner, closing) as record ] when opening.Token = TokParenthesis (Curly, Open) && functionRecord record ->
                 let openText, fields = recordOpening opening inner
                 { Indent = indent; Text = openText } :: layoutFields (indent + 4) fields @ [ { Indent = indent; Text = (markedText closing) } ]
-            | [ Group (opening, _, _) as record ] when (opening.Token = TokParenthesis (Curly, Open) || opening.Token = TokParenthesis (Square, Open)) && not (fits indent whole) -> layoutArgument indent record
+            | [ Group (opening, inner, _) as record ] when (opening.Token = TokParenthesis (Curly, Open) || (opening.Token = TokParenthesis (Square, Open) && not inner.IsEmpty)) && not (fits indent whole) && not (fits indent (inlineText [ record ])) -> layoutArgument indent record
             | [ first; (Group (opening, inner, _)) ] when (isKeyword SpecReal first || isKeyword SpecJoin first) && opening.Token = TokParenthesis (Round, Open) && (not (fits indent whole) || (statements (unwrapBody inner)).Length > 1 || isStatement (unwrapBody inner) || opensLayout (unwrapBody inner)) ->
                 { Indent = indent; Text = inlineText [ first ] } :: layoutBlock (indent + 4) (unwrapBody inner)
             | first :: (_ :: _ :: _ as rest) when isKeyword SpecJoin first && not (fits indent whole) && not (carriesComment nodes) ->
@@ -36882,7 +37480,7 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
                 layoutExpression indent (unwrapLambda nodes)
             | [ Group (opening, _, _) ] when opening.Token = TokParenthesis (Round, Open) && (not (fits indent whole) || opensLayout (unwrapBody nodes)) && (match unwrapBody nodes with first :: _ -> isKeyword SpecIf first || isKeyword SpecMatch first || isKeyword SpecTypecase first || isKeyword SpecReal first || (List.tryFindIndex (fun node -> isKeyword SpecFunction node) (unwrapBody nodes)).IsSome | [] -> false) ->
                 layoutExpression indent (unwrapBody nodes)
-            | [ Group (opening, inner, _) as group ] when opening.Token = TokParenthesis (Round, Open) && not inner.IsEmpty && not (fits indent whole) && (match unwrapLambda nodes with first :: _ -> not (isKeyword SpecFun first) | [] -> true) ->
+            | [ Group (opening, inner, _) as group ] when opening.Token = TokParenthesis (Round, Open) && not inner.IsEmpty && not (fits indent whole) && (match unwrapLambda nodes with first :: _ -> not (isKeyword SpecFun first) | [] -> true) && (hasTopComma inner || not (fits indent (inlineText [ group ])) || carriesComment [ group ]) ->
                 layoutArgument indent group
             | first :: _ when isKeyword SpecMatch first || isKeyword SpecTypecase first ->
                 match indexOfTop (isKeyword SpecWith) nodes with
@@ -38333,11 +38931,15 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
             | Some (applied, target) when applied = arity && arity > 0 && not (obj.ReferenceEquals (target, root)) -> Some target
             | _ -> None
 
+        let mutable subtreeSink : (string -> int -> E -> unit) option = None
+        let walking = Stack<E> ()
+
         let rec hashOf (ctx : Context) (root : E) : string * int * int =
             match ctx.memo.TryGetValue root with
             | true, known -> known
             | _ ->
                 ctx.active.Add root |> ignore
+                walking.Push root
                 let result =
                     match wrapped ctx root with
                     | Some target when not (ctx.active.Contains target) -> hashOf ctx target
@@ -38349,11 +38951,20 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
                         walk ctx root out nodes literals seen root
                         let digest = System.Security.Cryptography.SHA256.HashData (System.Text.Encoding.UTF8.GetBytes (out.ToString ()))
                         System.Convert.ToHexString(digest).Substring(0, 16).ToLowerInvariant (), nodes.Value, literals.Value
+                walking.Pop () |> ignore
                 ctx.active.Remove root |> ignore
                 ctx.memo.[root] <- result
                 result
 
         and walk (ctx : Context) (root : E) (out : System.Text.StringBuilder) (nodes : int ref) (literals : int ref) (seen : HashSet<obj>) (e : E) : unit =
+            let start = out.Length
+            let before = nodes.Value
+            walkNode ctx root out nodes literals seen e
+            match subtreeSink with
+            | Some sink when nodes.Value - before >= 8 && not (obj.ReferenceEquals (e, root)) -> sink (out.ToString (start, out.Length - start)) (nodes.Value - before) e
+            | _ -> ()
+
+        and walkNode (ctx : Context) (root : E) (out : System.Text.StringBuilder) (nodes : int ref) (literals : int ref) (seen : HashSet<obj>) (e : E) : unit =
             let w (s : string) = out.Append(s).Append('\u0001') |> ignore
             let go = walk ctx root out nodes literals seen
             let ty = walkType ctx root out nodes literals seen
@@ -38486,6 +39097,29 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
                 let hash, nodes, literals = hashOf ctx d.body
                 let wraps = wrapped ctx d.body |> Option.map (fun target -> ctx.definitions.[target])
                 { definition = d; hash = hash; nodes = nodes; literals = literals; wraps = wraps })
+
+        let subtrees (inScope : Definition -> bool) (definitions : Definition list) : string list =
+            let found = Dictionary<string, ResizeArray<int * Definition>> ()
+            let defOf = Dictionary<E, Definition> (HashIdentity.Reference)
+            for d in definitions do if not (defOf.ContainsKey d.body) then defOf.[d.body] <- d
+            let hash (text : string) = System.Convert.ToHexString(System.Security.Cryptography.SHA256.HashData (System.Text.Encoding.UTF8.GetBytes text)).Substring(0, 16).ToLowerInvariant ()
+            subtreeSink <- Some (fun text size _ ->
+                if walking.Count > 0 then
+                    match defOf.TryGetValue (walking.Peek ()) with
+                    | true, owner ->
+                        let key = hash text
+                        if not (found.ContainsKey key) then found.[key] <- ResizeArray ()
+                        found.[key].Add ((size, owner))
+                    | _ -> ())
+            try sites definitions |> ignore
+            finally subtreeSink <- None
+            found
+            |> Seq.choose (fun kv ->
+                let owners = kv.Value |> Seq.distinctBy (fun (_, d) -> d.path, d.line) |> List.ofSeq
+                if owners.Length >= 2 && owners |> List.exists (snd >> inScope) then Some (kv.Key, owners) else None)
+            |> Seq.sortByDescending (fun (_, owners) -> fst owners.Head)
+            |> Seq.collect (fun (key, owners) -> owners |> Seq.map (fun (size, d) -> $"{key}\tSUBTREE\t\t{d.path}:{d.line}\t{d.name}\t{size}"))
+            |> List.ofSeq
 
         let report (inScope : Definition -> bool) (definitions : Definition list) : string list =
             let all = sites definitions
@@ -38676,9 +39310,15 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
 
         let generatedDirectories = set [ "target"; "node_modules"; "deps"; "bin"; "obj"; "_build"; ".git"; ".history" ]
 
+        let isLiveStore (directory : string) =
+            let normalized = directory.Replace('\\', '/').TrimEnd('/') + "/"
+            normalized.Contains "/docs/backlog/state/" || normalized.Contains "/docs/backlog/history/"
+            || File.Exists (Path.Combine (directory, "agile.spi.lock"))
+
         let rec sourceFilesUnder (directory : string) : string seq =
             seq {
-                yield! Directory.EnumerateFiles directory |> Seq.filter (fun file -> file.EndsWith ".spi" || file.EndsWith ".spir")
+                if not (isLiveStore directory) then
+                    yield! Directory.EnumerateFiles directory |> Seq.filter (fun file -> file.EndsWith ".spi" || file.EndsWith ".spir")
                 for child in Directory.EnumerateDirectories directory do
                     let info = DirectoryInfo child
                     if not (generatedDirectories.Contains info.Name) && not (info.Attributes.HasFlag FileAttributes.ReparsePoint) then
@@ -38906,8 +39546,19 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
                             | None -> Ok (Some (text, formatText file (editionOf file) text))
                         else Ok None
                     with error -> Error error.Message
+                let fileTimeoutMs =
+                    match System.Int32.TryParse (System.Environment.GetEnvironmentVariable "SPIRAL_FORMAT_FILE_TIMEOUT_MS") with
+                    | true, ms when ms > 0 -> ms
+                    | _ -> 60000
+                let examineWithin (file : string) =
+                    let result = ref (Error "")
+                    let worker = Threading.Thread ((fun () -> result.Value <- examineText file), 1 <<< 28)
+                    worker.IsBackground <- true
+                    worker.Start ()
+                    if worker.Join fileTimeoutMs then result.Value
+                    else Error $"format stopped after {fileTimeoutMs} ms on this file and left it as written; raise SPIRAL_FORMAT_FILE_TIMEOUT_MS if the file is legitimately that slow"
                 let examine (file : string) =
-                    let outcome = examineText file
+                    let outcome = examineWithin file
                     match outcome with
                     | Ok (Some (_, formatted)) ->
                         try
@@ -39889,6 +40540,10 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
         if File.Exists toml then toml else Path.Combine(x,"package.spiproj")
     
 
+    let parse_slots =
+        let cores = System.Environment.ProcessorCount
+        new System.Threading.SemaphoreSlim (if cores <= 4 then max 1 cores else System.Int32.MaxValue)
+
     /// ### loader_package
     let loader_package default_env (packages : SchemaEnv) (modules : ModuleEnv) (pdir, text) =
         let pdir' = pdir |> SpiralFileSystem.standardize_path
@@ -39912,6 +40567,7 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
                                 parser.Join ()
                                 if not (isNull failure.Value) then raise failure.Value
                                 parsed.Value
+                            if not check_stream then do! parse_slots.WaitAsync ()
                             let parsed =
                                 if check_stream then
                                     let length, digest = x.Length, x.GetHashCode()
@@ -39921,7 +40577,7 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
                                         text
                                     let bundler : BlockBundleState = Hopac.Hopac.memo (Hopac.Job.delay (fun () -> (stream_module_bundler env (is_top_down path) (reread ())) :> Hopac.Job<_>))
                                     {wdiff_module_init (is_top_down path) with bundler = FeatureCensusBundles.streamed path bundler}
-                                else parse x
+                                else (try parse x finally parse_slots.Release () |> ignore)
                             if not check_stream then FeatureCensusBundles.countLater path parsed.bundler
                             TypesOut.collect path parsed.bundler
                             return LoadModule(path,parsed |> Some)
@@ -40478,14 +41134,30 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
                     if isNull (box slot) || isNull (box (fst slot)) then acc
                     else (path, opens [] (fst slot).result) :: acc
                 | ProjFilesTree.Directory(_,_,l) -> List.foldBack own_opens l acc
-            let token = System.Text.RegularExpressions.Regex(@"[A-Za-z_][A-Za-z0-9_']*|[!#$%&*+./<=>?@^|~:\-]+")
+            let name_start (c : char) = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c = '_'
+            let name_rest (c : char) = name_start c || (c >= '0' && c <= '9') || c = '\''
+            let symbol (c : char) = "!#$%&*+./<=>?@^|~:-".IndexOf c >= 0
+            let mentions (wanted : HashSet<string>) (starts : HashSet<char>) (line : string) =
+                let mutable found = false
+                let mutable i = 0
+                while not found && i < line.Length do
+                    let c = line.[i]
+                    let word = name_start c
+                    if word || symbol c then
+                        let start = i
+                        i <- i + 1
+                        while i < line.Length && (if word then name_rest line.[i] else symbol line.[i]) do i <- i + 1
+                        if starts.Contains c then found <- wanted.Contains(line.Substring(start, i - start))
+                    else i <- i + 1
+                found
             for path, file_opens in List.foldBack own_opens tc.files.files.tree [] do
                 if not (List.isEmpty file_opens) && System.IO.File.Exists path then
                     let lines = System.IO.File.ReadAllLines path
                     for ((p,_), name, supplied) in file_opens do
-                        let used = HashSet<string>()
-                        lines |> Array.iteri (fun i line -> if i <> p.line then for m in token.Matches line do used.Add m.Value |> ignore)
-                        if not (List.isEmpty supplied) && not (supplied |> List.exists used.Contains) then
+                        let wanted = HashSet<string>(supplied : string list)
+                        let starts = HashSet<char>(supplied |> List.filter (fun s -> s <> "") |> List.map (fun s -> s.[0]))
+                        let rec used i = i < lines.Length && ((i <> p.line && mentions wanted starts lines.[i]) || used (i + 1))
+                        if not (List.isEmpty supplied) && not (used 0) then
                             let message = WarningCodeOps.message WarningCode.UnusedOpen $"nothing that {name} supplies is used in this file; drop the open"
                             eprintfn "warning: %s:%i:%i: %s" path (p.line + 1) (p.character + 1) message
                             write_row path (p.line + 1, p.character + 1) (p.line + 1, p.character + 1) message
@@ -40884,6 +41556,7 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
                         if List.isEmpty entry_errors then dependency_warnings ()
                         literal_warnings ()
                         let body() =
+                            BuildPhaseTiming.mark "body-start"
                             let test_entry = (file_default_env default_env s.packages file).test_entry
                             match backend, Map.tryFind (TermNameIdOps.create (match test_entry with Some name -> blockParsingTestEntryName name | None -> "main")) env.term with
                             | "Check", _ -> BuildOk []
@@ -40923,6 +41596,7 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
                                         trace Verbose (fun () -> $"Supervisor.supervisor_server.BuildFile.file_build.peval_start / backend: {backend}") _locals
                                         RustGapTrace.clear_missing_arm ()
                                         let peval_watch = System.Diagnostics.Stopwatch.StartNew()
+                                        BuildPhaseTiming.mark "peval-start"
                                         packageDirsById.Value <- fst s.package_ids |> Map.toSeq |> Seq.map (fun (dir, id) -> id, dir) |> Map.ofSeq
                                         ExternCalls.warned.Value.Clear()
                                         ExternCalls.wrapped.Value <-
@@ -40946,16 +41620,19 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
                                             | Some (LuaBackend | PascalBackend | WasmBackend | WgslBackend | CalyxBackend | KotlinBackend | SwiftBackend | OpenQasmBackend | EbpfBackend | LeanBackend | BendBackend | TypeScriptBackend | CBackend | PythonCudaBackend | CppCudaBackend) | None -> Map.empty
                                         let (a,_),b = PartEvalSeams.with_conflict_restart (fun inline_restart -> peval {prototypes_instances=prototypes_instances; nominals=nominals; backend=backend; inline_restart=inline_restart} main)
                                         let a = OutlineArms.run backend b a
-                                        if not (System.String.IsNullOrEmpty (ResidualDump.output ())) then ResidualDump.write (Path.Combine(ResidualDump.output (), Path.GetFileNameWithoutExtension file + "." + backend + ".residual")) b a
+                                        if not (System.String.IsNullOrEmpty (ResidualDump.output ())) then ResidualDump.write closureSourceName (Path.Combine(ResidualDump.output (), Path.GetFileNameWithoutExtension file + "." + backend + ".residual")) b a
+                                        StringProvenance.write file b a
                                         BuildPhaseTiming.peval_ms.Value <- peval_watch.ElapsedMilliseconds
+                                        BuildPhaseTiming.mark "peval-ready"
                                         trace Verbose (fun () -> $"Supervisor.supervisor_server.BuildFile.file_build.peval_ready / backend: {backend}") _locals
                                         // LF on every OS: backends that build with StringBuilder.AppendLine (TypeScript, Python, Gleam, C++, ...) get the platform
                                         // newline from .NET, CRLF on Windows.
                                         let codegen_watch = System.Diagnostics.Stopwatch.StartNew()
                                         let generated = codegen file b a |> List.map (fun (f : GeneratedFile) -> {| f with code = f.code.Replace("\r\n", "\n") |})
                                         BuildPhaseTiming.codegen_ms.Value <- codegen_watch.ElapsedMilliseconds
+                                        BuildPhaseTiming.mark "codegen-ready"
                                         trace Verbose (fun () -> $"Supervisor.supervisor_server.BuildFile.file_build.codegen_ready / backend: {backend} / files: {List.length generated}") _locals
-                                        match generated |> List.tryFind (fun f -> RustGapTrace.missing_arm.IsMatch f.code) with
+                                        match generated |> List.tryFind (fun f -> (RustGapTrace.reached_marker f.code).IsSome) with
                                         | Some f -> BuildFatalError (RustGapTrace.missing_arm_error backend f.code)
                                         | None -> BuildOk generated
                                     let build codegen backend file_extension =

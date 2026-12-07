@@ -1,0 +1,8 @@
+:= pick (n : i32) : i32 =
+    ?= n ?|
+    | 1i32 => 10i32
+    | y => y
+
+:= main () : i32 =
+    := n = ? $"true" : bool ?> 5i32 |: 0i32
+    pick n

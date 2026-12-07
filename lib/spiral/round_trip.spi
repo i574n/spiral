@@ -86,11 +86,13 @@
 :~ keep_i32 (n : i32) : i32 = n
 
 := byte_widening (s : shape) : bool * bool =
-    laws_hold s same_u8 same_i32 widen narrow (bytes ()) (wide_numbers ()), tight s same_u8 same_i32 widen narrow (bytes ()) (wide_numbers ())
+    laws_hold s same_u8 same_i32 widen narrow (bytes ()) (wide_numbers ()),
+    tight s same_u8 same_i32 widen narrow (bytes ()) (wide_numbers ())
 
 := keep_pair () : bool * bool =
     := ns = wide_numbers ()
-    laws_hold Iso same_i32 same_i32 keep_i32 keep_i32 ns ns, tight (Retraction ThereAndBack) same_i32 same_i32 keep_i32 keep_i32 ns ns
+    laws_hold Iso same_i32 same_i32 keep_i32 keep_i32 ns ns,
+    tight (Retraction ThereAndBack) same_i32 same_i32 keep_i32 keep_i32 ns ns
 
 ///> rust
 :# widening_a_byte_is_a_retraction_back_to_the_byte =
