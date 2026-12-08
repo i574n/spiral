@@ -1,0 +1,218 @@
+///- --package .
+:# bignat static =
+    :< testing
+
+:< sm'_operators
+
+:= limb_mask () : u64 = 4294967295u64
+
+:~ ^ high_zeros_dropped (xs : list u64) : list u64 =
+    ?= xs ?|
+    | x :: rest => ? x = 0u64 ?> high_zeros_dropped rest |: xs
+    | [] => []
+
+:~ normalized (xs : list u64) : list u64 = listm::rev (high_zeros_dropped (listm::rev xs))
+
+:~ of_u64 (k : u64) : list u64 = normalized [ k &&& limb_mask (); k >>> 32i32 ]
+
+:~ fits_u64 (a : list u64) : option u64 =
+    ?= a ?|
+    | [] => Some 0u64
+    | x :: [] => Some x
+    | x :: y :: [] => Some (x ||| (y <<< 32i32))
+    | _ => None
+
+:~ ^ compare_high_first (a : list u64) (b : list u64) : i32 =
+    ?= a, b ?|
+    | (x :: xs), (y :: ys) => ? x < y ?> -1i32 |? x > y ?> 1i32 |: compare_high_first xs ys
+    | _ => 0i32
+
+:~ compare (a : list u64) (b : list u64) : i32 =
+    := la : i32 = listm::length a
+    := lb : i32 = listm::length b
+    ? la < lb ?> -1i32 |? la > lb ?> 1i32 |: compare_high_first (listm::rev a) (listm::rev b)
+
+:~ ^ added_from (a : list u64) (b : list u64) (carry : u64) : list u64 =
+    ?= a, b ?|
+    | (x :: xs), (y :: ys) =>
+        := s = x + y + carry
+        (s &&& limb_mask ()) :: added_from xs ys (s >>> 32i32)
+    | (x :: xs), [] =>
+        := s = x + carry
+        (s &&& limb_mask ()) :: added_from xs [] (s >>> 32i32)
+    | [], (y :: ys) =>
+        := s = y + carry
+        (s &&& limb_mask ()) :: added_from [] ys (s >>> 32i32)
+    | [], [] => ? carry > 0u64 ?> [ carry ] |: []
+
+:~ add (a : list u64) (b : list u64) : list u64 = added_from a b 0u64
+
+:~ ^ subtracted_from (a : list u64) (b : list u64) (borrow : u64) : list u64 =
+    ?= a, b ?|
+    | (x :: xs), (y :: ys) =>
+        ? x >= y + borrow
+        ?> (x - y - borrow) :: subtracted_from xs ys 0u64
+        |: (x + 4294967296u64 - y - borrow) :: subtracted_from xs ys 1u64
+    | (x :: xs), [] =>
+        ? x >= borrow
+        ?> (x - borrow) :: subtracted_from xs [] 0u64
+        |: (x + 4294967296u64 - borrow) :: subtracted_from xs [] 1u64
+    | _ => []
+
+:~ sub (a : list u64) (b : list u64) : list u64 = ? compare a b <= 0i32 ?> [] |: normalized (subtracted_from a b 0u64)
+
+:~ ^ scaled_by (a : list u64) (d : u64) (carry : u64) : list u64 =
+    ?= a ?|
+    | x :: xs =>
+        := p = x * d + carry
+        (p &&& limb_mask ()) :: scaled_by xs d (p >>> 32i32)
+    | [] => ? carry > 0u64 ?> [ carry ] |: []
+
+:~ ^ multiplied (a : list u64) (b : list u64) : list u64 =
+    ?= b ?|
+    | y :: ys => add (scaled_by a y 0u64) (0u64 :: multiplied a ys)
+    | [] => []
+
+:~ mul (a : list u64) (b : list u64) : list u64 = ? a = [] || b = [] ?> [] |: normalized (multiplied a b)
+
+:~ ^ zeros_before (n : u64) (acc : list u64) : list u64 = ? n = 0u64 ?> acc |: zeros_before (n - 1u64) (0u64 :: acc)
+
+:~ ^ shifted_up (a : list u64) (s : i32) (carry : u64) : list u64 =
+    ?= a ?|
+    | x :: xs =>
+        := v = (x <<< s) ||| carry
+        (v &&& limb_mask ()) :: shifted_up xs s (v >>> 32i32)
+    | [] => ? carry > 0u64 ?> [ carry ] |: []
+
+:~ shl (a : list u64) (k : u64) : list u64 =
+    ? a = [] ?> [] |: zeros_before (k / 32u64) (shifted_up a (conv (k % 32u64)) 0u64)
+
+:~ ^ dropped (a : list u64) (n : u64) : list u64 =
+    ? n = 0u64 ?> a |:
+        ?= a ?|
+        | _ :: xs => dropped xs (n - 1u64)
+        | [] => []
+
+:~ ^ shifted_down (a : list u64) (s : i32) : list u64 =
+    ?= a ?|
+    | x :: xs =>
+        := high =
+            ?= xs ?|
+            | y :: _ => (y <<< (32i32 - s)) &&& limb_mask ()
+            | [] => 0u64
+        ((x >>> s) ||| high) :: shifted_down xs s
+    | [] => []
+
+:~ shr (a : list u64) (k : u64) : list u64 = normalized (shifted_down (dropped a (k / 32u64)) (conv (k % 32u64)))
+
+:~ ^ limbwise (f : u64 -> u64 -> u64) (a : list u64) (b : list u64) : list u64 =
+    ?= a, b ?|
+    | (x :: xs), (y :: ys) => f x y :: limbwise f xs ys
+    | (x :: xs), [] => f x 0u64 :: limbwise f xs []
+    | [], (y :: ys) => f 0u64 y :: limbwise f [] ys
+    | [], [] => []
+
+:~ land (a : list u64) (b : list u64) : list u64 = normalized (limbwise (\ (x : u64) (y : u64) => x &&& y) a b)
+
+:~ lor (a : list u64) (b : list u64) : list u64 = normalized (limbwise (\ (x : u64) (y : u64) => x ||| y) a b)
+
+:~ lxor (a : list u64) (b : list u64) : list u64 = normalized (limbwise (\ (x : u64) (y : u64) => x ^^^ y) a b)
+
+:~ ^ top_bits (x : u64) (n : u64) : u64 = ? x = 0u64 ?> n |: top_bits (x >>> 1i32) (n + 1u64)
+
+:~ bit_length (a : list u64) : u64 =
+    ?= listm::rev a ?|
+    | top :: _ => top_bits top 0u64 + 32u64 * conv ((listm::length a : i32) - 1i32)
+    | [] => 0u64
+
+:~ ^ divided_small (high_first : list u64) (d : u64) (r : u64) (acc : list u64) : list u64 * u64 =
+    ?= high_first ?|
+    | x :: xs =>
+        := cur = (r <<< 32i32) ||| x
+        divided_small xs d (cur % d) ((cur / d) :: acc)
+    | [] => acc, r
+
+:~ ^ long_divided (r : list u64) (b : list u64) (i : u64) (q : list u64) : list u64 * list u64 =
+    := part = shl b i
+    := r2, q2 = ? compare r part >= 0i32 ?> (sub r part, lor q (shl (of_u64 1u64) i)) |: (r, q)
+    ? i = 0u64 ?> (q2, r2) |: long_divided r2 b (i - 1u64) q2
+
+:~ divmod (a : list u64) (b : list u64) : list u64 * list u64 =
+    ? b = [] ?> ([], a)
+    |? compare a b < 0i32 ?> ([], a)
+    |:
+        ?= b ?|
+        | d :: [] =>
+            := q, r = divided_small (listm::rev a) d 0u64 []
+            (normalized q, of_u64 r)
+        | _ => long_divided a b (bit_length a - bit_length b) []
+
+:~ ^ gcd (a : list u64) (b : list u64) : list u64 =
+    ? b = [] ?> a |:
+        := _, r = divmod a b
+        gcd b r
+
+:~ ^ raised (base : list u64) (e : u64) (acc : list u64) : list u64 =
+    ? e = 0u64 ?> acc
+    |? e % 2u64 = 1u64 ?> raised (mul base base) (e / 2u64) (mul acc base)
+    |: raised (mul base base) (e / 2u64) acc
+
+:~ pow (base : list u64) (e : u64) : list u64 = raised base e (of_u64 1u64)
+
+:~ ^ pow_ten (n : i32) (acc : u64) : u64 = ? n <= 0i32 ?> acc |: pow_ten (n - 1i32) (acc * 10u64)
+
+:~ ^ chunked_in (cs : list char) (acc : list u64) (chunk : u64) (width : i32) : list u64 =
+    ?= cs ?|
+    | c :: rest =>
+        := d : u64 = conv (sm'::char_code c) - 48u64
+        ? width = 9i32
+        ?> chunked_in rest (add (scaled_by acc 1000000000u64 0u64) (of_u64 chunk)) d 1i32
+        |: chunked_in rest acc (chunk * 10u64 + d) (width + 1i32)
+    | [] =>
+        := scale = ? width = 9i32 ?> 1000000000u64 |: pow_ten width 1u64
+        normalized (add (scaled_by acc scale 0u64) (of_u64 chunk))
+
+:~ of_decimal (s : string) : list u64 = chunked_in (sm'::to_char_list s) [] 0u64 0i32
+
+:~ ^ chunks_out (a : list u64) (acc : list string) : list string =
+    ? a = [] ?> acc |:
+        := q, r = divided_small (listm::rev a) 1000000000u64 0u64 []
+        chunks_out (normalized q) (sm'::obj_to_string r :: acc)
+
+:~ to_decimal (a : list u64) : string =
+    ?= chunks_out a [] ?|
+    | [] => "0"
+    | head :: rest => head ++# sm'::concat_list "" (listm::map (\ (c : string) => sm'::pad_left 9i32 '0' c) rest)
+
+///> rust
+///> gleam
+:# limbs_add_subtract_multiply_divide_and_print_past_64_bits =
+    := two64 = shl (of_u64 1u64) 64u64
+    := big = of_decimal "123456789012345678901234567890"
+    := q7, r7 = divmod big (of_u64 7u64)
+    := back, none_left = divmod (mul big big) big
+    (
+        to_decimal two64,
+        to_decimal (add two64 (of_u64 5u64)),
+        to_decimal (sub two64 (of_u64 1u64)),
+        to_decimal (sub (of_u64 3u64) (of_u64 7u64)),
+        to_decimal (mul big big),
+        to_decimal q7,
+        to_decimal r7,
+        to_decimal back ++# "/" ++# to_decimal none_left,
+        to_decimal (shr (shl big 200u64) 200u64) = to_decimal big,
+        to_decimal (pow (of_u64 2u64) 100u64),
+        to_decimal (gcd (of_decimal "1071") (of_decimal "462")),
+        to_decimal (land (sub two64 (of_u64 1u64)) (of_u64 255u64)),
+        to_decimal (lxor (of_u64 12u64) (of_u64 10u64)),
+        compare two64 (add two64 (of_u64 1u64)),
+        bit_length two64,
+        fits_u64 (of_decimal "18446744073709551615"),
+        fits_u64 two64
+    )
+    |> _assert_eq (
+        "18446744073709551616", "18446744073709551621", "18446744073709551615", "0",
+        "15241578753238836750495351562536198787501905199875019052100", "17636684144620811271604938270",
+        "0", "123456789012345678901234567890/0", !+, "1267650600228229401496703205376", "21", "255", "6",
+        -1i32, 65u64, Some 18446744073709551615u64, None
+    )

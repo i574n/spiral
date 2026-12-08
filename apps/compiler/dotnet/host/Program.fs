@@ -197,7 +197,7 @@ module Program =
         | root -> walk root; files
 
     type private DiagnosticRouter() =
-        let gate = obj()
+        let sync = obj ()
         let mutable active : (string * Threading.Tasks.TaskCompletionSource<string>) option = None
         let mutable related : string option = None
         let mutable entryTypeErrors : string option = None
@@ -209,13 +209,13 @@ module Program =
         let mutable pendingFatal = false
         let mutable begun = DateTime.UtcNow
 
-        member _.SetClosure(files : HashSet<string>) = lock gate (fun () -> closure <- files)
+        member _.SetClosure(files : HashSet<string>) = lock sync (fun () -> closure <- files)
 
         member _.Begin(uri) =
             let waiter =
                 new Threading.Tasks.TaskCompletionSource<string>(
                     Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously)
-            lock gate (fun () ->
+            lock sync (fun () ->
                 active <- Some (uri, waiter)
                 related <- None
                 entryTypeErrors <- None
@@ -226,26 +226,26 @@ module Program =
             waiter
 
         member _.Clear(waiter : Threading.Tasks.TaskCompletionSource<string>) =
-            lock gate (fun () ->
+            lock sync (fun () ->
                 match active with
                 | Some (_, current) when Object.ReferenceEquals(current, waiter) -> active <- None
                 | _ -> ())
 
-        member _.Pumping = lock gate (fun () -> pumping || pendingFatal)
+        member _.Pumping = lock sync (fun () -> pumping || pendingFatal)
 
         member _.Explain() =
-            lock gate (fun () ->
+            lock sync (fun () ->
                 let seconds (moment : DateTime) = (DateTime.UtcNow - moment).TotalSeconds.ToString "F1"
                 let last = if accepted = 0 then "none" else lastKind + " " + seconds lastAt + " s ago"
                 let held = match related with Some text -> "; held back: " + text.Split('\n').[0] | None -> ""
                 $"router: {accepted} diagnostics since the request, last {last}; pump busy {pumping}; fatal in its grace delay {pendingFatal}; waited {seconds begun} s{held}")
 
         member this.Accept(message : ClientErrorsRes) =
-            lock gate (fun () -> pumping <- true)
+            lock sync (fun () -> pumping <- true)
             try this.Route message
             finally
                 let kind = (fst (FSharpValue.GetUnionFields(message, typeof<ClientErrorsRes>))).Name
-                lock gate (fun () ->
+                lock sync (fun () ->
                     pumping <- false
                     accepted <- accepted + 1
                     lastKind <- kind
@@ -254,18 +254,18 @@ module Program =
         member private _.Route(message : ClientErrorsRes) =
             if traceDiagnostics then eprintfn "[diagnostic] %A" message
             match message with
-            | FatalError fatal when lock gate (fun () -> entryTypeErrors.IsSome) ->
-                lock gate (fun () ->
+            | FatalError fatal when lock sync (fun () -> entryTypeErrors.IsSome) ->
+                lock sync (fun () ->
                     match active with
                     | Some (_, waiter) -> waiter.TrySetResult($"FatalError: {fatal}") |> ignore
                     | None -> ())
             | FatalError fatal ->
-                let pending = lock gate (fun () -> active)
+                let pending = lock sync (fun () -> active)
                 match pending with
                 | Some (_, waiter) ->
-                    lock gate (fun () -> pendingFatal <- true)
+                    lock sync (fun () -> pendingFatal <- true)
                     Threading.Tasks.Task.Delay(fatalGraceMs).ContinueWith(fun (_ : Threading.Tasks.Task) ->
-                        lock gate (fun () ->
+                        lock sync (fun () ->
                             pendingFatal <- false
                             match active with
                             | Some (_, current) when Object.ReferenceEquals(current, waiter) ->
@@ -274,14 +274,14 @@ module Program =
                     |> ignore
                 | None -> ()
             | _ ->
-                lock gate (fun () ->
+                lock sync (fun () ->
                     match active with
                     | Some (uri, waiter) ->
                         match diagnosticFor uri message with
                         | Some diagnostic when (match message with TypeErrors _ -> true | _ -> false) ->
                             entryTypeErrors <- Some diagnostic
                             Threading.Tasks.Task.Delay(fatalAfterTypeErrorsMs).ContinueWith(fun (_ : Threading.Tasks.Task) ->
-                                let parseDetail = lock gate (fun () -> match related with Some text when text.StartsWith "ParserErrors" -> $"\n{text}" | _ -> "")
+                                let parseDetail = lock sync (fun () -> match related with Some text when text.StartsWith "ParserErrors" -> $"\n{text}" | _ -> "")
                                 waiter.TrySetResult(diagnostic + parseDetail) |> ignore)
                             |> ignore
                         | Some diagnostic -> waiter.TrySetResult(diagnostic) |> ignore
@@ -858,7 +858,7 @@ module Program =
                    item.Groups.["effect"].Value |> resolve |> planFieldHex |]
                 |> String.concat "\t")
             |> Seq.toArray
-        String.concat Environment.NewLine (Array.append [| "KIT-PLAN-IR\t1" |] rows) + Environment.NewLine
+        String.concat Environment.NewLine (Array.append [| "RIG-PLAN-IR\t1" |] rows) + Environment.NewLine
 
     let private temporaryAttestationPath extension =
         Path.Combine(Path.GetTempPath(), $"spiral-attestation-{Guid.NewGuid():N}{extension}")

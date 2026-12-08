@@ -101,6 +101,7 @@
     | TMeta : i32
     | TVar : string * kind
     | TForall : string * kind * ty
+    | TExists : list (string * kind) * ty
     | TRecord : list (string * ty)
     | TNom : string
     | TApply : ty * ty
@@ -183,6 +184,7 @@
     | TFun (a, b) => TFun (zonk a s, zonk b s)
     | TPair (a, b) => TPair (zonk a s, zonk b s)
     | TForall (n, c, b) => TForall (n, c, zonk b s)
+    | TExists (vs, b) => TExists (vs, zonk b s)
     | x => x
 
 :~ prim_name (p : ast::prim_type) : string =
@@ -255,8 +257,10 @@
 
 :~ paren (prec : i32) (at : i32) (x : string) : string = ? prec < at ?> x |: "(" ++# x ++# ")"
 
+:~ ^ kind_text (arity : i32) : string = ? arity <= 0i32 ?> "*" |: "* -> " ++# kind_text (arity - 1i32)
+
 :~ var_text (n : string) (k : kind) : string =
-    := name = ? k::arity > 0i32 ?> "(" ++# n ++# " : * -> *)" |: n
+    := name = ? k::arity > 0i32 ?> "(" ++# n ++# " : " ++# kind_text k::arity ++# ")" |: n
     ?= k::rules ?|
     | [] => name
     | rules => name ++# " {" ++# sm'::concat_list "; " (listm::map constraint_name rules) ++# "}"
@@ -278,6 +282,9 @@
     | TForall (n, c, b) =>
         := vars, body = forall_head b [ var_text n c ]
         paren prec 0i32 ("forall " ++# sm'::concat_list " " vars ++# ". " ++# show_at -1i32 body s)
+    | TExists (vs, b) =>
+        := vars = listm::map (\ (v : string * kind) => var_text (fst v) (snd v)) vs
+        paren prec 0i32 ("exists " ++# sm'::concat_list " " vars ++# ". " ++# show_at -1i32 b s)
     | TPair (a, b) => paren prec 25i32 (show_at 25i32 a s ++# " * " ++# show_at 24i32 b s)
     | TFun (a, b) => paren prec 20i32 (show_at 20i32 a s ++# " -> " ++# show_at 19i32 b s)
     | TRecord fs => "{" ++# sm'::concat_list "; " (listm::map (\ (kv : string * ty) => fst kv ++# " : " ++# show_at -1i32 (snd kv) s) fs) ++# "}"
@@ -316,6 +323,7 @@
         := y, s = occurs_adjust i level b s
         x || y, s
     | TForall (_, _, b) => occurs_adjust i level b s
+    | TExists (_, b) => occurs_adjust i level b s
     | TRecord fs =>
         listm::fold (\ (acc : bool * infer_state) (kv : string * ty) =>
             := hit, s = acc
@@ -418,6 +426,34 @@
     | x :: r => keep_if p r (? p x ?> x :: acc |: acc)
     | [] => listm::rev acc
 
+:~ ^ lookup_var (n : string) (subst : list (string * ty)) : option ty =
+    ?= subst ?|
+    | [] => None
+    | (k, v) :: rest => ? k = n ?> Some v |: lookup_var n rest
+
+:~ ^ replace_vars (subst : list (string * ty)) (t : ty) : ty =
+    ?= t ?|
+    | TVar (n, _) =>
+        ?= lookup_var n subst ?|
+        | Some x => x
+        | None => t
+    | TFun (a, b) => TFun (replace_vars subst a, replace_vars subst b)
+    | TPair (a, b) => TPair (replace_vars subst a, replace_vars subst b)
+    | TForall (n, c, b) => TForall (n, c, replace_vars subst b)
+    | TExists (vs, b) =>
+        := bound = listm::map fst vs
+        TExists (vs, replace_vars (listm'::filter (\ (kv : string * ty) => not (any_of (\ (x : string) => x = fst kv) bound)) subst) b)
+    | TRecord fs => TRecord (listm::map (\ (kv : string * ty) => fst kv, replace_vars subst (snd kv)) fs)
+    | TApply (a, b) => TApply (replace_vars subst a, replace_vars subst b)
+    | _ => t
+
+:~ ^ instantiate (level : i32) (t : ty) (subst : list (string * ty)) (s : infer_state) : ty * infer_state =
+    ?= t ?|
+    | TForall (n, c, b) =>
+        := v, s = fresh level c s
+        instantiate level b ((n, v) :: subst) s
+    | _ => replace_vars subst t, s
+
 :~ ^ unify (a : ty) (b : ty) (s : infer_state) : infer_state =
     ?= resolve a s, resolve b s ?|
     | (TMeta i), (TMeta j) ?& i = j => s
@@ -445,6 +481,13 @@
                     | None => s
                 s
                 f1
+    | (TForall (n, c, b1)), (TForall (m, _, b2)) => unify b1 (replace_vars [ m, TVar (n, c) ] b2) s
+    | (TForall (_, _, _)), y =>
+        := x, s = instantiate 0i32 (resolve a s) [] s
+        unify x y s
+    | x, (TForall (_, _, _)) =>
+        := y, s = instantiate 0i32 (resolve b s) [] s
+        unify x y s
     | x, y => report (Rule (model::TermError (x, y))) s
 
 :~ ^ refine (scrutinee : ty) (case_result : ty) (s : infer_state) : infer_state =
@@ -456,31 +499,6 @@
     | a, b => unify a b s
 
 :~ leaving (known : list (string * ty)) (s : infer_state) : infer_state = { s ?| known = known }
-
-:~ ^ lookup_var (n : string) (subst : list (string * ty)) : option ty =
-    ?= subst ?|
-    | [] => None
-    | (k, v) :: rest => ? k = n ?> Some v |: lookup_var n rest
-
-:~ ^ replace_vars (subst : list (string * ty)) (t : ty) : ty =
-    ?= t ?|
-    | TVar (n, _) =>
-        ?= lookup_var n subst ?|
-        | Some x => x
-        | None => t
-    | TFun (a, b) => TFun (replace_vars subst a, replace_vars subst b)
-    | TPair (a, b) => TPair (replace_vars subst a, replace_vars subst b)
-    | TForall (n, c, b) => TForall (n, c, replace_vars subst b)
-    | TRecord fs => TRecord (listm::map (\ (kv : string * ty) => fst kv, replace_vars subst (snd kv)) fs)
-    | TApply (a, b) => TApply (replace_vars subst a, replace_vars subst b)
-    | _ => t
-
-:~ ^ instantiate (level : i32) (t : ty) (subst : list (string * ty)) (s : infer_state) : ty * infer_state =
-    ?= t ?|
-    | TForall (n, c, b) =>
-        := v, s = fresh level c s
-        instantiate level b ((n, v) :: subst) s
-    | _ => replace_vars subst t, s
 
 :~ ^ nominal_head (t : ty) (s : infer_state) : option string =
     ?= resolve t s ?|
@@ -543,6 +561,7 @@
         := acc, s = gen_walk scope a acc s
         gen_walk scope b acc s
     | TForall (_, _, b) => gen_walk scope b acc s
+    | TExists (_, b) => gen_walk scope b acc s
     | TRecord fs =>
         listm::fold
             \ (st : list (string * kind) * infer_state) (kv : string * ty) =>
@@ -587,8 +606,13 @@
 
 :~ applied (head : ty) (args : list ty) : ty = listm::fold (\ (f : ty) (a : ty) => TApply (f, a)) head args
 
+:~ ^ declared_arity (k : ast::raw_kind_expr) : i32 =
+    ?= k ?|
+    | ast::RawKindFun (_, b) => 1i32 + declared_arity b
+    | _ => 0i32
+
 :~ type_variable (v : ast::type_var) : string * kind =
-    := ((_, (name, _))), constraints = v
+    := ((_, (name, declared))), constraints = v
     := rules = listm::fold (\ (rules : list constraint) (c : ast::named) =>
         := _, cn = c
         (?= constraint_named cn ?| | Some found => with_rule found rules | None => rules)) [] constraints
@@ -596,10 +620,13 @@
     {
         rules = rules
         arity =
-            listm::fold
-                \ (n : i32) (c : constraint) => ? rank c >= 12i32 && rank c <= 15i32 ?> 1i32 |: n
-                0i32
-                rules
+            ? declared_arity declared > 0i32
+            ?> declared_arity declared
+            |:
+                listm::fold
+                    \ (n : i32) (c : constraint) => ? rank c >= 12i32 && rank c <= 15i32 ?> 1i32 |: n
+                    0i32
+                    rules
     }
 
 :~ ^ host_text (parts : list ast::raw_macro) (acc : list string) : option string =
@@ -636,6 +663,9 @@
     | ast::RawTForall (_, v, x) =>
         := n, k = type_variable v
         (?= lower_texpr ((n, k) :: tenv) x ?| | Some u => Some (TForall (n, k, u)) | None => None)
+    | ast::RawTExists (_, vs, x) =>
+        := bound = listm::map type_variable vs
+        (?= lower_texpr (listm::append (listm::rev bound) tenv) x ?| | Some u => Some (TExists (bound, u)) | None => None)
     | ast::RawTApply _ =>
         := head, args = texpr_spine t []
         := base =
@@ -722,7 +752,11 @@
     | ast::RawTApply (r, a, b) => ast::RawTApply (r, swap_known names a, swap_known names b)
     | ast::RawTLayout (r, a, l) => ast::RawTLayout (r, swap_known names a, l)
     | ast::RawTArray (r, a) => ast::RawTArray (r, swap_known names a)
-    | ast::RawTForall (r, v, a) => ast::RawTForall (r, v, swap_known names a)
+    | ast::RawTForall (r, v, a) =>
+        ast::RawTForall (r, v, swap_known (listm'::filter (\ (x : string) => x <> ast::type_var_name v) names) a)
+    | ast::RawTExists (r, vs, a) =>
+        := bound = listm::map ast::type_var_name vs
+        ast::RawTExists (r, vs, swap_known (listm'::filter (\ (x : string) => not (any_of (\ (y : string) => y = x) bound)) names) a)
     | _ => t
 
 :~ ^ spine (t : ty) (args : list ty) : ty * list ty =
@@ -744,6 +778,7 @@
     | TFun (a, b) => TFun (expanded env a, expanded env b)
     | TPair (a, b) => TPair (expanded env a, expanded env b)
     | TForall (n, k, b) => TForall (n, k, expanded env b)
+    | TExists (vs, b) => TExists (vs, expanded env b)
     | TRecord fs => TRecord (listm::map (\ (kv : string * ty) => fst kv, expanded env (snd kv)) fs)
     | _ => t
 :& :~ expanded_head (env : ordered_map::tree string ty) (head : ty) (args : list ty) : ty =
@@ -758,7 +793,8 @@
     (env : ordered_map::tree string ty) (known : list string) (tenv : list (string * kind)) (t : ast::raw_texpr)
     : option ty
     =
-    ?= lower_texpr tenv (swap_known known t) ?|
+    := free = listm'::filter (\ (x : string) => not (any_of (\ (v : string * kind) => fst v = x) tenv)) known
+    ?= lower_texpr tenv (swap_known free t) ?|
     | Some u => Some (expanded env u)
     | None => None
 
@@ -868,6 +904,16 @@
     ? root = "" || ordered_map::has ordered_map::compare_string root env
     ?> None
     |: ordered_map::find ordered_map::compare_string (path_of f ++# "." ++# name) env
+:~ opened_existential (level : i32) (vs : list (string * kind)) (body : ty) (s : infer_state) : ty * infer_state =
+    := subst, s =
+        listm::fold
+            \ (acc : list (string * ty) * infer_state) (v : string * kind) =>
+                := xs, s = acc
+                := m, s = fresh level (snd v) s
+                (fst v, m) :: xs, s
+            ([], s)
+            vs
+    replace_vars subst body, s
 :~ ^ infer
     (scope : i32) (env : ordered_map::tree string ty) (tenv : list (string * kind)) (expected : ty) (e : ast::raw_expr)
     (s : infer_state)
@@ -1050,6 +1096,12 @@
                 | _ => s
             s
             parts
+    | ast::RawExists (_, _, body) =>
+        ?= resolve expected s ?|
+        | TExists (vs, b) =>
+            := inner, s = opened_existential scope vs b s
+            infer scope env tenv inner body s
+        | _ => report (NotPorted "existential pack without a known existential type") s
     | other => report (NotPorted ("syntax outside slice 1: " ++# syntax_name other)) s
 
 :& :~ pattern
@@ -1113,6 +1165,12 @@
         := v, s = fresh scope (ruled [ CNumber ]) s
         env, unify t v s
     | ast::PatSymbol (_, x) => env, unify t (TSym x) s
+    | ast::PatExists (_, _, sub) =>
+        ?= resolve t s ?|
+        | TExists (vs, body) =>
+            := inner, s = opened_existential scope vs body s
+            pattern scope env tenv sub inner s
+        | _ => env, report (NotPorted "existential pattern without a known existential type") s
     | _ => env, report (NotPorted "pattern outside slice 1") s
 
 :& :~ infer_inl
@@ -1212,17 +1270,52 @@
     | ast::RawTFun (r, a, b, k) => ast::RawTFun (r, swap_nominal name a, swap_nominal name b, k)
     | _ => t
 
+:~ ^ applied_head (t : ast::raw_texpr) (n : i32) : ast::raw_texpr * i32 =
+    ?= t ?|
+    | ast::RawTApply (_, f, _) => applied_head f (n + 1i32)
+    | _ => t, n
+
+:~ ^ arity_in (name : string) (t : ast::raw_texpr) : i32 =
+    := wider (a : i32) (b : i32) = ? a > b ?> a |: b
+    := within (x : ast::raw_texpr) = arity_in name x
+    ?= t ?|
+    | ast::RawTApply (_, f, x) =>
+        := here =
+            ?= applied_head t 0i32 ?|
+            | (ast::RawTVar (_, v)), count ?& v = name => count
+            | _ => 0i32
+        wider here (wider (within f) (within x))
+    | ast::RawTPair (_, a, b) => wider (within a) (within b)
+    | ast::RawTFun (_, a, b, _) => wider (within a) (within b)
+    | ast::RawTArray (_, a) => within a
+    | ast::RawTLayout (_, a, _) => within a
+    | ast::RawTForall (_, _, a) => within a
+    | ast::RawTExists (_, _, a) => within a
+    | ast::RawTRecord (_, fields) =>
+        listm::fold (\ (n : i32) (f : (i32 * string) * ast::raw_texpr) => wider n (within (snd f))) 0i32 fields
+    | ast::RawTUnion (_, cases, _, _) =>
+        listm::fold (\ (n : i32) (c : (i32 * string) * (bool * ast::raw_texpr)) => wider n (within (snd (snd c)))) 0i32 cases
+    | _ => 0i32
+
+:~ used_kind (name : string) (types : list ast::raw_texpr) : kind =
+    {
+        rules = []
+        arity = listm::fold (\ (n : i32) (t : ast::raw_texpr) => ? arity_in name t > n ?> arity_in name t |: n) 0i32 types
+    }
+
 :~ add_union
     (env : ordered_map::tree string ty) (name : string) (params : list string)
     (cases : list (string * bool * ast::raw_texpr))
     : ordered_map::tree string ty * list string
     =
+    := payloads = listm::map (\ (c : string * bool * ast::raw_texpr) => (?= c ?| | _, _, x => x)) cases
+    := kind_of (p : string) = used_kind p payloads
     := nom =
         ?= params ?|
         | [] => TNom name
-        | _ => applied (TNom name) (listm::map (\ (p : string) => TVar (p, any_type ())) params)
-    := tparams = listm::map (\ (p : string) => p, any_type ()) params
-    := close (u : ty) = listm::fold (\ (b : ty) (p : string) => TForall (p, any_type (), b)) u (listm::rev params)
+        | _ => applied (TNom name) (listm::map (\ (p : string) => TVar (p, kind_of p)) params)
+    := tparams = listm::map (\ (p : string) => p, kind_of p) params
+    := close (u : ty) = listm::fold (\ (b : ty) (p : string) => TForall (p, kind_of p, b)) u (listm::rev params)
     := env, rows = listm::fold (\ (acc : ordered_map::tree string ty * list string) (c : string * bool * ast::raw_texpr) =>
         := env, rows = acc
         := case, own_type, payload = c
@@ -1256,9 +1349,10 @@
     (env : ordered_map::tree string ty) (name : string) (params : list string) (payload : ast::raw_texpr)
     : ordered_map::tree string ty * list string
     =
-    := nom = applied (TNom name) (listm::map (\ (p : string) => TVar (p, any_type ())) params)
-    := tparams = listm::map (\ (p : string) => p, any_type ()) params
-    := close (u : ty) = listm::fold (\ (b : ty) (p : string) => TForall (p, any_type (), b)) u (listm::rev params)
+    := kind_of (p : string) = used_kind p [ payload ]
+    := nom = applied (TNom name) (listm::map (\ (p : string) => TVar (p, kind_of p)) params)
+    := tparams = listm::map (\ (p : string) => p, kind_of p) params
+    := close (u : ty) = listm::fold (\ (b : ty) (p : string) => TForall (p, kind_of p, b)) u (listm::rev params)
     := t =
         ?= payload ?|
         | ast::RawTB _ => Some (close nom)
@@ -1307,7 +1401,7 @@
     =
     ?= st ?|
     | ast::TopPrototype (_, _, (_, name), (_, var), vars, u) =>
-        := tenv = (var, ruled [ CPrototype (100i32, name) ]) :: listm::map type_variable vars
+        := tenv = (var, { rules = [ CPrototype (100i32, name) ]; arity = arity_in var u }) :: listm::map type_variable vars
         ?= lower_in env tenv u ?|
         | Some t =>
             := scheme = wrap_foralls (listm::rev tenv) t
@@ -1633,6 +1727,8 @@
 
 :~ rows_of_lines (lines : list string) : list string = top_rows (prelude ()) (statements_of lines) []
 
+:~ rows_of_lines_in (env : ordered_map::tree string ty) (lines : list string) : list string = top_rows env (statements_of lines) []
+
 ///> rust
 :# a_unit_function_with_a_return_annotation_prints_like_the_oracle =
     rows_of_lines [ ":= main () : i32 = 1i32" ]
@@ -1657,6 +1753,16 @@
 :# earlier_definitions_are_instantiated_fresh_at_each_use =
     rows_of_lines [ ":= id x = x"; ":= use () = id 2i32, id \"s\"" ]
     |> _assert_eq [ "term.id\tforall 'a. 'a -> 'a"; "term.use\t() -> i32 * string" ]
+
+///> rust
+:# a_forall_type_meets_its_instance_and_its_renaming =
+    := t = TVar ("t", any_type ())
+    := u = TVar ("u", any_type ())
+    := poly = TForall ("t", any_type (), TFun (t, t))
+    := s = unify poly (TFun (TPrim ast::Int32T, TPrim ast::Int32T)) (fresh_state ())
+    := s = unify (TFun (TB, TB)) poly s
+    := s = unify poly (TForall ("u", any_type (), TFun (u, u))) s
+    (listm::length s::errors : i32) |> _assert_eq 0i32
 
 ///> rust
 :# a_mismatch_and_a_self_application_are_refused_by_name =
@@ -1754,6 +1860,20 @@
     ]
 
 ///> rust
+:# a_parameter_applied_to_arguments_gets_its_kind_from_that_use =
+    rows_of_lines [
+        ":| chain step from to ="
+        "    | Step : step from to"
+        ""
+        ":| holder f ="
+        "    | Hold : f i32"
+    ]
+    |> _assert_eq [
+        "term.Step\tforall (step : * -> * -> *) from to. step from to -> chain step from to"
+        "term.Hold\tforall (f : * -> *). f i32 -> holder f"
+    ]
+
+///> rust
 :# a_record_update_keeps_the_other_fields_and_an_alias_is_its_record =
     rows_of_lines [
         ":== point = { x : i32; y : i32 }"
@@ -1794,6 +1914,28 @@
         "term.On\ti32 -> state on"
         "term.Off\tstate off"
         "term.level\tforall s. state s -> i32"
+    ]
+
+///> rust
+:# a_forall_variable_shadows_a_type_of_the_same_name =
+    rows_of_lines [
+        ":| result t ="
+        "    | Done : t"
+        ""
+        ":! ready = ()"
+        ""
+        ":| request effect result ="
+        "    | Ask :: string -> request ready string"
+        ""
+        ":= run \\* result. (r : request ready result) : result ="
+        "    ?= r ?|"
+        "    | Ask _ => \"done\""
+    ]
+    |> _assert_eq [
+        "term.Done\tforall t. t -> result t"
+        "term.ready\t(ready : *)"
+        "term.Ask\tstring -> request ready string"
+        "term.run\tforall result. request ready result -> result"
     ]
 
 ///> rust

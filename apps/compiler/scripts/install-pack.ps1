@@ -138,13 +138,11 @@ $compiler = Split-Path $PSScriptRoot
 $liveCore = Join-Path $compiler 'spiral_compiler.fs'
 $liveHost = Join-Path $compiler 'dotnet/host/Program.fs'
 $cacheRoot = $env:LOCALAPPDATA ?? $env:XDG_CACHE_HOME ?? (Join-Path $HOME '.cache')
-$kitExe = @(
-    $env:RIG_BIN, $env:KIT_BIN,
+$rigExe = @(
+    $env:RIG_BIN,
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA 'rig/bin/rig.exe' }),
     (Join-Path $HOME 'rigbin/rig.exe'),
-    (Get-Command rig -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source),
-    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA 'kit/bin/kit.exe' }),
-    (Get-Command kit -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source)
+    (Get-Command rig -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source)
 ) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
 $candidate = Join-Path $cacheRoot "spiral-bin-candidates/$Name"
 $candidateCore = Join-Path $candidate 'source/spiral_compiler.fs'
@@ -204,7 +202,7 @@ Copy-Item -LiteralPath $liveCore $stageCore
 Copy-Item -LiteralPath $liveHost $stageHost
 foreach ($applier in $CoreAppliers) { pwsh -NoProfile -File (Join-Path $PSScriptRoot $applier) -Core $stageCore -Apply | Out-Null; if ($LASTEXITCODE) { throw "$applier failed on today's live core" } }
 foreach ($applier in $HostAppliers) { pwsh -NoProfile -File (Join-Path $PSScriptRoot $applier) -HostSource $stageHost -Apply | Out-Null; if ($LASTEXITCODE) { throw "$applier failed on today's live host" } }
-foreach ($program in $Programs) { Get-Content -Raw -LiteralPath $program | & $kitExe do $stage - | Out-Null; if ($LASTEXITCODE) { throw "kit do $program failed on today's live source" } }
+foreach ($program in $Programs) { Get-Content -Raw -LiteralPath $program | & $rigExe do $stage - | Out-Null; if ($LASTEXITCODE) { throw "rig do $program failed on today's live source" } }
 "live core $(Get-Short $liveCore), host $(Get-Short $liveHost); appliers on today's live -> core $(Get-Short $stageCore), host $(Get-Short $stageHost); reviewed candidate source core $(Get-Short $candidateCore), host $(Get-Short $candidateHost)"
 if ((Get-Short $stageCore) -ne (Get-Short $candidateCore) -or (Get-Short $stageHost) -ne (Get-Short $candidateHost)) { throw 'the appliers on today''s live source do not reproduce the reviewed candidate source; re-review before installing' }
 

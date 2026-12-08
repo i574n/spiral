@@ -11,8 +11,8 @@ New-Item -ItemType Directory -Force $Out | Out-Null
 if ($Files.Count) {
     if (-not $Lib) { throw '-Files needs -Lib, the package directory that holds them' }
     foreach ($file in $Files) {
-        $raw = Join-Path $Out "$($file.Replace("'", '')).gate.txt"
-        & (@('', 'spi/' | ForEach-Object { Join-Path ($env:SPIRAL_CELLS_ROOT ? $env:SPIRAL_CELLS_ROOT : (Join-Path $PSScriptRoot '../../cells')) "${_}lib_check.ps1" } | Where-Object { Test-Path $_ } | Select-Object -First 1 -OutVariable cellsRunner)[0]) -Lib $Lib -File $file -RawOut $raw -Show 0 -Compiler $Compiler 2>&1 | Out-Null
+        $raw = Join-Path $Out "$($file.Replace("'", '')).check.txt"
+        & (@(@($env:SPIRAL_CELLS_ROOT, (Join-Path $PSScriptRoot '../../../../rig/apps/cells'), (Join-Path $PSScriptRoot '../../cells')) | Where-Object { $_ } | ForEach-Object { $root = $_; @('', 'spi/') | ForEach-Object { Join-Path $root "${_}lib_check.ps1" } } | Where-Object { Test-Path $_ } | Select-Object -First 1 -OutVariable cellsRunner)[0]) -Lib $Lib -File $file -RawOut $raw -Show 0 -Compiler $Compiler 2>&1 | Out-Null
         $Reports += "$raw.tests.tsv"
     }
 }
@@ -21,7 +21,7 @@ $backendOf = @{ c = 'C'; zig = 'Zig'; rust = 'Rust'; fsharp = 'Fsharp'; gleam = 
 $columns = 'id', 'backend', 'suite', 'compile', 'compile_ms', 'residual', 'native', 'native_ms', 'exit', 'stdout', 'oracle', 'baseline', 'detail', 'run_ms'
 $rows = foreach ($report in $Reports) {
     if (-not (Test-Path $report)) { Write-Host "missing report, its file yields no rows: $report"; continue }
-    foreach ($test in Import-Csv $report -Delimiter "`t") {
+    foreach ($test in @(@(Get-Content -LiteralPath $report) | Select-Object -Skip $(if ((Get-Content -LiteralPath $report -TotalCount 1) -eq 'test_row v1') { 1 } else { 0 }) | ConvertFrom-Csv -Delimiter "`t")) {
         $ran = $test.Status -in 'passed', 'failed'
         [pscustomobject][ordered]@{
             id = "testblocks/$($test.File)/$($test.Test)"

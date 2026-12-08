@@ -227,117 +227,67 @@
 
 :~ natural_of (text : string) : option u64 = digits_from (sm'::to_char_list text) 0u64
 
-:~ digit_of (c : char) : i32 =
-    := k : i32 = conv (sm'::char_code c)
-    k - 48i32
+:~ literal_of_limbs (a : list u64) : term =
+    ?= bignat::fits_u64 a ?|
+    | Some k => NatLit k
+    | None => BigNat (bignat::to_decimal a)
 
-:~ ^ decremented (ds : list i32) : list i32 =
-    ?= ds ?|
-    | d :: rest => ? d = 0i32 ?> 9i32 :: decremented rest |: (d - 1i32) :: rest
-    | [] => []
-
-:~ ^ without_zeros (ds : list i32) : list i32 =
-    ?= ds ?|
-    | d :: rest => ? d = 0i32 ?> without_zeros rest |: ds
-    | [] => []
-
-:~ ^ digits_text (ds : list i32) : string =
-    ?= ds ?|
-    | d :: rest => sm'::obj_to_string d ++# digits_text rest
-    | [] => ""
-
-:~ predecessor_text (s : string) : string =
-    := little = listm::rev (listm::map digit_of (sm'::to_char_list s))
-    := big = without_zeros (listm::rev (decremented little))
-    ?= big ?|
-    | [] => "0"
-    | _ => digits_text big
+:~ predecessor_text (s : string) : string = bignat::to_decimal (bignat::sub (bignat::of_decimal s) (bignat::of_u64 1u64))
 
 :~ literal_of_text (s : string) : term =
     ?= natural_of s ?|
     | Some k => NatLit k
     | None => BigNat s
 
-:~ ^ digits_le (xs : list char) (ys : list char) : bool =
-    ?= xs, ys ?|
-    | (x :: xr), (y :: yr) =>
-        ? sm'::char_code x = sm'::char_code y
-        ?> digits_le xr yr
-        |: sm'::char_code x < sm'::char_code y
-    | _ => !+
-
-:~ decimal_le (x : string) (y : string) : bool =
-    := lx : i32 = sm'::length x
-    := ly : i32 = sm'::length y
-    lx < ly || (lx = ly && digits_le (sm'::to_char_list x) (sm'::to_char_list y))
-
-:~ digits_of (t : term) : option string =
+:~ limbs_of (t : term) : option (list u64) =
     ?= t ?|
-    | NatLit k => Some (sm'::obj_to_string k)
-    | BigNat s => Some s
+    | NatLit k => Some (bignat::of_u64 k)
+    | BigNat s => Some (bignat::of_decimal s)
     | _ => None
 
-:~ little_digits (s : string) : list i32 = listm::rev (listm::map digit_of (sm'::to_char_list s))
+:= native_bits_limit () : u64 = 131072u64
 
-:~ little_text (ds : list i32) : string =
-    ?= without_zeros (listm::rev ds) ?|
-    | [] => "0"
-    | big => digits_text big
-
-:~ ^ added (a : list i32) (b : list i32) (carry : i32) : list i32 =
-    ?= a, b ?|
-    | (x :: xs), (y :: ys) => (x + y + carry) % 10i32 :: added xs ys ((x + y + carry) / 10i32)
-    | (x :: xs), [] => (x + carry) % 10i32 :: added xs [] ((x + carry) / 10i32)
-    | [], (y :: ys) => (y + carry) % 10i32 :: added [] ys ((y + carry) / 10i32)
-    | [], [] => ? carry > 0i32 ?> [ carry ] |: []
-
-:~ ^ subtracted (a : list i32) (b : list i32) (borrow : i32) : list i32 =
-    ?= a, b ?|
-    | (x :: xs), (y :: ys) =>
-        ? x - y - borrow < 0i32
-        ?> (x - y - borrow + 10i32) :: subtracted xs ys 1i32
-        |: (x - y - borrow) :: subtracted xs ys 0i32
-    | (x :: xs), [] =>
-        ? x - borrow < 0i32
-        ?> (x - borrow + 10i32) :: subtracted xs [] 1i32
-        |: (x - borrow) :: subtracted xs [] 0i32
-    | _ => []
-
-:~ ^ scaled (a : list i32) (d : i32) (carry : i32) : list i32 =
-    ?= a ?|
-    | x :: xs => (x * d + carry) % 10i32 :: scaled xs d ((x * d + carry) / 10i32)
-    | [] => ? carry > 0i32 ?> [ carry ] |: []
-
-:~ ^ multiplied (a : list i32) (b : list i32) : list i32 =
-    ?= b ?|
-    | d :: rest => added (scaled a d 0i32) (0i32 :: multiplied a rest) 0i32
-    | [] => []
-
-:~ ^ powered_digits (a : list i32) (k : u64) (acc : list i32) : list i32 =
-    ? k = 0u64
-    ?> acc
-    |: powered_digits a (k - 1u64) (multiplied acc a)
-
-:~ big_arith (op : string) (x : string) (y : string) : option term =
-    := a = little_digits x
-    := b = little_digits y
+:~ big_arith (op : string) (a : list u64) (b : list u64) : option term =
     ?= op ?|
-    | "Nat.add" => Some (literal_of_text (little_text (added a b 0i32)))
-    | "Nat.mul" => Some (literal_of_text (little_text (multiplied a b)))
-    | "Nat.sub" => Some (literal_of_text (? decimal_le x y ?> "0" |: little_text (subtracted a b 0i32)))
+    | "Nat.add" => Some (literal_of_limbs (bignat::add a b))
+    | "Nat.sub" => Some (literal_of_limbs (bignat::sub a b))
+    | "Nat.mul" => Some (literal_of_limbs (bignat::mul a b))
+    | "Nat.div" =>
+        := q, _ = bignat::divmod a b
+        Some (literal_of_limbs q)
+    | "Nat.mod" =>
+        := _, r = bignat::divmod a b
+        Some (literal_of_limbs r)
+    | "Nat.gcd" => Some (literal_of_limbs (bignat::gcd a b))
+    | "Nat.land" => Some (literal_of_limbs (bignat::land a b))
+    | "Nat.lor" => Some (literal_of_limbs (bignat::lor a b))
+    | "Nat.xor" => Some (literal_of_limbs (bignat::lxor a b))
+    | "Nat.beq" => bool_result (bignat::compare a b = 0i32)
+    | "Nat.ble" => bool_result (bignat::compare a b <= 0i32)
+    | "Nat.shiftRight" =>
+        ?= bignat::fits_u64 b ?|
+        | Some k => Some (literal_of_limbs (bignat::shr a k))
+        | None => Some (NatLit 0u64)
+    | "Nat.shiftLeft" =>
+        ? a = [] ?> Some (NatLit 0u64) |:
+            ?= bignat::fits_u64 b ?|
+            | Some k =>
+                ? k > native_bits_limit () || bignat::bit_length a + k > native_bits_limit ()
+                ?> None
+                |: Some (literal_of_limbs (bignat::shl a k))
+            | None => None
     | "Nat.pow" =>
-        ?= natural_of y ?|
-        | Some k => ? k > 4096u64 ?> None |: Some (literal_of_text (little_text (powered_digits a k [ 1i32 ])))
+        ?= bignat::fits_u64 b ?|
+        | Some k =>
+            ? k > native_bits_limit () || bignat::bit_length a * k > native_bits_limit ()
+            ?> None
+            |: Some (literal_of_limbs (bignat::pow a k))
         | None => None
     | _ => None
 
 :~ big_value (op : string) (a : term) (b : term) : option term =
-    ?= digits_of a, digits_of b ?|
-    | Some x, Some y =>
-        ?= op ?|
-        | "Nat.beq" => bool_result (x = y)
-        | "Nat.ble" => bool_result (decimal_le x y)
-        | _ => big_arith op x y
+    ?= limbs_of a, limbs_of b ?|
+    | Some x, Some y => big_arith op x y
     | _ => None
 :~ small_or_big (op : string) (a : u64) (b : u64) : option term =
     ?= literal_value op a b ?|
@@ -621,3 +571,20 @@
     := env = [ Def (name "id", [], Pi (name "x", Default, Sort Zero, Sort Zero), identity ()) ]
     whnf env (App (Const (name "id", []), FVar (name "a"))) 10i32
     |> _assert_eq (Whnf (FVar (name "a"), [ Delta "id"; Beta ]))
+
+///> rust
+:# literals_past_64_bits_shift_divide_and_mask_natively_and_refuse_oversized_results =
+    (
+        big_value "Nat.shiftLeft" (NatLit 1u64) (NatLit 100u64),
+        big_value "Nat.shiftRight" (BigNat "1267650600228229401496703205376") (NatLit 90u64),
+        big_value "Nat.div" (BigNat "18446744073709551616") (NatLit 2u64),
+        big_value "Nat.mod" (BigNat "18446744073709551617") (NatLit 2u64),
+        big_value "Nat.land" (BigNat "18446744073709551617") (NatLit 3u64),
+        big_value "Nat.sub" (NatLit 3u64) (BigNat "18446744073709551616"),
+        big_value "Nat.shiftLeft" (NatLit 0u64) (BigNat "18446744073709551616"),
+        big_value "Nat.shiftLeft" (NatLit 1u64) (NatLit 1000000u64)
+    )
+    |> _assert_eq (
+        Some (BigNat "1267650600228229401496703205376"), Some (NatLit 1024u64), Some (NatLit 9223372036854775808u64),
+        Some (NatLit 1u64), Some (NatLit 1u64), Some (NatLit 0u64), Some (NatLit 0u64), None
+    )

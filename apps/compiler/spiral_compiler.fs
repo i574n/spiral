@@ -1156,7 +1156,7 @@ module spiral_compiler =
     let is_small_var_char_starting c = Char.IsLower c || c = '_'
 
     /// ### is_var_char
-    let is_var_char c = Char.IsLetterOrDigit c || c = '_' || c = '''
+    let is_var_char c = Char.IsLetterOrDigit c || c = '_' || c = ''' || (match Char.GetUnicodeCategory c with Globalization.UnicodeCategory.NonSpacingMark | Globalization.UnicodeCategory.SpacingCombiningMark -> true | _ -> false)
 
     /// ### is_big_var_char_starting
     let is_big_var_char_starting c = Char.IsUpper c
@@ -4936,16 +4936,16 @@ module spiral_compiler =
         type ArithOp = ArithAdd | ArithSub | ArithMult | ArithDiv | ArithDivUp
         let private names = Map.ofList [ "add", ArithAdd; "sub", ArithSub; "mult", ArithMult; "div", ArithDiv; "divup", ArithDivUp ]
         let mutable ops : Map<GlobalId, ArithOp> = Map.empty
-        let private gate = obj ()
+        let private sync = obj ()
         let mutable private coreFiles : Set<string> = Set.empty
         let mutable private reservedModule : (PackageId * ModuleId) option = None
 
         let noteCoreDir (dir : string) =
-            lock gate (fun () -> coreFiles <- Set.add (System.IO.Path.Combine(dir, "type_arith.spir") |> SpiralFileSystem.standardize_path) coreFiles)
+            lock sync (fun () -> coreFiles <- Set.add (System.IO.Path.Combine(dir, "type_arith.spir") |> SpiralFileSystem.standardize_path) coreFiles)
 
         let noteModule (pid : PackageId) (mid : ModuleId) (path : string) =
             if Set.contains (SpiralFileSystem.standardize_path path) coreFiles then
-                lock gate (fun () ->
+                lock sync (fun () ->
                     if reservedModule <> Some (pid, mid) then
                         ops <- Map.empty
                         reservedModule <- Some (pid, mid))
@@ -4960,7 +4960,7 @@ module spiral_compiler =
                     List.length hits = 5
                     && (hits |> List.map (fun (_, name, _, _) -> name) |> Set.ofList) = (names |> Map.toSeq |> Seq.map fst |> Set.ofSeq)
                     && hits |> List.forall (fun (_, _, _, arity) -> arity = 2)
-                lock gate (fun () -> ops <- if complete then hits |> List.map (fun (id, _, op, _) -> id, op) |> Map.ofList else Map.empty)
+                lock sync (fun () -> ops <- if complete then hits |> List.map (fun (id, _, op, _) -> id, op) |> Map.ofList else Map.empty)
 
         let private value = function
             | LitInt8 x -> Some (bigint (int x)) | LitInt16 x -> Some (bigint (int x)) | LitInt32 x -> Some (bigint x) | LitInt64 x -> Some (bigint x)
@@ -10288,7 +10288,7 @@ module spiral_compiler =
     /// ### JoinPointStats
     module JoinPointStats =
         type Table() =
-            let gate = obj ()
+            let sync = obj ()
             let sites = Dictionary<struct (string * int * int * string), int64 []>(HashIdentity.Structural)
             let counts (r : Range) (name : string option) =
                 let start = range_start r.range
@@ -10309,7 +10309,7 @@ module spiral_compiler =
                 | EAnnotTest(r,_,_,_,_) | ENominalTest(r,_,_,_,_,_) -> Some r
                 | _ -> None
             let inline_facts () =
-                lock gate (fun () ->
+                lock sync (fun () ->
                     inlines |> Seq.choose (fun kv ->
                         let struct (c, _, keys) = kv.Value
                         if c.[0] < 2L || c.[1] = 0L then None
@@ -10321,17 +10321,17 @@ module spiral_compiler =
                             Some (struct (path, line, column, c.[0], specializations, c.[1], c.[2], saves, candidate))) |> Seq.toArray)
             member _.Call (r : Range) (name : string option) (args : TyV []) (fresh : bool) =
                 let distinct = args |> Array.distinctBy (fun (L(i, _)) -> i) |> Array.length
-                lock gate (fun () ->
+                lock sync (fun () ->
                     let c = counts r name
                     if fresh then c.[0] <- c.[0] + 1L
                     c.[1] <- c.[1] + 1L
                     if distinct < args.Length then c.[2] <- c.[2] + 1L
                     c.[3] <- max c.[3] (int64 args.Length))
-            member _.Binds (r : Range) (name : string option) (n : int) = lock gate (fun () -> let c = counts r name in c.[4] <- c.[4] + int64 n)
+            member _.Binds (r : Range) (name : string option) (n : int) = lock sync (fun () -> let c = counts r name in c.[4] <- c.[4] + int64 n)
             member _.Switch () = switches.Value.Value <- switches.Value.Value + 1L
             member _.Switches = switches.Value.Value
             member _.Inline (body : E) (key : HashConsTable -> obj) (binds : int) (dispatched : bool) =
-                lock gate (fun () ->
+                lock sync (fun () ->
                     if dispatched then dispatching.Add body |> ignore
                     let struct (c, hc, keys) =
                         match inlines.TryGetValue body with
@@ -10343,7 +10343,7 @@ module spiral_compiler =
                     keys.Add (key hc) |> ignore)
             member _.Print () =
                 let rows =
-                    lock gate (fun () ->
+                    lock sync (fun () ->
                         sites |> Seq.map (fun kv ->
                             let struct (path, line, column, name) = kv.Key
                             let c = kv.Value
@@ -11208,15 +11208,42 @@ module spiral_compiler =
                         let dest = match reached.TryGetValue target with | true, d -> d | _ -> (let d = HashSet() in reached.[target] <- d; d)
                         for p in Seq.toArray source do if dest.Add p then changed <- true
                     | _ -> ()
+            let parent = Dictionary<int * int, int * int>(HashIdentity.Structural)
+            let rec root key =
+                match parent.TryGetValue key with
+                | true, up when up <> key -> let top = root up in parent.[key] <- top; top
+                | _ -> key
+            for from, target in edges do
+                let a, b = root from, root target
+                if a <> b then parent.[a] <- b
+            let pooled = Dictionary<int * int, HashSet<Producer>>(HashIdentity.Structural)
+            for KeyValue(key, set) in reached do
+                let top = root key
+                match pooled.TryGetValue top with
+                | true, acc -> acc.UnionWith set
+                | _ -> pooled.[top] <- HashSet set
+            let distinctConsumers = Seq.distinct consumers |> Seq.toArray
+            let reach =
+                distinctConsumers
+                |> Array.groupBy (fun (key, _, _, _) -> root key)
+                |> Array.map (fun (top, xs) -> top, xs |> Array.map (fun (_, _, _, site) -> site) |> Array.distinct |> Array.length)
+                |> dict
+            let vocabularyId ((scope, i) as top) =
+                match pooled.TryGetValue top with
+                | true, set when set.Count > 0 ->
+                    let key = set |> Seq.map (function Literal x -> "L" + x | Opaque x -> "O" + x) |> Seq.sort |> String.concat "\n"
+                    "voc-" + System.Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes key), 0, 6).ToLowerInvariant()
+                | _ -> $"voc-local-{scope}-{i}"
             let quote (x : string) = "\"" + StringVocab.escape x + "\""
-            [ for (scope, i), which, lit, site in Seq.distinct consumers do
+            [ for (scope, i), which, lit, site in distinctConsumers do
                 let producers = match reached.TryGetValue ((scope, i)) with | true, set -> Seq.toList set | _ -> []
                 let kind, literals, opaque =
                     match verdict producers with
                     | Closed literals -> "closed", literals, Set.empty
                     | Open (literals, opaque) -> "open", literals, opaque
                 let where = match scopeNames.TryGetValue scope with | true, name -> name | _ -> $"scope{scope}"
-                String.concat "\t" [ "prov"; site; which; StringVocab.escape lit; $"{where}.v{i}"; kind; literals |> Seq.map quote |> String.concat ","; opaque |> Seq.map StringVocab.escape |> String.concat "; " ] ]
+                let top = root (scope, i)
+                String.concat "\t" [ "prov"; site; which; StringVocab.escape lit; $"{where}.v{i}"; kind; literals |> Seq.map quote |> String.concat ","; opaque |> Seq.map StringVocab.escape |> String.concat "; "; vocabularyId top; string reach.[top] ] ]
 
         let write (file : string) (b : PartEvalResult) (a : TypedBind []) =
             if StringVocab.enabled then
@@ -13961,11 +13988,11 @@ module spiral_compiler =
     type string_builder_env = CodegenEnv
 
     type CodegenTagAllocator() =
-        let gate = obj()
+        let sync = obj ()
         let mutable current = -1
 
         member _.Next() =
-            lock gate (fun () ->
+            lock sync (fun () ->
                 current <- current + 1
                 current)
 
@@ -14472,7 +14499,7 @@ module spiral_compiler =
     /// ### unitGraphJson
     /// What a unit with exports writes beside its input as `<stem>.unit.json`: its exports with their signatures, the units
     /// it links, and each union its exports reach (source name, concrete shape, exported name). Importers read the unions
-    /// through `link:`; kit generates Cargo dependencies from the links.
+    /// through `link:`; rig generates Cargo dependencies from the links.
     let unitGraphJson ((package, source_hash) : string * string) ((entry, packages, modules) : string * string list * string list) (linked : Map<int, LinkedUnit>) (env : PartEvalResult) (x : TypedBind []) =
         let links = linked |> Map.toList |> List.map (fun (_, l) -> l.unit)
         let closure_bodies = Dictionary<int, E>()
@@ -15584,6 +15611,73 @@ module spiral_compiler =
             else
                 let grows = System.Text.RegularExpressions.Regex.IsMatch(generated, @"\.sa_push\(|SpiralGrowArray::")
                 generated.Insert(at + anchor.Length, "\n" + spiralArrayTraitRust + (if grows then "\n" + spiralGrowArrayTraitRust else ""))
+    /// ### rustStringConcat
+    let rustStringConcatInPlace = "fn string_concat(parts: &[&str]) -> Rc<str> {\n    let mut joined = Rc::<[u8]>::new_uninit_slice(parts.iter().map(|part| part.len()).sum());\n    let bytes = Rc::get_mut(&mut joined).unwrap().as_mut_ptr() as *mut u8;\n    let mut at = 0;\n    for part in parts {\n        unsafe { std::ptr::copy_nonoverlapping(part.as_ptr(), bytes.add(at), part.len()) };\n        at += part.len();\n    }\n    unsafe { Rc::from_raw(Rc::into_raw(joined.assume_init()) as *const str) }\n}"
+    let rustStringConcatBefore182 = "fn string_concat(parts: &[&str]) -> Rc<str> {\n    let mut joined = String::with_capacity(parts.iter().map(|part| part.len()).sum());\n    for part in parts {\n        joined.push_str(part);\n    }\n    Rc::<str>::from(joined)\n}"
+    let rustBelow182 (generated : string) =
+        match System.Environment.GetEnvironmentVariable "SPIRAL_RUST_MSRV" with
+        | null | "" -> generated
+        | v ->
+            match System.Version.TryParse v with
+            | true, version when version < System.Version(1, 82) -> generated.Replace(rustStringConcatInPlace, rustStringConcatBefore182)
+            | _ -> generated
+    /// ### rustDenseClosers
+    let rustDenseClosers (generated : string) =
+        match System.Environment.GetEnvironmentVariable "SPIRAL_RUST_DENSE" with
+        | "1" ->
+            let trailing = generated.EndsWith "\n"
+            let lines = (if trailing then generated.Substring(0, generated.Length - 1) else generated).Split '\n'
+            let outside = Array.zeroCreate<bool> lines.Length
+            let mutable inString = false
+            let mutable rawHashes = -1
+            for li in 0 .. lines.Length - 1 do
+                outside.[li] <- not inString && rawHashes < 0
+                let l = lines.[li]
+                let mutable i = 0
+                let mutable comment = false
+                while i < l.Length && not comment do
+                    let c = l.[i]
+                    if rawHashes >= 0 then
+                        if c = '"' && i + 1 + rawHashes <= l.Length && l.Substring(i + 1, rawHashes) = System.String('#', rawHashes) then
+                            i <- i + 1 + rawHashes
+                            rawHashes <- -1
+                        else i <- i + 1
+                    elif inString then
+                        if c = '\\' then i <- i + 2
+                        elif c = '"' then (inString <- false; i <- i + 1)
+                        else i <- i + 1
+                    elif c = '/' && i + 1 < l.Length && l.[i + 1] = '/' then comment <- true
+                    elif c = 'r' && i + 1 < l.Length && (l.[i + 1] = '"' || l.[i + 1] = '#') && (i = 0 || not (System.Char.IsLetterOrDigit l.[i - 1] || l.[i - 1] = '_')) then
+                        let mutable j = i + 1
+                        let mutable hashes = 0
+                        while j < l.Length && l.[j] = '#' do
+                            hashes <- hashes + 1
+                            j <- j + 1
+                        if j < l.Length && l.[j] = '"' then (rawHashes <- hashes; i <- j + 1)
+                        else i <- i + 1
+                    elif c = '"' then (inString <- true; i <- i + 1)
+                    elif c = '\'' then
+                        let close =
+                            if i + 1 < l.Length && l.[i + 1] = '\\' then l.IndexOf('\'', min l.Length (i + 3))
+                            elif i + 2 < l.Length && l.[i + 2] = '\'' then i + 2
+                            else -1
+                        i <- if close > 0 then close + 1 else i + 1
+                    else i <- i + 1
+            let closer = System.Text.RegularExpressions.Regex(@"^\s+(\}[;,]?\s*)+$")
+            let out = ResizeArray<string>(lines.Length)
+            let mutable previousCloser = false
+            for li in 0 .. lines.Length - 1 do
+                let l = lines.[li]
+                if outside.[li] && System.String.IsNullOrWhiteSpace l then ()
+                elif outside.[li] && closer.IsMatch l then
+                    if previousCloser then out.[out.Count - 1] <- out.[out.Count - 1] + " " + l.Trim()
+                    else out.Add l
+                    previousCloser <- true
+                else
+                    out.Add l
+                    previousCloser <- false
+            System.String.Join("\n", out) + (if trailing then "\n" else "")
+        | _ -> generated
     /// ### rustStringsAsArc
     let rustStringsAsArc (generated : string) =
         if not (CompilerFlagOps.enabled CompilerFlag.RustStringArc) then generated
@@ -16234,7 +16328,7 @@ module spiral_compiler =
             global' "pub trait SpiralStrArgument { fn spiral_rc(&self) -> Rc<str>; } impl SpiralStrArgument for str { fn spiral_rc(&self) -> Rc<str> { Rc::from(self) } } impl SpiralStrArgument for Rc<str> { fn spiral_rc(&self) -> Rc<str> { Rc::clone(self) } } impl SpiralStrArgument for String { fn spiral_rc(&self) -> Rc<str> { Rc::from(self.as_str()) } } impl SpiralStrArgument for std::borrow::Cow<'_, str> { fn spiral_rc(&self) -> Rc<str> { Rc::from(self.as_ref()) } } impl SpiralStrArgument for Box<str> { fn spiral_rc(&self) -> Rc<str> { Rc::from(&**self) } } impl<T: SpiralStrArgument + ?Sized> SpiralStrArgument for &T { fn spiral_rc(&self) -> Rc<str> { (**self).spiral_rc() } }"
 
         let string_concat () =
-            global' "fn string_concat(parts: &[&str]) -> Rc<str> {\n    let mut joined = Rc::<[u8]>::new_uninit_slice(parts.iter().map(|part| part.len()).sum());\n    let bytes = Rc::get_mut(&mut joined).unwrap().as_mut_ptr() as *mut u8;\n    let mut at = 0;\n    for part in parts {\n        unsafe { std::ptr::copy_nonoverlapping(part.as_ptr(), bytes.add(at), part.len()) };\n        at += part.len();\n    }\n    unsafe { Rc::from_raw(Rc::into_raw(joined.assume_init()) as *const str) }\n}"
+            global' rustStringConcatInPlace
         let concat_planned = Dictionary<TypedOp, Data list>(HashIdentity.Reference)
         let concat_reads (l : Data list) = l |> List.collect (fun d -> data_term_vars d |> Array.toList |> List.choose (function WV(L(j,_)) -> Some j | _ -> None))
         let concat_fusions (x : TypedBind []) =
@@ -17190,6 +17284,28 @@ module spiral_compiler =
         enter_names x |> ignore
         binds {text=main; indent=4} x
 
+        if exports.Count > 0 then
+            let definition = System.Text.RegularExpressions.Regex(@"(?m)^(?:pub(?:\(crate\))? )?fn (\w+)")
+            let word = System.Text.RegularExpressions.Regex(@"\w+")
+            let owners = Dictionary<string, int>()
+            functions |> Seq.iteri (fun i (text : string) ->
+                for m in definition.Matches text do owners.[m.Groups.[1].Value] <- i)
+            let kept = HashSet<int>()
+            let pending = System.Collections.Generic.Stack<string>()
+            for text in exports do pending.Push text
+            for text in types do pending.Push text
+            for text in default_impls.Values do pending.Push text
+            for text in union_tag_impls.Values do pending.Push text
+            for text in env.globals do pending.Push text
+            while pending.Count > 0 do
+                for m in word.Matches(pending.Pop()) do
+                    match owners.TryGetValue m.Value with
+                    | true, i when kept.Add i -> pending.Push functions.[i]
+                    | _ -> ()
+            let reached = functions |> Seq.indexed |> Seq.filter (fst >> kept.Contains) |> Seq.map snd |> Seq.toArray
+            functions.Clear()
+            functions.AddRange reached
+
         let program = StringBuilder()
         program.Append("#![allow(unused_mut, unused_variables, unused_imports, unused_parens, unused_braces, unused_assignments, dead_code, non_snake_case, non_camel_case_types, unreachable_code, while_true)]") |> ignore
         let inner, globals = env.globals |> Seq.toArray |> Array.partition (fun (x : string) -> x.TrimStart().StartsWith "#![")
@@ -17308,8 +17424,10 @@ module spiral_compiler =
         |> cacheRustStringLiterals
         |> immutableRustLets
         |> rustMoveOnLastUse
+        |> rustBelow182
         |> rustStringsAsArc
         |> spiralArrayTraitOnDemand
+        |> rustDenseClosers
 
     /// ### ParallelMove
     type ParallelMove =
@@ -17970,18 +18088,20 @@ module spiral_compiler =
             | TyLocalReturnOp(_, (TyDo b | TyIndent b), _) -> self_tail tag b
             | _ -> false
 
-        match Array.tryLast x with
-        | Some (TyLocalReturnOp(_,_,d)) | Some (TyLocalReturnData(d,_)) ->
-            match data_term_vars d |> Array.map (function WV(L(_,t)) -> t | WLit l -> YPrim (lit_to_primitive_type l)) with
-            | [||] | [|YPrim Int32T|] -> ()
-            | _ -> raise_codegen_error "The return type of main in the Pascal backend should be a 32-bit int (or unit)."
-        | _ -> ()
+        let unitMain =
+            match Array.tryLast x with
+            | Some (TyLocalReturnOp(_,_,d)) | Some (TyLocalReturnData(d,_)) ->
+                match data_term_vars d |> Array.map (function WV(L(_,t)) -> t | WLit l -> YPrim (lit_to_primitive_type l)) with
+                | [||] -> true
+                | [|YPrim Int32T|] -> false
+                | _ -> raise_codegen_error "The return type of main in the Pascal backend should be a 32-bit int (or unit)."
+            | _ -> true
         emit_function "SpiralMain" [||] (YPrim Int32T) x false
 
         let program = StringBuilder()
         let is_uses (x : string) = x.StartsWith("uses ", System.StringComparison.Ordinal)
         let units = env.globals |> Seq.filter is_uses |> Seq.map (fun x -> x.Substring(5).Trim().TrimEnd(';').Trim()) |> Seq.filter (fun x -> x <> "") |> Seq.distinct |> Seq.filter (fun x -> x <> "SysUtils" && x <> "Math") |> List.ofSeq
-        program.AppendLine("program SpiralGenerated;").AppendLine("{$mode delphi}{$H+}").AppendLine("{$IFDEF CPUX86_64}{$OPTIMIZATION NOREGVAR}{$ENDIF}").AppendLine("{$IFDEF WINDOWS}{$MAXSTACKSIZE $10000000}{$ENDIF}").AppendLine("uses {$IFDEF UNIX}cthreads, {$ENDIF}" + String.concat ", " ("SysUtils" :: "Math" :: units) + ";") |> ignore
+        program.AppendLine("program SpiralGenerated;").AppendLine("{$IFDEF FPC}{$mode delphi}{$ENDIF}{$H+}").AppendLine("{$IFDEF CPUX86_64}{$OPTIMIZATION NOREGVAR}{$ENDIF}").AppendLine("{$IFDEF WINDOWS}{$MAXSTACKSIZE $10000000}{$ENDIF}").AppendLine("uses {$IFDEF UNIX}cthreads, {$ENDIF}" + String.concat ", " ("SysUtils" :: "Math" :: units) + ";") |> ignore
         if forwards.Count > 0 || types.Count > 0 then
             program.AppendLine("type") |> ignore
             if forwards.Count > 0 then program.AppendLine("  TSpiralRc = class refc: LongInt; procedure DropFields; virtual; end;") |> ignore
@@ -18005,7 +18125,7 @@ module spiral_compiler =
             .AppendLine("  {$IFDEF WINDOWS}SetTextCodePage(Output, CP_UTF8); SetTextCodePage(StdErr, CP_UTF8);{$ENDIF}")
             .AppendLine("  SetTextBuf(Output, SpiralOutputBuffer, SizeOf(SpiralOutputBuffer));")
             .AppendLine("  SetExceptionMask([exInvalidOp, exDenormalized, exZeroDivide, exOverflow, exUnderflow, exPrecision]);")
-            .Append("  SpiralExitCode := SpiralMain;\n" + freeSingletons)
+            .Append((if unitMain then "  SpiralMain;\n  SpiralExitCode := 0;\n" else "  SpiralExitCode := SpiralMain;\n") + freeSingletons)
             .AppendLine("  Flush(Output);\nend;")
             .AppendLine("{$IFNDEF WINDOWS}\nfunction SpiralThreadMain(p: Pointer): PtrInt;\nbegin\n  SpiralRun;\n  Result := 0;\nend;\nvar SpiralThread, SpiralThreadId: TThreadID;\n{$ENDIF}")
             .AppendLine("begin")
@@ -28818,6 +28938,7 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
                     | _ -> $"String({tup a})"
                 | NanIs, [a] -> $"Number.isNaN({tup a})"
                 | StdoutFlush, [] -> "void 0"
+                | Assign, [a;b] -> $"{tup a} = {tup b}"
                 | MonotonicDelayMs, [a] -> delay_helper (); $"spiral_delay_ms({number_index a})"
                 | Printf, [DLit (LitString fmt); b] ->
                     match printf_pieces fmt (data_term_vars b) with
@@ -33909,9 +34030,10 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
     /// ### packages
     let packages p =
         let i = column p
-        let relativePath p = many1Satisfy2L (fun c -> c = '.') (fun c -> is_var_charSpiProj c || c = '.' || c = '/') "relative package path" p
+        let relativePath p = many1Satisfy2L (fun c -> c = '.') (fun c -> is_var_charSpiProj c || c = '.' || c = '/' || c = '-') "relative package path" p
         let file = rangeSpiProj (((skipChar '|' >>% true) <|>% false) .>>. (relativePath <|> file')) >>= fun (r,(is_in_compiler_dir,name)) p ->
             match p.Peek() with
+            | _ when name.StartsWith "." && name.Length > 1 && name.EndsWith "-" -> (spacesSpiProj >>% {range=r; name=name.Substring(0, name.Length - 1); is_in_compiler_dir=is_in_compiler_dir; is_include=true}) p
             | '-' -> p.Skip(); (spacesSpiProj >>% {range=r; name=name; is_in_compiler_dir=is_in_compiler_dir; is_include=true}) p
             | _ -> (spacesSpiProj >>% {range=r; name=name; is_in_compiler_dir=is_in_compiler_dir; is_include=false}) p
         let file p = if i <= column p then file p else Reply(ReplyStatus.Error,expected "directory on the same or greater indentation as the first one")

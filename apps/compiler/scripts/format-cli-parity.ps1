@@ -1,4 +1,4 @@
-param([string] $Root = 'lib/spiral', [string] $Out = '')
+param([string] $Root = 'lib/spiral', [string] $Out = '', [string] $Pattern = '*.spi')
 $ErrorActionPreference = 'Stop'
 $BundleRoot = Split-Path $PSScriptRoot
 . (Join-Path $PSScriptRoot 'env.ps1')
@@ -17,7 +17,7 @@ $work = "$Out/spi"
 Copy-Item -LiteralPath (Join-Path $BundleRoot 'spi') $work -Recurse
 $project = [IO.File]::ReadAllText("$work/package.spiproj").Replace("`r`n", "`n") -replace '(?m)^packageDir:.*$', "packageDir: $repo/lib"
 [IO.File]::WriteAllText("$work/package.spiproj", $project)
-$files = @(Get-ChildItem -LiteralPath "$repo/$Root" -Recurse -File -Filter '*.spi' | Sort-Object FullName)
+$files = @(Get-ChildItem -LiteralPath "$repo/$Root" -Recurse -File -Filter $Pattern | Sort-Object FullName)
 $corpus = [Text.StringBuilder]::new()
 foreach ($f in $files) { [void] $corpus.Append((Get-FileHash -LiteralPath $f.FullName).Hash) }
 $digest = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::ASCII.GetBytes($corpus.ToString()))).Substring(0, 16)
@@ -71,10 +71,10 @@ foreach ($options in @(, @('--check')), @(, @())) {
 }
 $piped = 0
 foreach ($f in $files | Where-Object { $_.Length -lt 60000 } | Select-Object -First 12) {
-    $in = "$Out/fsharp-in.spi"
+    $in = "$Out/fsharp-in$($f.Extension)"
     [IO.File]::WriteAllText($in, [IO.File]::ReadAllText($f.FullName).Replace(' = ', '  =  '))
-    Start-Process -FilePath $dotnet -ArgumentList "`"$dll`" format --stdin --path x.spi" -RedirectStandardInput $in -RedirectStandardOutput "$Out/a.txt" -NoNewWindow -Wait
-    Start-Process -FilePath $exe -ArgumentList '--stdin', '--path', 'x.spi' -RedirectStandardInput $in -RedirectStandardOutput "$Out/b.txt" -NoNewWindow -Wait
+    Start-Process -FilePath $dotnet -ArgumentList "`"$dll`" format --stdin --path x$($f.Extension)" -RedirectStandardInput $in -RedirectStandardOutput "$Out/a.txt" -NoNewWindow -Wait
+    Start-Process -FilePath $exe -ArgumentList '--stdin', '--path', "x$($f.Extension)" -RedirectStandardInput $in -RedirectStandardOutput "$Out/b.txt" -NoNewWindow -Wait
     if ((Get-FileHash "$Out/a.txt").Hash -ne (Get-FileHash "$Out/b.txt").Hash) { $piped++; "    stdin differs: $($f.Name)" }
 }
 "STDIN $piped of 12 files differ"

@@ -15,7 +15,7 @@ if ($LASTEXITCODE) { throw 'candidate did not build' }
 Remove-Item Env:SPIRAL_BIN_CACHE_DIR -ErrorAction Ignore
 $candidate = Join-Path $Cache 'bin\single-flight\SpiralCompiler\Debug\net11.0\SpiralCompiler.dll'
 $installed = Get-SpiralCompilerDll single-flight
-$work = Join-Path $Cache 'gate'
+$work = Join-Path $Cache 'check'
 if (Test-Path $work) { Remove-Item $work -Recurse -Force }
 New-Item -ItemType Directory -Force $work | Out-Null
 $corpus = Join-Path $work 'corpus.tsv'

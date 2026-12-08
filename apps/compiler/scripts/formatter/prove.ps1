@@ -32,7 +32,7 @@ if ($native -and $entries.Count) {
         if (-not $line) { $refused++; "REFUSED $file ${before}: no-verdict ($tool); file left as written"; continue }
         if ($line.StartsWith('REFUSED')) {
             $refused++
-            "REFUSED $file ${before}: $($line.Substring($line.IndexOf($e.Copy) + $e.Copy.Length + 2)); file left as written, so a reformat here needs a re-gate"
+            "REFUSED $file ${before}: $($line.Substring($line.IndexOf($e.Copy) + $e.Copy.Length + 2)); file left as written, so a reformat here needs a re-check"
             continue
         }
         if ($line.StartsWith('ALREADY-FORMATTED')) { "ALREADY-FORMATTED $file $before"; continue }
@@ -115,7 +115,7 @@ foreach ($e in $entries) {
     if ((& $headers $file) -ne (& $headers $e.Census)) { $reasons.Add('cell-headers-moved') }
     if ($reasons.Count -gt 0) {
         $refused++
-        "REFUSED $file $(& $sha $file): $($reasons -join ', '); file left as written, so a reformat here needs a re-gate"
+        "REFUSED $file $(& $sha $file): $($reasons -join ', '); file left as written, so a reformat here needs a re-check"
         $mine | Where-Object { $_ -notmatch 'G7-2' } | ForEach-Object { "    $_" }
         continue
     }

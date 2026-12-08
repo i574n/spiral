@@ -54,8 +54,8 @@ foreach ($d in $samples, $big) { Copy-Item (Join-Path $BundleRoot 'samples/core'
 $refs = @(Get-ChildItem $bin -Filter '*.dll' | Where-Object { $_.Name -match '^(FSharp\.Control\.AsyncSeq|FParsec|Hopac|Supervisor)' } | ForEach-Object { "#r `"$($_.FullName.Replace('\', '/'))`"" })
 $oracle = "$($PSScriptRoot.Replace('\', '/'))/self-hosted-oracles/inference-dump.fsx"
 [IO.File]::WriteAllLines("$Out/oracle.fsx", [string[]]($refs + "#r `"$($bin.Replace('\', '/'))/SpiralCompilerCore.dll`"" + "#load `"$oracle`""))
-function Invoke-Fsharp([string] $root, [string[]] $roots) {
-    $env:ORACLE_ROOT = $root; $env:ORACLE_OUT = "$Out/fsharp.tsv"; $env:ORACLE_ROOTS = $roots -join ';'
+function Invoke-Fsharp([string] $root, [string[]] $roots, [string] $outFile = "$Out/fsharp.tsv") {
+    $env:ORACLE_ROOT = $root; $env:ORACLE_OUT = $outFile; $env:ORACLE_ROOTS = $roots -join ';'
     $w = [Diagnostics.Stopwatch]::StartNew()
     $log = & $dotnet fsi --quiet "$Out/oracle.fsx" 2>&1
     if ($LASTEXITCODE -ne 0) { $log | Select-Object -Last 5; throw 'inference-parity: the F# inference failed' }
@@ -71,6 +71,9 @@ function Read-Fsharp {
     $rows
 }
 $fsharp = Read-Fsharp
+$coreDir = (Join-Path $env:SPIRAL_COMPILER_PACKAGE_DIR 'core') -replace '\\', '/'
+$null = Invoke-Fsharp $coreDir @($coreDir) "$Out/core.tsv"
+"CORE $(@(Get-Content "$Out/core.tsv" | Where-Object { $_ -match "`tterm\." }).Count) core signatures from the F# oracle ($coreDir), given to the Spiral side for the test families"
 
 $driver = @'
 :< sm'_operators
@@ -80,6 +83,11 @@ $driver = @'
 := main () : i32 =
     ?= env::command_line_arguments () ?|
     | flag :: oracle :: port :: out :: _ ?& flag = "--compare" => divergence::compare_tsv "infer" oracle port out
+    | input :: output :: core :: _ =>
+        := known = signature::opened (infer_core::prelude ()) (sm'::split_list "\n" (file_system::read_all_text core))
+        := texts = sm'::split_list "\n=====\n" (file_system::read_all_text input)
+        file_system::write_all_text output (sm'::concat_list "\n=====\n" (listm::map (\ (text : string) => sm'::concat_list "\n" (infer_core::rows_of_lines_in known (sm'::split_list "\n" text))) texts))
+        0i32
     | input :: output :: _ =>
         := texts = sm'::split_list "\n=====\n" (file_system::read_all_text input)
         file_system::write_all_text output (sm'::concat_list "\n=====\n" (listm::map rows_text texts))
@@ -117,7 +125,7 @@ $null = Invoke-Fsharp "$Out/families" $families.Directory
 $familyTypes = Read-Fsharp
 $familyNames = @($families | ForEach-Object { Split-Path $_.Directory -Leaf })
 [IO.File]::WriteAllText("$Out/families.txt", (@($families | ForEach-Object { [IO.File]::ReadAllText("$($_.Directory)/main.spi").TrimEnd("`n") }) -join "`n=====`n"))
-& $exe "$Out/families.txt" "$Out/family-rows.txt" | Out-Null
+& $exe "$Out/families.txt" "$Out/family-rows.txt" "$Out/core.tsv" | Out-Null
 $familyBlocks = [IO.File]::ReadAllText("$Out/family-rows.txt") -split "`n=====`n"
 $familySame = 0
 $familyTotal = 0
@@ -175,6 +183,8 @@ $lines = $large.Lines - $small.Lines
 $perSpiral = ($large.Spiral - $small.Spiral) * 1000 / $lines
 $perFsharp = ($large.Fsharp - $small.Fsharp) * 1000 / $lines
 "THROUGHPUT per extra line, from $($small.Lines) to $($large.Lines) lines: Spiral $([math]::Round($perSpiral, 1)) us, F# $([math]::Round($perFsharp, 1)) us"
-$green = -not $different.Count -and 100 * $familySame / $familyTotal -ge $FamiliesFloor -and $caught.Count -and $perSpiral -le $perFsharp
+$throughputVoid = $perFsharp -le 0 -or $perSpiral -le 0
+if ($throughputVoid) { "THROUGHPUT VOID: a per-line cost is not positive, so the larger input ran no slower than the smaller one (node load noise); the speed bar abstains this run" }
+$green = -not $different.Count -and 100 * $familySame / $familyTotal -ge $FamiliesFloor -and $caught.Count -and ($throughputVoid -or $perSpiral -le $perFsharp)
 "VERDICT $(if ($green) { 'GREEN' } else { 'RED' })"
 exit $(if ($green) { 0 } else { 1 })

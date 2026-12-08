@@ -222,6 +222,18 @@
 
 :== place = { city : string; days : i32 }
 
+:== reserved_keys = { in_ : i32; type_ : i32; kept : i32 }
+
+///> rust
+///> gleam
+:# a_field_ending_in_underscore_reads_and_writes_the_key_without_it =
+    := ~reply = "{\"in\": 2, \"type\": 4, \"kept\": 6}"
+    := r : reserved_keys = decode reply
+    := written = encode { in_ = 7i32; type_ = 8i32; kept = 9i32 }
+    := back : reserved_keys = decode written
+    (r::in_, r::type_, r::kept, sm'::contains "\"in\":7" written, sm'::contains "\"type\":8" written, sm'::contains "in_" written, back::type_)
+    |> _assert_eq (2i32, 4i32, 6i32, !+, !+, !-, 8i32)
+
 ///> rust
 :# a_string_value_spelled_like_a_key_is_not_a_key =
     := ~reply = "{\"note\": \"city\", \"city\": \"Recife\", \"days\": 4}"

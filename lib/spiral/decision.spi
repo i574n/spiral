@@ -307,16 +307,16 @@
 ///> rust
 ///> gleam
 :# evaluate_flips_only_when_every_bound_holds =
-    := gate = dyn \ (rs : list reading) =>
+    := flipped = dyn \ (rs : list reading) =>
         example_choice ()
         |> flips_when_all [ Condition ("replicas", AtLeast 2.0); Condition ("drill", VerdictIs "pass") ]
         |> optionm::map (\ (x : choice) => outcome_text (evaluate x rs))
         |> optionm'::default_value ""
     (
-        gate [ Number ("replicas", 2.0); Verdict ("drill", "pass") ],
-        gate [ Number ("replicas", 1.0); Verdict ("drill", "pass") ],
-        gate [ Number ("replicas", 3.0) ],
-        gate []
+        flipped [ Number ("replicas", 2.0); Verdict ("drill", "pass") ],
+        flipped [ Number ("replicas", 1.0); Verdict ("drill", "pass") ],
+        flipped [ Number ("replicas", 3.0) ],
+        flipped []
     )
     |> _assert_eq ("flips", "stays", "missing: drill", "missing: replicas")
 

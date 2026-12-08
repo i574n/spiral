@@ -213,7 +213,14 @@
     | _ => None
 
 :~ ^ defeq_with (env : list decl) (a : term) (b : term) (fuel : i32) : defeq =
-    ? same_as a b ?> Same [] |: irrelevant_or_delta env a b fuel
+    ? same_as a b ?> Same [] |: same_heads_first env a b fuel
+:& :~ same_heads_first (env : list decl) (a : term) (b : term) (fuel : i32) : defeq =
+    := f, xs = spine a []
+    := g, ys = spine b []
+    := quick = ? same_constant f g ?> args_defeq env xs ys fuel |: Different "heads"
+    ?= quick ?|
+    | Same steps => Same steps
+    | _ => irrelevant_or_delta env a b fuel
 :& :~ irrelevant_or_delta (env : list decl) (a : term) (b : term) (fuel : i32) : defeq =
     ?= proof_type env a fuel ?|
     | Some ta =>

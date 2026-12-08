@@ -44,17 +44,15 @@ foreach ($applier in $HostAppliers) {
     if ($LASTEXITCODE) { throw "$applier failed on the host copy" }
 }
 $rigExe = if ($Programs) { @(
-    $env:RIG_BIN, $env:KIT_BIN,
+    $env:RIG_BIN,
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA 'rig/bin/rig.exe' }),
     (Join-Path $HOME 'rigbin/rig.exe'),
-    (Get-Command rig -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source),
-    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA 'kit/bin/kit.exe' }),
-    (Get-Command kit -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source)
+    (Get-Command rig -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source)
 ) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1 }
-if ($Programs -and -not $rigExe) { throw 'neither rig nor kit is installed, and -Programs needs its do verb' }
+if ($Programs -and -not $rigExe) { throw 'rig is not installed, and -Programs needs its do verb' }
 foreach ($program in $Programs) {
     Get-Content -Raw -LiteralPath $program | & $rigExe do $source -
-    if ($LASTEXITCODE) { throw "kit do $program failed on the source copy" }
+    if ($LASTEXITCODE) { throw "rig do $program failed on the source copy" }
 }
 "candidate core $((Get-FileHash $core -Algorithm SHA256).Hash.Substring(0, 16)), candidate host $((Get-FileHash $hostSource -Algorithm SHA256).Hash.Substring(0, 16))"
 

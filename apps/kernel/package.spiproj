@@ -8,6 +8,7 @@ modules:
     subst
     universes
     env
+    bignat
     reduce
     conversion
     typing

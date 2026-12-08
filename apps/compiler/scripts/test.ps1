@@ -102,9 +102,11 @@ if ($ReuseCompile -and ($Accept -or $Record)) { throw '-ReuseCompile replays sto
 if ($ReuseNative -and ($Accept -or $Record)) { throw '-ReuseNative replays stored native outcomes: -Accept and -Record run every native row' }
 if ($Accept -and $mode -ne 'single-flight') { throw '-Accept records the oracle baseline and is only valid in single-flight mode' }
 
-$dotnet = Resolve-SpiralDotnet
+$compilerCommand = Get-SpiralCompilerCommand $mode $Configuration
+$compilerProgram = $compilerCommand.Program
+$compilerArgs = @($compilerCommand.Arguments)
 $cache = Get-SpiralCacheDir
-$compiler = Get-SpiralCompilerDll $mode $Configuration
+$compiler = if ($compilerArgs.Count) { $compilerArgs[0] } else { $compilerProgram }
 if (-not (Test-Path $compiler)) { throw "compiler not built: $compiler`nrun: pwsh scripts/build.ps1 -Mode $mode -Configuration $Configuration" }
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $runDir = Join-Path $cache "runs/$mode-$stamp"
@@ -128,7 +130,7 @@ $runStart = [DateTime]::UtcNow
 if ($Suite -contains 'families') {
     $families = Join-Path $BundleRoot 'tests/families'
     $modules = @((Get-SpiralManifestText $families) -split "`n" | Where-Object { $_ -match '^\s+(\w+_family)\s*$' } | ForEach-Object { "$($Matches[1]).spi" })
-    $env:SPIRAL_COMPILER_DLL = $compiler
+    if ($compilerArgs.Count) { $env:SPIRAL_COMPILER_DLL = $compiler }
     try { pwsh -NoProfile -File (Join-Path $PSScriptRoot 'test-blocks.ps1') -Lib $families -Files ($modules -join ',') -Out $runDir -Compiler process; $failed = $LASTEXITCODE }
     finally { Remove-Item Env:SPIRAL_COMPILER_DLL -ErrorAction SilentlyContinue }
     Write-Host "families $($modules.Count) files; results: $(Join-Path $runDir 'results.tsv')"
@@ -142,7 +144,7 @@ if ($Suite -contains 'typescript') {
     $tscVersion = (& $tsc --version | Select-Object -Last 1).Trim()
     $compileInto = { param($entry, $out, $extra)
         New-Item -ItemType Directory -Force $out | Out-Null
-        & $dotnet $compiler @extra --backend Fsharp $entry (Join-Path $out 'main.fsx') *> (Join-Path $out 'compile.log')
+        & $compilerProgram @compilerArgs @extra --backend Fsharp $entry (Join-Path $out 'main.fsx') *> (Join-Path $out 'compile.log')
         $LASTEXITCODE }
     $rows = foreach ($case in Get-ChildItem (Join-Path $BundleRoot 'tests/typescript') -Directory | Where-Object { -not $Filter -or $_.Name -match $Filter } | Sort-Object Name) {
         $out = Join-Path $runDir "typescript/$($case.Name)"
@@ -153,8 +155,7 @@ if ($Suite -contains 'typescript') {
         $expected = @(Select-String -LiteralPath (Join-Path $case.FullName 'trial.ts') -Pattern '^\s*// @ts-expect-error').Count
         $negatives = @(Get-ChildItem (Join-Path $case.FullName 'negatives') -Directory -ErrorAction Ignore | Sort-Object Name)
         $expectedErrors = @{}
-        $expectedTable = Join-Path $case.FullName 'negatives/expected.json'
-        if (Test-Path -LiteralPath $expectedTable) { $expectedErrors = Get-Content -Raw -LiteralPath $expectedTable | ConvertFrom-Json -AsHashtable }
+        foreach ($row in @($matrix.ExpectedErrors | Where-Object { $_ -and $_.Id -like "tests/typescript/$($case.Name)/negatives/*" })) { $expectedErrors[$row.Id.Split('/')[-1]] = $row.Contains }
         $accepted = @(foreach ($n in $negatives) {
             $entry = Join-Path $n.FullName 'main.spi'
             $code = & $compileInto $entry (Join-Path $out "negatives/$($n.Name)") @()
@@ -180,8 +181,8 @@ if ($Suite -contains 'refusal') {
     $libDir = (Resolve-Path $(if ($env:SPIRAL_CELLS_LIB) { $env:SPIRAL_CELLS_LIB } else { Join-Path $BundleRoot '../../lib' })).Path
     $limitMs = 1000 * $(if ($TimeoutSec -gt 0) { $TimeoutSec } else { 300 })
     $runCompiler = { param($dir, $log, [string[]]$arguments)
-        $start = [Diagnostics.ProcessStartInfo]::new($dotnet)
-        foreach ($a in @($compiler) + $arguments) { $start.ArgumentList.Add($a) }
+        $start = [Diagnostics.ProcessStartInfo]::new($compilerProgram)
+        foreach ($a in @($compilerArgs) + $arguments) { $start.ArgumentList.Add($a) }
         $start.WorkingDirectory = $dir
         $start.UseShellExecute = $false
         $start.RedirectStandardOutput = $true
@@ -255,7 +256,8 @@ if ($Suite -contains 'linked') {
         foreach ($dir in Get-ChildItem $caseDir -Directory | Where-Object { Test-SpiralManifest $_.FullName }) {
             $proj = Get-SpiralManifestText $dir.FullName
             $section = { param($name) if ($proj -match "(?ms)^$($name):\s*\n((?:[ \t]+\S.*\n?)*)") { @($Matches[1] -split '\n' | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^[\w.]+-$' } | ForEach-Object { $_.TrimEnd('-') }) } else { @() } }
-            $units[$dir.Name] = @{ Dir = $dir.FullName; Packages = & $section 'packages'; Links = & $section 'link' }
+            $modules = if ($proj -match "(?ms)^modules:\s*\n((?:[ \t]+\S.*\n?)*)") { @($Matches[1] -split '\n' | ForEach-Object { $_.Trim() } | Where-Object { $_ }) } else { @() }
+            $units[$dir.Name] = @{ Dir = $dir.FullName; Packages = & $section 'packages'; Links = & $section 'link'; Modules = $modules }
         }
         if ($env:SPIRAL_DERIVED_LINKS -eq '1') { foreach ($u in @($units.Keys)) { $units[$u].Links = @(@($units[$u].Links) + @($units[$u].Packages | Where-Object { $units.ContainsKey($_) -and ((Test-Path (Join-Path $units[$_].Dir 'main.spi')) -or (Test-Path (Join-Path $units[$_].Dir "$_.spi"))) }) | Select-Object -Unique) } }
         $root = @($units.Keys | Where-Object { $name = $_; -not ($units.Values | Where-Object { $_.Packages -contains $name }) }) | Select-Object -First 1
@@ -270,14 +272,14 @@ if ($Suite -contains 'linked') {
             $errorText = ''
             $envSaved = @{}
             if ($spec['Env']) { foreach ($k in $spec['Env'].Keys) { $envSaved[$k] = [Environment]::GetEnvironmentVariable($k); [Environment]::SetEnvironmentVariable($k, [string]$spec['Env'][$k]) } }
-            $entryOf = { param($u) @('main.spi', "$u.spi") | ForEach-Object { Join-Path $units[$u].Dir $_ } | Where-Object { Test-Path $_ } | Select-Object -First 1 }
+            $entryOf = { param($u) @('main.spi', "$u.spi") + @($units[$u].Modules | Select-Object -Last 1 | ForEach-Object { "$_.spi"; "$_.spir" }) | ForEach-Object { Join-Path $units[$u].Dir $_ } | Where-Object { Test-Path $_ } | Select-Object -First 1 }
             if ($env:SPIRAL_LINKED_WARM -ne '0') {
                 $jobsPath = Join-Path $out 'warm.jobs.tsv'
                 $resultsPath = Join-Path $out 'warm.results.tsv'
                 $logPath = Join-Path $out 'warm.log'
                 Remove-Item $resultsPath -ErrorAction Ignore
                 $order | ForEach-Object { "$_`t$b`t$(& $entryOf $_)`t$(Join-Path $out "$_.$($unitExtension[$b])")`t120000" } | Set-Content $jobsPath
-                & $dotnet $compiler --batch $jobsPath $resultsPath 2> $logPath | Out-Null
+                & $compilerProgram @compilerArgs --batch $jobsPath $resultsPath 2> $logPath | Out-Null
                 $text = if (Test-Path $logPath) { (Get-Content $logPath | ForEach-Object { "$_" }) -join "`n" } else { '' }
                 $results = @{}
                 if (Test-Path $resultsPath) { foreach ($line in Get-Content $resultsPath) { $f = $line.Split("`t", 4); if ($f.Count -ge 2) { $results[$f[0]] = $f } } }
@@ -292,7 +294,7 @@ if ($Suite -contains 'linked') {
                 foreach ($u in $order) {
                     $entry = & $entryOf $u
                     Push-Location $units[$u].Dir
-                    $text = (& $dotnet $compiler --backend $b (Split-Path $entry -Leaf) (Join-Path $out "$u.$($unitExtension[$b])") 2>&1 | ForEach-Object { "$_" }) -join "`n"
+                    $text = (& $compilerProgram @compilerArgs --backend $b (Split-Path $entry -Leaf) (Join-Path $out "$u.$($unitExtension[$b])") 2>&1 | ForEach-Object { "$_" }) -join "`n"
                     Pop-Location
                     if ($LASTEXITCODE) { $row.compile = 'error'; $errorText = $text; $row.detail = "${u}: " + ($text -replace '\s+', ' ').Substring(0, [Math]::Min(300, ($text -replace '\s+', ' ').Length)); break }
                 }
@@ -391,17 +393,17 @@ if ($Suite -contains 'split') {
             $ext = @{ Zig = 'zig'; Rust = 'rs' }[$b]
             $base = Join-Path $runDir "split/$name/$b"
             $one = Join-Path $base 'single'; New-Item -ItemType Directory -Force $one | Out-Null
-            Push-Location $sdir; $null = & $dotnet $compiler --backend $b main.spi (Join-Path $one "main.$ext") 2>&1; Pop-Location
+            Push-Location $sdir; $null = & $compilerProgram @compilerArgs --backend $b main.spi (Join-Path $one "main.$ext") 2>&1; Pop-Location
             $want = (& $build $b $one $false)[0]
             if ($want -eq 'build-fail') { Write-Host "skip $case ${b}: its single-unit build fails, so no cut has a reference"; $skipped++; continue }
-            $list = @(& $dotnet $compiler split-units (Join-Path $sdir 'main.spi') --list 2>&1 | ForEach-Object { "$_" })
+            $list = @(& $compilerProgram @compilerArgs split-units (Join-Path $sdir 'main.spi') --list 2>&1 | ForEach-Object { "$_" })
             $stride = [Math]::Max(1, [Math]::Floor($list.Count / 20))
             $cuts = [System.Collections.Generic.List[object]]::new()
             for ($k = $stride; $k -lt $list.Count; $k += $stride) {
                 $cut = Join-Path $base "cut$k"
                 New-Item -ItemType Directory -Force $cut | Out-Null
                 if (-not (Test-Path (Join-Path $cut 'core'))) { New-Item -ItemType $(if ($IsWindows) { 'Junction' } else { 'SymbolicLink' }) -Path (Join-Path $cut 'core') -Target (Join-Path $BundleRoot 'samples/core') | Out-Null }
-                $split = @(& $dotnet $compiler split-units (Join-Path $sdir 'main.spi') --cut $k --out $cut 2>&1 | ForEach-Object { "$_" })
+                $split = @(& $compilerProgram @compilerArgs split-units (Join-Path $sdir 'main.spi') --cut $k --out $cut 2>&1 | ForEach-Object { "$_" })
                 if ($LASTEXITCODE) { continue }
                 $cuts.Add(@{ K = $k; Dir = $cut; Detail = (($split | Select-Object -Last 1) -split 'generics by source ')[-1] })
             }
@@ -413,7 +415,7 @@ if ($Suite -contains 'split') {
                 $resultsPath = Join-Path $base 'warm.results.tsv'
                 Remove-Item $resultsPath -ErrorAction Ignore
                 $cuts | ForEach-Object { $c = $_; $cutUnits | ForEach-Object { "cut$($c.K)/$($_[0])`t$b`t$(Join-Path $c.Dir "$($_[0])/$($_[1])")`t$(Join-Path $c.Dir "app/$($_[2]).$ext")`t120000" } } | Set-Content $jobsPath
-                & $dotnet $compiler --batch $jobsPath $resultsPath 2> (Join-Path $base 'warm.log') | Out-Null
+                & $compilerProgram @compilerArgs --batch $jobsPath $resultsPath 2> (Join-Path $base 'warm.log') | Out-Null
                 if (Test-Path $resultsPath) { foreach ($line in Get-Content $resultsPath) { $f = $line.Split("`t", 4); if ($f.Count -ge 2) { $warmResults[$f[0]] = $f } } }
             }
             foreach ($c in $cuts) {
@@ -429,7 +431,7 @@ if ($Suite -contains 'split') {
                         $text = if ($r -and $r.Count -ge 4 -and $r[3] -match '(ETY-\w+|TracedError|FatalError).*') { @($Matches[0]) } elseif ($r -and $r.Count -ge 4) { @($r[3]) } else { @('no result') }
                     }
                     else {
-                        Push-Location (Join-Path $cut $u[0]); $text = @(& $dotnet $compiler --backend $b $u[1] (Join-Path $cut "app/$($u[2]).$ext") 2>&1 | ForEach-Object { "$_" }); $e = $LASTEXITCODE; Pop-Location
+                        Push-Location (Join-Path $cut $u[0]); $text = @(& $compilerProgram @compilerArgs --backend $b $u[1] (Join-Path $cut "app/$($u[2]).$ext") 2>&1 | ForEach-Object { "$_" }); $e = $LASTEXITCODE; Pop-Location
                     }
                     if ($e -and -not $refused) {
                         if (($text -join "`n") -match 'PackageErrors|is not loaded') { $environment = "environment ($($u[0])): the cut's packages did not load, so this cut tested nothing" }
@@ -470,13 +472,12 @@ if ($Suite -contains 'split-corpus') {
     }
     $check = {
         param($file)
-        $text = @(& $dotnet $compiler --check --timeout-ms 900000 $file 2>&1 | ForEach-Object { "$_" })
+        $text = @(& $compilerProgram @compilerArgs --check --timeout-ms 900000 $file 2>&1 | ForEach-Object { "$_" })
         $LASTEXITCODE, (@($text | Where-Object { $_ -match 'ETY-\w+|TracedError|FatalError|Error|timed out' }) | Select-Object -First 1)
     }
     $gitRoot = [IO.Path]::GetFullPath((Join-Path $BundleRoot '../../..'))
     $rows = foreach ($entry in @($matrix.SplitCorpus | Where-Object { -not $Filter -or $_ -match $Filter })) {
-        $root = if ($env:SPIRAL_CELLS_ROOT -and $entry -match '^spiral/apps/cells(/|$)') { [IO.Path]::GetFullPath([IO.Path]::Combine($env:SPIRAL_CELLS_ROOT, $entry.Substring('spiral/apps/cells'.Length).TrimStart('/'))) }
-        else { [IO.Path]::GetFullPath((Join-Path $gitRoot $entry)) }
+        $root = [IO.Path]::GetFullPath((Join-Path $gitRoot $entry))
         $lines = if (Test-Path (Join-Path $root 'package.spiproj')) { @(Get-Content (Join-Path $root 'package.spiproj')) }
         else {
             $toml = Get-Content -Raw (Join-Path $root 'spiral.toml')
@@ -492,7 +493,7 @@ if ($Suite -contains 'split-corpus') {
         $at = [Array]::FindIndex($lines, [Predicate[string]] { param($l) $l.TrimEnd() -eq 'modules:' })
         if ($at -lt 0 -or ($lines | Where-Object { $_.TrimEnd() -eq 'link:' })) { Write-Host "skip ${root}: no modules: section, or it already links"; continue }
         if ($at + 1 -ge $lines.Count) {
-            $lines = @(& $dotnet $compiler --resolve-manifest $root 2>$null | ForEach-Object { "$_" })
+            $lines = @(& $compilerProgram @compilerArgs --resolve-manifest $root 2>$null | ForEach-Object { "$_" })
             $at = [Array]::FindIndex([string[]] $lines, [Predicate[string]] { param($l) $l.TrimEnd() -eq 'modules:' })
             if ($at -lt 0 -or $at + 1 -ge $lines.Count) { Write-Host "skip ${root}: no module list, and --resolve-manifest derives none, so there is no order to cut"; continue }
             Write-Host "${root}: module order derived by --resolve-manifest ($($lines.Count - $at - 1) lines)"
@@ -539,7 +540,7 @@ if ($Suite -contains 'split-corpus') {
             $relative = {
                 param($unitDir, $manifest)
                 $manifest | ForEach-Object {
-                    if ($_ -match '^    (\|?)([A-Za-z]:/.+)$') { "    $($Matches[1])$([IO.Path]::GetRelativePath($unitDir, $Matches[2]).Replace('\', '/'))" } else { $_ }
+                    if ($_ -match '^    (\|?)((?:[A-Za-z]:)?/.+)$') { "    $($Matches[1])$([IO.Path]::GetRelativePath($unitDir, $Matches[2]).Replace('\', '/'))" } else { $_ }
                 }
             }
             Set-Content (Join-Path $cut 'model/package.spiproj') (& $relative (Join-Path $cut 'model') $model)
@@ -676,7 +677,7 @@ $timeoutText = if ($TimeoutSec -gt 0) { "${TimeoutSec}s" } else { 'per suite' }
 Write-Host "== $mode | suites: $($suites -join ',') | $($jobs.Count) jobs | $Parallel worker(s) | timeout $timeoutText | run dir $runDir"
 
 $workerScript = {
-    param($dotnet, $compiler, $jobs, $dir, $index, $fresh, $workDir)
+    param($compilerProgram, $compilerArgs, $jobs, $dir, $index, $fresh, $workDir)
     $results = @{}
     $remaining = @($jobs)
     $attempt = 0
@@ -687,8 +688,8 @@ $workerScript = {
         $logPath = Join-Path $dir "worker$index-$attempt.log"
         $batch = if ($fresh) { @($remaining[0]) } else { $remaining }
         $batch | ForEach-Object { "$($_.Key)`t$($_.CoreBackend)`t$($_.Input)`t$($_.Output)`t$($_.TimeoutSec * 1000)" } | Set-Content $jobsPath
-        $arguments = @($compiler, '--batch', $jobsPath, $resultsPath)
-        $process = Start-Process -FilePath $dotnet -ArgumentList $arguments -NoNewWindow -PassThru -WorkingDirectory $workDir `
+        $arguments = @($compilerArgs) + @('--batch', $jobsPath, $resultsPath)
+        $process = Start-Process -FilePath $compilerProgram -ArgumentList $arguments -NoNewWindow -PassThru -WorkingDirectory $workDir `
             -RedirectStandardOutput "$logPath.out" -RedirectStandardError $logPath
         $deadline = [DateTime]::UtcNow.AddSeconds((($batch | Measure-Object TimeoutSec -Sum).Sum) + 60)
         $killed = $false
@@ -745,7 +746,7 @@ function Get-OutputParts([string]$output, [string]$coreBackend) {
 }
 New-Item -ItemType Directory -Force $compileMemoDir | Out-Null
 $compileSignatureLines = [Collections.Generic.List[string]]::new()
-foreach ($binary in @(Get-ChildItem (Split-Path $compiler) -Filter '*.dll' -File | Sort-Object Name)) { $compileSignatureLines.Add("$($binary.Name)=$([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([IO.File]::ReadAllBytes($binary.FullName))))") }
+foreach ($binary in @(@($compiler, $(if (-not $compilerArgs.Count) { Get-SpiralCompilerDll $mode $Configuration })) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | ForEach-Object { Get-ChildItem (Split-Path $_) -File | Where-Object { $_.Extension -eq '.dll' -or $_.FullName -eq $compiler } } | Sort-Object FullName -Unique | Sort-Object Name)) { $compileSignatureLines.Add("$($binary.Name)=$([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([IO.File]::ReadAllBytes($binary.FullName))))") }
 function Get-SpiralSourceFiles([string]$root) {
     $prunedDirectories = [Collections.Generic.HashSet[string]]::new([string[]]@('target', '_build', 'node_modules', '.git'), [StringComparer]::OrdinalIgnoreCase)
     $sourceExtensions = [Collections.Generic.HashSet[string]]::new([string[]]@('.spi', '.spir', '.spiproj'), [StringComparer]::OrdinalIgnoreCase)
@@ -805,7 +806,7 @@ $workerText = $workerScript.ToString()
 $workers = $groups.Keys | ForEach-Object { [pscustomobject]@{ Index = $_; Jobs = @($groups[$_]) } }
 $partials = $workers | ForEach-Object -ThrottleLimit $Parallel -Parallel {
     $runner = [scriptblock]::Create($using:workerText)
-    & $runner $using:dotnet $using:compiler $_.Jobs $using:runDir $_.Index $using:freshProcess $using:scratch
+    & $runner $using:compilerProgram $using:compilerArgs $_.Jobs $using:runDir $_.Index $using:freshProcess $using:scratch
 }
 foreach ($p in $partials) { foreach ($k in $p.Keys) { $compiled[$k] = $p[$k] } }
 foreach ($k in @($compiled.Keys)) {
@@ -1227,7 +1228,7 @@ function Build-And-Run($job) {
             return [pscustomobject]@{ Status = 'ran'; Exit = [string]$run.Exit; Stdout = $sha; Detail = '' }
         }
         $project = Join-Path $scratch "gleam-native-$nativeLane"
-        if (-not (Test-Path (Join-Path $project 'gleam.toml'))) { Copy-Item (Join-Path $shimDir 'gleam') $project -Recurse -Force }
+        if (-not (Test-Path (Join-Path $project 'gleam.toml'))) { New-Item -ItemType Directory -Force (Join-Path $project 'src') | Out-Null; Copy-Item (Join-Path (Join-Path $shimDir 'gleam') 'gleam.toml') $project -Force; Get-ChildItem (Join-Path $shimDir 'gleam') -File | Where-Object Name -ne 'gleam.toml' | Copy-Item -Destination (Join-Path $project 'src') -Force }
         $programFile = Join-Path $project 'src/main.gleam'
         Get-ChildItem (Join-Path $project 'src') -File -Filter 'main_*.gleam' | Remove-Item -Force
         $partStem = [IO.Path]::GetFileNameWithoutExtension($job.Output)
@@ -1446,8 +1447,8 @@ if ($Native) {
         if (-not (($env:PATH -split [IO.Path]::PathSeparator) -contains $erlBin)) { $env:PATH = "$erlBin$([IO.Path]::PathSeparator)$env:PATH" }
         $gleamBatch = Join-Path $scratch "gleam-batch-$stamp"
         Remove-Item -LiteralPath $gleamBatch -Recurse -Force -ErrorAction SilentlyContinue
-        Copy-Item (Join-Path $shimDir 'gleam') $gleamBatch -Recurse -Force
-        Remove-Item -LiteralPath (Join-Path $gleamBatch 'src/spiral_run.gleam')
+        New-Item -ItemType Directory -Force (Join-Path $gleamBatch 'src') | Out-Null; Copy-Item (Join-Path (Join-Path $shimDir 'gleam') 'gleam.toml') $gleamBatch -Force; Get-ChildItem (Join-Path $shimDir 'gleam') -File | Where-Object Name -ne 'gleam.toml' | Copy-Item -Destination (Join-Path $gleamBatch 'src') -Force
+        Remove-Item -LiteralPath (Join-Path $gleamBatch 'src/spiral_run.gleam') -ErrorAction SilentlyContinue
         $gleamModules = @{}
         for ($i = 0; $i -lt $gleamJobs.Count; $i++) {
             $module = 'spiral_row_{0:D4}' -f $i

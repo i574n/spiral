@@ -139,13 +139,14 @@
 
 :~ is_control (c : i32) : bool = c < 32 || (c >= 127 && c <= 159)
 
-:== tables = { extend : list (i32 * i32); after_zwj : list (i32 * i32); nonspacing : list (i32 * i32) }
+:== tables = { extend : list (i32 * i32); after_zwj : list (i32 * i32); nonspacing : list (i32 * i32); top_down : bool }
 
 :~ load_tables () : tables =
     {
         extend = ranges_of (extend_text ())
         after_zwj = ranges_of (after_zwj_text ())
         nonspacing = ranges_of (nonspacing_text ())
+        top_down = !+
     }
 
 :~ joins (t : tables) (previous : i32) (regionals : i32) (c : i32) : bool =

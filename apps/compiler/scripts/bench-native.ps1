@@ -63,7 +63,7 @@ function Get-InterpretedRuns([string] $sample) {
     $gleamSource = Join-Path $source 'main.gleam'
     if ($tools.Gleam -and $tools.Erl -and (Test-Path $gleamSource)) {
         $project = Join-Path (Get-SpiralCacheDir) 'bench-gleam'
-        if (-not (Test-Path (Join-Path $project 'gleam.toml'))) { Copy-Item (Join-Path $shimDir 'gleam') $project -Recurse -Force }
+        if (-not (Test-Path (Join-Path $project 'gleam.toml'))) { New-Item -ItemType Directory -Force (Join-Path $project 'src') | Out-Null; Copy-Item (Join-Path (Join-Path $shimDir 'gleam') 'gleam.toml') $project -Force; Get-ChildItem (Join-Path $shimDir 'gleam') -File | Where-Object Name -ne 'gleam.toml' | Copy-Item -Destination (Join-Path $project 'src') -Force }
         Copy-Item $gleamSource (Join-Path $project 'src/main.gleam') -Force
         foreach ($ffi in Get-ChildItem -LiteralPath $source -File -Filter 'main_ffi.*') { Copy-Item -LiteralPath $ffi.FullName (Join-Path $project "src/$($ffi.Name)") -Force }
         $erlBin = Split-Path $tools.Erl

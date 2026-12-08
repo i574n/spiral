@@ -141,6 +141,20 @@ function Get-SpiralCompilerDll([string]$Mode, [string]$Configuration = 'Release'
     Join-Path (Get-SpiralCacheDir) "bin/$mode/SpiralCompiler/$Configuration/net11.0/SpiralCompiler.dll"
 }
 
+function Get-SpiralCompilerCommand([string]$Mode = 'single-flight', [string]$Configuration = 'Release') {
+    if ($env:SPIRAL_COMPILER) {
+        if (-not (Test-Path -LiteralPath $env:SPIRAL_COMPILER -PathType Leaf)) { throw "SPIRAL_COMPILER names no file: $env:SPIRAL_COMPILER" }
+        return [pscustomobject]@{ Program = (Resolve-Path -LiteralPath $env:SPIRAL_COMPILER).Path; Arguments = @(); Source = 'SPIRAL_COMPILER' }
+    }
+    $dll = Get-SpiralCompilerDll $Mode $Configuration
+    [pscustomobject]@{ Program = Resolve-SpiralDotnet; Arguments = @($dll); Source = $(if ($env:SPIRAL_COMPILER_DLL) { 'SPIRAL_COMPILER_DLL' } else { 'installed build' }) }
+}
+
+function Invoke-SpiralCompiler {
+    $command = Get-SpiralCompilerCommand
+    & $command.Program @($command.Arguments) @args
+}
+
 function Get-SpiralBaselinePath { if ($env:SPIRAL_BASELINE_FILE) { $env:SPIRAL_BASELINE_FILE } else { Join-Path (Get-SpiralCacheDir) 'baseline/EXPECTED.tsv' } }
 function Get-SpiralScoreboardPath([string]$Mode) { Join-Path (Get-SpiralCacheDir) "scoreboards/$(ConvertTo-SpiralMode $Mode).tsv" }
 

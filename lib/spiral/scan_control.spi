@@ -1,0 +1,97 @@
+:# scan_control static =
+    :< testing
+
+:< sm'_operators
+:< evidence
+
+:! !! scan_control = { scan : string; expected : string; observed : string }
+
+:= control_scan ((scan_control c) : scan_control) : string = c::scan
+
+:= control_passed ((scan_control c) : scan_control) : bool = c::observed = c::expected
+
+:= control_detail ((scan_control c) : scan_control) : red_detail =
+    Detailed (
+        "control " ++# c::scan ++# " failed",
+        "expected " ++# c::expected ++# ", observed " ++# c::observed,
+        c::scan
+    )
+
+:= control_of_fields (fields : list string) : option scan_control =
+    ?= fields ?|
+    | scan :: expected :: observed :: [] =>
+        ? scan <> "" && expected <> ""
+        ?> Some (scan_control { scan = scan; expected = expected; observed = observed })
+        |: None
+    | _ => None
+
+:~ ^ controls_from (n : i32) (lines : list string) (acc : list scan_control) : result (list scan_control) string =
+    ?= lines ?|
+    | [] => Ok (listm::rev acc)
+    | "" :: rest => controls_from (n + 1) rest acc
+    | line :: rest =>
+        ?= control_of_fields (sm'::split_list "\t" line) ?|
+        | Some c => controls_from (n + 1) rest (c :: acc)
+        | None => Error ("scan_control v1 line " ++#? n ++# " refused: " ++# line)
+
+:= controls_of_text (text : string) : result (list scan_control) string =
+    ?= sm'::split_list "\n" text ?|
+    | "scan_control v1" :: rest => controls_from 2 rest []
+    | first :: _ => Error ("not a scan_control v1 file: " ++# first)
+    | [] => Error "empty scan_control file"
+
+:= refusal_of (r : result (list scan_control) string) : string =
+    ?= r ?|
+    | Error e => e
+    | Ok _ => ""
+
+:= control_verdict (c : scan_control) : verdict =
+    := passed = ? control_passed c ?> 1i32 |: 0i32
+    ?= counts_of 1i32 passed (1i32 - passed) 1i32 ?|
+    | Some k => judge_counts k (control_detail c)
+    | None => Void NotRun
+
+:= with_scan_controls (controls : result (list scan_control) string) (v : verdict) : verdict =
+    ?= controls ?|
+    | Ok (c :: cs) =>
+        (c :: cs) |> listm::fold (\ (acc : verdict) (x : scan_control) => with_control (control_verdict x) !+ acc) v
+    | _ => Void ControlArmFailed
+
+///> rust
+:# a_scan_reads_only_when_every_control_shows_its_known_result =
+    := subject =
+        dyn (
+            counts_of 3i32 3i32 0i32 3i32
+            |> optionm::map (\ (c : counts) => judge_counts c (DetailLost "the scan"))
+            |> optionm'::default_value (Void NotRun)
+        )
+    := both_pass = "scan_control v1\ngrid\t509/518\t509/518\nsign\t0.125\t0.125\n"
+    := one_fails = "scan_control v1\ngrid\t509/518\t216/236\nsign\t0.125\t0.125\n"
+    (
+        verdict_text (with_scan_controls (controls_of_text both_pass) subject),
+        verdict_text (with_scan_controls (controls_of_text one_fails) subject),
+        verdict_text (with_scan_controls (controls_of_text "scan_control v1\n") subject),
+        verdict_text (with_scan_controls (controls_of_text "grid\t1\t1\n") subject)
+    )
+    |> _assert_eq (
+        "green",
+        "void: the control arm did not show the known result",
+        "void: the control arm did not show the known result",
+        "void: the control arm did not show the known result"
+    )
+
+///> rust
+:# a_control_passes_by_its_observed_value_and_a_short_row_is_refused_with_its_line =
+    ?= controls_of_text "scan_control v1\ngrid\tPASS\tVOID\n" ?|
+    | Ok (c :: []) =>
+        (
+            control_passed c,
+            verdict_text (control_verdict c),
+            refusal_of (controls_of_text "scan_control v1\ngrid\t1\n")
+        )
+        |> _assert_eq (
+            !-,
+            "code red: control grid failed (expected PASS, observed VOID)",
+            "scan_control v1 line 2 refused: grid\t1"
+        )
+    | _ => _assert_eq !+ !-

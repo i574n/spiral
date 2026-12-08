@@ -539,6 +539,19 @@
 :# byte_key_sha256_matches_the_published_vector =
     sha256_hex_bytes (utf8_bytes "abc") |> _assert_eq "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
 
+:= sha256_hex_range (data : array_base u8) (start : i32) (stop : i32) : string =
+    backend_switch {
+        Rust = \ () =>
+            $'Rc::<str>::from(<sha2::Sha256 as sha2::Digest>::digest(&(!data).borrow()[(!start) as usize..(!stop) \
+                as usize]).iter().map(|b| format\!("{:02x}", b)).collect::<String>())' : string
+    }
+
+///> rust -d sha2=0.10 hmac=0.12
+:# a_sha256_of_a_byte_range_hashes_only_that_range =
+    := bytes = utf8_bytes "xxabcyy"
+    (sha256_hex_range bytes 2 5, sha256_hex_range bytes 0 0)
+    |> _assert_eq ("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", sha256_of_empty ())
+
 := rust_hmac_sha256_new_bytes (key : array_base u8) : hmac_sha256 =
     $'<hmac::Hmac<sha2::Sha256> as hmac::digest::KeyInit>::new_from_slice(&*(!key).borrow()) \
         .unwrap()' : hmac_sha256

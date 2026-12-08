@@ -11,7 +11,9 @@ var<private> spiral_lane: u32 = 0u;
 fn spiral_main() -> i32 {
     return 0i;
 }
-@compute @workgroup_size(64)
+// spiral-workgroup-size 64
+const spiral_workgroup_size: u32 = 64u;
+@compute @workgroup_size(spiral_workgroup_size)
 fn main(@builtin(global_invocation_id) invocation: vec3<u32>) {
   let lane_count = max(spiral_io.lanes, 1u);
   let lane = spiral_io.lane_base + invocation.x;

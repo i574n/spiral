@@ -401,7 +401,7 @@
     ps_quoted project |> _assert_eq "'C:\\Work\\O''Neil\\cells'"
     := proc = "Start-Process -FilePath $env:ComSpec -WorkingDirectory 'C:\\Work\\O''Neil\\cells' -WindowStyle Hidden -ArgumentList '/d /c x'"
     start_process_line project "/d /c x" |> _assert_eq proc
-    launcher_line "C:\\k\\kit.exe" "C:\\t\\s.cmd" |> _assert_eq "& 'C:\\k\\kit.exe' process start-under-shell $env:ComSpec /d /c 'C:\\t\\s.cmd' | Out-Null; exit $LASTEXITCODE"
+    launcher_line "C:\\r\\rig.exe" "C:\\t\\s.cmd" |> _assert_eq "& 'C:\\r\\rig.exe' process start-under-shell $env:ComSpec /d /c 'C:\\t\\s.cmd' | Out-Null; exit $LASTEXITCODE"
     start_cmd_text project "elixir -S mix" |> _assert_eq "@cd /d \"C:\\Work\\O'Neil\\cells\"\r\n@elixir -S mix\r\n"
     := script = "$env:PATH = 'C:\\b;D:\\it''s'\n$env:MIX_ENV = 'dev'\n$env:SPIRAL_CELLS_COMPILER_PORT = '13905'\n$env:SPIRAL_CELLS_DAEMON_OWNER = 'os_pid 7'\nGO\n"
     spawn_script "C:\\b;D:\\it's" "dev" 13905i32 "os_pid 7" "GO" |> _assert_eq script

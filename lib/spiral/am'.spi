@@ -19,6 +19,7 @@
         Zig = \ () => index a i
         Lean = \ () => index a i
         C = \ () => index a i
+        Cpp = \ () => index a i
         Pascal = \ () => index a i
         Wgsl = \ () => index a i
     }

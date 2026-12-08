@@ -17,18 +17,18 @@ its history is in the GPT5PARALLEL-RETIRE backlog item.)
 |---|---|---|
 | What it is | the sequential evaluator, every backend | single-flight plus the parallel evaluation layer (`SPIRAL_CORE_HOPACSOTA`) |
 | Role in tests | **oracle**: its results are `<cache>/baseline/EXPECTED.tsv` (`-Accept`) | **candidate**: scored by how much of the oracle it reproduces |
-| Plan | backend work: "Advancing the single-flight lane" below | phases, gates and scoreboard: `hopacsota/PLAN.md` |
+| Plan | backend work: "Advancing the single-flight lane" below | phases, checks and scoreboard: `hopacsota/PLAN.md` |
 
 Switching is only a build/test argument: `-Mode single-flight` or `-Mode hopacsota`. `-Mode hopacsota` (2026-10-15)
 builds single-flight plus the hopacsota layer (`SPIRAL_CORE_HOPACSOTA`; plan in `hopacsota/PLAN.md`): `build.ps1`
-runs `scripts/hopacsota-lint.ps1` (gates G1 size and G2 banned constructs) first, the matrix treats it as the
+runs `scripts/hopacsota-lint.ps1` (checks G1 size and G2 banned constructs) first, the matrix treats it as the
 candidate (its unreproduced rows are `missing`), and `projection-hash.ps1 -Seams` checks that single-flight changed only
 by `PartEvalSeams` calls. Since 2026-10-16 (pack-1v) the layer is the `PartEvalSeams` pair before PartEval:
 single-flight's side is inline no-ops, so its output is unchanged, and hopacsota's side defers type-known bodies
 (closures, annotated methods) to a single-threaded worklist chosen by `SPIRAL_HOPACSOTA_POLICY`
 (`inline` by default, `dfs`, `bfs`, `random:<seed>`), keeps globals and compile-time prints in per-key lists merged in
 single-flight's depth-first order, and raises the error single-flight would have raised first. `-Seams` takes
-`-BaseFile <source>` and ignores whitespace, so a body moved into a seam closure counts only its seam line. Phase 1 gate
+`-BaseFile <source>` and ignores whitespace, so a body moved into a seam closure counts only its seam line. Phase 1 check
 numbers are in `hopacsota/PLAN.md`. Both binaries
 live side by side in the cache, so the same fixture can be compared across modes in seconds.
 
@@ -97,7 +97,7 @@ A candidate built in a private cache from the same source therefore has the same
 same-folder rebuild was already deterministic. `build.ps1` builds with the newest installed SDK whose bundled runtime
 the system `dotnet` also has: a temporary `global.json` in `<cache>/build-cwd/<sdk>/`, with crossgen2 targeting that
 runtime. That way the binaries' `runtimeconfig.json` never requires a runtime that consumers launching them through the
-system `dotnet` lack. On 2026-10-17 an rc.2 build demanded the 11.0.0-rc.2 runtime and broke kit's regeneration, which
+system `dotnet` lack. On 2026-10-17 an rc.2 build demanded the 11.0.0-rc.2 runtime and broke rig's regeneration, which
 runs the compiler through `C:\Program Files\dotnet` (rc.1 only). ReadyToRun images are shared across cache folders
 (2026-10-22): `Invoke-SpiralReadyToRun` keys each image by the sha256 of the IL dll, the runtime and target, and the IL
 hashes of the dlls it references (read from its metadata, all hashed before any dll in the folder is replaced), and
@@ -218,7 +218,7 @@ per use that resolves to one outside local scope or to a known definition throug
 (`use`, path, line, name, then the definition's path, line and name; module heads are not uses, their members are) when
 the process exits; `scripts/lib-usage-references.ps1` turns it into a per-definition census plus the most frequent
 unresolved names. The matrix samples import samples/core rather than lib/spiral, so a census of lib usage needs the
-consumer builds (Cells over lib, apps, kit, blog), not the sample suite. `SPIRAL_IF_NESTING_LIMIT=<n>` (default 1,000):
+consumer builds (Cells over lib, apps, rig, blog), not the sample suite. `SPIRAL_IF_NESTING_LIMIT=<n>` (default 1,000):
 dynamic `if` branches nested on one evaluation
 path before partial evaluation stops with `error[EJP0040]`, a rustc-style report of the runaway inline
 recursion (span, repeating cycle, entry path, the join-point fix). `SPIRAL_UNION_NESTING_LIMIT=<n>` (default 256): union
@@ -253,7 +253,7 @@ stays flat. It stops at `-Until` or after `-Rounds`. Call it in process with a h
 
 ## Advancing the hopacsota build
 
-`hopacsota/PLAN.md` holds the phases, gates and scoreboard. When a larger sample fails under a hopacsota
+`hopacsota/PLAN.md` holds the phases, checks and scoreboard. When a larger sample fails under a hopacsota
 policy, cut the smallest reproduction into a new `samples/frontier_<name>` fixture (`packages: |core-` gives the
 standard library) and fix that. Prefer fixing root causes over adding telemetry: a change that adds projections,
 ledgers or HUD lanes without moving a fixture is not progress.
@@ -324,7 +324,7 @@ test is `Cannot find test <name> in file <file>`. A warm server switches selecti
 test reopens the file, and selecting another file reopens the previous one unpromoted.
 
 `SpiralCompiler --check <main.spi>` parses and infers the entry's package without partial evaluation, so it is the
-cheap first gate before any node build, but it cannot see what only partial evaluation refuses (a match on a dynamic
+cheap first check before any node build, but it cannot see what only partial evaluation refuses (a match on a dynamic
 closed union that misses a case passes `--check` and fails the build with `Pattern miss`). It exits 5 when the package
 is rejected. `--check --cells` also infers every `///>` test cell body. A file whose tests use modules that load after
 it cannot be checked in place (CHECK-CELLS-PRELUDE-STATIC); since 2026-11-21 such a file is checked in a scratch package
@@ -375,13 +375,13 @@ time, and a retry is accepted only when it parses to the same shapes and keeps t
 parenthesized `if` inside a tuple stays on one line when it fits. `SPIRAL_FORMAT_GUARD_DUMP=<dir>` writes each block the
 guard still keeps as written (original, candidate, both shape lists). The directory walk skips links (`deps\polyglot` in
 dice pointed back at an ancestor and looped forever), and a block that fits as written is no longer parsed for its
-shapes, so `alphabet/apps/hangul/hanja.spi`, a 465 KB table, takes 139 s instead of more than 240. Rules, gates and
+shapes, so `alphabet/apps/hangul/hanja.spi`, a 465 KB table, takes 139 s instead of more than 240. Rules, checks and
 numbers: the SPIRAL-FORMATTER and FORMATTER-KEEP-BREAKS backlog notes (history: `lanes/formatter/PLAN.md@0ec501fb`).
 
 Module files are parsed on a dedicated 512 MB-stack thread
 (`load_module` in the shared section, both cores; COMPILER-MODULE-PARSE-STACK, 2026-10-20). The parse used to run on the
 thread-pool thread that finished `File.ReadAllTextAsync`, and `bundle_blocks` recurses once per top-level block, so a
-module with about 3,500 definitions (the kit backlog's `state/agile.spi`) overflowed and `--check` died with 0xC00000FD.
+module with about 3,500 definitions (the backlog's `state/agile.spi`) overflowed and `--check` died with 0xC00000FD.
 `DOTNET_DefaultStackSize` does not reach pool threads.
 
 Rust array create fills each slot with Default. Rc of str and Rc of dyn Fn do not implement Default, and a blanket
@@ -401,7 +401,7 @@ The array switch lowers arrays of Copy elements (bool, i16 to i64, u16 to u64, f
 which the last text pass inserts after `use std::rc::Rc;` only when the program calls them. A lib edit that calls the
 traits breaks every consumer whose INSTALLED compiler predates the pass, so it lands only after that core is installed
 on every lookup path. `SPIRAL_RUST_STRING_ARC=1` is a final text pass that turns `Rc<str>` and `Rc<[u8]>` (and the
-string helpers) into `std::sync::Arc`, so strings can cross threads; gate: 600 Rust rows, 230 codegen changes, 0
+string helpers) into `std::sync::Arc`, so strings can cross threads; check: 600 Rust rows, 230 codegen changes, 0
 behaviour changes.
 
 Rust closures that come from a named inl binding emit `{stem}_c{tag}` (`closure_apply`, now the `closure_apply_returns_zero` cell in tests/families/closure_family.spi, binds `f` and emits `fn f_c0`).
@@ -605,7 +605,7 @@ cores pass every backend's output through `UnusedGlobals.prune`
 (`fn`, `func`, `fun`, `function`, `def`, `const`, `let`, `var`, `type`, `struct`, `class`, `enum`, `interface`,
 `module`, after optional `pub`/`export`/`local`/`static`/`inline`/`async`) and whose declared name occurs nowhere else
 in the output is removed, repeated until nothing else drops; only a single-item global is a candidate (its only column-0
-lines are the declaration and closing braces, and it never says `pub` or `export`, since exported items such as kit's
+lines are the declaration and closing braces, and it never says `pub` or `export`, since exported items such as rig's
 `rust_global` blobs have callers in other crates); imports, includes, attributes, comments, other C definitions,
 multi-item blobs and the head of a multi-part global are always kept.
 
@@ -902,7 +902,7 @@ verifier, and `!!!!BackendSwitch` records without an `Ebpf` key.
 ## Promotion criterion
 
 hopacsota replaces single-flight as the default when `-Suite all` shows no `missing` rows, all native
-columns agree, every row returns (`ok`, not `emitted`), `apps/spiral` compiles, and Gate 2 determinism holds
+columns agree, every row returns (`ok`, not `emitted`), `apps/spiral` compiles, and Check 2 determinism holds
 (HOPACSOTA-P6, `hopacsota/PLAN.md`). Until then single-flight stays the oracle and the build that ships.
 The status notes below are gpt5parallel's, which met the suite criterion on 2026-10-01 but stayed 4-5x slower
 than single-flight on the mega roots; it was retired on 2026-10-31.

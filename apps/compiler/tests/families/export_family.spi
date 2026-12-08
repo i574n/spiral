@@ -5,7 +5,7 @@
 //     runner that links an exe fails on backends whose Export emits a library -- C has no Export arm at all (n54)
 //     and Rust's Export emits a crate (rustc E0601 "no main"). Zig's Export emit keeps spiralMain, so the program
 //     runs standalone and the zig target agrees (export_add(40,2)=42 -> exit 0; proven on the patched DLL, n56).
-//     UNWIRED in package.spiproj; the 5o review runs it as a REQUIRED Cells gate (test-blocks.ps1 -Lib tests/families
+//     UNWIRED in package.spiproj; the 5o review runs it as a REQUIRED Cells check (test-blocks.ps1 -Lib tests/families
 //     -Files export_family.spi, memo off; zig must agree). Self-checking shape per SELF-CHECKING-SAMPLES.
 := export_add ((x, y) : i32 * i32) : i32 = x +. y
 

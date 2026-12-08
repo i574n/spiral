@@ -61,21 +61,21 @@
 
 :== readings = list (i32 * reading::reading)
 
-:~ readings_of (ls : texts) : readings = reading::of_text (sm'::concat_list "\n" ls ++# "\n")
+:~ readings_of (top_down : bool) (ls : texts) : readings = reading::of_text_in top_down (sm'::concat_list "\n" ls ++# "\n")
 
 :~ is_unparsed ((_, r) : i32 * reading::reading) : bool =
     ?= r ?|
     | reading::Broken errors => reading::is_parse_error errors
     | _ => !-
 
-:== original = { lines : texts; readings : readings; unparsed : bool }
+:== original = { lines : texts; readings : readings; unparsed : bool; top_down : bool }
 
-:~ original_of (ls : texts) : original =
-    := found = readings_of ls
-    { lines = ls; readings = found; unparsed = any is_unparsed found }
+:~ original_of (top_down : bool) (ls : texts) : original =
+    := found = readings_of top_down ls
+    { lines = ls; readings = found; unparsed = any is_unparsed found; top_down = top_down }
 
 :~ same_parse (from : original) (ls : texts) : bool =
-    not from::unparsed && reading::all_same (readings_of ls) from::readings
+    not from::unparsed && reading::all_same (readings_of from::top_down ls) from::readings
 
 :~ chosen (from : original) (marked : list marked_row) : option texts =
     := preferred = listm::map drop_synthetic_parentheses (lift_synthetic_groups marked)
@@ -399,12 +399,12 @@
     := kept = without_trailing_blanks lines
     ? written_as_is t lines ?>
         := habitual = text_habits t kept
-        ? habitual <> kept && same_parse (original_of lines) habitual ?> habitual |: kept
+        ? habitual <> kept && same_parse (original_of t::top_down lines) habitual ?> habitual |: kept
     |:
         := found, relaid = layout_flat_line t None j
         ?= found ?|
         | LaidOut marked =>
-            := from = original_of lines
+            := from = original_of t::top_down lines
             ?= chosen from marked ?|
             | Some laid =>
                 := joined = joined_and_split t laid

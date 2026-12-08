@@ -3,6 +3,10 @@
 
 :< real_core
 
+:= json_key (field : string) : string =
+    := n = !!!!StringLength(`i32, field)
+    ? n > 1i32 && !!!!StringIndex(field, n - 1i32) = '_' ?> !!!!StringSlice(field, 0i32, n - 2i32) |: field
+
 := (++) a b = !!!!StaticStringConcat(a, b)
 
 := in_quotes (x : string) : string = "\"" ++ x ++ "\""
@@ -35,7 +39,7 @@
         record_type_fold
             \ (props, required) key =>
                 \* value. =>
-                    := name = !!!!SymbolToString(key)
+                    := name = json_key !!!!SymbolToString(key)
                     := props = with_item props ((in_quotes name) ++ ":" ++ (schema_of `value ()))
                     := optional = ?: value ?| | option ~inner => !+ | _ => !-
                     props, ? optional ?> required |: with_item required (in_quotes name)
@@ -127,7 +131,7 @@
     record_type_map
         \ key =>
             \* value. =>
-                decode_at `value s (json_scan::value_at s !!!!SymbolToString(key))
+                decode_at `value s (json_scan::value_at s (json_key !!!!SymbolToString(key)))
         `t
 
 := ^ encode_value \* t. q (x : t) : string =
@@ -155,7 +159,7 @@
 :& := encode_members q x =
     record_fold
         \ { state key value } =>
-            json_emit::member state (in_quotes !!!!SymbolToString(key)) (encode_value `(`value) q value)
+            json_emit::member state (in_quotes (json_key !!!!SymbolToString(key))) (encode_value `(`value) q value)
         ""
         x
 

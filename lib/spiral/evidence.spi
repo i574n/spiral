@@ -131,7 +131,7 @@
         | Spent at => "void: already spent at " ++# at
         | ArmDidNoWork => "void: the arm did no work"
         | ControlArmFailed => "void: the control arm did not show the known result"
-        | MutantSurvived what => "void: the mutant arm passed, so the gate cannot tell (" ++# what ++# ")"
+        | MutantSurvived what => "void: the mutant arm passed, so the check cannot tell (" ++# what ++# ")"
         | ExitCodeOnly => "void: an exit code is not a verdict"
         | PreconditionUnmet what => "void: precondition unmet (" ++# what ++# ")"
 

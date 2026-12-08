@@ -86,7 +86,7 @@
     | HealingReady :: ms -> ready healing
     | ActionReady :: ms -> ready action_slot
 
-:| gate group =
+:| cooldown group =
     | Open : ready group
     | ClosedUntil : ms
 
@@ -101,23 +101,23 @@
     | HealingReady at => at
     | ActionReady at => at
 
-:= attack_gate (now : ms) (t : timers) : gate attack =
+:= attack_cooldown (now : ms) (t : timers) : cooldown attack =
     := s = strike_spell ()
     ? can_cast (ms_value now) s t ?> Open (AttackReady now) |: ClosedUntil (ms (ready_at s t))
 
-:= healing_gate (now : ms) (t : timers) : gate healing =
+:= healing_cooldown (now : ms) (t : timers) : cooldown healing =
     := s = light_healing_spell ()
     ? can_cast (ms_value now) s t ?> Open (HealingReady now) |: ClosedUntil (ms (ready_at s t))
 
-:= action_gate (now : ms) (next : ms) : gate action_slot =
+:= action_cooldown (now : ms) (next : ms) : cooldown action_slot =
     ? ms_value now >= ms_value next ?> Open (ActionReady now) |: ClosedUntil next
 
-:= gate_code \* group. (g : gate group) : i32 =
+:= cooldown_code \* group. (g : cooldown group) : i32 =
     ?= g ?|
     | Open proof => ms_value (since proof)
     | ClosedUntil until => 0 -. ms_value until
 
-:= decide (attack : gate attack) (heal : gate healing) (wounded : bool) : command =
+:= decide (attack : cooldown attack) (heal : cooldown healing) (wounded : bool) : command =
     ?= heal ?|
     | Open proof when wounded => Heal proof
     | _ =>

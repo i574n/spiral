@@ -19,15 +19,23 @@ if ($K3s) {
     $work = Join-Path ($env:RUNNER_TEMP ?? [IO.Path]::GetTempPath()) "k3s-smoke-$PID"
     New-Item -ItemType Directory -Force $work | Out-Null
     $release = "https://github.com/k3s-io/k3s/releases/download/$([uri]::EscapeDataString($k3sVersion))"
-    $k3sBin = Join-Path $work 'k3s'
-    { curl -fsSL --retry 3 -o $k3sBin "$release/k3s" } | Invoke-Block
-    { curl -fsSL --retry 3 -o (Join-Path $work 'sha256sum-amd64.txt') "$release/sha256sum-amd64.txt" } | Invoke-Block
-    $expected = (Get-Content (Join-Path $work 'sha256sum-amd64.txt') | Where-Object { $_ -match '\s+k3s$' } | Select-Object -First 1) -split '\s+' | Select-Object -First 1
-    $actual = (Get-FileHash -Algorithm SHA256 $k3sBin).Hash.ToLower()
-    if (-not $expected -or $actual -ne $expected) { throw "k3s $k3sVersion binary sha256 $actual does not match the release's $expected" }
-    chmod +x $k3sBin
+    $hostK3s = if ((Get-Command k3s -ErrorAction SilentlyContinue) -and "$(systemctl is-active k3s 2>$null)" -eq 'active') { (Get-Command k3s).Source } else { $null }
+    $server = $null
+    if ($hostK3s) {
+        $k3sBin = $hostK3s
+        "k3s: this host already runs the k3s service ($k3sBin), the build and test substrate; the smoke uses it in its own namespace"
+    }
+    else {
+        $k3sBin = Join-Path $work 'k3s'
+        { curl -fsSL --retry 3 -o $k3sBin "$release/k3s" } | Invoke-Block
+        { curl -fsSL --retry 3 -o (Join-Path $work 'sha256sum-amd64.txt') "$release/sha256sum-amd64.txt" } | Invoke-Block
+        $expected = (Get-Content (Join-Path $work 'sha256sum-amd64.txt') | Where-Object { $_ -match '\s+k3s$' } | Select-Object -First 1) -split '\s+' | Select-Object -First 1
+        $actual = (Get-FileHash -Algorithm SHA256 $k3sBin).Hash.ToLower()
+        if (-not $expected -or $actual -ne $expected) { throw "k3s $k3sVersion binary sha256 $actual does not match the release's $expected" }
+        chmod +x $k3sBin
+        $server = Start-Process sudo -ArgumentList @('-n', $k3sBin, 'server', '--disable', 'traefik', '--disable', 'metrics-server', '--kubelet-arg=eviction-hard=imagefs.available<1%,nodefs.available<1%', '--kubelet-arg=image-gc-high-threshold=100', '--kubelet-arg=image-gc-low-threshold=99') -RedirectStandardOutput (Join-Path $work 'server.out') -RedirectStandardError (Join-Path $work 'server.log') -PassThru
+    }
     $kubectl = { & sudo -n $k3sBin kubectl @args }
-    $server = Start-Process sudo -ArgumentList @('-n', $k3sBin, 'server', '--disable', 'traefik', '--disable', 'metrics-server') -RedirectStandardOutput (Join-Path $work 'server.out') -RedirectStandardError (Join-Path $work 'server.log') -PassThru
     $ns = "k3s-smoke-$PID"
     $forward = $null
     try {
@@ -36,7 +44,7 @@ if ($K3s) {
             if ((Get-Date) -gt $deadline) { Get-Content (Join-Path $work 'server.log') -Tail 40; throw "k3s $k3sVersion node never reached Ready" }
             Start-Sleep -Seconds 3
         }
-        "k3s: $k3sVersion node Ready"
+        "k3s: node Ready ($(if ($hostK3s) { 'host service' } else { $k3sVersion }))"
         $image = Join-Path $work 'compiler.tar'
         { docker build -t spiral-compiler:local -f ../infra/k3s-compiler/Dockerfile ../apps/compiler } | Invoke-Block
         { docker save -o $image spiral-compiler:local } | Invoke-Block
@@ -44,7 +52,15 @@ if ($K3s) {
         Remove-Item $image
         { & $kubectl create namespace $ns } | Invoke-Block
         { & $kubectl apply -n $ns -f ../infra/k3s-compiler/compiler.yaml } | Invoke-Block
-        { & $kubectl rollout status -n $ns deployment/spiral-compiler --timeout=600s } | Invoke-Block
+        & $kubectl rollout status -n $ns deployment/spiral-compiler --timeout=600s
+        if ($LASTEXITCODE -ne 0) {
+            & $kubectl get nodes -o 'jsonpath={range .items[*]}{.metadata.name}{" taints="}{.spec.taints}{" true conditions="}{.status.conditions[?(@.status=="True")].type}{"\n"}{end}' 2>&1 | Out-Host
+            & $kubectl get pods -n $ns -o wide 2>&1 | Out-Host
+            & $kubectl describe pods -n $ns 2>&1 | Select-Object -Last 40 | Out-Host
+            & $kubectl logs -n $ns -l app=spiral-compiler --tail=40 --all-containers 2>&1 | Out-Host
+            & sudo -n $k3sBin ctr -n k8s.io images ls 2>&1 | Select-String 'spiral-compiler' | Out-Host
+            throw 'k3s: the spiral-compiler deployment did not become ready (pods, events, logs and the imported image name above)'
+        }
         $pod = (& $kubectl get pods -n $ns -l app=spiral-compiler -o 'jsonpath={.items[0].metadata.name}')
         Get-Content -Raw ../lib/spiral/unicode.spi | & sudo -n $k3sBin kubectl exec -i -n $ns $pod -- sh -c 'cat > /work/smoke.spi'
         if ($LASTEXITCODE -ne 0) { throw "copying the smoke source into $pod exited $LASTEXITCODE" }
@@ -74,7 +90,7 @@ if ($K3s) {
         if ($forward) { & sudo -n kill $forward.Id 2>$null }
         & $kubectl delete namespace $ns --wait=true --timeout=180s 2>$null | Out-Null
         $left = @(& $kubectl get all -n $ns --no-headers 2>$null)
-        & sudo -n kill $server.Id 2>$null
+        if ($server) { & sudo -n kill $server.Id 2>$null }
         if ($left.Count -gt 0) { throw "k3s smoke left $($left.Count) object(s) in $ns after the delete" }
     }
     return
@@ -139,7 +155,7 @@ if ($Compiler) {
         $env:SPIRAL_BIN_CACHE_DIR = $cacheDir
         pwsh ../apps/compiler/scripts/test.ps1 -Mode single-flight -Suite $Suite -Native -Parallel 4 @($Accept ? @('-Accept') : @()) *> $log
         $code = $LASTEXITCODE
-        Get-Content $log -Tail 25
+        Get-Content $log -Tail 25 | Out-Host
         $found = Select-String -Path $log -Pattern 'results: (.*results\.tsv)' | Select-Object -Last 1
         $path = $found ? $found.Matches[0].Groups[1].Value : $null
         [pscustomobject]@{ Code = $code; Results = $path }
@@ -174,7 +190,7 @@ if ($Compiler) {
         $changed | Select-Object -First 60 | ForEach-Object { "  $_" }
         $changed | Set-Content (Join-Path $trtCache 'ab-changed.txt')
     }
-    elseif (-not $ctl -and $trt.Code -ne 0) { "ctl: no last-green compiler yet, so this run (suite exit $($trt.Code)) becomes the reference; later runs gate on rows that change against it" }
+    elseif (-not $ctl -and $trt.Code -ne 0) { "ctl: no last-green compiler yet, so this run (suite exit $($trt.Code)) becomes the reference; later runs check the rows that change against it" }
     elseif ($ctl) { throw "the ctl suite wrote no results.tsv (exit $($ctl.Code))" }
     if ($changed) { throw "$($changed.Count) row(s) changed between the last green compiler and this one; see ab-changed.txt" }
     if ($ctlDir) {

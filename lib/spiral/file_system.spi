@@ -5,26 +5,570 @@
 :# file_system static =
     :< testing
 
-:== rust_file_opened = file_system_rust::file_opened
+:! lua_file = $'any'
 
-:== rust_open_file = file_system_rust::open_file
+:= c_read_file_global () : () =
+    global "#include <stdint.h>"
+    global "#include <stdio.h>"
+    global (
+        "static long spiral_read_file(const char * path, uint8_t * dst, long cap) { FILE * f = fopen(path, \"rb\"); "
+        ^^ "if (!f) return -1; if (!dst) { fseek(f, 0, SEEK_END); long n = ftell(f); fclose(f); return n; } "
+        ^^ "long n = (long)fread(dst, 1, (size_t)cap, f); fclose(f); return n; }"
+    )
 
-:== rust_io_done = file_system_rust::io_done
+:= c_read_bytes (path : string) : array u8 =
+    c_read_file_global ()
+    := size : i32 = $'(int32_t)spiral_read_file(!path->ptr, NULL, 0)' : i32
+    ? size < 0 ?> failwith "file_system.read_bytes / cannot open the file"
+    := bytes : array u8 = create size
+    := read : i32 = $'(int32_t)spiral_read_file(!path->ptr, !bytes->ptr, !bytes->len)' : i32
+    ? read <> size ?> failwith "file_system.read_bytes / short read"
+    bytes
 
-:= rust_file_length (path : string) : i64 = file_system_rust::file_length path
+:= c_read_text_sized (path : string) (size : i32) : string =
+    := bytes : array u8 = create (size + 1)
+    := read : i32 = $'(int32_t)spiral_read_file(!path->ptr, !bytes->ptr, !size)' : i32
+    ? read <> size ?> failwith "file_system.read_all_text / short read"
+    $'!bytes->ptr[!size] = 0' : ()
+    $'StringLit(!bytes->len, (char *)!bytes->ptr)' : string
 
-:= rust_is_symlink (path : string) : bool = file_system_rust::is_symlink path
+:= c_read_text (path : string) : string =
+    c_read_file_global ()
+    := size : i32 = $'(int32_t)spiral_read_file(!path->ptr, NULL, 0)' : i32
+    ? size < 0 ?> failwith "file_system.read_all_text / cannot open the file"
+    c_read_text_sized path size
 
-:= rust_io_ok (r : file_system_rust::io_done) : bool = file_system_rust::io_ok r
+:= c_read_text_or_empty (path : string) : string =
+    c_read_file_global ()
+    := size : i32 = $'(int32_t)spiral_read_file(!path->ptr, NULL, 0)' : i32
+    ? size < 0 ?> "" |: c_read_text_sized path size
 
-:= rust_append_opened (path : string) : file_system_rust::file_opened = file_system_rust::append_opened path
+:= c_stdio () : () = global "#include <stdio.h>"
 
-:= rust_file_opened_ok (r : file_system_rust::file_opened) : bool = file_system_rust::file_opened_ok r
+:= c_open_at () : () =
+    c_stdio ()
+    global (
+        "static FILE * spiral_open_at(const char * p, long at) { FILE * f = fopen(p, \"rb\"); "
+        ^^ "if (f && fseek(f, at, SEEK_SET)) { fclose(f); f = NULL; } return f; }"
+    )
 
-:= rust_file_of (r : file_system_rust::file_opened) : file_system_rust::open_file = file_system_rust::file_of r
+:= c_read_open () : () =
+    c_stdio ()
+    global (
+        "static long spiral_read_open(FILE * f, void * d, long n) { "
+        ^^ "long r = f ? (long)fread(d, 1, (size_t)n, f) : -1; if (f) fclose(f); return r; }"
+    )
 
-:= rust_written_all (f : file_system_rust::open_file) (text : string) : file_system_rust::io_done =
-    file_system_rust::written_all f text
+:= c_read_region_global () : () =
+    c_open_at ()
+    c_read_open ()
+    global (
+        "static long spiral_read_region(const char * p, long at, void * d, long n) { "
+        ^^ "return spiral_read_open(spiral_open_at(p, at), d, n); }"
+    )
+
+:= c_read_region \* el. (path : string) (at : i32) (out : array el) (bytes : i32) : i32 =
+    c_read_region_global ()
+    $'(int32_t)spiral_read_region(!path->ptr, !at, !out->ptr, !bytes)' : i32
+
+:= c_read_into \* el. (path : string) (at : i32) (out : array el) (size : i32) : array el =
+    := bytes = size * length out
+    ? c_read_region path at out bytes <> bytes ?> failwith "file_system.read_region / short read"
+    out
+
+:= c_map_includes () : () =
+    global "#include <stdint.h>"
+    global (
+        "#ifdef _WIN32\n#include <windows.h>\n#else\n#include <sys/mman.h>\n"
+        ^^ "#include <fcntl.h>\n#include <unistd.h>\n#endif"
+    )
+
+:= c_open_win () : () =
+    global (
+        "#ifdef _WIN32\nstatic HANDLE spiral_open_win(const char * p) { "
+        ^^ "return CreateFileA(p, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL); }\n#endif"
+    )
+
+:= c_sized_win () : () =
+    global (
+        "#ifdef _WIN32\nstatic HANDLE spiral_sized_win(const char * p, long * n) { HANDLE f = spiral_open_win(p); "
+        ^^ "LARGE_INTEGER s; *n = GetFileSizeEx(f, &s) ? (long)s.QuadPart : -1; return f; }\n#endif"
+    )
+
+:= c_mapping_win () : () =
+    global (
+        "#ifdef _WIN32\nstatic HANDLE spiral_mapping_win(HANDLE f, long n) { HANDLE m = n < 0 ? NULL : "
+        ^^ "CreateFileMappingA(f, NULL, PAGE_WRITECOPY, 0, 0, NULL); CloseHandle(f); return m; }\n#endif"
+    )
+
+:= c_view_win () : () =
+    global (
+        "#ifdef _WIN32\nstatic char * spiral_view_win(HANDLE m) { "
+        ^^ "char * r = m ? (char *)MapViewOfFile(m, FILE_MAP_COPY, 0, 0, 0) : NULL; "
+        ^^ "if (m) CloseHandle(m); return r; }\n#endif"
+    )
+
+:= c_map_private_win () : () =
+    global (
+        "#ifdef _WIN32\nstatic char * spiral_map_private(const char * p, long * n) { "
+        ^^ "HANDLE f = spiral_sized_win(p, n); return spiral_view_win(spiral_mapping_win(f, *n)); }\n#endif"
+    )
+
+:= c_open_sized () : () =
+    global (
+        "#ifndef _WIN32\nstatic int spiral_open_sized(const char * p, long * n) { int fd = open(p, O_RDONLY); "
+        ^^ "if (fd >= 0) *n = (long)lseek(fd, 0, SEEK_END); return fd; }\n#endif"
+    )
+
+:= c_mmap () : () =
+    global (
+        "#ifndef _WIN32\nstatic char * spiral_mmap(int fd, long n) { void * r = mmap(NULL, n, PROT_READ | PROT_WRITE, "
+        ^^ "MAP_PRIVATE, fd, 0); close(fd); return r == MAP_FAILED ? NULL : (char *)r; }\n#endif"
+    )
+
+:= c_map_private_posix () : () =
+    global (
+        "#ifndef _WIN32\nstatic char * spiral_map_private(const char * p, long * n) { "
+        ^^ "int fd = spiral_open_sized(p, n); return fd < 0 ? NULL : spiral_mmap(fd, *n); }\n#endif"
+    )
+
+:= c_map_private_global () : () =
+    c_map_includes ()
+    c_open_win ()
+    c_sized_win ()
+    c_mapping_win ()
+    c_view_win ()
+    c_map_private_win ()
+    c_open_sized ()
+    c_mmap ()
+    c_map_private_posix ()
+
+:= c_pin_header () : () =
+    global (
+        "static void * spiral_pin_header(char * h, long count) { "
+        ^^ "((int32_t *)h)[0] = 1 << 30; ((uint32_t *)h)[1] = (uint32_t)count; return h; }"
+    )
+
+:= c_view_f32s () : () =
+    c_pin_header ()
+    global (
+        "static void * spiral_view_f32s(char * m, long n, long at, long count) { "
+        ^^ "return !m || at < 8 || (at - 8) % 4 || at + 4 * count > n ? NULL : spiral_pin_header(m + at - 8, count); }"
+    )
+
+:= c_localize () : () =
+    global (
+        "#ifdef _WIN32\nstatic char * spiral_localize(char * m, long n) { (void)n; return m; }\n#else\n"
+        ^^ "#include <sys/syscall.h>\n#include <string.h>\nlong syscall(long, ...);\n"
+        ^^ "int madvise(void *, size_t, int);\n#ifndef MADV_HUGEPAGE\n#define MADV_HUGEPAGE 14\n#endif\n"
+        ^^ "static int spiral_page_node(void * p) { int node = -1; return syscall(SYS_get_mempolicy, &node, NULL, "
+        ^^ "0UL, p, 3UL) == 0 ? node : -1; }\n"
+        ^^ "static int spiral_cpu_node(void) { unsigned cpu = 0, node = 0; return syscall(SYS_getcpu, &cpu, &node, "
+        ^^ "NULL) == 0 ? (int)node : -1; }\n"
+        ^^ "static int spiral_maps_node(char * m) { char want[32]; snprintf(want, sizeof want, \"%lx \", (unsigned "
+        ^^ "long)m); FILE * f = fopen(\"/proc/self/numa_maps\", \"r\"); if (!f) return -1; char line[4096]; int best "
+        ^^ "= -1; long most = 0; while (fgets(line, sizeof line, f)) { if (strncmp(line, want, strlen(want))) "
+        ^^ "continue; for (char * s = strstr(line, \" N\"); s; s = strstr(s + 1, \" N\")) { int node; long cnt; if "
+        ^^ "(sscanf(s, \" N%d=%ld\", &node, &cnt) == 2 && cnt > most) { most = cnt; best = node; } } break; } "
+        ^^ "fclose(f); return best; }\n"
+        ^^ "static int spiral_pages_remote(char * m, long n) { int cn = spiral_cpu_node(), unknown = 0, remote = 0; "
+        ^^ "for (int k = 1; k <= 8; k++) { char * p = m + (n / 9) * k; volatile char t = *p; (void)t; int pn = "
+        ^^ "spiral_page_node(p); if (pn < 0) unknown = 1; else if (pn != cn) remote = 1; } if (unknown) { int mn = "
+        ^^ "spiral_maps_node(m); if (mn < 0) return 1; remote = mn != cn; } return cn < 0 || remote; }\n"
+        ^^ "static int spiral_thp_on(void) { char b[128] = {0}; FILE * f = "
+        ^^ "fopen(\"/sys/kernel/mm/transparent_hugepage/enabled\", \"r\"); if (!f) return 0; if (!fgets(b, sizeof b, "
+        ^^ "f)) b[0] = 0; fclose(f); return strstr(b, \"[always]\") != NULL || strstr(b, \"[madvise]\") != NULL; }\n"
+        ^^ "static char * spiral_localize(char * m, long n) { const char * opt = getenv(\"SPIRAL_WEIGHTS_MAP\"); if "
+        ^^ "(!m || n <= 0 || (opt && opt[0] == '1')) return m; long l3 = sysconf(_SC_LEVEL3_CACHE_SIZE); if (l3 <= 0) "
+        ^^ "l3 = 32L << 20; int thp = spiral_thp_on(); if (!thp && (n > 2 * l3 || !spiral_pages_remote(m, n))) return "
+        ^^ "m; size_t H = (size_t)2 << 20; size_t sz = ((size_t)n + 3 * H) & ~(H - 1); char * r = (char *)mmap(NULL, "
+        ^^ "sz, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | (thp ? 0 : MAP_POPULATE), -1, 0); if (r == "
+        ^^ "MAP_FAILED) return m; if (thp) madvise(r, sz, MADV_HUGEPAGE); char * b = (char *)(((uintptr_t)r + H - 1) "
+        ^^ "& ~(uintptr_t)(H - 1)) + 36; long blocks = (n + (long)H - 1) / (long)H; _Pragma(\"omp parallel for "
+        ^^ "schedule(static)\") for (long k = 0; k < blocks; k++) { long at = k * (long)H; memcpy(b + at, m + at, "
+        ^^ "(size_t)(n - at < (long)H ? n - at : (long)H)); } munmap(m, (size_t)n); return b; }\n#endif"
+    )
+
+:= c_map_f32s_global () : () =
+    c_localize ()
+    global (
+        "__attribute__((noinline)) static void * spiral_map_f32s(const char * p, long at, long count) { "
+        ^^ "long n = 0; char * mapped = spiral_map_private(p, &n); char * m = spiral_localize(mapped, n); "
+        ^^ "return spiral_view_f32s(m, n, at, count); }"
+    )
+
+:= c_map_global () : () =
+    c_map_private_global ()
+    c_view_f32s ()
+    c_map_f32s_global ()
+
+:= c_map_header (path : string) (at : i32) (count : i32) : u64 =
+    c_map_global ()
+    := h : u64 = $'(uint64_t)(uintptr_t)spiral_map_f32s(!path->ptr, !at, !count)' : u64
+    ? h = 0u64 ?> failwith "file_system.map_f32s / cannot map that range"
+    h
+
+:= c_map_f32s (path : string) (at : i32) (count : i32) : array f32 =
+    := shape : array f32 = create 0
+    := h = c_map_header path at count
+    $'(__typeof__(!shape))(uintptr_t)!h' : array f32
+
+:= c_write_bytes_global () : () =
+    c_stdio ()
+    global (
+        "static void spiral_write_bytes(const char * p, const void * b, long n) { "
+        ^^ "FILE * f = fopen(p, \"wb\"); fwrite(b, 1, (size_t)n, f); fclose(f); }"
+    )
+
+:= c_write_bytes (path : string) (b : array u8) : () =
+    c_write_bytes_global ()
+    $'spiral_write_bytes(!path->ptr, !b->ptr, !b->len)' : ()
+
+:! gleam_dynamic = $'Dynamic'
+
+:! gleam_atom = $'atom.Atom'
+
+:! gleam_charlist = $'charlist.Charlist'
+
+:= gleam_env_imports () =
+    global "import gleam/dynamic.{type Dynamic}"
+    global "import gleam/erlang/charlist"
+    global """
+        @external(erlang, "os", "getenv")
+        fn spiral_fs_os_getenv(name: charlist.Charlist) -> Dynamic
+
+        @external(erlang, "gleam_stdlib", "identity")
+        fn spiral_fs_env_coerce(value: a) -> b
+
+        """
+
+:= gleam_env_value (name : string) : gleam_dynamic =
+    gleam_env_imports ()
+    := chars : gleam_charlist = $'charlist.from_string(!name)'
+    $'spiral_fs_os_getenv(!chars)'
+
+:= gleam_env_unset (value : gleam_dynamic) : bool =
+    := unset : gleam_dynamic = $'spiral_fs_env_coerce(False)'
+    $'!value == !unset'
+
+:= gleam_env_text (value : gleam_dynamic) : string =
+    := chars : gleam_charlist = $'spiral_fs_env_coerce(!value)'
+    $'charlist.to_string(!chars)'
+
+:~ ^ gleam_temp_directory_from (names : list string) : string =
+    ?= names ?|
+    | [] => "/tmp"
+    | name :: rest =>
+        := value = gleam_env_value name
+        ? gleam_env_unset value
+        ?> gleam_temp_directory_from rest
+        |:
+            := dir = gleam_env_text value
+            ? dir = "" ?> gleam_temp_directory_from rest |: dir
+
+:= gleam_paths_imports () =
+    global "import gleam/dynamic.{type Dynamic}"
+    global "import gleam/erlang/atom"
+    global "import gleam/string"
+    global "import gleam/list"
+    global """
+        @external(erlang, "filelib", "is_dir")
+        fn spiral_fs_is_dir(path: String) -> Bool
+
+        @external(erlang, "file", "delete")
+        fn spiral_fs_delete(path: String) -> Dynamic
+
+        @external(erlang, "filename", "basename")
+        fn spiral_fs_basename(path: String) -> String
+
+        @external(erlang, "file", "write_file")
+        fn spiral_fs_write_file_modes(path: String, data: String, modes: List(atom.Atom)) -> Dynamic
+
+        @external(erlang, "gleam_stdlib", "identity")
+        fn spiral_fs_path_coerce(value: a) -> b
+
+        @external(erlang, "filename", "extension")
+        fn spiral_fs_extension(path: String) -> String
+
+        @external(erlang, "filename", "absname")
+        fn spiral_fs_absname(path: String) -> String
+        """
+
+:= gleam_atom_named (name : string) : gleam_atom = $'atom.create(!name)'
+
+:= gleam_atoms_of (a : gleam_atom) : listm'::list' gleam_atom = $'[!a]'
+
+:= gleam_atom_of_dynamic (d : gleam_dynamic) : gleam_atom = $'spiral_fs_path_coerce(!d)'
+
+:= gleam_atoms_equal (a : gleam_atom) (b : gleam_atom) : bool = $'!a == !b'
+
+:= gleam_written (path : string) (text : string) (modes : listm'::list' gleam_atom) : gleam_dynamic =
+    $'spiral_fs_write_file_modes(!path, !text, !modes)'
+
+:= gleam_segment_step (acc : list string) (segment : string) : list string =
+    ? segment = "" || segment = "."
+    ?> acc
+    |? segment = ".." ?>
+        ?= acc ?|
+        | _ :: up => up
+        | [] => []
+    |: (segment :: acc)
+
+:= gleam_lexical_full_path (path : string) : string =
+    gleam_paths_imports ()
+    := absolute : string = $'spiral_fs_absname(!path)'
+    ?= sm'::split_list "/" absolute ?|
+    | root :: segments =>
+        root ++# "/" ++# (segments |> listm::fold gleam_segment_step [] |> listm::rev |> sm'::concat_list "/")
+    | [] => path
+
+:= gleam_dotted_extension (path : string) : string =
+    gleam_paths_imports ()
+    := base : string = $'spiral_fs_basename(!path)'
+    := rest = ? sm'::starts_with "." base ?> sm'::substring 1i32 (sm'::length base - 1i32) base |: base
+    $'spiral_fs_extension(!rest)' : string
+
+:= gleam_append_text (path : string) (text : string) : () =
+    gleam_paths_imports ()
+    := gleam_written = gleam_written path text (gleam_atoms_of (gleam_atom_named "append")) |> gleam_atom_of_dynamic
+    ? gleam_atoms_equal gleam_written (gleam_atom_named "ok") |> not
+    ?> failwith "file_system.append_all_text: the append failed"
+
+/// ### get_current_directory
+:= gleam_stat_imports () =
+    global "import gleam/dynamic.{type Dynamic}"
+    global "import gleam/erlang/atom"
+    global "import gleam/erlang/charlist"
+    global """
+        @external(erlang, "file", "get_cwd")
+        fn spiral_fs_get_cwd() -> Result(charlist.Charlist, Dynamic)
+
+        @external(erlang, "file", "read_file_info")
+        fn spiral_fs_read_file_info(path: String, options: List(#(atom.Atom, atom.Atom))) -> Result(Dynamic, Dynamic)
+
+        @external(erlang, "erlang", "element")
+        fn spiral_fs_stat_element(index: Int, tuple: Dynamic) -> Int
+
+        """
+
+:= gleam_cwd () : string =
+    gleam_stat_imports ()
+    ?= ($'spiral_fs_get_cwd()' : resultm::result' gleam_charlist gleam_dynamic) |> resultm::unbox ?|
+    | Ok chars => $'charlist.to_string(!chars)' : string
+    | Error _ => failwith "file_system.get_current_directory: file:get_cwd failed"
+
+:= gleam_mtime_ms (path : string) : u64 =
+    gleam_stat_imports ()
+    := time = gleam_atom_named "time"
+    := posix = gleam_atom_named "posix"
+    := option : gleam_dynamic = $'##(!time, !posix)'
+    := options : listm'::list' gleam_dynamic = $'[!option]'
+    ?=
+        ($'spiral_fs_read_file_info(!path, !options)' : resultm::result' gleam_dynamic gleam_dynamic) |> resultm::unbox
+    ?|
+    | Ok info => ($'spiral_fs_stat_element(6, !info)' : u64) * 1000u64
+    | Error _ => 0u64
+
+:= gleam_files_imports () =
+    global "import gleam/bit_array"
+    global "import gleam/dynamic.{type Dynamic}"
+    global "import gleam/erlang/atom"
+    global """
+        @external(erlang, "file", "read_file")
+        fn spiral_fs_read_file(path: String) -> Result(BitArray, Dynamic)
+
+        @external(erlang, "file", "write_file")
+        fn spiral_fs_write_file(path: String, data: String) -> Dynamic
+
+        @external(erlang, "filelib", "is_regular")
+        fn spiral_fs_is_regular(path: String) -> Bool
+
+        @external(erlang, "gleam_stdlib", "identity")
+        fn spiral_fs_coerce(value: a) -> b
+
+        """
+
+:! gleam_bytes = $'BitArray'
+
+:= gleam_read_text (path : string) : string =
+    gleam_files_imports ()
+    ?= ($'spiral_fs_read_file(!path)' : resultm::result' gleam_bytes gleam_dynamic) |> resultm::unbox ?|
+    | Ok bytes =>
+        ?= ($'bit_array.to_string(!bytes)' : resultm::result' string ()) |> resultm::unbox ?|
+        | Ok text => text
+        | Error _ => failwith "file_system.read_all_text: the file is not UTF-8"
+    | Error _ => failwith "file_system.read_all_text: file:read_file failed"
+
+:= gleam_read_text_lossy (path : string) : string =
+    gleam_files_imports ()
+    global "import gleam/string"
+    global """
+        fn spiral_fs_lossy_utf8(bits: BitArray, acc: String) -> String {
+          case bits {
+            <<c:utf8_codepoint, rest:bits>> -> spiral_fs_lossy_utf8(rest, acc <> string.from_utf_codepoints([c]))
+            <<_:8, rest:bits>> -> {
+              let assert Ok(replacement) = string.utf_codepoint(65533)
+              spiral_fs_lossy_utf8(rest, acc <> string.from_utf_codepoints([replacement]))
+            }
+            _ -> acc
+          }
+        }
+
+        """
+    ?= ($'spiral_fs_read_file(!path)' : resultm::result' gleam_bytes gleam_dynamic) |> resultm::unbox ?|
+    | Ok bytes =>
+        ?= ($'bit_array.to_string(!bytes)' : resultm::result' string ()) |> resultm::unbox ?|
+        | Ok text => text
+        | Error _ => $'spiral_fs_lossy_utf8(!bytes, "")' : string
+    | Error _ => ""
+
+:= gleam_write_bits (path : string) (data : gleam_bytes) : () =
+    gleam_files_imports ()
+    global """
+        @external(erlang, "file", "write_file")
+        fn spiral_fs_write_bits(path: String, data: BitArray) -> Dynamic
+
+        """
+    := raw : gleam_dynamic = $'spiral_fs_write_bits(!path, !data)'
+    := gleam_written : gleam_atom = $'spiral_fs_coerce(!raw)'
+    ? gleam_atoms_equal gleam_written (gleam_atom_named "ok") |> not
+    ?> failwith "file_system.gleam_write_bits: the write failed"
+
+:= gleam_write_text (path : string) (text : string) : () =
+    gleam_files_imports ()
+    := raw : gleam_dynamic = $'spiral_fs_write_file(!path, !text)'
+    := gleam_written : gleam_atom = $'spiral_fs_coerce(!raw)'
+    ? gleam_atoms_equal gleam_written (gleam_atom_named "ok") |> not
+    ?> failwith "file_system.write_all_text: the write failed"
+
+:= rust_write_bytes (path : string) (b : array u8) : () =
+    := v = b |> am'::base |> am'::to_vec
+    $'std::fs::write(&*!path, &*!v).unwrap()' : ()
+
+:! rust_fs_permissions = $'std::fs::Permissions'
+
+:= rust_permissions (path : string) : optionm'::option' rust_fs_permissions =
+    $'std::fs::metadata(&*!path).ok().map(|m| m.permissions())' : optionm'::option' rust_fs_permissions
+
+:= rust_permissions_set (path : string) (read_only : bool) (mode : rust_fs_permissions) : bool =
+    := mode = mode
+    mode |> rust::to_mut
+    $'!mode.set_readonly(!read_only)' : ()
+    $'std::fs::set_permissions(&*!path, !mode).is_ok()' : bool
+
+:! rust_metadata_found = $'std::io::Result<std::fs::Metadata>'
+
+:! rust_metadata = $'std::fs::Metadata'
+
+:! rust_modified_found = $'std::io::Result<std::time::SystemTime>'
+
+:! rust_system_time = $'std::time::SystemTime'
+
+:! rust_elapsed = $'std::time::Duration'
+
+:! rust_file_opened = $'std::io::Result<std::fs::File>'
+
+:! rust_open_file = $'std::fs::File'
+
+:! rust_io_done = $'std::io::Result<()>'
+
+:! rust_text_found = $'std::io::Result<String>'
+
+:= rust_metadata_of (path : string) : rust_metadata_found = $'std::fs::metadata(&*!path)'
+
+:= rust_metadata_ok (r : rust_metadata_found) : bool = $'!r.is_ok()'
+
+:= rust_metadata_value (r : rust_metadata_found) : rust_metadata = $'!r.unwrap()'
+
+:= rust_modified_of (m : rust_metadata) : rust_modified_found = $'!m.modified()'
+
+:= rust_modified_ok (r : rust_modified_found) : bool = $'!r.is_ok()'
+
+:= rust_modified_value (r : rust_modified_found) : rust_system_time = $'!r.unwrap()'
+
+:= rust_since_epoch (t : rust_system_time) : rust_elapsed = $'!t.duration_since(std::time::UNIX_EPOCH).unwrap_or_defau\
+    lt()'
+
+:= rust_elapsed_ms (d : rust_elapsed) : u64 = ($'!d.as_secs()' : u64) * 1000u64 + conv ($'!d.subsec_millis()' : u32)
+
+:= rust_last_write_ms (path : string) : u64 =
+    := found = rust_metadata_of path
+    ? rust_metadata_ok found |> not
+    ?> 0u64
+    |:
+        := modified = found |> rust_metadata_value |> rust_modified_of
+        ? rust_modified_ok modified ?> modified |> rust_modified_value |> rust_since_epoch |> rust_elapsed_ms |: 0u64
+
+:= rust_metadata_len (m : rust_metadata) : u64 = $'!m.len()'
+
+:= rust_symlink_metadata_of (path : string) : rust_metadata_found = $'std::fs::symlink_metadata(&*!path)'
+
+:= rust_metadata_is_symlink (m : rust_metadata) : bool = $'!m.file_type().is_symlink()'
+
+:= rust_file_length (path : string) : i64 =
+    := found = rust_metadata_of path
+    ? rust_metadata_ok found |> not ?> 0i64 |: found |> rust_metadata_value |> rust_metadata_len |> conv
+
+:= rust_is_symlink (path : string) : bool =
+    := found = rust_symlink_metadata_of path
+    ? rust_metadata_ok found |> not ?> !- |: found |> rust_metadata_value |> rust_metadata_is_symlink
+
+:= rust_append_opened (path : string) : rust_file_opened = $'std::fs::OpenOptions::new().create(true).append(true).ope\
+    n(&*!path)'
+
+:= rust_file_opened_ok (r : rust_file_opened) : bool = $'!r.is_ok()'
+
+:= rust_file_of (r : rust_file_opened) : rust_open_file = $'!r.unwrap()'
+
+:= rust_written_all (f : rust_open_file) (text : string) : rust_io_done = $'std::io::Write::write_all(&mut !f, \
+    (!text).as_bytes())'
+
+:= rust_io_ok (r : rust_io_done) : bool = $'!r.is_ok()'
+
+:= rust_file_created (path : string) : rust_file_opened = $'std::fs::File::create(&*!path)'
+
+:= rust_synced (f : rust_open_file) : rust_io_done = $'!f.sync_all()'
+
+:= rust_renamed (from : string) (into : string) : bool = $'std::fs::rename(&*!from, &*!into).is_ok()'
+
+:= rust_text_of_file (path : string) : rust_text_found = $'std::fs::read_to_string(&*!path)'
+
+:= rust_text_found_ok (r : rust_text_found) : bool = $'!r.is_ok()'
+
+:= rust_text_found_or (fallback : string) (r : rust_text_found) : string =
+    $'Rc::<str>::from(!r.as_deref().unwrap_or(&*!fallback))'
+
+///> rust
+:# a_missing_file_reads_as_its_fallback =
+    := ~path = "file_system_rust_missing_probe/absent.txt"
+    := found = rust_text_of_file path
+    (rust_text_found_ok found, rust_text_found_or "absent" found) |> _assert_eq (!-, "absent")
+
+///> rust
+:# a_created_file_is_written_synced_and_renamed_into_place =
+    := ~from = "file_system_rust_replace_probe.tmp"
+    := ~into = "file_system_rust_replace_probe.txt"
+    := opened = rust_file_created from
+    := made = rust_file_opened_ok opened
+    := file = rust_file_of opened
+    := wrote = rust_io_ok (rust_written_all file "x")
+    := flushed = rust_io_ok (rust_synced file)
+    := moved = rust_renamed from into
+    (made, wrote, flushed, moved, rust_text_found_or "" (rust_text_of_file into)) |> _assert_eq (!+, !+, !+, !+, "x")
+
+:= rust_append_text (path : string) (text : string) : () =
+    := opened = rust_append_opened path
+    ? rust_file_opened_ok opened |> not ?> failwith "file_system.append_all_text: the file could not be opened"
+    := file = rust_file_of opened
+    ? rust_written_all file text |> rust_io_ok |> not ?> failwith "file_system.append_all_text: the write failed"
+
+:= rust_try_append_text (path : string) (text : string) : result () string =
+    := opened = rust_append_opened path
+    ? rust_file_opened_ok opened |> not
+    ?> Error "the file could not be opened"
+    |:
+        := file = rust_file_of opened
+        ? rust_written_all file text |> rust_io_ok ?> Ok () |: Error "the write failed"
 
 /// ## fsharp
 
@@ -353,7 +897,8 @@
             |> sm'::format'
             |> sm'::from_std_string
         | TypeScript => \ a, b =>
-            a |> file_system_ts::path_join b
+            global "import * as spiral_node_path from 'node:path';"
+            $'spiral_node_path.join(!a, !b)' : string
         | Fsharp => \ a, b =>
             $'System.IO.Path.Combine (!a, !b)'
         | _ => \ a, b =>
@@ -395,8 +940,8 @@
         | Fsharp => \ () =>
             $'System.IO.Path.GetTempPath' () |> without_trailing_separator
         | Gleam => \ () =>
-            file_system_gleam::env_imports ()
-            file_system_gleam::temp_directory_from [ "TMPDIR"; "TEMP"; "TMP" ] |> without_trailing_separator
+            gleam_env_imports ()
+            gleam_temp_directory_from [ "TMPDIR"; "TEMP"; "TMP" ] |> without_trailing_separator
         | C => \ () => env_temp_dir ()
         | Zig => \ () => env_temp_dir ()
         | TypeScript => \ () => env_temp_dir ()
@@ -424,7 +969,7 @@
             global "import * as spiral_node_path from 'node:path';"
             $'spiral_node_path.basename(!path)' : string
         | Gleam => \ path =>
-            file_system_gleam::paths_imports ()
+            gleam_paths_imports ()
             $'spiral_fs_basename(!path)' : string
         | target =>
             \ path => ~~ "file_system.get_file_name / target: " ++#? target ++# " / path: " ++# path |> failwith
@@ -449,8 +994,8 @@
             | Some extension => "." ++# extension
             | None => ""
         | Gleam => \ path =>
-            file_system_gleam::paths_imports ()
-            file_system_gleam::dotted_extension path
+            gleam_paths_imports ()
+            gleam_dotted_extension path
         | Fsharp => \ path =>
             $'(let name = System.IO.Path.GetFileName (!path : string) in if name.StartsWith "." && name.IndexOf(\
                 ".", 1, System.StringComparison.Ordinal) < 0 then "" else System.IO.Path.GetExtension (!path : string))'
@@ -491,8 +1036,8 @@
             $'(std.process.currentPathAlloc(spiral_io_threaded.io(), spiral_gpa) catch \
                 \@panic("file_system.get_current_directory failed"))' : string
         | Gleam => \ () =>
-            file_system_gleam::stat_imports ()
-            file_system_gleam::cwd ()
+            gleam_stat_imports ()
+            gleam_cwd ()
         | Pascal => \ () => $'GetCurrentDir()' : string
         | _ => \ () => null ()
 
@@ -516,7 +1061,7 @@
             global "import * as spiral_node_fs from 'node:fs';"
             $'(spiral_node_fs.existsSync(!path) && spiral_node_fs.statSync(!path).isDirectory())' : bool
         | Gleam => \ path =>
-            file_system_gleam::paths_imports ()
+            gleam_paths_imports ()
             $'spiral_fs_is_dir(!path)' : bool
         | Pascal => \ path => $'DirectoryExists(!path)' : bool
         | _ => \ _ => null ()
@@ -613,7 +1158,7 @@
             := path_buf = path |> sm'::to_std_string |> new_path_buf
             path_buf_exists path_buf && path_buf_is_file path_buf
         | Gleam => \ path =>
-            file_system_gleam::files_imports ()
+            gleam_files_imports ()
             $'spiral_fs_is_regular(!path)' : bool
         | TypeScript => \ path =>
             global "import * as spiral_node_fs from 'node:fs';"
@@ -625,9 +1170,9 @@
                 """
             $'spiral_filelib_is_regular(!path)' : bool
         | Lua => \ path =>
-            := file = file_system_lua::file_open path "r"
-            ? file_system_lua::file_present file ?>
-                file_system_lua::file_close file
+            := file = $'io.open(!path, "r")' : lua_file
+            ? ($'(!file) ~= nil' : bool) ?>
+                $'(!file):close()' : ()
                 !+
             |: !-
         | Pascal => \ path => $'FileExists(!path)' : bool
@@ -647,12 +1192,12 @@
             global "import * as spiral_node_fs from 'node:fs';"
             $'spiral_node_fs.writeFileSync(!path, !text)'
         | Gleam => \ path, text =>
-            file_system_gleam::files_imports ()
-            file_system_gleam::write_text path text
+            gleam_files_imports ()
+            gleam_write_text path text
         | Lua => \ path, text =>
-            := file = file_system_lua::file_open path "w"
-            file_system_lua::file_write file text
-            file_system_lua::file_close file
+            := file = $'io.open(!path, "w")' : lua_file
+            $'(!file):write(!text)' : ()
+            $'(!file):close()' : ()
         | Pascal => \ path, text =>
             := handle = $'FileCreate(!path)' : i64
             ? handle = -1i64 ?> failwith "file_system.write_all_text / cannot create the file"
@@ -662,7 +1207,7 @@
                 := written = $'FileWrite(!handle, (!text)[!first], !length)' : i32
                 ? written <> length ?> failwith "file_system.write_all_text / short write"
             $'FileClose(!handle)' : ()
-        | C => \ path, text => file_system_c::write_bytes path (sm'::utf8_get_bytes text)
+        | C => \ path, text => c_write_bytes path (sm'::utf8_get_bytes text)
         | _ => \ _ => ()
 
 := read_all_bytes (path : string) : am'::vec u8 =
@@ -676,8 +1221,11 @@
 
 := read_bytes (path : string) : array u8 =
     run_target \|
-        | C => \ () => file_system_c::read_bytes path
-        | Zig => \ () => file_system_zig::read_bytes path
+        | C => \ () => c_read_bytes path
+        | Zig => \ () =>
+            global "var spiral_io_threaded: std.Io.Threaded = .init_single_threaded;"
+            $'(std.Io.Dir.cwd().readFileAlloc(spiral_io_threaded.io(), !path, spiral_gpa, .unlimited) catch \
+                \@panic("file_system.read_bytes failed"))' : array u8
         | _ => \ () => am'::from_vec (read_all_bytes path)
 
 ///> c
@@ -703,7 +1251,7 @@
 := read_prefix (path : string) (count : i32) : array u8 =
     := out : array u8 = create count
     run_target \|
-        | C => \ () => file_system_c::read_into path 0 out 1
+        | C => \ () => c_read_into path 0 out 1
         | _ => \ () =>
             copy_prefix_from (read_bytes path) out 0
             out
@@ -720,25 +1268,28 @@
 := read_f32s (path : string) (at : i32) (count : i32) : array f32 =
     := out : array f32 = create count
     run_target \|
-        | C => \ () => file_system_c::read_into path at out 4
+        | C => \ () => c_read_into path at out 4
         | _ => \ () =>
             f32s_from (read_bytes path) out at 0
             out
 
 := map_f32s (path : string) (offset : i32) (count : i32) : array f32 =
     run_target \|
-        | C => \ () => file_system_c::map_f32s path offset count
+        | C => \ () => c_map_f32s path offset count
         | _ => \ () => read_f32s path offset count
 
 := fallback_write_bytes (path : string) (b : array u8) : () =
     run_target \|
-        | Zig => \ () => file_system_zig::write_bytes path b
+        | Zig => \ () =>
+            global "var spiral_io_threaded: std.Io.Threaded = .init_single_threaded;"
+            $'std.Io.Dir.cwd().writeFile(spiral_io_threaded.io(), .{ .sub_path = !path, .data = !b }) catch \
+                \@panic("file_system.write_bytes failed")' : ()
         | _ => \ () => failwith "file_system.write_bytes / no arm for this backend"
 
 := write_bytes (path : string) (b : array u8) : () =
     run_target \|
-        | C => \ () => file_system_c::write_bytes path b
-        | Rust => \ () => file_system_rust::write_bytes path b
+        | C => \ () => c_write_bytes path b
+        | Rust => \ () => rust_write_bytes path b
         | _ => \ () => fallback_write_bytes path b
 
 := f32_bytes () : array u8 = ;[9u8; 9u8; 9u8; 9u8; 1u8; 0u8; 128u8; 63u8; 0u8; 0u8; 0u8; 192u8]
@@ -781,8 +1332,8 @@
         | Fsharp => \ () =>
             $'!path |> System.IO.File.ReadAllText'
         | Gleam => \ () =>
-            file_system_gleam::files_imports ()
-            file_system_gleam::read_text path
+            gleam_files_imports ()
+            gleam_read_text path
         | Rust => \ () =>
             path
             |> read_all_bytes
@@ -790,9 +1341,9 @@
             |> resultm::unwrap'
             |> sm'::from_std_string
         | Lua => \ () =>
-            := file = file_system_lua::file_open path "r"
-            := text = file_system_lua::file_read_all file
-            file_system_lua::file_close file
+            := file = $'io.open(!path, "r")' : lua_file
+            := text = $'(!file):read("*a")' : string
+            $'(!file):close()' : ()
             text
         | Pascal => \ () =>
             := handle = $'FileOpen(!path, fmOpenRead)' : i64
@@ -807,7 +1358,7 @@
                 ? read <> size ?> failwith "file_system.read_all_text / short read"
             $'FileClose(!handle)' : ()
             text
-        | C => \ () => file_system_c::read_text path
+        | C => \ () => c_read_text path
         | _ => \ () => null ()
 
 ///> pascal
@@ -825,13 +1376,13 @@
             : string
         | Fsharp => \ () =>
             $'(try System.IO.File.ReadAllText(!path : string) with _ -> "")' : string
-        | Gleam => \ () => file_system_gleam::read_text_lossy path
+        | Gleam => \ () => gleam_read_text_lossy path
         | Zig => \ () => ? file_exists path ?> read_all_text path |: ""
         | Lua => \ () => ? file_exists path ?> read_all_text path |: ""
         | TypeScript => \ () =>
             global "import * as spiral_node_fs from 'node:fs';"
             $'(spiral_node_fs.existsSync(!path) ? spiral_node_fs.readFileSync(!path, "utf8") : "")' : string
-        | C => \ () => file_system_c::read_text_or_empty path
+        | C => \ () => c_read_text_or_empty path
         | _ => \ () => no_arm "file_system.read_text_or_empty"
 
 := read_text_or_empty_trial () : string =
@@ -859,7 +1410,7 @@
 := invalid_utf8_trial () : string =
     := path = get_temp_path () </> "spiral-read-text-lossy.txt"
     run_target \|
-        | Gleam => \ () => file_system_gleam::write_bits path ($'<<110, 198, 111, 10, 122>>' : file_system_gleam::bytes)
+        | Gleam => \ () => gleam_write_bits path ($'<<110, 198, 111, 10, 122>>' : gleam_bytes)
         | TypeScript => \ () =>
             global "import * as spiral_node_fs from 'node:fs';"
             $'spiral_node_fs.writeFileSync(!path, Buffer.from([110, 198, 111, 10, 122]))' : ()
@@ -872,6 +1423,40 @@
 :# read_text_or_empty_decodes_invalid_utf8_lossily =
     := text = read_text_or_empty (invalid_utf8_trial ())
     (text |> sm'::starts_with "n", text |> sm'::ends_with "\nz") |> _assert_eq (!+, !+)
+
+:| text_read =
+    | TextRead : string
+    | TextUnreadable : string
+
+:= read_text_result (path : string) : text_read =
+    run_target \|
+        | Rust => \ () =>
+            := attempt = $'std::fs::read_to_string(&*!path).map_err(|e| e.to_string())' : resultm::result' sm'::std_string sm'::std_string
+            ?= attempt |> resultm::unbox ?|
+            | Ok text => TextRead (sm'::from_std_string text)
+            | Error why => TextUnreadable (sm'::from_std_string why)
+        | Gleam => \ () =>
+            gleam_files_imports ()
+            global "import gleam/string"
+            ?= ($'spiral_fs_read_file(!path)' : resultm::result' gleam_bytes gleam_dynamic) |> resultm::unbox ?|
+            | Ok raw =>
+                ?= ($'bit_array.to_string(!raw)' : resultm::result' string ()) |> resultm::unbox ?|
+                | Ok text => TextRead text
+                | Error _ => TextUnreadable "stream did not contain valid UTF-8"
+            | Error why => TextUnreadable ($'string.inspect(!why)' : string)
+        | _ => \ () => no_arm "file_system.read_text_result"
+
+///> rust
+///> gleam
+:# read_text_result_gives_the_text_or_why_it_could_not =
+    := path = read_text_or_empty_trial ()
+    := named =
+        \ (r : text_read) =>
+            ?= r ?|
+            | TextRead text => "read:" ++# text
+            | TextUnreadable why => ? why = "" ?> "unreadable without a reason" |: "unreadable"
+    (named (read_text_result path), named (read_text_result (path ++# ".missing")), named (read_text_result (invalid_utf8_trial ())))
+    |> _assert_eq ("read:kept", "unreadable", "unreadable")
 
 := read_text_under (root : string) (relative : string) : string = read_text_or_empty (root </> relative)
 
@@ -976,8 +1561,8 @@
 := file_set_read_only (read_only : bool) (path : string) : bool =
     run_target \|
         | Rust => \ () =>
-            ?= file_system_rust::permissions path |> optionm'::unbox ?|
-            | Some permissions => file_system_rust::permissions_set path read_only permissions
+            ?= rust_permissions path |> optionm'::unbox ?|
+            | Some permissions => rust_permissions_set path read_only permissions
             | None => !-
         | _ => \ () => !-
 
@@ -1051,9 +1636,9 @@
             | Ok () => ()
             | Error error' => console::write_error_line (sm'::(++#) "file_system.file_delete: " error')
         | Gleam => \ () =>
-            file_system_gleam::paths_imports ()
+            gleam_paths_imports ()
             $'spiral_fs_delete(!path)' : ()
-        | Lua => \ () => file_system_lua::file_remove path
+        | Lua => \ () => $'os.remove(!path)' : ()
         | _ => \ () => ()
 
 := written_then_deleted (path : string) : bool * bool =
@@ -1281,8 +1866,8 @@
             |> seq::of_array'
             |> sm'::concat (directory_separator_char () |> sm'::obj_to_string)
         | Gleam => \ path =>
-            file_system_gleam::paths_imports ()
-            file_system_gleam::lexical_full_path path
+            gleam_paths_imports ()
+            gleam_lexical_full_path path
         | _ => \ _ => null ()
 
 ///> fsharp
@@ -1482,7 +2067,7 @@
             delete_target_is_protected "C:\\Windows",
             delete_target_is_protected "",
             delete_target_is_protected "C:\\work\\app\\.cache\\x",
-            delete_target_is_protected (get_temp_path () </> "kit-run-42")
+            delete_target_is_protected (get_temp_path () </> "rig-run-42")
         )
         |> _assert_eq (!+, !+, !+, !+, !+, !+, !+, !+, !-, !-)
 
@@ -1839,15 +2424,15 @@
             ?> $'uint64 ((System.IO.File.GetLastWriteTimeUtc !path) - System.DateTime.UnixEpoch).TotalMilliseconds' : u64
             |: 0u64
         | Rust => \ path =>
-            file_system_rust::last_write_ms path
+            rust_last_write_ms path
         | TypeScript => \ path =>
             global "import * as spiral_node_fs from 'node:fs';"
             ? $'spiral_node_fs.existsSync(!path)' : bool
             ?> $'BigInt(Math.trunc(spiral_node_fs.statSync(!path).mtimeMs))' : u64
             |: 0u64
         | Gleam => \ path =>
-            file_system_gleam::stat_imports ()
-            file_system_gleam::mtime_ms path
+            gleam_stat_imports ()
+            gleam_mtime_ms path
         | _ => \ _ => null ()
 
 ///> rust
@@ -1865,14 +2450,14 @@
         | Fsharp => \ path, text =>
             $'System.IO.File.AppendAllText (!path, !text)'
         | Rust => \ path, text =>
-            file_system_rust::append_text path text
+            rust_append_text path text
         | Gleam => \ path, text =>
-            file_system_gleam::paths_imports ()
-            file_system_gleam::append_text path text
+            gleam_paths_imports ()
+            gleam_append_text path text
         | Lua => \ path, text =>
-            := file = file_system_lua::file_open path "a"
-            file_system_lua::file_write file text
-            file_system_lua::file_close file
+            := file = $'io.open(!path, "a")' : lua_file
+            $'(!file):write(!text)' : ()
+            $'(!file):close()' : ()
         | _ => \ _ => ()
 
 := appended_text () : string =
@@ -1902,7 +2487,7 @@
 
 := try_append_all_text (path : string) (text : string) : result () string =
     run_target_args' (path, text) \|
-        | Rust => \ path, text => file_system_rust::try_append_text path text
+        | Rust => \ path, text => rust_try_append_text path text
         | _ => \ path, text =>
             append_all_text path text
             Ok ()

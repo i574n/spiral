@@ -1366,6 +1366,16 @@
     )
 
 ///> rust
+:# typecase_patterns_of_the_real_dialect_parse =
+    (
+        sm'::starts_with "typecase(" (shown_bottom "?: t ?| | string => x | _ => y"),
+        sm'::starts_with "typecase(" (shown_bottom "?: t ?| | ~a * ~b => x | _ => y"),
+        sm'::starts_with "typecase(" (shown_bottom "?: t ?| | array_base _ => x | _ => x"),
+        sm'::starts_with "typecase(" (shown_bottom "?: t ?| | {} => x | _ => y")
+    )
+    |> _assert_eq (!+, !+, !+, !+)
+
+///> rust
 ///> fsharp
 ///> gleam
 :# bottom_up_defaults_and_the_upstream_layout_index_follow_the_reference =

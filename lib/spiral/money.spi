@@ -7,6 +7,7 @@
 :! mxn = ()
 :! huf = ()
 :! clp = ()
+:! krw = ()
 
 :| currency c =
     | Brl :: currency brl
@@ -15,6 +16,7 @@
     | Mxn :: currency mxn
     | Huf :: currency huf
     | Clp :: currency clp
+    | Krw :: currency krw
 
 :! amount c = decimal::decimal
 

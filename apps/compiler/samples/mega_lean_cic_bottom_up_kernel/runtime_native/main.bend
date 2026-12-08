@@ -58,4 +58,4 @@ def spiral_main() -> IO(U32):
 def main() -> IO(Unit):
   do IO<Unit>:
     +code : U32 <- spiral_main()
-    IO.die(Unit, code, "")
+    IO.die(Unit, U32.and(code, 255), "")

@@ -8,6 +8,7 @@
         Fsharp : $'System.Numerics.BigInteger'
         Rust : $'num_bigint::BigInt'
         Lean : $'Int'
+        Gleam : $'Int'
     }
 
 :! bigint = $'backend_switch `(bigint_types)'
@@ -17,6 +18,7 @@
         Fsharp = \ () => $'System.Numerics.BigInteger(!x : int64)' : bigint
         Rust = \ () => $'num_bigint::BigInt::from(!x)' : bigint
         Lean = \ () => $'(!x).toInt' : bigint
+        Gleam = \ () => $'!x' : bigint
     }
 
 := of_string (text : string) : bigint =
@@ -24,6 +26,9 @@
         Fsharp = \ () => $'System.Numerics.BigInteger.Parse(!text : string)' : bigint
         Rust = \ () => $'(&*!text).parse::<num_bigint::BigInt>().unwrap()' : bigint
         Lean = \ () => $'(!text).toInt\!' : bigint
+        Gleam = \ () =>
+            global "import gleam/int"
+            $'case int.parse(!text) { Ok(v) -> v _ -> 0 }' : bigint
     }
 
 := add (a : bigint) (b : bigint) : bigint =
@@ -31,6 +36,7 @@
         Fsharp = \ () => $'(!a + !b)' : bigint
         Rust = \ () => $'(&!a + &!b)' : bigint
         Lean = \ () => $'(!a + !b)' : bigint
+        Gleam = \ () => $'{ !a + !b }' : bigint
     }
 
 := sub (a : bigint) (b : bigint) : bigint =
@@ -38,6 +44,7 @@
         Fsharp = \ () => $'(!a - !b)' : bigint
         Rust = \ () => $'(&!a - &!b)' : bigint
         Lean = \ () => $'(!a - !b)' : bigint
+        Gleam = \ () => $'{ !a - !b }' : bigint
     }
 
 := mul (a : bigint) (b : bigint) : bigint =
@@ -45,13 +52,83 @@
         Fsharp = \ () => $'(!a * !b)' : bigint
         Rust = \ () => $'(&!a * &!b)' : bigint
         Lean = \ () => $'(!a * !b)' : bigint
+        Gleam = \ () => $'{ !a * !b }' : bigint
     }
+
+:= div (a : bigint) (b : bigint) : bigint =
+    backend_switch {
+        Fsharp = \ () => $'(!a / !b)' : bigint
+        Rust = \ () => $'(&!a / &!b)' : bigint
+        Lean = \ () => $'(!a / !b)' : bigint
+        Gleam = \ () => $'{ !a / !b }' : bigint
+    }
+
+:= rem (a : bigint) (b : bigint) : bigint =
+    backend_switch {
+        Fsharp = \ () => $'(!a % !b)' : bigint
+        Rust = \ () => $'(&!a % &!b)' : bigint
+        Lean = \ () => $'(!a % !b)' : bigint
+        Gleam = \ () => $'{ !a % !b }' : bigint
+    }
+
+:= shl (a : bigint) (k : i32) : bigint =
+    backend_switch {
+        Fsharp = \ () => $'(!a <<< !k)' : bigint
+        Rust = \ () => $'(&!a << (!k as usize))' : bigint
+        Gleam = \ () =>
+            global "import gleam/int"
+            $'int.bitwise_shift_left(!a, !k)' : bigint
+    }
+
+:= shr (a : bigint) (k : i32) : bigint =
+    backend_switch {
+        Fsharp = \ () => $'(!a >>> !k)' : bigint
+        Rust = \ () => $'(&!a >> (!k as usize))' : bigint
+        Gleam = \ () =>
+            global "import gleam/int"
+            $'int.bitwise_shift_right(!a, !k)' : bigint
+    }
+
+:= band (a : bigint) (b : bigint) : bigint =
+    backend_switch {
+        Fsharp = \ () => $'(!a &&& !b)' : bigint
+        Rust = \ () => $'(&!a & &!b)' : bigint
+        Gleam = \ () =>
+            global "import gleam/int"
+            $'int.bitwise_and(!a, !b)' : bigint
+    }
+
+:= bor (a : bigint) (b : bigint) : bigint =
+    backend_switch {
+        Fsharp = \ () => $'(!a ||| !b)' : bigint
+        Rust = \ () => $'(&!a | &!b)' : bigint
+        Gleam = \ () =>
+            global "import gleam/int"
+            $'int.bitwise_or(!a, !b)' : bigint
+    }
+
+:= bxor (a : bigint) (b : bigint) : bigint =
+    backend_switch {
+        Fsharp = \ () => $'(!a ^^^ !b)' : bigint
+        Rust = \ () => $'(&!a ^ &!b)' : bigint
+        Gleam = \ () =>
+            global "import gleam/int"
+            $'int.bitwise_exclusive_or(!a, !b)' : bigint
+    }
+
+:~ ^ pow_from (base : bigint) (e : u64) (acc : bigint) : bigint =
+    ? e = 0u64 ?> acc
+    |? e % 2u64 = 1u64 ?> pow_from (mul base base) (e / 2u64) (mul acc base)
+    |: pow_from (mul base base) (e / 2u64) acc
+
+:= pow (base : bigint) (e : u64) : bigint = pow_from base e (of_i64 1i64)
 
 := neg (a : bigint) : bigint =
     backend_switch {
         Fsharp = \ () => $'(-(!a))' : bigint
         Rust = \ () => $'(-(&!a))' : bigint
         Lean = \ () => $'(-(!a))' : bigint
+        Gleam = \ () => $'{ 0 - !a }' : bigint
     }
 
 := eq (a : bigint) (b : bigint) : bool =
@@ -59,6 +136,7 @@
         Fsharp = \ () => $'(!a = !b)' : bool
         Rust = \ () => $'(!a == !b)' : bool
         Lean = \ () => $'(decide (!a = !b))' : bool
+        Gleam = \ () => $'{ !a == !b }' : bool
     }
 
 := lt (a : bigint) (b : bigint) : bool =
@@ -66,6 +144,7 @@
         Fsharp = \ () => $'(!a < !b)' : bool
         Rust = \ () => $'(!a < !b)' : bool
         Lean = \ () => $'(decide (!a < !b))' : bool
+        Gleam = \ () => $'{ !a < !b }' : bool
     }
 
 := le (a : bigint) (b : bigint) : bool =
@@ -73,6 +152,7 @@
         Fsharp = \ () => $'(!a <= !b)' : bool
         Rust = \ () => $'(!a <= !b)' : bool
         Lean = \ () => $'(decide (!a ≤ !b))' : bool
+        Gleam = \ () => $'{ !a <= !b }' : bool
     }
 
 := to_string (a : bigint) : string =
@@ -80,10 +160,36 @@
         Fsharp = \ () => $'(!a).ToString()' : string
         Rust = \ () => $'std::rc::Rc::<str>::from((!a).to_string())' : string
         Lean = \ () => $'(toString !a)' : string
+        Gleam = \ () =>
+            global "import gleam/int"
+            $'int.to_string(!a)' : string
     }
 
 ///> fsharp
 ///> rust -d num-bigint
+///> gleam
+:# bigint_divides_shifts_masks_and_raises_past_64_bits =
+    := two64 = of_string "18446744073709551616"
+    := one = of_i64 1i64
+    (
+        to_string (shl one 64i32) = to_string two64,
+        to_string (shr (shl one 200i32) 190i32),
+        to_string (div (pow (of_i64 10i64) 30u64) (of_i64 7i64)),
+        to_string (rem (pow (of_i64 10i64) 30u64) (of_i64 7i64)),
+        to_string (band (sub two64 one) (of_i64 255i64)),
+        to_string (bor two64 one),
+        to_string (bxor (of_i64 12i64) (of_i64 10i64)),
+        to_string (pow (of_i64 2i64) 100u64),
+        lt (pow (of_i64 2i64) 64u64) (add two64 one)
+    )
+    |> _assert_eq (
+        !+, "1024", "142857142857142857142857142857", "1", "255", "18446744073709551617", "6",
+        "1267650600228229401496703205376", !+
+    )
+
+///> fsharp
+///> rust -d num-bigint
+///> gleam
 :# bigint_does_not_overflow_where_i64_does =
     := ~big = 9000000000000000000i64
     := sum = add (of_i64 big) (of_i64 big)

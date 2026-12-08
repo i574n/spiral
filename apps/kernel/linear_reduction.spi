@@ -571,6 +571,15 @@
     g |> ignore
 
 ///> rust
+:# a_packed_beta_target_cannot_leave_its_existential_without_transport fails "Unification failure" =
+    := unpacked_target (step : beta_step) : closed unit_type =
+        ?= step ?|
+        | BetaStep payload =>
+            := \? y. relation, _ = payload
+            beta_target relation
+    unpacked_target (packed_bool_beta ()) |> term_label |> ignore
+
+///> rust
 :# a_bound_unit_cannot_take_a_composite_domain fails "Unification failure" =
     := d : derivation (tensor_type unit_type bool_type) (tensor_type unit_type bool_type) = Bound (unit_of "u", "bound")
     d |> ignore

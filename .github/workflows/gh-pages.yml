@@ -114,7 +114,7 @@ jobs:
             ${{ env.SPIRAL_BIN_CACHE_DIR }}/ebpf-kernel-load.txt
           retention-days: 14
 
-  cells-gate:
+  cells-check:
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     timeout-minutes: 240
     runs-on: ubuntu-24.04
@@ -163,22 +163,22 @@ jobs:
 
       - env:
           SPIRAL_CELLS_OPTIONAL_TARGETS: "cuda,wgsl,lua"
-        run: pwsh (@('../rig/apps/cells/ci_check.ps1', 'apps/cells/spi/ci_check.ps1') | Where-Object { Test-Path $_ } | Select-Object -First 1) -Out "${{ runner.temp }}/cells-gate" -Roots lib/spiral,apps/transformer,apps/compiler/samples/mega_spiral_proves_spiral_relative_consistency,apps/compiler/samples/mega_omniledger_erp_kernel,apps/compiler/samples/gadt_nat_stress,apps/compiler/samples/mega_brzozowski_derivatives
+        run: pwsh (@('../rig/apps/cells/ci_check.ps1', 'apps/cells/spi/ci_check.ps1') | Where-Object { Test-Path $_ } | Select-Object -First 1) -Out "${{ runner.temp }}/cells-check" -Roots lib/spiral,apps/transformer,apps/compiler/samples/mega_spiral_proves_spiral_relative_consistency,apps/compiler/samples/mega_omniledger_erp_kernel,apps/compiler/samples/gadt_nat_stress,apps/compiler/samples/mega_brzozowski_derivatives
 
-      - name: publish cells-gate metrics to the job summary
+      - name: publish cells-check metrics to the job summary
         if: always()
         shell: pwsh
         run: |
-          $dir = "${{ runner.temp }}/cells-gate"
-          $tsv = Join-Path $dir 'cells-gate.tsv'
+          $dir = "${{ runner.temp }}/cells-check"
+          $tsv = Join-Path $dir 'cells-check.tsv'
           if (-not (Test-Path $tsv)) {
-            "## Cells gate metrics`n`n_no cells-gate.tsv produced_" | Out-File -Append $env:GITHUB_STEP_SUMMARY
+            "## Cells check metrics`n`n_no cells-check.tsv produced_" | Out-File -Append $env:GITHUB_STEP_SUMMARY
             exit 0
           }
           $lines = Get-Content $tsv | Where-Object { $_ -ne '' }
           $header = $lines[0] -split "`t"
           $out = [Collections.Generic.List[string]]::new()
-          $out.Add("## Cells gate metrics")
+          $out.Add("## Cells check metrics")
           $out.Add("")
           $out.Add('| ' + ($header -join ' | ') + ' |')
           $out.Add('| ' + (($header | ForEach-Object { '---' }) -join ' | ') + ' |')
@@ -188,7 +188,7 @@ jobs:
           $metrics = Get-ChildItem -Path $dir -Filter 'metrics-*' -Directory -ErrorAction SilentlyContinue
           if ($metrics) {
             $out.Add("")
-            $out.Add("metrics folders: $($metrics.Count) (per-test timings in metrics-*/tests.tsv, in the cells-gate artifact)")
+            $out.Add("metrics folders: $($metrics.Count) (per-test timings in metrics-*/tests.tsv, in the cells-check artifact)")
           }
           [IO.File]::AppendAllText($env:GITHUB_STEP_SUMMARY, ($out -join "`n") + "`n")
         continue-on-error: true
@@ -196,8 +196,8 @@ jobs:
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
-          name: cells-gate
-          path: ${{ runner.temp }}/cells-gate
+          name: cells-check
+          path: ${{ runner.temp }}/cells-check
 
   granular-lint:
     timeout-minutes: 60
@@ -254,7 +254,7 @@ jobs:
         continue-on-error: true
 
   push:
-    needs: [build, cells-gate, granular-lint]
+    needs: [build, cells-check, granular-lint]
     if: github.event_name == 'push'
     timeout-minutes: 180
     runs-on: ubuntu-24.04
@@ -272,20 +272,20 @@ jobs:
         if: always()
         continue-on-error: true
         with:
-          name: cells-gate
-          path: cells-gate-artifact
+          name: cells-check
+          path: cells-check-artifact
 
-      - name: emit the cells-gate metrics page
+      - name: emit the cells-check metrics page
         if: always()
         shell: pwsh
         run: |
-          $tsv = 'cells-gate-artifact/cells-gate.tsv'
+          $tsv = 'cells-check-artifact/cells-check.tsv'
           if (-not (Test-Path $tsv)) { exit 0 }
           $lines = Get-Content $tsv | Where-Object { $_ -ne '' }
           $header = $lines[0] -split "`t"
           $sb = [Text.StringBuilder]::new()
-          [void]$sb.Append('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>cells gate metrics</title>')
-          [void]$sb.Append('<h1>Cells gate metrics</h1><p>Latest scheduled/push cells-gate run. Per-test timings are in the cells-gate artifact (metrics-*/tests.tsv).</p>')
+          [void]$sb.Append('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>cells check metrics</title>')
+          [void]$sb.Append('<h1>Cells check metrics</h1><p>Latest scheduled/push cells-check run. Per-test timings are in the cells-check artifact (metrics-*/tests.tsv).</p>')
           [void]$sb.Append('<table border="1" cellpadding="4" style="border-collapse:collapse"><tr>')
           foreach ($h in $header) { [void]$sb.Append('<th>' + $h + '</th>') }
           [void]$sb.Append('</tr>')
@@ -296,7 +296,7 @@ jobs:
           }
           [void]$sb.Append('</table>')
           New-Item -ItemType Directory -Force gh-pages | Out-Null
-          [IO.File]::WriteAllText('gh-pages/cells-gate.html', $sb.ToString())
+          [IO.File]::WriteAllText('gh-pages/cells-check.html', $sb.ToString())
         continue-on-error: true
 
       - run: echo "$GITHUB_SHA" > gh-pages/_deploy.txt

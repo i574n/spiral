@@ -2,7 +2,7 @@
 
 Written 2026-10-13 23:15. hopacsota is the parallel compiler core that replaces gpt5parallel. It is started over
 from single-flight's evaluator (the upstream shape) with the Hopac way taken fully, and every phase passes
-gates a script can fail. This file is the contract. A change to a decision below goes into "Decision
+checks a script can fail. This file is the contract. A change to a decision below goes into "Decision
 changes" at the bottom, with the measurement that justified it, in the same change as the code. A decision
 that changes without such an entry is drift. Revert it.
 
@@ -81,7 +81,7 @@ Each decision has an id. Code and reviews cite the id.
   single-flight's own code. Inside a body, evaluation is plain, direct-style F# recursion, at single-flight
   speed. Hopac is used only at specialization boundaries. Nothing inside a body is a job.
 - **D2. No recording and no replay.** No identifier containing `replay`, `record`, `resume`, `snapshot` or
-  `ledger` may appear in hopacsota code (gate G2).
+  `ledger` may appear in hopacsota code (check G2).
 - **D3. One fill-once cell per specialization key.** It is an `IVar<SpecResult>` held in a sharded table
   that is owned by its server jobs (`Job.iterateServer` per shard) and queried with `*<-=>-`, a request
   carrying a reply IVar. Each entry is created by its first claim and filled exactly once. The claim returns
@@ -211,7 +211,7 @@ Each decision has an id. Code and reviews cite the id.
 
   R1 additions (2026-10-14 00:57; read: BendTT pp. 7-10, `bend.ts` `term_infer`, `term_check`, `def_inst`,
   `book_valid`'s header, `comp.ts` `emit_task`, `emit_jump`, `emit_fork`, `emit_match`, `monk_step`,
-  `err_post`, and the checker bench method in `gates/perf.ts` and `bend2/docs/gen_pins.ts`). Paths are under
+  `err_post`, and the checker bench method in `checks/perf.ts` and `bend2/docs/gen_pins.ts`). Paths are under
   `%LOCALAPPDATA%\spiral-bin\toolchains\bend`. Applies:
   - *The first caller decides, and Bend gets away with it because it checks in sequence.* `def_inst`
     (`bend.ts` 3739-3775) mints a template instance on its first call and checks it there with the caller's
@@ -263,18 +263,18 @@ Each decision has an id. Code and reviews cite the id.
     branch (new `seq`, pushed `cse`: 163188, 163219, 163242). Branches stay inside one body (D1).
   - *A claim is about the code that runs.* BendTT p. 8: the theorem `consistent` is about `Book.check`, the
     function `main` runs, "no model stands between the two", and the parts outside the proof (the parser, the
-    TypeScript translation) are named. R4 and Gate 2 run the real core (a Debug copy, then the Release
-    build), never a model, and every gate row names what it does not cover.
-  - *The bench method* (`gates/perf.ts` header 1-20 and `chk_run` 279-297; `gen_pins.ts` header 1-20,
+    TypeScript translation) are named. R4 and Check 2 run the real core (a Debug copy, then the Release
+    build), never a model, and every check row names what it does not cover.
+  - *The bench method* (`checks/perf.ts` header 1-20 and `chk_run` 279-297; `gen_pins.ts` header 1-20,
     `runtime_check` 222-228, `checker_rows` 318-346, `pin_write` 159-168). A timed run also checks its result
     (exit 0 and `ALL PROOFS CHECK`; runtime outputs against the pin, 351-354), or it is not a time. Three
-    runs per cell: the gate takes the minimum (296), a new pin takes the median (328-331). A cell passes at
+    runs per cell: the check takes the minimum (296), a new pin takes the median (328-331). A cell passes at
     1.15x its pin or under (header 15-16, `fits` 346-347). The second compile is timed, so the cold compiler
     service is not (header 5-8). A timeout is written `>300s`, never dropped (339-340). A pin file is stamped
     with date, commit and command, and a column carried forward unmeasured says so (`--keep`, 368-369). The
     script "writes nothing it did not measure in the same run" and times each cell alone on a quiet machine;
     only builds are pooled (`gen_pins.ts` 6-8). For G5, `hopac_speed_ab.ps1`: drop a timing whose residual
-    hash differs from single-flight's; name the statistic (minimum for the gate, median for a published
+    hash differs from single-flight's; name the statistic (minimum for the check, median for a published
     table); say warm or cold (the core library is parsed again by every fresh process); keep a timeout as a
     `>N s` row; stamp every table with date, commit and command.
 
@@ -340,7 +340,7 @@ Each decision has an id. Code and reviews cite the id.
   Never: a placeholder type that callers read before it is filled. That was gpt5parallel's failure class
   (fixes 8, 25, 44-47, 50).
 
-## Banned in hopacsota code (gate G2)
+## Banned in hopacsota code (check G2)
 
 `ConcurrentDictionary`, `lock`, `Monitor.`, `Interlocked.` (except inside the engine module, one allowlisted
 counter per use with its reason), `Promise.Now.`, `IVar.Now.`, `Hopac.run` (except at the compile entry),
@@ -604,17 +604,17 @@ write it; whether it is order-sensitive, that is, whether it reaches the output;
   - Order-sensitive: no
   - Discipline: read-only
 
-## Phases and gates
+## Phases and checks
 
-A phase starts only when the previous phase's gate numbers are written into this file's scoreboard (bottom).
-Every gate is a command plus a number. "Looks fine" is not a gate.
+A phase starts only when the previous phase's check numbers are written into this file's scoreboard (bottom).
+Every check is a command plus a number. "Looks fine" is not a check.
 
 ### Phase 0: research and measurement (no hopacsota code)
 
 - **R1. Read the rest of Bend 2.** BendTT §6-end, `bend.ts` `term_check` and `term_infer`, the checker
   benchmarks' method (`bench/checker`), and `comp.ts` `emit_match` and `emit_task`. Output: additions to D12.
   Every claim cites a file and function.
-- **R2. Finish the shared state inventory.** Every row above gets the line of every access. Gate: no row
+- **R2. Finish the shared state inventory.** Every row above gets the line of every access. Check: no row
   without a line, and each "R2 decides" is decided.
 - **R3. Measure the parallelism that exists.** This measurement steers the design (D16). It is not a go/no-go:
   parallel evaluation is a fixed requirement.
@@ -635,7 +635,7 @@ Every gate is a command plus a number. "Looks fine" is not a gate.
   - In the same Debug copy, evaluate each type-known specialization later from a worklist instead of
     immediately, with three policies: DFS (single-flight's order), BFS, and seeded random (3 seeds).
   - Run `-Suite all` per policy.
-  - Gate: residual hashes identical across the policies on every row, or a list of each row that differs,
+  - Check: residual hashes identical across the policies on every row, or a list of each row that differs,
     with its cause. Each cause becomes a D6/D7 rule or an inventory row.
   - Deferred bodies run with D3's relative context, and the run reports how often D6's canonical-context
     restart triggers, by cause (depth limit, absolute trace for a codegen error, validating caller). This is
@@ -647,7 +647,7 @@ Every gate is a command plus a number. "Looks fine" is not a gate.
 
 ### Phase 1: the layer and the deferred worklist (single thread)
 
-- Starting point (2026-10-15): R4's gate is met. The R4i copy (job scratch `hopacsota-p0/r4_deferred.ps1`)
+- Starting point (2026-10-15): R4's check is met. The R4i copy (job scratch `hopacsota-p0/r4_deferred.ps1`)
   gives byte-identical output under DFS, BFS and random:11 on apps/spiral and on every `-Suite all` row, with
   0 depth or dynamic-if restarts. Phase 1 carries its merge over unchanged: a list per key for the four
   global-emitting memos (method, closure and type join points, `backend_switch_validated`), a reference on
@@ -671,7 +671,7 @@ Every gate is a command plus a number. "Looks fine" is not a gate.
   - `frontier_hopacsota_globals_order`, where globals are added from sibling bodies in an order that differs
     from completion order;
   - `frontier_hopacsota_two_errors`, two failing bodies where single-flight reports the first in its order.
-- **Gate 1:**
+- **Check 1:**
   - G1 and G2 pass;
   - `-Suite all` has 0 differences against the oracle with the Inline policy and with the Deferred policy
     (DFS, BFS, 3 random seeds);
@@ -679,7 +679,7 @@ Every gate is a command plus a number. "Looks fine" is not a gate.
 
 ### Phase 2: the Hopac engine
 
-- Entry analysis (2026-10-16, after Gate 1): the four memos
+- Entry analysis (2026-10-16, after Check 1): the four memos
   (`join_point_method`, `join_point_closure`, `join_point_type`, `backend_switch_validated`) are single-flight
   `Dictionary`s read with `Utils.memoize` (`TryGetValue` then `TryAdd`) and a separate pending write, so two bodies
   running at once can both miss one key. D3's fill-once claim therefore has to replace that check-then-act at each of
@@ -722,7 +722,7 @@ Every gate is a command plus a number. "Looks fine" is not a gate.
   closure's key hit). Single-flight's projection changes only by seam calls (G6). On hopacsota the table stays
   the per-body `Dictionary` under the single-thread policies and becomes the D3 shard server under
   `parallel`; the proof is G3 with `parallel` at `SPIRAL_HOPACSOTA_WORKERS=1` equal to `inline`, then
-  Gate 2's 2, 4 and 8 workers once the bodies that reach `await` run as jobs.
+  Check 2's 2, 4 and 8 workers once the bodies that reach `await` run as jobs.
 - Grain 2 split (2026-10-17 12:10, main). **2a** (in the tree, G3 below): `PartEvalSeams.fill` replaces the three final
   writes and `PartEvalSeams.announce` the method's `(None, annot, jp_name)` write, plain writes on every policy today
   (G6: 4 added single-flight lines, all seam calls; G1 142, G2 0). Measured before choosing 2b's shape: under every
@@ -735,7 +735,7 @@ Every gate is a command plus a number. "Looks fine" is not a gate.
   The sites keep their shape, so 2b adds no PartEval lines.
 - The Parallel policy: a local scheduler (D5), owner jobs per specialization, D3 servers with sharded
   tables, the D4 wait-for server, and the D13 event stream (off by default).
-- **Gate 2:**
+- **Check 2:**
   - 0 differences on `-Suite all` at `SPIRAL_HOPACSOTA_WORKERS` = 1, 2, 4 and 8;
   - `trial.ps1 -Repeat 5` at 8 workers gives identical residual hashes on the five mega roots and every
     frontier fixture;
@@ -746,16 +746,16 @@ Every gate is a command plus a number. "Looks fine" is not a gate.
 
 - Tune the granularity: below a measured body cost the policy runs the body inline. That is Hopac's `<*>`
   idea, "the runtime may run them sequentially", with the cutoff measured, never guessed.
-- **Gate 3:**
+- **Check 3:**
   - the 8-worker speedup on the mega roots and apps/spiral is published as a full table (every root, losses
     included), against the R3 simulation;
   - success means at least half of R3's simulated speedup on 4 of 5 mega roots, and a speedup that grows with
     N on the scaling corpus. If either is missed, the next step is the next D16 technique for the chains the
-    profile names. Phase 3 stays open until the gate passes.
+    profile names. Phase 3 stays open until the check passes.
 
 ### Phase 4: diagnostics and tracing (D13)
 
-- **Gate 4:**
+- **Check 4:**
   - with tracing compiled in but off, time is within noise of a build without it (interleaved A/B, 3
     rounds);
   - every error single-flight can report renders with a code and span;
@@ -763,7 +763,7 @@ Every gate is a command plus a number. "Looks fine" is not a gate.
 
 ### Phase 5: the HUD (D14)
 
-- **Gate 5:** with the HUD attached, residuals are unchanged and the slowdown is measured and published.
+- **Check 5:** with the HUD attached, residuals are unchanged and the slowdown is measured and published.
 
 ### Phase 6: promotion
 
@@ -772,19 +772,19 @@ Every gate is a command plus a number. "Looks fine" is not a gate.
   - native `DISAGREE` 0;
   - every row `ok`;
   - `apps/spiral` compiles;
-  - plus Gate 2's determinism check.
+  - plus Check 2's determinism check.
 - Then gpt5parallel's 159k lines are deleted. That deletion is the user's call, as a tracked-file
   deletion.
 - **2026-10-31 02:0x: the user made that call ahead of promotion** ("arent hopac sota good enough to fully get rid of
-  gpt5parallel? we can continue iterating from there until sota"). Promotion still gates hopacsota *shipping*; it never
-  had to gate deleting a core that ships nothing. `packs/apply-retire-gpt5parallel.ps1` collapses every pair to its
+  gpt5parallel? we can continue iterating from there until sota"). Promotion still checks hopacsota *shipping*; it never
+  had to check deleting a core that ships nothing. `packs/apply-retire-gpt5parallel.ps1` collapses every pair to its
   single-flight side with this layer kept verbatim, and proves the single-flight and hopacsota projections
   byte-identical (GPT5PARALLEL-RETIRE n5).
 
 ### Phase 7: the port contract (D15)
 
 - Write the engine interface as a Spiral module signature that the self-hosted compiler implements on Gleam
-  and on Rust. Gate: frontier fixtures compiled by a Spiral-hosted engine on one backend. That is a separate
+  and on Rust. Check: frontier fixtures compiled by a Spiral-hosted engine on one backend. That is a separate
   epic, planned when Phase 6 is done.
 
 ### Hopac 0.5.1 caveats (docs re-read 2026-10-19)
@@ -800,9 +800,9 @@ Every gate is a command plus a number. "Looks fine" is not a gate.
   takes messages in mailbox order, not in the order its subjects were added, so D15's left bias needs a zero-timeout
   poll of the left subject before blocking on the selector (HOPACSOTA-P7).
 
-## Gates every phase runs
+## Checks every phase runs
 
-| Gate | Command | Pass |
+| Check | Command | Pass |
 |---|---|---|
 | G1 size | `scripts/hopacsota-lint.ps1 -Size` | layer + hooks ≤ 5,934 lines (2x PartEval); no section > 1,000 |
 | G2 banned | `scripts/hopacsota-lint.ps1 -Banned` | 0 hits outside the allowlist |
@@ -813,30 +813,30 @@ Every gate is a command plus a number. "Looks fine" is not a gate.
 
 ## Process rules (against drift)
 
-1. **A phase starts only when the previous gate's numbers are in the scoreboard.** Starting early is drift.
+1. **A phase starts only when the previous check's numbers are in the scoreboard.** Starting early is drift.
 2. **No telemetry without a moved fixture.** The `tmp/AGENTS.md` rule carries over. A change that adds
-   events or HUD lanes and moves no gate number is not progress.
+   events or HUD lanes and moves no check number is not progress.
 3. **Every speed claim is an interleaved A/B on a quiet machine,** run alone (one heavy job at a time).
 4. **Root cause before workaround.** A failing row gets a reduced `frontier_hopacsota_*` fixture first.
 5. **A decision change is written before its code,** in "Decision changes" below, with the measurement.
-6. **Backlog.** One backlog story per phase (`HOPACSOTA-P0` … `HOPACSOTA-P7`) carries the gate command and
-   status. Progress is updated with gate numbers, never with prose.
+6. **Backlog.** One backlog story per phase (`HOPACSOTA-P0` … `HOPACSOTA-P7`) carries the check command and
+   status. Progress is updated with check numbers, never with prose.
 7. **Every session that touches hopacsota reads this file first.** If the code disagrees with a decision,
    stop and fix the drift before adding anything.
 
 ## Scoreboard
 
-| Phase | Gate | Date | Numbers | Run id |
+| Phase | Check | Date | Numbers | Run id |
 |---|---|---|---|---|
 | 0 | R1 | 2026-10-14 00:57 | BendTT pp. 7-10 read; 12 functions + checker bench; D12 +12 applied, 5 not | read only |
 | 0 | R2 | 2026-10-14 00:54 | 31 entries, 0 without a line, 3/3 decided, 34/34 writes; P1-P5 | see notes |
 | 0 | R3 | 2026-10-14 07:52 | apps/spiral W/S 2.80 (8 workers 2.76x); mega roots W/S 1.00; scaling corpus N=1000 blocked by a typecheck stack overflow (fixed in source) | see notes |
 | 0 | R4 | 2026-10-14 12:08 | -Suite all 4098 rows, 5 policies, 0 differ; apps/spiral 636 methods + 579 closures deferred, output differs only in global order (55-58 lines) | see notes |
-| 1 | Gate 1 | 2026-10-16 11:18 | G1 131 lines, G2 0; -Suite all compile-only 6,758 rows: single-flight with seams = pack-1u oracle (0 cells), hopacsota inline/dfs/bfs/random:11/23/37 0 cells each; apps/spiral F# and Rust byte-identical under all 7; inline A/B 0.996 sum, 1.007 median, mega roots <= 1.031 | single-flight-20261016-104801, hopacsota-20261016-105126..110811 (job tmp/hopacsota-p1) |
-| 2 | Gate 2, grain 2b (partial) | 2026-10-20 05:40 | G1 584 lines, largest section 384 (593 / 393 with lane B's stack-limit edit); G2 0 (3 allowlisted); G6 6 changed and 2 added single-flight lines, all `PartEvalSeams` calls, and single-flight built from the same file matches the reference on all 7,290 rows; G3 compile-only over the accept run's 7,290 rows: 0 cells at `parallel` with 1, 2, 4 and 8 workers and at `random:23`; error texts identical across worker counts (also 0 at 8 with the stack-limit edit, and 0 for 2b-1 alone at 1); G4 5 separate processes at 8 workers over the 179 `frontier_*` and mega-root rows: each equals the reference on every row (a first try inside one warm batch process only re-ran peval in round 1, since the host replays repeated jobs); apps/spiral F# and Rust byte-identical at 1 and 8 workers, 629-956 waits, 0 conflicts and 0 cycles; G5 interleaved apps/spiral F#, 3 rounds, medians: single-flight 33.3 s, 1 worker 36.4 s (1.09x) and 34.1 s with stack-limit (1.02x, meets 1.05x), 8 workers 44.5 s (1.34x) and 45.6 s with stack-limit (1.37x): 8 workers is slower than 1, which is Phase 3's problem | `candidates/hopacsota-p2/g3` (p2rel-parallel1, p2crel-parallel1/2/4/8, p2crel-random23, p2drel-parallel8, g4fresh-1..5, p2csf-inline) and `candidates/hopacsota-p2/appspiral` (s5-*) against single-flight-20261019-231348 |
+| 1 | Check 1 | 2026-10-16 11:18 | G1 131 lines, G2 0; -Suite all compile-only 6,758 rows: single-flight with seams = pack-1u oracle (0 cells), hopacsota inline/dfs/bfs/random:11/23/37 0 cells each; apps/spiral F# and Rust byte-identical under all 7; inline A/B 0.996 sum, 1.007 median, mega roots <= 1.031 | single-flight-20261016-104801, hopacsota-20261016-105126..110811 (job tmp/hopacsota-p1) |
+| 2 | Check 2, grain 2b (partial) | 2026-10-20 05:40 | G1 584 lines, largest section 384 (593 / 393 with lane B's stack-limit edit); G2 0 (3 allowlisted); G6 6 changed and 2 added single-flight lines, all `PartEvalSeams` calls, and single-flight built from the same file matches the reference on all 7,290 rows; G3 compile-only over the accept run's 7,290 rows: 0 cells at `parallel` with 1, 2, 4 and 8 workers and at `random:23`; error texts identical across worker counts (also 0 at 8 with the stack-limit edit, and 0 for 2b-1 alone at 1); G4 5 separate processes at 8 workers over the 179 `frontier_*` and mega-root rows: each equals the reference on every row (a first try inside one warm batch process only re-ran peval in round 1, since the host replays repeated jobs); apps/spiral F# and Rust byte-identical at 1 and 8 workers, 629-956 waits, 0 conflicts and 0 cycles; G5 interleaved apps/spiral F#, 3 rounds, medians: single-flight 33.3 s, 1 worker 36.4 s (1.09x) and 34.1 s with stack-limit (1.02x, meets 1.05x), 8 workers 44.5 s (1.34x) and 45.6 s with stack-limit (1.37x): 8 workers is slower than 1, which is Phase 3's problem | `candidates/hopacsota-p2/g3` (p2rel-parallel1, p2crel-parallel1/2/4/8, p2crel-random23, p2drel-parallel8, g4fresh-1..5, p2csf-inline) and `candidates/hopacsota-p2/appspiral` (s5-*) against single-flight-20261019-231348 |
 
 Scoreboard notes:
-- Phase 1 Gate 1 (2026-10-16): seams via `PartEvalSeams`
+- Phase 1 Check 1 (2026-10-16): seams via `PartEvalSeams`
   (`/// ## PartEvalSeamsHopacsota` / `/// ## PartEvalSeams` pair before PartEval; job script
   `tmp/hopacsota-p1/seams.ps1`): session start, closure and annotated-method body deferral (type-known bodies only), key
   lists and hit markers for the four global-emitting memos, compile-time prints (`PrintStatic`, `PrintRaw`) as markers,
@@ -848,7 +848,7 @@ Scoreboard notes:
   `frontier_hopacsota_globals_order` does not yet pin R4's two concrete cases (apps/spiral does).
 - R1: functions read: `term_infer`, `term_check`, `term_descend`, `term_check_kind`, `def_inst`, the
   `book_valid` header; `emit_task`, `emit_jump`, `emit_fork`, `emit_match`, `monk_step`, `err_post`; bench:
-  `gates/perf.ts`, `bend2/docs/gen_pins.ts`. Every D12 addition cites a file and function or a page.
+  `checks/perf.ts`, `bend2/docs/gen_pins.ts`. Every D12 addition cites a file and function or a page.
 - R2: "R2 decides" resolved: `is_metavar` is per-call; `HashConsTable` ids never reach output (allowlist);
   compile-time maps stay in one body. The `<-` lines of PartEval are covered 34 of 34. P1-P5 were proposed
   00:54 and adopted 01:44. Read of `spiral_compiler.fs`, 186,347 lines: HEAD `d94dc380` plus the main
@@ -943,7 +943,7 @@ Scoreboard notes:
     never on the success path. Note: `Drain` re-raises the first crash in CONTEXT order (~53974), which is not
     single-flight order, so routing through the D4 restart is required, not optional. (c) The upper bound on the gain:
     the D5 wait time at w8 (~40 s of ~167 body-thread-seconds) measured on a quiet box.
-  - **Gate when built.** ABBA w8 with in-job A/A, outputs byte-identical; the D5 wait total at least halved; w8 wall
+  - **Check when built.** ABBA w8 with in-job A/A, outputs byte-identical; the D5 wait total at least halved; w8 wall
     faster than A's A/A spread; and every BackendSwitch arm-mismatch negative sample keeps its exact first error
     (a matrix contracts run, verdicts unchanged).
   - **Design, 2026-10-30 22:2x
@@ -972,7 +972,7 @@ Scoreboard notes:
 
 - **2026-10-30 18:5x, compiler (HOPACSOTA-P3), the control scheduler gets more than one worker
   (proposed; written before the code, rule 5).** Measurement first
-  (bridge-split trace, a box run, candidate p3split core DB948637AA3B0468; the box was busy outside kit, so
+  (bridge-split trace, a box run, candidate p3split core DB948637AA3B0468; the box was busy outside rig, so
   absolute times are inflated but the A/A pair agrees on proportions). At w8, claim bridges take 58-71 s of body-thread
   time, of which `table.Decide` itself is only 1.3-1.6 s; the other ~98% is reaching it. The 16-way guard striping
   (`guards.[shard_of id]`) is already in the candidate, so the queue is the transport: every bridge is
@@ -982,12 +982,12 @@ Scoreboard notes:
     unaffected: `Decide` still runs under its shard's `MVar`, the D4 graph and the worklist stay `Job.foreverServer`s
     whose order comes from their channels, and nothing reads which worker ran a job. D5 2b's single-bridge rule stands;
     only its worker count changes.
-  - **Gate.** A/B on the box in a short exclusive slot: A = p3split, B = p3split + this change, w8 x2 per arm
+  - **Check.** A/B on the box in a short exclusive slot: A = p3split, B = p3split + this change, w8 x2 per arm
     (A/A inside each arm), apps/spiral -> F#, gen0 256 MB, gcServer 0. Every output must be identical to A's. ADOPT if
     B's claim-bridge 'reaching Decide' time drops by at least half AND B's w8 wall is outside A's A/A spread on the fast
     side; otherwise revert and take D5 waits next.
   - **Result 2026-10-30 19:0x: NOT ADOPTED.** Box run, bench + compile-hold held, ABBA (A1 B1 B2 A2), all
-    outputs A6119E31D4DF4400; the box was at 100% from non-kit work, which ABBA spreads over both arms. A = p3split core
+    outputs A6119E31D4DF4400; the box was at 100% from non-rig work, which ABBA spreads over both arms. A = p3split core
     DB948637AA3B0468, B = + control-workers core 0DB15F6AC5ED1E3D. Walls A 68.6 / 66.3 s (A/A spread 2.3 s), B 68.3 /
     68.0 s; reaching-Decide A 74.7 / 69.9 s, B 60.9 / 61.2 s (-16%, not -50%). So more control workers barely move the
     transport and nothing on the wall: the handoff cost is in `Scheduler.run` from a foreign thread itself and in the
@@ -996,7 +996,7 @@ Scoreboard notes:
     need keys other bodies are still computing.
   - **D5 wait log, 2026-10-30 19:2x (measurement only, no decision change).** `apply-hopacsota-wait-log.ps1`
     (stacked; lint 0 hits; behind the trace switch) logs each wait in `settle`: waiter, holder, key type, ticks. Box
-    run, candidate p3wait core 9FA8B2FD93C35EFC, bench + compile-hold held, box at 100% from non-kit work;
+    run, candidate p3wait core 9FA8B2FD93C35EFC, bench + compile-hold held, box at 100% from non-rig work;
     outputs w8 = w2 = 8740373223C658E6 (apps/spiral changed with LIB-CANON-NAMES). w8: 439 waits, 41.7 s total, median
     6.3 ms, p90 152 ms, max 5.9 s; the 10 longest waits are 63% of wait time and the 50 longest 87%; waited-on holders
     are skewed (t4 17.8 s, t1 9.0 s, t3 6.6 s, the rest at most 2.5 s each). w2: 70 waits, 1.1 s. Every key is a
@@ -1006,7 +1006,7 @@ Scoreboard notes:
     before any decision.
   - **Keys named, 19:4x: the long poles are `!!!!BackendSwitch` VALIDATION.** `apply-hopacsota-wait-keys.ps1`
     (stacked; lint 0 hits) prints `%A` of the key for waits over 50 ms. Box run
-    (p3keys core 829377FE243FCEF3, bench window, box at 100% from non-kit work), w8 output 8740373223C658E6: 260 waits,
+    (p3keys core 829377FE243FCEF3, bench window, box at 100% from non-rig work), w8 output 8740373223C658E6: 260 waits,
     41.7 s; the 10 longest are 60% of wait time (max 5.5 s), and ALL 10 are on one key shape, a sequence of
     `(backend, RData[]) -> YPrim BoolT` pairs over Gleam, Lua, Python, Cpp and the rest: the `backend_switch_validated`
     table, where every arm of a switch is evaluated for every backend once per build (AGENTS.md, BackendSwitch). One
@@ -1015,7 +1015,7 @@ Scoreboard notes:
     matters only for errors. CANDIDATE DECISION (to write as its own entry, measured first, not adopted): take arm
     validation off the requester's critical path
     (finish the validation later, or key it per backend so bodies split the work), while still raising exactly the first
-    error single-flight raises (the existing D-rule on error order). Gate idea: the D5 wait total at w8 and the w8 wall
+    error single-flight raises (the existing D-rule on error order). Check idea: the D5 wait total at w8 and the w8 wall
     in an ABBA pair with in-job A/A, outputs byte-identical, plus the negative contract samples whose errors come from
     validation (BackendSwitch arm type mismatches) must still fail with the same first error.
 
@@ -1031,10 +1031,10 @@ Scoreboard notes:
     `not (isNull trace_path)` (`SPIRAL_HOPACSOTA_TRACE` unset means zero clock reads), and its value goes only into the
     trace list and the spawn-stamp queue, both written to a file at Close. No decision, key, order or output reads
     either. The other banned patterns stay banned, and so does any other clock.
-  - **Gate for this step.** The trace candidate passes G1/G2. A traced w8 run on apps/spiral gives the same F# output
+  - **Check for this step.** The trace candidate passes G1/G2. A traced w8 run on apps/spiral gives the same F# output
     hash as an untraced one (the trace changes nothing it observes), then `worklist-states.py` reads the states. The
     result is recorded on HOPACSOTA-P3.
-  - **Result 2026-10-30 12:4x: GATE MET, the dispatch question is ANSWERED.** Node run
+  - **Result 2026-10-30 12:4x: CHECK MET, the dispatch question is ANSWERED.** Node run
     (candidate p3tr: p3-shard, p3-ivar, d4-restart, worklist-trace; lint 0 hits outside the allowlist). Traced w8 and
     untraced w8 both give 791709BF6F5C5642. W8 trace: span 388.1 s, 1,515 spawns and dispatches, mean outstanding 104.3
     bodies. All threads busy with work queued 352.9 s (90.9%), no work 35.1 s (9.0%), token-starved 0.0 s,
@@ -1107,11 +1107,11 @@ Scoreboard notes:
     greps), so neither output nor order can change.
   - **G6.** The single-flight projection changes in the shared HashConsing section
     (`hash x` before the lock, a `shards` field fixed at 1) and in 3 factory lines, which become `PartEvalSeams` calls,
-    the pattern gate 2 accepted. Proof: single-flight's residuals are unchanged on the corpus, plus an A/A-checked
+    the pattern check 2 accepted. Proof: single-flight's residuals are unchanged on the corpus, plus an A/A-checked
     timing row.
   - **Side fix.** `StripedHashConsTable` (gpt5parallel's `backend_strings` only) gives every shard its own counter, so
     tags repeat across shards while `Equals` compares tags only. It now delegates to one `HashConsTable`.
-  - **Gate for this step.** A/B on the node, same mirror and appliers, only this change differs: hopacsota w8 busy cpu
+  - **Check for this step.** A/B on the node, same mirror and appliers, only this change differs: hopacsota w8 busy cpu
     and wall vs p3d4, an in-job A/A row, outputs byte-identical. Adopted if w8 cpu falls outside the A/A band. Otherwise
     it is reverted and the profile's next frame is taken.
   - **Result 2026-10-30 00:06: NOT ADOPTED.** A run
@@ -1196,11 +1196,11 @@ Scoreboard notes:
     `new Thread` (lint updated; 0 hits today). Each engine use gets one allowlist line.
   - **First grain 2b-1:** the full engine at `SPIRAL_HOPACSOTA_WORKERS=1`. Proof: G1/G2, G6 `-Seams`, and G3
     compile-only with `parallel@1`, `inline` and `random:23`, each 0 cells against the baseline; apps/spiral F#/Rust
-    byte-identical; and G5 within 1.05x, printing claims, bridge calls and cache hits. **2b-2:** Gate 2 at 2/4/8
+    byte-identical; and G5 within 1.05x, printing claims, bridge calls and cache hits. **2b-2:** Check 2 at 2/4/8
     workers, plus trial `-Repeat 5` at 8 workers, with conflict counts per run.
 
 - **2026-10-17, study lane measurements absorbed by main (lab/hopacsota-hopac-depth, lab/hopacsota-lf-scheduling).**
-  These were measured under build load and should be rerun on an idle machine before Gate 3 cites them; none
+  These were measured under build load and should be rerun on an idle machine before Check 3 cites them; none
   of them reverses a decision.
   - **D5:** a per-build scheduler costs 2.2 ms (`Scheduler.create`, one fork-join, `Scheduler.kill`), so every
     build gets its own scheduler and kills it at the end. That rules out the cross-build leak class of
@@ -1322,7 +1322,7 @@ Scoreboard notes:
     never by which thread reached the lock first. The owner is the body whose single-flight position is earliest
     (D6 merge), and a later arrival with an earlier position takes over via the existing restart path. So lock
     acquisition order can change WHO computes a row, never WHAT the row holds or what order effects merge in.
-  - **Proposed choice: (2), gated.** Gate: G2 determinism
+  - **Proposed choice: (2), gated.** Check: G2 determinism
     (byte-identical outputs over 31 alternating w1/w8 runs on lib + apps/spiral), plus an A/B with an in-job A/A arm
     whose w8 median wall beats the A/A band. If G2 fails or the A/B doesn't clear the band, fall back to (1) as its own
     phase.

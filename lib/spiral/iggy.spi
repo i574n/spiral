@@ -102,7 +102,7 @@
         (JobStop { job = "j1"; reason = "memory" })
         "010000000000000001000000046E6F646503000000026A31000000066D656D6F7279",
     frozen
-        (LeaseAcquired { tree = "kit"; owner = "compiler" })
+        (LeaseAcquired { tree = "rig"; owner = "compiler" })
         "010000000000000001000000046E6F646504000000036B697400000008636F6D70696C6572"
 
 ///- --timeout 600000
@@ -113,7 +113,7 @@
         := bytes = encode { seq = 1u64; machine = "node"; body }
         _assert_eq expected (hex_upper bytes ((conv (am'::length bytes) : i32) - 1i32) "")
     frozen
-        (LeaseReleased { tree = "kit"; owner = "compiler" })
+        (LeaseReleased { tree = "rig"; owner = "compiler" })
         "010000000000000001000000046E6F646505000000036B697400000008636F6D70696C6572",
     frozen
         (SlotAdmitted { slot = 1i32; owner = "compiler" })
@@ -332,8 +332,8 @@
 ///> gleam
 :# codec_round_trip_2 =
     := rt (ev : event) = _assert_eq (Decoded ev) (decode (encode ev))
-    := ~e4 : event = { seq = 1u64; machine = "node"; body = LeaseAcquired { tree = "kit"; owner = "compiler" } }
-    := ~e5 : event = { seq = 1u64; machine = "node"; body = LeaseReleased { tree = "kit"; owner = "compiler" } }
+    := ~e4 : event = { seq = 1u64; machine = "node"; body = LeaseAcquired { tree = "rig"; owner = "compiler" } }
+    := ~e5 : event = { seq = 1u64; machine = "node"; body = LeaseReleased { tree = "rig"; owner = "compiler" } }
     := ~e6 : event = { seq = 1u64; machine = "node"; body = SlotAdmitted { slot = 1i32; owner = "compiler" } }
     (rt e4, rt e5, rt e6)
 

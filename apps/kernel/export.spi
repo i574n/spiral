@@ -85,9 +85,7 @@
     | QuotPackage
     | Skipped : string
 
-:= renamed (line : string) : string = line |> sm'::replace "\"in\":" "\"in_\":" |> sm'::replace "\"type\":" "\"type_\":"
-
-:= read_row (line : string) : row = json::decode (renamed line)
+:= read_row (line : string) : row = json::decode line
 
 :~ ^ listed_from (xs : array_base i32) (i : i32) (n : i32) : list i32 =
     ? i >= n
@@ -283,8 +281,25 @@
         | None => items_from names levels terms rest acc
     | [] => listm::rev acc
 
+:~ ^ digits_from (line : string) (at : i32) (size : i32) (acc : i32) : i32 =
+    ? at >= size ?> acc |:
+        := c = sm'::index at line
+        ? c >= '0' && c <= '9' ?> digits_from line (at + 1i32) size (acc * 10i32 + convert::i32 c - 48i32) |: acc
+
+:= leading_id (line : string) : i32 =
+    ? sm'::starts_with "{\"i" line ?> digits_from line 6i32 (sm'::length line : i32) 0i32 |: 0i32
+
+:~ ^ highest_id (lines : list string) (top : i32) : i32 =
+    ?= lines ?|
+    | line :: rest =>
+        := id = leading_id line
+        highest_id rest (? id > top ?> id |: top)
+    | [] => top
+
 :~ items_of (lines : list string) : list item =
-    := n : i32 = listm::length lines + 1i32
+    := dense : i32 = listm::length lines + 1i32
+    := sparse = highest_id lines 0i32 + 1i32
+    := n : i32 = ? sparse > dense ?> sparse |: dense
     := names : array string = create n
     := levels : array level = create n
     := terms : array term = create n
@@ -329,6 +344,17 @@
         ]
     lines |> items_of |> listm::map item_text
     |> _assert_eq [ "decl Bool.true"; "decl Bool.false"; "partial t" ]
+
+///> rust
+:# an_export_whose_ids_skip_numbers_sizes_its_tables_by_the_largest_id =
+    := lines =
+        [
+            "{\"in\":2,\"str\":{\"pre\":0,\"str\":\"foo\"}}"
+            "{\"ie\":4,\"sort\":0}"
+            "{\"axiom\":{\"isUnsafe\":false,\"levelParams\":[],\"name\":2,\"type\":4}}"
+        ]
+    (lines |> items_of |> listm::map item_text, leading_id "{\"ie\":4,\"sort\":0}", leading_id "{\"axiom\":{}}", highest_id lines 0i32)
+    |> _assert_eq ([ "decl foo" ], 4i32, 0i32, 4i32)
 
 ///> rust
 :# a_natural_beyond_u64_is_kept_apart_not_wrapped =

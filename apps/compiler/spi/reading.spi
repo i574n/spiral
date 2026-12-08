@@ -15,10 +15,10 @@
     | Tree : bare_tree::tree
     | Errors : string
 
-:~ parsed_rows (rows : list blocks::line_rows) : parsed =
+:~ parsed_rows (top_down : bool) (rows : list blocks::line_rows) : parsed =
     ?= cursor::layout_errors rows ?|
     | [] =>
-        ?= top::top_statement (terms::top_env ()) (cursor::of_lines 0 rows) ?|
+        ?= top::top_statement { (terms::top_env ()) ?| top_down = top_down } (cursor::of_lines 0 rows) ?|
         | cursor::Took (s, next) =>
             ?= next::rest ?|
             | [] => Tree (bare_tree::of_statement s)
@@ -26,9 +26,9 @@
         | cursor::Failed (errors, _) => Errors (shape::errors_shape errors)
     | errors => Errors (shape::errors_shape errors)
 
-:~ of_block (texts : list string) (b : blocks::block) : reading =
+:~ of_block (top_down : bool) (texts : list string) (b : blocks::block) : reading =
     := is_test, rows = shape::block_rows texts b
-    ?= parsed_rows rows ?|
+    ?= parsed_rows top_down rows ?|
     | Tree t => ? is_test ?> TestBody t |: Statement t
     | Errors s =>
         ? is_test
@@ -37,18 +37,26 @@
         ?> Nothing
         |: Broken s
 
-:~ ^ read_from (texts : list string) (bs : list blocks::block) (acc : list (i32 * reading)) : list (i32 * reading) =
+:~ ^ read_from (top_down : bool) (texts : list string) (bs : list blocks::block) (acc : list (i32 * reading)) : list (i32 * reading) =
     ?= bs ?|
     | [] => listm::rev acc
     | b :: rest =>
         := n = (listm::length b::lines : i32)
-        := r = of_block (shape::take_n n texts []) b
+        := r = of_block top_down (shape::take_n n texts []) b
         := acc = ?= r ?| | Nothing => acc | _ => (b::offset, r) :: acc
-        read_from (shape::drop_n n texts) rest acc
+        read_from top_down (shape::drop_n n texts) rest acc
 
-:~ of_text (text : string) : list (i32 * reading) =
+:~ of_text_in (top_down : bool) (text : string) : list (i32 * reading) =
     := clean = sm'::replace "\r" "\n" (sm'::replace "\r\n" "\n" text)
-    read_from (sm'::split_list "\n" clean) (blocks::block_all (blocks::file_lines clean)) []
+    read_from top_down (sm'::split_list "\n" clean) (blocks::block_all (blocks::file_lines clean)) []
+
+:~ of_text (text : string) : list (i32 * reading) = of_text_in !+ text
+
+///> rust
+:# a_bottom_up_block_reads_in_the_dialect_of_its_file =
+    := block = ":= field_value \\* field. name args =\n    ?: field ?|\n    | string => required_text name args\n    | _ => failwith \"unsupported field\"\n"
+    (?= of_text_in !- block ?| | (_, Statement _) :: [] => !+ | _ => !-)
+    |> _assert_eq !+
 
 :~ same (a : reading) (b : reading) : bool =
     ?= a, b ?|
@@ -73,8 +81,8 @@
     | BrokenTest errors => is_parse_error errors
     | _ => !-
 
-:~ broken_offsets (text : string) : list i32 =
-    of_text text
+:~ broken_offsets_in (top_down : bool) (text : string) : list i32 =
+    of_text_in top_down text
     |> listm'::collect \ ((at, r) : i32 * reading) =>
         ?= r ?|
         | Broken errors => ? is_parse_error errors ?> [ at ] |: []
@@ -102,3 +110,5 @@
         all_same (of_text ":= f x = x\n") (of_text ":= f y = y\n")
     )
     |> _assert_eq (!+, !-)
+
+:~ broken_offsets (text : string) : list i32 = broken_offsets_in !+ text

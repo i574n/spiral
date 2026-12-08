@@ -50,10 +50,17 @@
             | None => rules_from rest rules
     | [] => rules, []
 
+:~ ^ kind_arrows (ws : words) (n : i32) : option (i32 * words) =
+    ?= ws ?|
+    | w :: rest ?& w = ")" => Some (n, rest)
+    | w :: rest ?& w = "->" => kind_arrows rest (n + 1i32)
+    | _ :: rest => kind_arrows rest n
+    | [] => None
+
 :~ named_kind (ws : words) : option (string * i32 * words) =
     ?= ws ?|
     | name :: rest ?& is_word_char (char_at 0i32 name) => Some (name, 0i32, rest)
-    | w :: name :: _ :: _ :: _ :: _ :: _ :: rest ?& w = "(" => Some (name, 1i32, rest)
+    | w :: name :: colon :: rest ?& w = "(" && colon = ":" => (?= kind_arrows rest 0i32 ?| | Some (arity, more) => Some (name, arity, more) | None => None)
     | _ => None
 
 :~ ^ quantified (ws : words) (acc : scope) : option (scope * words) =
@@ -81,6 +88,13 @@
         ?= infer_core::prim_of_name name ?|
         | Some p => infer_core::TPrim p
         | None => infer_core::TNom name
+
+:~ ^ past_kind (ws : words) (depth : i32) : option words =
+    ?= ws ?|
+    | w :: rest ?& w = ")" => ? depth = 0i32 ?> Some rest |: past_kind rest (depth - 1i32)
+    | w :: rest ?& w = "(" => past_kind rest (depth + 1i32)
+    | _ :: rest => past_kind rest depth
+    | [] => None
 
 :~ ^ type_of (vars : scope) (ws : words) : option (infer_core::ty * words) =
     ?= ws ?|
@@ -130,6 +144,10 @@
 :& :~ atom_of (vars : scope) (ws : words) : option (infer_core::ty * words) =
     ?= ws ?|
     | w :: more :: rest ?& w = "(" && more = ")" => Some (infer_core::TB, rest)
+    | w :: name :: colon :: rest ?& w = "(" && colon = ":" && is_word_char (char_at 0i32 name) =>
+        ?= past_kind rest 0i32 ?|
+        | Some rest => Some (named name vars, rest)
+        | None => None
     | w :: rest ?& w = "(" =>
         ?= type_of vars rest ?|
         | Some (t, (closing :: rest)) ?& closing = ")" => Some (t, rest)
@@ -168,6 +186,7 @@
     | infer_core::TPair (a, b) => nominals_in b (nominals_in a acc)
     | infer_core::TApply (a, b) => nominals_in b (nominals_in a acc)
     | infer_core::TForall (_, _, b) => nominals_in b acc
+    | infer_core::TExists (_, b) => nominals_in b acc
     | infer_core::TRecord fs =>
         listm::fold (\ (acc : list string) ((_, u) : string * infer_core::ty) => nominals_in u acc) acc fs
     | _ => acc
@@ -197,6 +216,19 @@
     := m, nominals = listm::fold with_row (base, []) rows
     := types = listm::map (\ (n : string) => n, infer_core::TNom n) nominals
     ordered_map::insert ordered_map::compare_string "#types" (infer_core::TRecord types) m
+:~ opened (base : env) (rows : list string) : env =
+    := m = imported base rows
+    listm::fold
+        \ (m : env) (row : string) =>
+            ?= listm::rev (sm'::split_list "\t" row) ?|
+            | text :: field :: _ ?& sm'::starts_with "term." field =>
+                := last = last_part (sm'::substring 5i32 (sm'::length field - 5i32) field)
+                ?= ordered_map::find ordered_map::compare_string last m, read text ?|
+                | None, (Some t) => ordered_map::insert ordered_map::compare_string last t m
+                | _ => m
+            | _ => m
+        m
+        rows
 
 :~ shown (text : string) : string =
     ?= read text ?|
@@ -211,6 +243,9 @@
         "forall ('a : * -> *) {index; length} 'b. 'a 'b -> i32 -> 'b"
         "(i32 -> i32) -> {from : i32; nearTo : i32} -> ()"
         "forall 'a. option 'a -> list ('a * string)"
+        "(backend : *)"
+        "forall ('step : * -> * -> *) 'a. 'step 'a 'a -> i32"
+        "i32 -> calendar_month"
     ]
     |> listm::iter \ (text : string) => shown text |> _assert_eq text
 

@@ -1,5 +1,5 @@
 ARG DOTNET_SDK_IMAGE=mcr.microsoft.com/dotnet/sdk:11.0.100-rc.3@sha256:59d092a889fbad09c1a0b0c5dd072c6315125b0294a5cddfa48ec892f63b2ab3
-ARG DOTNET_RUNTIME_IMAGE=mcr.microsoft.com/dotnet/runtime:11.0.0-rc.3@sha256:2484f5047d00a8f4554c6c68106b0e70e397ebbc6cf32bd28e768c1de23c8cd7
+ARG DOTNET_RUNTIME_IMAGE=mcr.microsoft.com/dotnet/aspnet:11.0.0-rc.3@sha256:e1ba5ef29b9c0f51b4236cbd25268b84a1e15f8fb1dca21f141bd0358903a1f2
 
 FROM ${DOTNET_SDK_IMAGE} AS build
 WORKDIR /src

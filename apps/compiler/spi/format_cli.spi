@@ -107,8 +107,8 @@
         |: is_second_edition dir
     | _ => !-
 
-:~ unparsed_lines (formatted : string) : list i32 =
-    listm::map (\ (offset : i32) => offset + 1i32) (reading::broken_offsets (formatted ++# "\n"))
+:~ unparsed_lines (top_down : bool) (formatted : string) : list i32 =
+    listm::map (\ (offset : i32) => offset + 1i32) (reading::broken_offsets_in top_down (formatted ++# "\n"))
 
 :~ numbered (text : string) : list (i32 * string) =
     listm::rev (
@@ -169,8 +169,8 @@
         { st ?| failed = st::failed + 1i32 }
     |:
         := text = joined_lines (file_system::read_all_text file)
-        := formatted = reflow::format_text t text
-        := unparsed = unparsed_lines formatted
+        := formatted = reflow::format_text { t ?| top_down = not (sm'::ends_with ".spir" file) } text
+        := unparsed = unparsed_lines (not (sm'::ends_with ".spir" file)) formatted
         listm::iter (report_failure file) unparsed
         := checking = ?= mode ?| | Check => !+ | Rewrite => !-
         ? formatted <> text ?>
@@ -230,8 +230,9 @@
     | StandardInput (Some path) ?& is_second_edition path =>
         console::write_error_line (second_edition_text path)
         2i32
-    | StandardInput _ =>
-        console::write (reflow::format_text t (joined_lines (console::read_to_end ())))
+    | StandardInput path =>
+        := top_down = ?= path ?| | Some p => not (sm'::ends_with ".spir" p) | None => !+
+        console::write (reflow::format_text { t ?| top_down = top_down } (joined_lines (console::read_to_end ())))
         0i32
     | Proofs (applying, inputs) =>
         := refused = listm::fold (prove_file t applying) 0i32 (listm'::collect sources_of inputs)

@@ -12,9 +12,6 @@
         'samples/dynamic_array_string_resize'
         'samples/frontier_fib'
         'samples/frontier_try_item'
-        'samples/contract_gadt'
-        'samples/contract_existential'
-        'samples/contract_illegal_transition'
     )
 
     FsharpContracts = @(
@@ -64,7 +61,543 @@
         @{ Id = 'samples/mega_omniledger_erp_kernel'; Backend = 'Fsharp'; Platform = 'Windows'; Reason = 'its F# macros spawn /bin/sh (main.fsx:14): exit 1 on Windows, 0 on Linux; the row has no oracle row, so the entry only marks it platform-bound for ci-classify' }
     )
 
+    Reasons = @(
+        @{ Id = 'samples/abi_external'; Reason = 'kept: its Zig rows are not yet covered by its test block' }
+        @{ Id = 'samples/abi_external_buffer_length_negative'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/abi_external_buffer_ownership_negative'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/abi_external_callback'; Reason = 'kept: its Zig rows are not yet covered by its test block' }
+        @{ Id = 'samples/abi_external_callback_dynamic_negative'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/abi_external_const_buffer'; Reason = 'kept: its Zig rows are not yet covered by its test block' }
+        @{ Id = 'samples/abi_external_i64'; Reason = 'kept: its Zig rows are not yet covered by its test block' }
+        @{ Id = 'samples/abi_external_mutable_buffer'; Reason = 'kept: its Zig rows are not yet covered by its test block' }
+        @{ Id = 'samples/abi_external_signature_mismatch'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/abi_external_string'; Reason = 'kept: its Zig rows are not yet covered by its test block' }
+        @{ Id = 'samples/abi_external_struct_argument'; Reason = 'kept: its Zig rows are not yet covered by its test block' }
+        @{ Id = 'samples/abi_external_struct_return'; Reason = 'kept: its Zig rows are not yet covered by its test block' }
+        @{ Id = 'samples/abi_external_struct_return_i64'; Reason = 'kept: its Zig rows are not yet covered by its test block' }
+        @{ Id = 'samples/abi_external_struct_return_i64_signature_mismatch'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/abi_external_unknown'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/arithmetic_branch'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/array_atomic_add'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/array2_heap_union_heap_union_heap_pair_heaps'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/array3_union3_all_heap_union_heap_union_heap_pair_heaps'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/assign_primitive_loop'; Reason = 'kept: its test block covers every Cells backend; its  rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/assign_primitive_wrong_type'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/backend_smoke'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/backend_switch_missing_arm_negative'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/backend_switch_missing_arm_site'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/bench_cells'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/bench_float'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/bench_overhead'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/bench_sieve'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/bench_strings'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/bench_tree'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/branch_select'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/c_array_unwritten_slot_moves'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/c_deep_list_decref'; Reason = 'kept: its test block covers every Cells backend; its Bend+Swift+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/c_gadt_union_array'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/c_operator_function_name'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/c_self_tail_loop_heap'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/c_unit_main_self_check'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/char_nul_literal'; Reason = 'kept: its test block covers every Cells backend; its  rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/char_ordering'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/compiler_probe_existential_helper_control'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/compiler_probe_finite_vector_rank'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/compiler_probe_gadt_rank_matrix'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/compiler_probe_gadt_runtime'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/compiler_probe_gadt_uninhabited_payload_runtime'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/compiler_probe_generic_inventory_pack'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/compiler_probe_generic_matcher_state'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/compiler_probe_recursive_indexed_definition'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/contract_atomic_flash_loan_clearing'; Reason = 'kept: its test block covers every Cells backend; its  rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/contract_branch_indexed_quantum_merge'; Reason = 'kept: its test block covers every Cells backend; its  rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/contract_broken_degree_associativity'; Reason = 'contract case compiled to F#; no test block yet' }
+        @{ Id = 'samples/contract_capability_aligned_request_federation'; Reason = 'kept: its test block covers every Cells backend; its  rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/contract_capability_session'; Reason = 'kept: its test block covers every Cells backend; its  rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/contract_cross_abi_polyglot_lowering'; Reason = 'contract case compiled to F#; no test block yet' }
+        @{ Id = 'samples/contract_cross_backend_preflight'; Reason = 'contract case compiled to F#; no test block yet' }
+        @{ Id = 'samples/contract_cross_epoch_hidden_quorum'; Reason = 'contract case compiled to F#; no test block yet' }
+        @{ Id = 'samples/contract_cross_epoch_peer_receipt'; Reason = 'contract case compiled to F#; no test block yet' }
+        @{ Id = 'samples/contract_cross_manifest_mesh_commit'; Reason = 'contract case compiled to F#; no test block yet' }
+        @{ Id = 'samples/contract_cross_root_therapy_publication'; Reason = 'contract case compiled to F#; no test block yet' }
+        @{ Id = 'samples/contract_cross_wave_compensation_after_partition'; Reason = 'contract case compiled to F#; no test block yet' }
+        @{ Id = 'samples/contract_dependently_verified_federation'; Reason = 'kept: its test block covers every Cells backend; its  rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/contract_dkg_ssle_epoch_leader'; Reason = 'kept: its test block covers every Cells backend; its  rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/contract_dual_interpreter_dag'; Reason = 'kept: its test block covers every Cells backend; its  rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/contract_duplicate_microgrid_participant'; Reason = 'contract case compiled to F#; no test block yet' }
+        @{ Id = 'samples/contract_effectful_forall_bottom'; Reason = 'contract case compiled to F#; no test block yet' }
+        @{ Id = 'samples/contract_epoch_lease_seal'; Reason = 'kept: its test block covers every Cells backend; its  rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/contract_exhaustive_measurement_join'; Reason = 'kept: its test block covers every Cells backend; its  rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/contract_existential_artifact_mismatch'; Reason = 'contract case compiled to F#; no test block yet' }
+        @{ Id = 'samples/contract_existential_job_registry'; Reason = 'kept: its test block covers every Cells backend; its  rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/contract_federation_mixed_epoch'; Reason = 'contract case compiled to F#; no test block yet' }
+        @{ Id = 'samples/contract_generic_recursive_plan_fold'; Reason = 'kept: its test block covers every Cells backend; its  rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/contract_higher_rank_hot_swap'; Reason = 'kept: its test block covers every Cells backend; its  rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/contract_hkt'; Reason = 'kept: its test block covers every Cells backend; its  rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/contract_hott_broken_associator_pentagon'; Reason = 'contract case compiled to F#; no test block yet' }
+        @{ Id = 'samples/contract_hott_broken_braided_hexagon'; Reason = 'contract case compiled to F#; no test block yet' }
+        @{ Id = 'samples/contract_hott_incoherent_cube_edge'; Reason = 'contract case compiled to F#; no test block yet' }
+        @{ Id = 'samples/contract_hott_torus_noncommuting_algebra'; Reason = 'contract case compiled to F#; no test block yet' }
+        @{ Id = 'samples/contract_hott_truncation_into_untruncated_target'; Reason = 'contract case compiled to F#; no test block yet' }
+        @{ Id = 'samples/contract_hott_univalence_wrong_transport_path'; Reason = 'contract case compiled to F#; no test block yet' }
+        @{ Id = 'samples/contract_illegal_plan_adjacency'; Reason = 'contract case compiled to F#; no test block yet' }
+        @{ Id = 'samples/contract_indexed_free_program'; Reason = 'kept: its test block covers every Cells backend; its  rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/contract_invalid_applicative_map'; Reason = 'contract case compiled to F#; no test block yet' }
+        @{ Id = 'samples/contract_invalid_manifest_edge'; Reason = 'contract case compiled to F#; no test block yet' }
+        @{ Id = 'samples/contract_invalid_saga_compensation'; Reason = 'contract case compiled to F#; no test block yet' }
+        @{ Id = 'samples/contract_keyed_reconciliation'; Reason = 'kept: its test block covers every Cells backend; its  rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/contract_measurement_typestate'; Reason = 'kept: its test block covers every Cells backend; its  rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/contract_open_interpreter_deployment'; Reason = 'kept: its test block covers every Cells backend; its  rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/contract_parser_error'; Reason = 'contract case compiled to F#; no test block yet' }
+        @{ Id = 'samples/contract_pbft_view_change_commit'; Reason = 'kept: its test block covers every Cells backend; its  rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/contract_pure_forall_uninhabited'; Reason = 'contract case compiled to F#; no test block yet' }
+        @{ Id = 'samples/contract_qubit_scope_escape'; Reason = 'contract case compiled to F#; no test block yet' }
+        @{ Id = 'samples/contract_railway_interlocking_flank_release'; Reason = 'kept: its test block covers every Cells backend; its  rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/contract_rank2_existential_migration'; Reason = 'kept: its test block covers every Cells backend; its  rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/contract_region_indexed_variant_merge'; Reason = 'kept: its test block covers every Cells backend; its  rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/contract_result_indexed_optimizer_families'; Reason = 'kept: its test block covers every Cells backend; its  rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/contract_result_indexed_query_interpreters'; Reason = 'kept: its test block covers every Cells backend; its  rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/contract_retired_key_in_public_quorum'; Reason = 'contract case compiled to F#; no test block yet' }
+        @{ Id = 'samples/contract_schema_indexed_codec'; Reason = 'kept: its test block covers every Cells backend; its  rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/contract_scope_lifecycle_disposal'; Reason = 'kept: its test block covers every Cells backend; its  rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/contract_scoped_resource_escape'; Reason = 'contract case compiled to F#; no test block yet' }
+        @{ Id = 'samples/contract_shared_budget_double_allocation'; Reason = 'contract case compiled to F#; no test block yet' }
+        @{ Id = 'samples/contract_stale_cache_key'; Reason = 'contract case compiled to F#; no test block yet' }
+        @{ Id = 'samples/contract_stale_manifest_chunk_resume'; Reason = 'contract case compiled to F#; no test block yet' }
+        @{ Id = 'samples/contract_stale_membership_byzantine_commit'; Reason = 'contract case compiled to F#; no test block yet' }
+        @{ Id = 'samples/contract_stale_surgery_epoch_commit'; Reason = 'contract case compiled to F#; no test block yet' }
+        @{ Id = 'samples/contract_subject_reduction_wrong_target'; Reason = 'contract case compiled to F#; no test block yet' }
+        @{ Id = 'samples/contract_suspense_owner_cancellation'; Reason = 'kept: its test block covers every Cells backend; its  rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/contract_transactional_reactive_epoch'; Reason = 'kept: its test block covers every Cells backend; its  rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/contract_trust_boundary_forall_divergence'; Reason = 'contract case compiled to F#; no test block yet' }
+        @{ Id = 'samples/contract_trust_boundary_forall_failwith'; Reason = 'kept: its test block covers every Cells backend; its  rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/contract_trust_boundary_forall_host_splice'; Reason = 'kept: its test block covers every Cells backend; its  rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/contract_type_aligned_free_category'; Reason = 'kept: its test block covers every Cells backend; its  rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/contract_typed_quantum_teleportation'; Reason = 'kept: its test block covers every Cells backend; its  rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/contract_ui_scope_tree_teardown'; Reason = 'kept: its test block covers every Cells backend; its  rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/contract_unrooted_byzantine_evidence'; Reason = 'contract case compiled to F#; no test block yet' }
+        @{ Id = 'samples/contract_vickrey_sealed_bid_settlement'; Reason = 'kept: its test block covers every Cells backend; its  rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/contract_zk_rollup_data_availability_finality'; Reason = 'kept: its test block covers every Cells backend; its  rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/conversation_negative_orphan_result'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/conversation_negative_unanswered_call'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/cookbook_balance_debit_before'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/core'; Reason = 'the shared core- package the fixtures use' }
+        @{ Id = 'samples/decimal_scales'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/decimal_scales_currency_negative'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/decimal_scales_scale_negative'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/decimal_scales_unrounded_negative'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/delphi_case_folded_union_cases'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/delphi_uses_units'; Reason = 'kept: its test block covers every Cells backend; its  rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/dynamic_array_bool'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/dynamic_array_bounds_negative'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/dynamic_array_f64'; Reason = 'kept: its test block covers every Cells backend; its Swift+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/dynamic_array_growth_union_managed'; Reason = 'kept: its test block covers every Cells backend; its  rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/dynamic_array_growth_union_nested'; Reason = 'kept: its test block covers every Cells backend; its  rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/dynamic_array_literal'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/dynamic_array_mutable_alias'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/dynamic_array_record'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/dynamic_array_record_shared_alias'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/dynamic_array_resize_alias'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/dynamic_array_resize_nested'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/dynamic_array_resize_union_managed'; Reason = 'kept for matrix Split: its Cells blocks cover the C target only, and linkgate checks these split-unit cuts (compiler 12-07)' }
+        @{ Id = 'samples/dynamic_array_return'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/dynamic_array_runtime_length'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/dynamic_array_shared_alias'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/dynamic_array_string_resize'; Reason = 'kept for matrix Split: its Cells blocks cover the C target only, and linkgate checks these split-unit cuts (compiler 12-07)' }
+        @{ Id = 'samples/dynamic_array_string_union'; Reason = 'kept for matrix Split: its Cells blocks cover the C target only, and linkgate checks these split-unit cuts (compiler 12-07)' }
+        @{ Id = 'samples/dynamic_array_tuple_managed'; Reason = 'kept: its test block covers every Cells backend; its  rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/dynamic_array_union'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/dynamic_array_union_nested'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/dynamic_array_union_nested_shared_alias'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/dynamic_array_union_shared_alias'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/ebpf_arith'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/ebpf_bacc'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/ebpf_bits'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/ebpf_bool'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/ebpf_cast'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/ebpf_char'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/ebpf_conv'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/ebpf_div'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/ebpf_facc'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/ebpf_fdiv'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/ebpf_float'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/ebpf_flt'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/ebpf_ineq'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/ebpf_key'; Reason = 'kept: its test block covers every Cells backend; its Ebpf+Bend rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/ebpf_map'; Reason = 'kept: its test block covers every Cells backend; its Ebpf+Bend rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/ebpf_map_full'; Reason = 'kept: its test block covers every Cells backend; its Ebpf rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/ebpf_minkey'; Reason = 'kept: its test block covers every Cells backend; its Ebpf+Bend rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/ebpf_neq'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/ebpf_nest3'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/ebpf_nested'; Reason = 'kept: its test block covers every Cells backend; its Ebpf rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/ebpf_sh31'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/ebpf_shift'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/ebpf_snot'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/ebpf_t2'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/ebpf_t3'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/ebpf_tacc'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/ebpf_tworec'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/ebpf_uacc'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/ebpf_uadd'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/ebpf_umul'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/ebpf_unit'; Reason = 'kept: its test block covers every Cells backend; its Ebpf+Bend rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/empty_match_false_eliminator'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/empty_match_parse_error'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/empty_match_reachable_case_negative'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/expression_precedence'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/f64_scalar'; Reason = 'kept: its test block covers every Cells backend; its Swift+OpenQasm+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/failwith_exit'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/fixed_array_runtime_index'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/fixed_array_runtime_update'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/fixed_array_scalar'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/float_math'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/float_mod_truncated'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/folder_index_module'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/folder_index_module_ambiguous'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/forall_real_block_operator_negative'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/frontier_fib'; Reason = 'kept: its test block covers every Cells backend; its Swift+OpenQasm+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/frontier_format_any_union'; Reason = 'kept: its test block covers every Cells backend; its Swift+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/frontier_gadt_growing_index'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/frontier_hello'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/frontier_hopacsota_deferred_validation_mismatch'; Reason = 'frontier suite fixture; no test block yet' }
+        @{ Id = 'samples/frontier_hopacsota_globals_order'; Reason = 'kept: its test block covers every Cells backend; its Swift+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/frontier_hopacsota_mutual_pending'; Reason = 'kept: its test block covers every Cells backend; its Swift+OpenQasm+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/frontier_hopacsota_recursion_inferred'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/frontier_hopacsota_two_errors'; Reason = 'frontier suite fixture; no test block yet' }
+        @{ Id = 'samples/frontier_join_format_any'; Reason = 'kept: its test block covers every Cells backend; its Swift+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/frontier_macro_then_multiline_annotation'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/frontier_module_named_like_type'; Reason = 'frontier suite fixture; no test block yet' }
+        @{ Id = 'samples/frontier_runaway_inline_recursion'; Reason = 'frontier suite fixture; no test block yet' }
+        @{ Id = 'samples/frontier_static_list_eq'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/frontier_try_item'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/fsharp_export_closure_shared_use'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/function_call'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/gadt_argument_grows_index'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/gadt_closed_index_evidence'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/gadt_debruijn_rename_runtime'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/gadt_fiscal_lifecycle'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/gadt_fiscal_lifecycle_cancel_rejected_negative'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/gadt_fiscal_lifecycle_cancel_without_event_negative'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/gadt_fiscal_lifecycle_correct_issued_negative'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/gadt_fiscal_lifecycle_correct_without_event_negative'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/gadt_font_base_independent_vowel_negative'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/gadt_font_base_matra_negative'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/gadt_font_initial_right_joining_negative'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/gadt_font_joining'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/gadt_font_medial_right_joining_negative'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/gadt_growing_index_runtime'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/gadt_implicit_existential_negative'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/gadt_index_refined_equality'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/gadt_lazy_payload'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/gadt_match_loses_constraint'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/gadt_nat_stress'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/gadt_pruned_union_tag'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/gadt_rank_matrix'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/gadt_same_index_runtime'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/gadt_specialized_case_rank'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/gadt_spell_readiness'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/gadt_spell_readiness_attack_cooldown_from_action_negative'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/gadt_spell_readiness_healing_spell_as_attack_negative'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/gadt_spell_readiness_strike_with_healing_proof_negative'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/gadt_unbounded_index_negative'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/gadt_uninhabited_payload_runtime'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/gleam_dead_arm_let_globals'; Reason = 'kept: its test block covers every Cells backend; its  rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/gleam_match_narrowed'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/gleam_match_single_case'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/gpu_pass_carry'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/gpu_pass_carry_heap_negative'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/gpu_stage_boundary_in_join_point_negative'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/gpu_stages_boundary'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/gpu_stages_mismatch_negative'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/gpu_stages_two_stage'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/hello'; Reason = 'kept: its Fsharp rows are not yet covered by its test block' }
+        @{ Id = 'samples/hidden_stages'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/hidden_stages_escape_negative'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/i64_scalar'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/item_metadata_missing_target'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/jp_aliased_record_state_single_copy'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/keyword_as_local_name_negative'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/linked_annotation_needed'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/linked_annotation_redundant'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/linked_arm_reach_guarded_then_plain'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/linked_arm_reach_literal_then_var'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/linked_arm_unreach_catch_all_first'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/linked_arm_unreach_repeated_case'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/linked_cookbook_model_unit'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/linked_duplicate_package_type_hint'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/linked_listm_init_static_warns'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/linked_literal_suffix_needed'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/linked_literal_suffix_redundant'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/linked_records'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/linked_rust_auto_export'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/linked_rust_auto_export_curried'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/linked_rust_auto_export_modules'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/linked_rust_auto_export_named'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/linked_rust_eq_show'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/linked_rust_global_in_mod'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/linked_rust_global_pub_fields'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/linked_rust_host_type'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/linked_rust_lambda_export_warn'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/linked_rust_list_over_model'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/linked_rust_local_union_loop'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/linked_union'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/linked_union_name_clash'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/linked_unused_binding_underscore'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/linked_unused_binding_warns'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/linked_zig_alloc_export'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/lua_paren_statement'; Reason = 'kept: its test block covers every Cells backend; its  rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/lua_union_tag_runtime'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/lua_while_union_pair'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/lua_wide_integers'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/macro_splice_before_quote'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/managed_string_array'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/managed_string_builder'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/managed_string_codepoints'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/managed_string_concat'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/managed_string_empty_slice'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/managed_string_index'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/managed_string_invalid_utf8_slice'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/managed_string_record'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/managed_string_recursive'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/managed_string_runtime'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/managed_string_runtime_choice'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/managed_string_shared_calls'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/managed_string_slice'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/managed_string_union'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/managed_string_utf8_boundaries'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/manifest_derived_order'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/manifest_macro_continuation'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/match_multiline_scrutinee'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/match_wildcard_shared_fallback'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/mega_brzozowski_derivatives'; Reason = 'megaproject root (matrix Mega); no test block yet' }
+        @{ Id = 'samples/mega_lean_cic_bottom_up_kernel'; Reason = 'megaproject root (matrix Mega); no test block yet' }
+        @{ Id = 'samples/mega_omniledger_erp_kernel'; Reason = 'megaproject root (matrix Mega); no test block yet' }
+        @{ Id = 'samples/mega_spiral_proves_spiral_relative_consistency'; Reason = 'megaproject root (matrix Mega); no test block yet' }
+        @{ Id = 'samples/mega_zeta_structural_laboratory'; Reason = 'megaproject root (matrix Mega); no test block yet' }
+        @{ Id = 'samples/missing_core_negative'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/module_folder_reopen_manual_order'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/multiline_comment'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/multiline_comment_unterminated'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/multiline_triple_string'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/multiline_triple_string_under_indented'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/multiline_triple_string_unterminated'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/multiline_type_application_dropped'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/mutable_alias_method_branch'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/mutual_tail_nested_callee'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/mutual_tail_rc_live'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/native_bitwise_scalar'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/native_closure_array_capture'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/native_closure_branch'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/native_closure_capture'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/native_closure_captured_branch'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/native_closure_diamond_package'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/native_closure_external_package'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/native_closure_managed_capture'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/native_closure_managed_captured_branch'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/native_closure_managed_reuse'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/native_closure_multimodule'; Reason = 'kept: its test block covers every Cells backend; its Bend+Swift+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/native_closure_multiowner'; Reason = 'kept: its test block covers every Cells backend; its Bend+Swift+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/native_closure_nested_branch'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/native_closure_recursive_capture'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/native_closure_return'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/native_closure_reuse'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/native_closure_transitive_package'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/native_closure_transport'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/native_closure_union_capture_method'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/native_closure_union_rec'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/native_cube_direct'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/native_cube_flush_delay_direct'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/native_cube_frame_direct'; Reason = 'kept: its test block covers every Cells backend; its  rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/native_cube_frame_reuse_direct'; Reason = 'kept: its test block covers every Cells backend; its  rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/native_cube_monotonic_delay_direct'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/native_cube_multiframe_direct'; Reason = 'kept: its test block covers every Cells backend; its  rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/native_cube_paced_stream_direct'; Reason = 'kept: its test block covers every Cells backend; its  rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/native_cube_terminal_stream_direct'; Reason = 'kept: its test block covers every Cells backend; its  rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/native_float_infinity'; Reason = 'kept: its test block covers every Cells backend; its OpenQasm+Swift+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/native_float_math_f32'; Reason = 'kept: its test block covers every Cells backend; its Bend rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/native_float_math_family'; Reason = 'kept: its test block covers every Cells backend; its OpenQasm+Swift+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/native_float_nan_is'; Reason = 'kept: its test block covers every Cells backend; its OpenQasm rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/native_float_pow_pi'; Reason = 'kept: its test block covers every Cells backend; its OpenQasm+Swift+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/native_float_sqrt'; Reason = 'kept: its test block covers every Cells backend; its OpenQasm+Swift+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/native_fptr_capture_negative'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/native_layout_heap'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/native_layout_mutable'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/native_layout_stack_mutable_string_negative'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/native_literal_join_args'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/native_main_return_type'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/native_managed_array_scc_tail_recursion'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/native_managed_array_scc3_tail_recursion'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/native_managed_array_tail_recursion'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/native_managed_scc_tail_recursion'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/native_managed_tail_recursion'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/native_managed_union_array_closure'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/native_managed_union_capture_record'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/native_managed_union_record_closure'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/native_managed_union_record_two_managed'; Reason = 'kept: its test block covers every Cells backend; its Bend+Swift+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/native_multimodule'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/native_package_fixed_array_local'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/native_package_fixed_array_mixed_runtime_write'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/native_package_fixed_array_mixed_types'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/native_package_fixed_array_numeric_widths'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/native_package_fixed_array_runtime_index'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/native_package_fixed_array_two_runtime_indexes'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/native_package_owned_array_failure'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/native_package_owned_array_transitive'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/native_package_owned_array_type'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/native_package_owned_managed_type'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/native_package_owned_type'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/native_package_prototype_record_callback'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/native_prototype_record_callback'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/native_prototype_union_closure_method'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/native_prototype_union_closure_method_missing_instance'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/native_recursive_tail_recursion'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/native_replay_repeat_call'; Reason = 'kept: its test block covers every Cells backend; its Bend+Swift+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/native_source_package_prototype_record_callback'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/native_source_package_prototype_record_callback_missing_instance'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/native_source_package_prototype_union_callback'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/native_source_package_prototype_union_callback_managed_single_owner'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/native_source_package_prototype_union_callback_managed_two_cases'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/native_string_utf8_canonical_equal_bounded_source'; Reason = 'kept: its test block covers every Cells backend; its Bend+Swift+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/native_string_utf8_fold_source'; Reason = 'kept: its test block covers every Cells backend; its Bend+Swift+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/native_string_utf8_fold_source_invalid'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/native_string_utf8_grapheme_bounded_source'; Reason = 'kept: its test block covers every Cells backend; its Bend+Swift+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/native_string_utf8_grapheme_bounded_source_invalid'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/native_string_utf8_normalization_bounded_source'; Reason = 'kept: its test block covers every Cells backend; its Bend+Swift+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/native_string_utf8_scalar_source'; Reason = 'kept: its test block covers every Cells backend; its Bend+Swift+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/native_string_utf8_scalar_source_invalid'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/native_string_utf8_validate_source'; Reason = 'kept: its test block covers every Cells backend; its Bend+Swift+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/native_string_utf8_validate_source_invalid'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/native_tail_recursion'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/negative'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/nested_tuple'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/nominal_phantom_parameter'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/nominal_record_field_order'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/nominal_union_case_pattern'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/nullary_case_payload'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/op_args_application'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/op_args_deref_if'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/package_default_int_i64'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/package_relative_path'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/package_sibling_parse_error_negative'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/pascal_array_heap_union_store'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/pascal_array_of_arrays_heap_union_store'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/pascal_array_stack_union_store_control'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/portable_composite'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/portable_console_lines'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/portable_convert_parse'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/portable_math_rounding'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/predicate_call'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/prim_to_string_all'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/printf_portable'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/python_foreign_array_index'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/python_macro_annotations'; Reason = 'kept: its test block covers every Cells backend; its Bend rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/python_self_tail_call_depth'; Reason = 'kept: its Cpp rows are not yet covered by its test block' }
+        @{ Id = 'samples/qualified_union_case_no_payload'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/qualified_union_case_pattern'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/reactors_negative_port_type'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/real_closure_unannotated_negative'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/rec_forward_reference_negative'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/rec_inferred_mutual'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/rec_inferred_mutual_with_between'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/rec_inferred_self'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/rec_mutual_undefined_negative'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/rec_shadowing_keeps_meaning'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/record_update_retype_negative'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/record_value'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/recur_sum'; Reason = 'kept: its test block covers every Cells backend; its Swift+OpenQasm+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/recursive_union_list'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/recursive_union_managed'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/recursive_union_multi_case'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/recursive_union_mutual'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/recursive_union_terminal_ownership'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/recursive_union_tree_shared'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/reflection_diffs'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/reflection_diffs_type_negative'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/routes_negative_extra_param'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/routes_negative_missing_param'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/routes_negative_wrong_name'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/runaway_inline_match_recursion'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/runtime_existential_unpack'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/rust_borrow_and_move_same_arg'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/rust_box_dyn_moves'; Reason = 'kept: its test block covers every Cells backend; its Bend rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/rust_capture_in_macro_closure'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/rust_concat_bound_twice'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/rust_concat_shared_prefix'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/rust_consuming_json'; Reason = 'kept: its test block covers every Cells backend; its Bend rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/rust_emit_expr_macro'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/rust_emit_tuple_args'; Reason = 'kept: its test block covers every Cells backend; its Bend rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/rust_global_item_macro'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/rust_group_arm_string_rebind'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/rust_macro_reuse_clone'; Reason = 'kept: its test block covers every Cells backend; its Bend rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/rust_near_store_moves'; Reason = 'kept: its test block covers every Cells backend; its Bend rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/rust_static_closure_chain'; Reason = 'kept: its test block covers every Cells backend; its Swift+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/rust_string_concat_fusion'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/rust_string_literal_path'; Reason = 'kept: its test block covers every Cells backend; its Bend rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/rust_target_globals'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/rust_union_default_array_create'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/rust_union_non_clone_payload'; Reason = 'kept: its test block covers every Cells backend; its Bend rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/showcase_fiscal_kernel'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/showcase_gadt_rules'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/showcase_gadt_rules_negative'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/showcase_hkt_one_rule'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/static_string'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/string_eq'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/string_ord'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/string_utf8'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/tagged_union_enum'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/tagged_union_heterogeneous'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/tagged_union_scalar'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/tagged_union_three_case'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/tail_loop'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/target_global_conflict'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/ts_array_union'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/ts_closure_capture'; Reason = 'kept: its Cpp rows are not yet covered by its test block' }
+        @{ Id = 'samples/ts_closure_return'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/ts_float_nan'; Reason = 'kept: its Cpp rows are not yet covered by its test block' }
+        @{ Id = 'samples/ts_int_wrap'; Reason = 'kept: its Cpp rows are not yet covered by its test block' }
+        @{ Id = 'samples/ts_layout_heap'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/ts_layout_mutable'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/ts_string_concat'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/ts_string_slice'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/ts_tail_loop'; Reason = 'kept: its Cpp rows are not yet covered by its test block' }
+        @{ Id = 'samples/ts_tuple_mixed'; Reason = 'kept: its Cpp rows are not yet covered by its test block' }
+        @{ Id = 'samples/ts_union_recursive'; Reason = 'kept: its Cpp rows are not yet covered by its test block' }
+        @{ Id = 'samples/ts_union_scalar'; Reason = 'kept: its Cpp rows are not yet covered by its test block' }
+        @{ Id = 'samples/ts_while_loop'; Reason = 'kept: its Cpp rows are not yet covered by its test block' }
+        @{ Id = 'samples/tuple_mixed'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/tuple_pair'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/typecheck_long_let_body'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/tyvar_local_annotation_negative'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/union_case_ambiguity_negative'; Reason = 'example with baseline rows; no test block yet' }
+        @{ Id = 'samples/union_case_name_pruned'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/union_case_name_styled'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/union_case_name_trial'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/union_tag_nullary'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/union3_all_heap_union_heap_union_heap_pair_heaps'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/union3_both_heap_union_heap_union_heap_pair_heaps'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/union3_heap_union_heap_union_heap_pair_heaps'; Reason = 'kept: its test block covers every Cells backend; its Swift+Bend+Kotlin rows have no Cells target (decided 12-01)' }
+        @{ Id = 'samples/upstream_type_if'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/wasm_format_any_exact'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/wgsl_array_scalar'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/wgsl_array_tuple'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/wgsl_descend_count'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/wgsl_gadt_payload_union'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/wgsl_hoist_failing_arm'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/wgsl_nullary_union'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/wgsl_parallel_lanes'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/wgsl_payload_union'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/wgsl_record_loop'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/wgsl_tail_call_in_match'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/wgsl_unit_self_loop'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/while_control'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/while_loop'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/zig_exit_wide'; Reason = 'kept: its Wgsl rows need the status-returning test form kept: its  rows are not yet covered by its test block' }
+        @{ Id = 'samples/zig_export_fn'; Reason = 'newer than the baseline (no EXPECTED.tsv row yet); folds once the linux8 baseline lands' }
+        @{ Id = 'samples/zig_lib_console'; Reason = 'kept: its test block covers every Cells backend; its  rows have no Cells target (decided 12-01)' }
+    )
+
     Mega = @(
+        @{ Name = 'CIC'; Title = 'Lean CIC bottom-up kernel'; Source = 'samples/mega_lean_cic_bottom_up_kernel/main.spi' }
         @{ Name = 'ERP'; Title = 'OmniLedger ERP kernel'; Source = 'samples/mega_omniledger_erp_kernel/main.spi' }
         @{ Name = 'Brzozowski'; Title = 'Brzozowski derivative matcher'; Source = 'samples/mega_brzozowski_derivatives/main.spi' }
         @{ Name = 'KernelLinear'; Title = 'Kernel linear half (peval stress: 21 GADT-indexed checks folded in one pass)'; Source = '../../kernel/mega_linear/main.spi'; Backends = 'Fsharp,Rust,C' }
@@ -77,6 +610,8 @@
         'samples/mega_omniledger_erp_kernel/runtime_native' = 900
     }
     Timeouts = @{
+        'samples/mega_lean_cic_bottom_up_kernel/all_terminals' = 180
+        'samples/mega_lean_cic_bottom_up_kernel/runtime_native' = 180
         '../../kernel/mega_linear' = 300
         '../../kernel/mega_cic' = 300
         'samples/rust_capture_in_macro_closure' = 90
@@ -135,6 +670,8 @@
         @{ Pattern = 'dynamic_array_*'; Flags = '-include {shims}/dynamic-array-geometric-growth-c-shim.h' }
     )
     AlsoTypeScript = @(
+        'samples/assign_primitive_loop'
+        'samples/mega_lean_cic_bottom_up_kernel/runtime_native'
         'samples/gadt_font_joining'
         'samples/gadt_fiscal_lifecycle'
         'samples/gadt_index_refined_equality'
@@ -261,6 +798,62 @@
     )
 
     ExpectedErrors = @(
+        @{ Id = 'tests/typescript/gadt_index_evidence/negatives/eps_as_no'; Contains = 'ETY-TermError: Unification failure' }
+        @{ Id = 'tests/typescript/gadt_index_evidence/negatives/node_bad'; Contains = 'ETY-UnboundVariable: Unbound term variable: Nope' }
+        @{ Id = 'tests/typescript/gadt_index_evidence/negatives/not_no_bad'; Contains = 'ETY-TermError: Unification failure' }
+        @{ Id = 'tests/typescript/records_unions_phantom/negatives/cell_wrong'; Contains = 'ETY-TermError: Unification failure' }
+        @{ Id = 'tests/typescript/records_unions_phantom/negatives/just_wrong'; Contains = 'ETY-TermError: Unification failure' }
+        @{ Id = 'tests/typescript/records_unions_phantom/negatives/meters_as_feet'; Contains = 'ETY-TermError: Unification failure' }
+        @{ Id = 'tests/typescript/records_unions_phantom/negatives/missing_field'; Contains = 'ETY-RecordIndexFailed: The record does not have the key: z' }
+        @{ Id = 'tests/typescript/records_unions_phantom/negatives/pair_swapped'; Contains = 'ETY-TermError: Unification failure' }
+        @{ Id = 'tests/typescript/records_unions_phantom/negatives/phantom_unit'; Contains = 'ETY-TermError: Unification failure' }
+        @{ Id = 'tests/typescript/records_unions_phantom/negatives/size_not_i32'; Contains = 'ETY-TermError: Unification failure' }
+        @{ Id = 'tests/typescript/records_unions_phantom/negatives/wrong_case'; Contains = 'ETY-UnboundVariable: Unbound term variable: Triangle' }
+        @{ Id = 'tests/typescript/records_unions_phantom/negatives/wrong_payload'; Contains = 'ETY-TermError: Unification failure' }
+        @{ Id = 'tests/typescript/recursive_nested_generics/negatives/bad_arity'; Contains = 'ETY-TermError: Unification failure' }
+        @{ Id = 'tests/typescript/recursive_nested_generics/negatives/bad_payload'; Contains = 'ETY-TermError: Unification failure' }
+        @{ Id = 'tests/typescript/recursive_nested_generics/negatives/chain_bad'; Contains = 'ETY-UnboundVariable: Unbound term variable: Stop' }
+        @{ Id = 'tests/typescript/recursive_nested_generics/negatives/nested_wrong'; Contains = 'ETY-TermError: Unification failure' }
+        @{ Id = 'samples/mega_lean_cic_bottom_up_kernel/negative_atomic_defeq_sort_mismatch'; Contains = 'ETY-TermError: Unification failure. Got: corrected_cic_term empty_ctx bool_sort Expected: ' }
+        @{ Id = 'samples/mega_lean_cic_bottom_up_kernel/negative_capture'; Contains = 'ETY-TermError: Unification failure. Got: corrected_cic_term (ctx_extend empty_ctx bool_sort) bool_sort Expected: ' }
+        @{ Id = 'samples/mega_lean_cic_bottom_up_kernel/negative_context_sort_indexed_membership_sort_mismatch'; Contains = 'ETY-TermError: Unification failure. Got: corrected_cic_meta_open_membership empty_ctx (universe_sort universe_one) (corrected_cic_meta_states_open empty_ctx bool_sort (corrected_cic_meta_states_open empty_ctx (universe_sort universe_one) (corrected_cic_meta_states_solved empty_ctx bool_sort corrected_cic_meta_states_empty))) (corrected_cic_meta_states_open empty_ctx bool_sort (corrected_cic_meta_states_solved empty_ctx (universe_sort universe_one) (corrected_cic_meta_states_solved empty_ctx bool_sort corrected_cic_meta_states_empty))) Expected: ' }
+        @{ Id = 'samples/mega_lean_cic_bottom_up_kernel/negative_conversion_constraint_sort_mismatch'; Contains = 'ETY-TermError: Unification failure. Got: corrected_cic_term empty_ctx (universe_sort universe_one) Expected: ' }
+        @{ Id = 'samples/mega_lean_cic_bottom_up_kernel/negative_dependent_cross_pair'; Contains = 'ETY-TermError: Unification failure. Got: corrected_cic_bool_dependent_result corrected_cic_bool_false_index Expected: ' }
+        @{ Id = 'samples/mega_lean_cic_bottom_up_kernel/negative_dependent_pi_domain_mismatch'; Contains = 'ETY-TermError: Unification failure. Got: binder empty_ctx bool_sort Expected: ' }
+        @{ Id = 'samples/mega_lean_cic_bottom_up_kernel/negative_dependent_result_type'; Contains = 'ETY-TermError: Unification failure. Got: corrected_cic_term empty_ctx bool_sort Expected: ' }
+        @{ Id = 'samples/mega_lean_cic_bottom_up_kernel/negative_general_dependent_application_argument_mismatch'; Contains = 'ETY-TermError: Unification failure. Got: corrected_cic_term empty_ctx bool_sort Expected: ' }
+        @{ Id = 'samples/mega_lean_cic_bottom_up_kernel/negative_general_dependent_lambda_binder_body_mismatch'; Contains = 'ETY-TermError: Unification failure. Got: corrected_cic_term (ctx_extend empty_ctx bool_sort) (universe_sort universe_one) Expected: ' }
+        @{ Id = 'samples/mega_lean_cic_bottom_up_kernel/negative_general_pi_binder_body_mismatch'; Contains = 'ETY-TermError: Unification failure. Got: corrected_cic_term (ctx_extend empty_ctx bool_sort) (universe_sort universe_one) Expected: ' }
+        @{ Id = 'samples/mega_lean_cic_bottom_up_kernel/negative_indexed_dependent_application_result_mismatch'; Contains = 'ETY-TermError: Unification failure. Got: corrected_cic_indexed_dependent_application (corrected_cic_substituted_codomain corrected_cic_identity_codomain_code corrected_cic_closed_type_code_bool) Expected: ' }
+        @{ Id = 'samples/mega_lean_cic_bottom_up_kernel/negative_indexed_unary_constructor_application_result_mismatch'; Contains = 'ETY-TermError: Unification failure. Got: corrected_cic_indexed_dependent_application (corrected_cic_substituted_codomain corrected_cic_unary_constructor_codomain_code corrected_cic_closed_type_code_bool) Expected: ' }
+        @{ Id = 'samples/mega_lean_cic_bottom_up_kernel/negative_intrinsic_constraint_raw_relation'; Contains = 'ETY-TermError: Unification failure. Got: corrected_cic_scoped_pi_dependent_application_intrinsic_acceptance ctx domain Expected: ' }
+        @{ Id = 'samples/mega_lean_cic_bottom_up_kernel/negative_iota_indexed_action_reduction_cross_category'; Contains = 'ETY-TermError: Unification failure. Got: cic_verified_inductive_iota_contractum_action cic_verified_inductive_iota_recursive_conclusion_category Expected: ' }
+        @{ Id = 'samples/mega_lean_cic_bottom_up_kernel/negative_iota_indexed_conclusion_cross_category'; Contains = 'ETY-TermError: Unification failure. Got: corrected_cic_generic_identity_beta_step empty_ctx bool_sort Expected: ' }
+        @{ Id = 'samples/mega_lean_cic_bottom_up_kernel/negative_iota_indexed_recursor_component_cross_category'; Contains = 'ETY-TermError: Unification failure. Got: cic_verified_inductive_iota_indexed_witness cic_verified_inductive_iota_recursive_conclusion_category Expected: ' }
+        @{ Id = 'samples/mega_lean_cic_bottom_up_kernel/negative_legacy_application_codomain_mismatch'; Contains = 'ETY-TermError: Unification failure. Got: corrected_cic_term empty_ctx (function_sort bool_sort bool_sort) Expected: ' }
+        @{ Id = 'samples/mega_lean_cic_bottom_up_kernel/negative_legacy_let_codomain_mismatch'; Contains = 'ETY-TermError: Unification failure. Got: corrected_cic_term (ctx_extend empty_ctx bool_sort) bool_sort Expected: ' }
+        @{ Id = 'samples/mega_lean_cic_bottom_up_kernel/negative_membership_identity_authority_not_scalar'; Contains = 'ETY-TermError: Unification failure. Got: exists identity. corrected_cic_typed_meta_id identity * corrected_cic_typed_meta_identity_decision identity expected Expected: ' }
+        @{ Id = 'samples/mega_lean_cic_bottom_up_kernel/negative_meta_assignment_future_dependency'; Contains = 'ETY-TermError: Unification failure. Got: corrected_cic_meta_solved_membership empty_ctx bool_sort (corrected_cic_meta_states_solved empty_ctx bool_sort corrected_cic_meta_states_empty) Expected: ' }
+        @{ Id = 'samples/mega_lean_cic_bottom_up_kernel/negative_meta_authority_forged_solved'; Contains = 'ETY-TermError: Unification failure. Got: corrected_cic_meta_authority (corrected_cic_meta_states_open empty_ctx bool_sort corrected_cic_meta_states_empty) Expected: ' }
+        @{ Id = 'samples/mega_lean_cic_bottom_up_kernel/negative_nondefeq_authority_not_intrinsic_application'; Contains = 'ETY-TermError: Unification failure. Got: corrected_cic_scoped_application_intrinsic_defeq _ empty_ctx bool_sort Expected: ' }
+        @{ Id = 'samples/mega_lean_cic_bottom_up_kernel/negative_nondefeq_authority_not_scoped_pi_authority'; Contains = 'ETY-TermError: Unification failure. Got: corrected_cic_scoped_pi_term_authority ctx domain Expected: ' }
+        @{ Id = 'samples/mega_lean_cic_bottom_up_kernel/negative_nondefeq_not_defeq_pair_authority'; Contains = 'ETY-TermError: Unification failure. Got: corrected_cic_structural_defeq_pair_authority ctx sort Expected: ' }
+        @{ Id = 'samples/mega_lean_cic_bottom_up_kernel/negative_ordinary_identity_beta_source_sort_mismatch'; Contains = 'ETY-TermError: Unification failure. Got: corrected_cic_ordinary_identity_whnf_step empty_ctx (universe_sort universe_one) Expected: ' }
+        @{ Id = 'samples/mega_lean_cic_bottom_up_kernel/negative_ordinary_identity_beta_target_sort_mismatch'; Contains = 'ETY-TermError: Unification failure. Got: corrected_cic_ordinary_identity_whnf_step empty_ctx (universe_sort universe_one) Expected: ' }
+        @{ Id = 'samples/mega_lean_cic_bottom_up_kernel/negative_programmed_dependent_application_result_mismatch'; Contains = 'ETY-TermError: Unification failure. Got: corrected_cic_programmed_dependent_application (corrected_cic_substituted_codomain corrected_cic_unary_constructor_codomain_code corrected_cic_closed_type_code_bool) Expected: ' }
+        @{ Id = 'samples/mega_lean_cic_bottom_up_kernel/negative_programmed_endpoint_cross_codomain'; Contains = 'ETY-TermError: Unification failure. Got: corrected_cic_programmed_dependent_application (corrected_cic_substituted_codomain corrected_cic_identity_codomain_code corrected_cic_closed_type_code_sort_zero) Expected: ' }
+        @{ Id = 'samples/mega_lean_cic_bottom_up_kernel/negative_recursive_codomain_application_depth_mismatch'; Contains = 'ETY-TermError: Unification failure. Got: corrected_cic_recursive_codomain_program (corrected_cic_recursive_codomain_unary (corrected_cic_recursive_codomain_unary corrected_cic_recursive_codomain_identity)) Expected: ' }
+        @{ Id = 'samples/mega_lean_cic_bottom_up_kernel/negative_scalar_decision_authority_not_intrinsic'; Contains = 'ETY-TermError: Unification failure. Got: corrected_cic_scoped_pi_dependent_application_intrinsic_defeq empty_ctx (universe_sort universe_one) Expected: ' }
+        @{ Id = 'samples/mega_lean_cic_bottom_up_kernel/negative_scalar_defeq_cannot_be_pair_authority'; Contains = 'ETY-TermError: Unification failure. Got: corrected_cic_structural_defeq_pair_authority empty_ctx bool_sort Expected: ' }
+        @{ Id = 'samples/mega_lean_cic_bottom_up_kernel/negative_scoped_application_obstruction_not_intrinsic'; Contains = 'ETY-TermError: Unification failure. Got: corrected_cic_scoped_application_intrinsic_defeq empty_ctx bool_sort bool_sort Expected: ' }
+        @{ Id = 'samples/mega_lean_cic_bottom_up_kernel/negative_total_substitution_domain_mismatch'; Contains = 'ETY-TermError: Unification failure. Got: corrected_cic_term (ctx_extend empty_ctx bool_sort) (function_sort bool_sort bool_sort) Expected: ' }
+        @{ Id = 'samples/mega_lean_cic_bottom_up_kernel/negative_two_meta_assignment_sort_mismatch'; Contains = 'ETY-TermError: Unification failure. Got: corrected_cic_term empty_ctx (universe_sort universe_one) Expected: ' }
+        @{ Id = 'samples/mega_lean_cic_bottom_up_kernel/negative_two_meta_duplicate_first_assignment'; Contains = 'ETY-TermError: Unification failure. Got: corrected_cic_meta_open_membership empty_ctx bool_sort (corrected_cic_meta_states_open empty_ctx bool_sort (corrected_cic_meta_states_open empty_ctx (universe_sort universe_one) (corrected_cic_meta_states_open empty_ctx bool_sort corrected_cic_meta_states_empty))) (corrected_cic_meta_states_open empty_ctx bool_sort (corrected_cic_meta_states_open empty_ctx (universe_sort universe_one) (corrected_cic_meta_states_solved empty_ctx bool_sort corrected_cic_meta_states_empty))) Expected: ' }
+        @{ Id = 'samples/mega_lean_cic_bottom_up_kernel/negative_two_meta_second_self_reference'; Contains = 'ETY-TermError: Unification failure. Got: corrected_cic_meta_solved_membership empty_ctx bool_sort (corrected_cic_meta_states_solved empty_ctx bool_sort (corrected_cic_meta_states_open empty_ctx (universe_sort universe_one) (corrected_cic_meta_states_open empty_ctx bool_sort corrected_cic_meta_states_empty))) Expected: ' }
+        @{ Id = 'samples/mega_lean_cic_bottom_up_kernel/negative_typed_meta_identity_decision_not_scalar'; Contains = 'ETY-TermError: Unification failure. Got: i64 Expected: ' }
+        @{ Id = 'samples/mega_lean_cic_bottom_up_kernel/negative_unification_assignment_sort_mismatch'; Contains = 'ETY-TermError: Unification failure. Got: corrected_cic_term empty_ctx (universe_sort universe_one) Expected: ' }
+        @{ Id = 'samples/mega_lean_cic_bottom_up_kernel/negative_unification_constraint_context_mismatch'; Contains = 'ETY-TermError: Unification failure. Got: corrected_cic_term (ctx_extend empty_ctx bool_sort) bool_sort Expected: ' }
+        @{ Id = 'samples/mega_lean_cic_bottom_up_kernel/negative_whnf_sort_mismatch'; Contains = 'ETY-TermError: Unification failure. Got: corrected_cic_term empty_ctx (universe_sort universe_one) Expected: ' }
         @{ Id = 'samples/gpu_stages_mismatch_negative'; Contains = 'Got: i32 -> i32 Expected: {count : i32; total : i32} -> i32' }
         @{ Id = 'samples/gpu_stage_boundary_in_join_point_negative'; Contains = "GpuStageBoundary splits a WGSL program only at main's top level" }
         @{ Id = 'samples/gpu_pass_carry_heap_negative'; Contains = 'A carried GPU state cannot hold heap values' }
@@ -275,7 +868,7 @@
         @{ Id = 'samples/gadt_fiscal_lifecycle_cancel_without_event_negative'; Contains = 'The higher order type instance ubl does not have the prototype cancellation_event' }
         @{ Id = 'samples/gadt_fiscal_lifecycle_correct_without_event_negative'; Contains = 'The higher order type instance cfdi does not have the prototype correction_event' }
         @{ Id = 'samples/gadt_spell_readiness_strike_with_healing_proof_negative'; Contains = 'Got: ready healing Expected: ready attack' }
-        @{ Id = 'samples/gadt_spell_readiness_attack_gate_from_action_negative'; Contains = 'Got: ready action_slot Expected: ready attack' }
+        @{ Id = 'samples/gadt_spell_readiness_attack_cooldown_from_action_negative'; Contains = 'Got: ready action_slot Expected: ready attack' }
         @{ Id = 'samples/gadt_spell_readiness_healing_spell_as_attack_negative'; Contains = 'Got: spell_id attack Expected: spell_id healing' }
         @{ Id = 'samples/decimal_scales_currency_negative'; Contains = 'Got: amount brl 2i32 Expected: amount usd 2i32' }
         @{ Id = 'samples/decimal_scales_scale_negative'; Contains = 'Got: amount brl 2i32 Expected: amount brl 4i32' }
@@ -393,7 +986,6 @@
         @{ Id = 'samples/contract_illegal_plan_adjacency'; Contains = 'Unification failure. Got: fiscal_op (phase production schema_v4 signed normal) (phase production schema_v4 authorized contingency) Expected: fiscal_op (phase production schema_v4 signed contingency) (phase production schema_v4 authorized contingency)' }
         @{ Id = 'samples/contract_illegal_scheduler_admission'; Contains = 'Unification failure. Got: receipt committed Expected: receipt pending' }
         @{ Id = 'samples/contract_illegal_schema_query'; Contains = 'Unification failure. Got: field schema_v4 string Expected: field schema_v5 string' }
-        @{ Id = 'samples/contract_illegal_transition'; Contains = 'Unification failure. Got: document authorized Expected: document draft' }
         @{ Id = 'samples/contract_incomplete_builder'; Contains = 'Unification failure. Got: nfe_builder (builder_state present present present) Expected: nfe_builder (builder_state present missing present)' }
         @{ Id = 'samples/contract_incomplete_disposal_batch'; Contains = 'Unification failure. Got: disposal app_scope key_c disposed Expected: disposal app_scope key_b disposed' }
         @{ Id = 'samples/contract_incomplete_scope_tree_teardown'; Contains = 'Unification failure. Got: disposal app_scope child_b disposed Expected: disposal app_scope child_a disposed' }
@@ -495,16 +1087,18 @@
         'samples/linked_rust_host_type' = @{ Backends = 'Rust'; Exit = 13; Calls = 'model_push4,model_vlen' }
         'samples/linked_rust_global_pub_fields' = @{ Backends = 'Rust'; Exit = 13; Calls = 'model_make' }
         'samples/linked_rust_global_in_mod' = @{ Backends = 'Rust'; Exit = 13; Calls = 'model_make' }
+        'samples/linked_rust_dead_helper' = @{ Backends = 'Rust'; Exit = 13; Calls = 'model_make' }
         'samples/linked_rust_eq_show' = @{ Backends = 'Rust'; Exit = 2; Calls = 'model_show' }
         'samples/linked_rust_auto_export' = @{ Backends = 'Rust'; Exit = 63; Calls = 'model_double,model_square,model_is_big' }
         'samples/linked_rust_auto_export_named' = @{ Backends = 'Rust'; Exit = 63; Calls = 'model_double,model_square' }
-        'samples/linked_cookbook_model_unit' = @{ Backends = 'Rust'; Exit = 42; Calls = 'model_withdraw' }
+        'samples/linked_cookbook_model_unit' = @{ Backends = 'Rust'; Exit = 42; Calls = 'model_withdraw__uncurried' }
         'samples/linked_rust_auto_export_curried' = @{ Backends = 'Rust'; Exit = 31; Calls = 'model_add3__uncurried,model_double' }
         'samples/linked_rust_auto_export_modules' = @{ Backends = 'Rust'; Exit = 34; Calls = 'model_triple,model_nine,model_scale__uncurried' }
         'samples/linked_rust_lambda_export_warn' = @{ Backends = 'Rust'; Exit = 35; Calls = 'model_triple'; Warns = 'the call to double inlines its body here instead of linking' }
         'samples/linked_duplicate_package_type_hint' = @{ Backends = 'Rust'; Error = 'Both types print the same, but their nominals come from different package loads' }
         'samples/linked_literal_suffix_redundant' = @{ Backends = 'Rust'; Exit = 21; Warns = 'WTY-RedundantLiteralSuffix' }
         'samples/linked_literal_suffix_needed' = @{ Backends = 'Rust'; Exit = 22; NoWarns = 'WTY-RedundantLiteralSuffix' }
+        'samples/linked_listm_init_static_warns' = @{ Backends = 'Rust'; Exit = 9; Warns = 'listm::init with a static count above 1024' }
         'samples/linked_annotation_redundant' = @{ Backends = 'Rust'; Exit = 25; Warns = 'WTY-RedundantAnnotation' }
         'samples/linked_annotation_needed' = @{ Backends = 'Rust'; Exit = 26; NoWarns = 'WTY-RedundantAnnotation' }
         'samples/linked_unused_binding_warns' = @{ Backends = 'Rust'; Exit = 23; Env = @{ SPIRAL_WARN_UNUSED_BINDINGS = '1' }; Warns = 'WTY-UnusedBinding: dropped is never read' }
@@ -521,21 +1115,20 @@
     }
 
     SplitCorpus = @(
-        'x/apps/client'
-        'spiral/apps/cells/spi'
-        'spiral/apps/kernel/src'
-        'regex/src'
-        'x/apps/sim/spi'
-        'tibia/src'
+        'rig/apps/cells'
+        'spiral/apps/kernel'
+        'regex/apps/regex_laws'
+        'regex/lib'
+        'tibia/lib'
         'spiral/lib/spiral'
     )
 
     Split = @(
+        'samples/mega_lean_cic_bottom_up_kernel'
         'samples/contract_capability_session'
         'samples/contract_dual_interpreter_dag'
         'samples/contract_epoch_lease_seal'
         'samples/contract_exhaustive_measurement_join'
-        'samples/contract_existential'
         'samples/contract_existential_job_registry'
         'samples/contract_generic_recursive_plan_fold'
         'samples/contract_hkt'
@@ -575,6 +1168,7 @@
             'samples/rust_capture_in_macro_closure'
         )
         'Fsharp,C,Rust,Pascal' = @(
+            'samples/mega_lean_cic_bottom_up_kernel/runtime_native'
             'samples/empty_match_false_eliminator'
             'samples/match_wildcard_shared_fallback'
             'samples/gadt_font_joining'
@@ -707,6 +1301,7 @@
             'samples/delphi_uses_units'
         )
         'Fsharp' = @(
+            'samples/mega_lean_cic_bottom_up_kernel'
             'samples/fsharp_export_closure_shared_use'
             'samples/zig_export_fn'
             'samples/contract_atomic_flash_loan_clearing'
@@ -715,7 +1310,6 @@
             'samples/contract_dependently_verified_federation'
             'samples/contract_dkg_ssle_epoch_leader'
             'samples/contract_effectful_forall_bottom'
-            'samples/contract_gadt'
             'samples/contract_higher_rank_hot_swap'
             'samples/contract_keyed_reconciliation'
             'samples/contract_open_interpreter_deployment'
@@ -834,6 +1428,7 @@
         )
     }
     Gleam = @(
+        'samples/mega_lean_cic_bottom_up_kernel/runtime_native'
         'samples/char_ordering'
         'samples/char_nul_literal'
         'samples/gadt_font_joining'
@@ -1013,6 +1608,7 @@
         'samples/wgsl_gadt_payload_union'
     )
     Python = @(
+        'samples/arithmetic_branch', 'samples/array_bool', 'samples/array_cell', 'samples/array_closure_union3_all_heap_union_heap_union_heap_pair_heaps', 'samples/array_create_reads_zero', 'samples/array_f32', 'samples/array_f64', 'samples/array_fun', 'samples/array_heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps', 'samples/array_heap_f32', 'samples/array_heap_heap', 'samples/array_heap_heap_heap', 'samples/array_heap_heap_pair', 'samples/array_heap_mix', 'samples/array_heap_pair_heaps', 'samples/array_heap_triple_heaps', 'samples/array_heap_union_heap_pair_heaps', 'samples/array_heap_union_heap_union_heap_pair_heaps', 'samples/array_i16', 'samples/array_i32', 'samples/array_i64', 'samples/array_i64_at1', 'samples/array_i8', 'samples/array_mut', 'samples/array_mut_f32', 'samples/array_mut_heap_heap', 'samples/array_mut_heap_heap_pair', 'samples/array_mut_heap_union_heap_pair_heaps', 'samples/array_mut_heap_union_heap_union_heap_pair_heaps', 'samples/array_mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps', 'samples/array_mut_pair', 'samples/array_mut_pair_heaps', 'samples/array_mut_triple_heaps', 'samples/array_text', 'samples/array_text_at1', 'samples/array_u16', 'samples/array_u32', 'samples/array_u64', 'samples/array_u8', 'samples/array_union', 'samples/array_union_heap_heap', 'samples/array_union_heap_pair_heaps', 'samples/array_union_heap_union_heap_pair_heaps', 'samples/array_union_pair_heaps', 'samples/array_union_text', 'samples/array_union_triple_heaps', 'samples/array_union3_both_heap_union_heap_union_heap_pair_heaps', 'samples/array2_heap_union_heap_union_heap_pair_heaps', 'samples/array3_union3_all_heap_union_heap_union_heap_pair_heaps', 'samples/backend_smoke', 'samples/branch_select', 'samples/c_gadt_union_array', 'samples/closure_apply', 'samples/closure_array', 'samples/closure_curry', 'samples/closure_depth', 'samples/closure_f32_heap', 'samples/closure_heap', 'samples/closure_heap_heap', 'samples/closure_heap_heap_heap', 'samples/closure_heap_pair_heaps', 'samples/closure_heap_union_heap_pair_heaps', 'samples/closure_heap_union_heap_union_heap_pair_heaps', 'samples/closure_heap_union3_both_heap_union_heap_union_heap_pair_heaps', 'samples/closure_mut', 'samples/closure_mut_pair', 'samples/closure_pair', 'samples/closure_pair_array', 'samples/closure_pair_bool', 'samples/closure_pair_cell', 'samples/closure_pair_f32', 'samples/closure_pair_f64', 'samples/closure_pair_fun', 'samples/closure_pair_heap', 'samples/closure_pair_heaps', 'samples/closure_pair_i64', 'samples/closure_pair_i8', 'samples/closure_pair_mix', 'samples/closure_pair_slot', 'samples/closure_pair_text', 'samples/closure_pair_union', 'samples/closure_pair_union_heap', 'samples/closure_real', 'samples/closure_return', 'samples/closure_return_heap', 'samples/closure_return_text', 'samples/closure_text', 'samples/closure_text_pair', 'samples/closure_triple', 'samples/closure_triple_heaps', 'samples/closure_u32_flag', 'samples/closure_union', 'samples/closure_union_heap_heap', 'samples/closure_union_heap_pair_heaps', 'samples/closure_union_heap_union_heap_pair_heaps', 'samples/closure_union_mix', 'samples/closure_union_pair_heaps', 'samples/closure_union_triple_heaps', 'samples/closure_union3_all_heap_union_heap_union_heap_pair_heaps', 'samples/closure_union3_both_heap_union_heap_union_heap_pair_heaps', 'samples/dynamic_array_bool', 'samples/dynamic_array_f64', 'samples/dynamic_array_function_boundary', 'samples/dynamic_array_mutable_alias', 'samples/dynamic_array_nested', 'samples/dynamic_array_record', 'samples/dynamic_array_record_shared_alias', 'samples/dynamic_array_return', 'samples/dynamic_array_runtime_length', 'samples/dynamic_array_shared_alias', 'samples/dynamic_array_union', 'samples/dynamic_array_union_nested', 'samples/dynamic_array_union_nested_shared_alias', 'samples/dynamic_array_union_shared_alias', 'samples/ebpf_arith', 'samples/ebpf_bacc', 'samples/ebpf_bits', 'samples/ebpf_bool', 'samples/ebpf_cast', 'samples/ebpf_char', 'samples/ebpf_conv', 'samples/ebpf_div', 'samples/ebpf_facc', 'samples/ebpf_fdiv', 'samples/ebpf_float', 'samples/ebpf_flt', 'samples/ebpf_ineq', 'samples/ebpf_neq', 'samples/ebpf_nest3', 'samples/ebpf_sh31', 'samples/ebpf_shift', 'samples/ebpf_snot', 'samples/ebpf_t2', 'samples/ebpf_t3', 'samples/ebpf_tacc', 'samples/ebpf_tworec', 'samples/ebpf_uacc', 'samples/ebpf_uadd', 'samples/ebpf_umul', 'samples/expression_precedence', 'samples/f64_scalar', 'samples/failwith_exit', 'samples/fixed_array_runtime_index', 'samples/fixed_array_runtime_update', 'samples/fixed_array_scalar', 'samples/float_math', 'samples/folder_index_module', 'samples/frontier_fib', 'samples/frontier_format_any_union', 'samples/frontier_hello', 'samples/frontier_join_format_any', 'samples/frontier_macro_then_multiline_annotation', 'samples/frontier_static_list_eq', 'samples/frontier_try_item', 'samples/function_call', 'samples/gadt_lazy_payload', 'samples/gadt_match_loses_constraint', 'samples/gleam_match_narrowed', 'samples/gleam_match_single_case', 'samples/heap_array', 'samples/heap_array_f32', 'samples/heap_array_n', 'samples/heap_bool', 'samples/heap_bool_text', 'samples/heap_closure', 'samples/heap_closure_union3_all_heap_union_heap_union_heap_pair_heaps', 'samples/heap_f32_n', 'samples/heap_f32_text', 'samples/heap_f32_u32', 'samples/heap_f64s', 'samples/heap_fun', 'samples/heap_heap', 'samples/heap_heap_heap', 'samples/heap_heap_pair_heaps', 'samples/heap_i16_text', 'samples/heap_i64_real', 'samples/heap_i64_text', 'samples/heap_i8', 'samples/heap_i8_text', 'samples/heap_mut_cell', 'samples/heap_nest', 'samples/heap_pair', 'samples/heap_pair_heaps', 'samples/heap_pair_mix', 'samples/heap_real', 'samples/heap_real_text', 'samples/heap_slot', 'samples/heap_text', 'samples/heap_text_eq', 'samples/heap_text_pair', 'samples/heap_texts', 'samples/heap_texts_flag', 'samples/heap_triple', 'samples/heap_triple_heaps', 'samples/heap_u16_text', 'samples/heap_u32_flag', 'samples/heap_u32_text', 'samples/heap_u64_text', 'samples/heap_u8_text', 'samples/heap_union', 'samples/heap_union_heap_pair_heaps', 'samples/heap_union_heap_union_heap_pair_heaps', 'samples/heap_union_pair_heaps', 'samples/heap_union_triple_heaps', 'samples/heap_union3_both_heap_union_heap_union_heap_pair_heaps', 'samples/i64_scalar', 'samples/item_metadata_missing_target', 'samples/lua_while_union_pair', 'samples/lua_wide_integers', 'samples/managed_string_array', 'samples/managed_string_builder', 'samples/managed_string_codepoints', 'samples/managed_string_concat', 'samples/managed_string_empty_slice', 'samples/managed_string_index', 'samples/managed_string_invalid_utf8_slice', 'samples/managed_string_record', 'samples/managed_string_recursive', 'samples/managed_string_runtime', 'samples/managed_string_runtime_choice', 'samples/managed_string_shared_calls', 'samples/managed_string_slice', 'samples/managed_string_union', 'samples/managed_string_utf8_boundaries', 'samples/match_multiline_scrutinee', 'samples/mega_brzozowski_derivatives/indexed_dfa_state_cardinality', 'samples/mega_brzozowski_derivatives/inventory_closed_dfa_runtime', 'samples/mega_brzozowski_derivatives/runtime_bench', 'samples/mega_brzozowski_derivatives/runtime_native', 'samples/mega_lean_cic_bottom_up_kernel/runtime_native', 'samples/mega_omniledger_erp_kernel/runtime_native', 'samples/mega_spiral_proves_spiral_relative_consistency/runtime_native', 'samples/mega_zeta_structural_laboratory/runtime_native', 'samples/method_array', 'samples/method_depth', 'samples/method_heap', 'samples/method_i8', 'samples/method_mut', 'samples/method_mut_pair', 'samples/method_pair_cell', 'samples/method_pair_f64', 'samples/method_pair_fun', 'samples/method_pair_heap', 'samples/method_pair_mix', 'samples/method_pair_slot', 'samples/method_pair_text', 'samples/method_pair_union', 'samples/method_pair_union_heap', 'samples/method_real', 'samples/method_return', 'samples/method_text', 'samples/method_text_pair', 'samples/method_union', 'samples/method_union_mix', 'samples/multiline_comment', 'samples/multiline_triple_string', 'samples/multiline_type_application_dropped', 'samples/mut_f32_text', 'samples/mut_heap_heap', 'samples/mut_heap_heap_heap', 'samples/mut_heap_heap_pair', 'samples/mut_heap_union_heap_pair_heaps', 'samples/mut_heap_union_heap_union_heap_pair_heaps', 'samples/mut_heap_union3_both_heap_union_heap_union_heap_pair_heaps', 'samples/mut_i64_text', 'samples/mut_pair', 'samples/mut_pair_heaps', 'samples/mut_real_text', 'samples/mut_text', 'samples/mut_text_pair', 'samples/mut_triple_heaps', 'samples/mut_u32_text', 'samples/mutable_alias_method_branch', 'samples/native_bitwise_scalar', 'samples/native_closure_array_capture', 'samples/native_closure_branch', 'samples/native_closure_capture', 'samples/native_closure_captured_branch', 'samples/native_closure_diamond_package', 'samples/native_closure_external_package', 'samples/native_closure_managed_capture', 'samples/native_closure_managed_captured_branch', 'samples/native_closure_managed_reuse', 'samples/native_closure_multimodule', 'samples/native_closure_multiowner', 'samples/native_closure_nested_branch', 'samples/native_closure_recursive_capture', 'samples/native_closure_return', 'samples/native_closure_reuse', 'samples/native_closure_transitive_package', 'samples/native_closure_transport', 'samples/native_closure_union_capture_method', 'samples/native_closure_union_rec', 'samples/native_cube_direct', 'samples/native_float_infinity', 'samples/native_float_math_family', 'samples/native_float_pow_pi', 'samples/native_float_sqrt', 'samples/native_layout_heap', 'samples/native_layout_mutable', 'samples/native_literal_join_args', 'samples/native_managed_array_tail_recursion', 'samples/native_managed_scc_tail_recursion', 'samples/native_managed_tail_recursion', 'samples/native_managed_union_array_closure', 'samples/native_managed_union_capture_record', 'samples/native_managed_union_record_closure', 'samples/native_managed_union_record_two_managed', 'samples/native_multimodule', 'samples/native_package_fixed_array_local', 'samples/native_package_fixed_array_mixed_runtime_write', 'samples/native_package_fixed_array_mixed_types', 'samples/native_package_fixed_array_numeric_widths', 'samples/native_package_fixed_array_runtime_index', 'samples/native_package_fixed_array_two_runtime_indexes', 'samples/native_package_owned_array_failure', 'samples/native_package_owned_array_transitive', 'samples/native_package_owned_array_type', 'samples/native_package_owned_managed_type', 'samples/native_package_owned_type', 'samples/native_package_prototype_record_callback', 'samples/native_prototype_record_callback', 'samples/native_prototype_union_closure_method', 'samples/native_recursive_tail_recursion', 'samples/native_replay_repeat_call', 'samples/native_source_package_prototype_record_callback', 'samples/native_source_package_prototype_union_callback', 'samples/native_source_package_prototype_union_callback_managed_single_owner', 'samples/native_source_package_prototype_union_callback_managed_two_cases', 'samples/native_string_utf8_canonical_equal_bounded_source', 'samples/native_string_utf8_fold_source', 'samples/native_string_utf8_fold_source_invalid', 'samples/native_string_utf8_grapheme_bounded_source', 'samples/native_string_utf8_grapheme_bounded_source_invalid', 'samples/native_string_utf8_normalization_bounded_source', 'samples/native_string_utf8_scalar_source', 'samples/native_string_utf8_scalar_source_invalid', 'samples/native_string_utf8_validate_source', 'samples/native_string_utf8_validate_source_invalid', 'samples/native_tail_recursion', 'samples/nested_tuple', 'samples/nominal_phantom_parameter', 'samples/nominal_record_field_order', 'samples/nominal_union_case_pattern', 'samples/op_args_application', 'samples/package_default_int_i64', 'samples/portable_composite', 'samples/predicate_call', 'samples/qualified_union_case_pattern', 'samples/record_value', 'samples/recur_sum', 'samples/recursive_union_list', 'samples/recursive_union_managed', 'samples/recursive_union_multi_case', 'samples/recursive_union_mutual', 'samples/recursive_union_terminal_ownership', 'samples/recursive_union_tree_shared', 'samples/rust_emit_expr_macro', 'samples/rust_global_item_macro', 'samples/rust_static_closure_chain', 'samples/rust_target_globals', 'samples/small_int_ops', 'samples/small_int_scalar', 'samples/static_string', 'samples/string_eq', 'samples/string_ord', 'samples/string_utf8', 'samples/tagged_union_enum', 'samples/tagged_union_heterogeneous', 'samples/tagged_union_scalar', 'samples/tagged_union_three_case', 'samples/tail_loop', 'samples/target_global_conflict', 'samples/tuple_mixed', 'samples/tuple_pair', 'samples/typecheck_long_let_body', 'samples/union_array', 'samples/union_array_mix', 'samples/union_bool', 'samples/union_call', 'samples/union_case_record_field_order', 'samples/union_cell_mix', 'samples/union_f32_text', 'samples/union_f64s', 'samples/union_fun_mix', 'samples/union_heap', 'samples/union_heap_heap', 'samples/union_heap_heap_heap', 'samples/union_heap_pair_heaps', 'samples/union_heap_union_heap_pair_heaps', 'samples/union_i64_text', 'samples/union_i8', 'samples/union_i8_text', 'samples/union_mut', 'samples/union_nested', 'samples/union_option', 'samples/union_pair', 'samples/union_pair_heaps', 'samples/union_pair_mix', 'samples/union_real', 'samples/union_real_mix', 'samples/union_text', 'samples/union_text_pair', 'samples/union_texts', 'samples/union_texts_flag', 'samples/union_triple_heaps', 'samples/union_triple_mix', 'samples/union_u32_flag', 'samples/union_u32_text', 'samples/union3_all_heap_union_heap_union_heap_pair_heaps', 'samples/union3_both_heap_union_heap_union_heap_pair_heaps', 'samples/union3_heap_union_heap_union_heap_pair_heaps', 'samples/unsigned_mod', 'samples/upstream_type_if', 'samples/wgsl_array_scalar', 'samples/wgsl_array_tuple', 'samples/wgsl_gadt_payload_union', 'samples/wgsl_nullary_union', 'samples/wgsl_payload_union', 'samples/wgsl_record_loop', 'samples/wgsl_tail_call_in_match', 'samples/wgsl_unit_self_loop'
         'samples/gadt_font_joining'
         'samples/gadt_fiscal_lifecycle'
         'samples/gadt_index_refined_equality'
@@ -1034,6 +1630,7 @@
         'samples/arithmetic_branch', 'samples/array2_heap_union_heap_union_heap_pair_heaps', 'samples/array3_union3_all_heap_union_heap_union_heap_pair_heaps', 'samples/backend_smoke', 'samples/branch_select', 'samples/c_gadt_union_array', 'samples/dynamic_array_bool', 'samples/dynamic_array_f64', 'samples/dynamic_array_literal', 'samples/dynamic_array_mutable_alias', 'samples/dynamic_array_record', 'samples/dynamic_array_record_shared_alias', 'samples/dynamic_array_return', 'samples/dynamic_array_runtime_length', 'samples/dynamic_array_shared_alias', 'samples/dynamic_array_union', 'samples/dynamic_array_union_nested', 'samples/dynamic_array_union_nested_shared_alias', 'samples/dynamic_array_union_shared_alias', 'samples/ebpf_arith', 'samples/ebpf_bacc', 'samples/ebpf_bits', 'samples/ebpf_bool', 'samples/ebpf_cast', 'samples/ebpf_char', 'samples/ebpf_conv', 'samples/ebpf_div', 'samples/ebpf_facc', 'samples/ebpf_fdiv', 'samples/ebpf_float', 'samples/ebpf_flt', 'samples/ebpf_ineq', 'samples/ebpf_neq', 'samples/ebpf_nest3', 'samples/ebpf_sh31', 'samples/ebpf_shift', 'samples/ebpf_snot', 'samples/ebpf_t2', 'samples/ebpf_t3', 'samples/ebpf_tacc', 'samples/ebpf_tworec', 'samples/ebpf_uacc', 'samples/ebpf_uadd', 'samples/ebpf_umul', 'samples/expression_precedence', 'samples/f64_scalar', 'samples/failwith_exit', 'samples/fixed_array_runtime_index', 'samples/fixed_array_runtime_update', 'samples/fixed_array_scalar', 'samples/float_math', 'samples/folder_index_module', 'samples/frontier_fib', 'samples/frontier_format_any_union', 'samples/frontier_hello', 'samples/frontier_join_format_any', 'samples/frontier_macro_then_multiline_annotation', 'samples/frontier_static_list_eq', 'samples/frontier_try_item', 'samples/function_call', 'samples/gadt_lazy_payload', 'samples/gadt_match_loses_constraint', 'samples/gleam_match_narrowed', 'samples/gleam_match_single_case', 'samples/i64_scalar', 'samples/item_metadata_missing_target', 'samples/lua_while_union_pair', 'samples/lua_wide_integers', 'samples/managed_string_array', 'samples/managed_string_builder', 'samples/managed_string_codepoints', 'samples/managed_string_concat', 'samples/managed_string_empty_slice', 'samples/managed_string_index', 'samples/managed_string_invalid_utf8_slice', 'samples/managed_string_record', 'samples/managed_string_recursive', 'samples/managed_string_runtime', 'samples/managed_string_runtime_choice', 'samples/managed_string_shared_calls', 'samples/managed_string_slice', 'samples/managed_string_union', 'samples/managed_string_utf8_boundaries', 'samples/match_multiline_scrutinee', 'samples/mega_brzozowski_derivatives/indexed_dfa_state_cardinality', 'samples/mega_brzozowski_derivatives/inventory_closed_dfa_runtime', 'samples/mega_brzozowski_derivatives/runtime_bench', 'samples/mega_brzozowski_derivatives/runtime_native', 'samples/mega_omniledger_erp_kernel/runtime_native', 'samples/multiline_comment', 'samples/multiline_triple_string', 'samples/multiline_type_application_dropped', 'samples/mutable_alias_method_branch', 'samples/native_bitwise_scalar', 'samples/native_closure_array_capture', 'samples/native_closure_branch', 'samples/native_closure_capture', 'samples/native_closure_captured_branch', 'samples/native_closure_diamond_package', 'samples/native_closure_external_package', 'samples/native_closure_managed_capture', 'samples/native_closure_managed_captured_branch', 'samples/native_closure_managed_reuse', 'samples/native_closure_multimodule', 'samples/native_closure_multiowner', 'samples/native_closure_nested_branch', 'samples/native_closure_recursive_capture', 'samples/native_closure_return', 'samples/native_closure_reuse', 'samples/native_closure_transitive_package', 'samples/native_closure_transport', 'samples/native_closure_union_capture_method', 'samples/native_closure_union_rec', 'samples/native_cube_direct', 'samples/native_float_infinity', 'samples/native_float_math_family', 'samples/native_float_pow_pi', 'samples/native_float_sqrt', 'samples/native_layout_heap', 'samples/native_layout_mutable', 'samples/native_literal_join_args', 'samples/native_managed_array_tail_recursion', 'samples/native_managed_scc_tail_recursion', 'samples/native_managed_tail_recursion', 'samples/native_managed_union_array_closure', 'samples/native_managed_union_capture_record', 'samples/native_managed_union_record_closure', 'samples/native_managed_union_record_two_managed', 'samples/native_multimodule', 'samples/native_package_fixed_array_local', 'samples/native_package_fixed_array_mixed_runtime_write', 'samples/native_package_fixed_array_mixed_types', 'samples/native_package_fixed_array_numeric_widths', 'samples/native_package_fixed_array_runtime_index', 'samples/native_package_fixed_array_two_runtime_indexes', 'samples/native_package_owned_array_failure', 'samples/native_package_owned_array_transitive', 'samples/native_package_owned_array_type', 'samples/native_package_owned_managed_type', 'samples/native_package_owned_type', 'samples/native_package_prototype_record_callback', 'samples/native_prototype_record_callback', 'samples/native_prototype_union_closure_method', 'samples/native_recursive_tail_recursion', 'samples/native_replay_repeat_call', 'samples/native_source_package_prototype_record_callback', 'samples/native_source_package_prototype_union_callback', 'samples/native_source_package_prototype_union_callback_managed_single_owner', 'samples/native_source_package_prototype_union_callback_managed_two_cases', 'samples/native_string_utf8_canonical_equal_bounded_source', 'samples/native_string_utf8_fold_source', 'samples/native_string_utf8_fold_source_invalid', 'samples/native_string_utf8_grapheme_bounded_source', 'samples/native_string_utf8_grapheme_bounded_source_invalid', 'samples/native_string_utf8_normalization_bounded_source', 'samples/native_string_utf8_scalar_source', 'samples/native_string_utf8_scalar_source_invalid', 'samples/native_string_utf8_validate_source', 'samples/native_string_utf8_validate_source_invalid', 'samples/native_tail_recursion', 'samples/nested_tuple', 'samples/nominal_phantom_parameter', 'samples/nominal_record_field_order', 'samples/nominal_union_case_pattern', 'samples/op_args_application', 'samples/package_default_int_i64', 'samples/portable_composite', 'samples/predicate_call', 'samples/qualified_union_case_pattern', 'samples/record_value', 'samples/recur_sum', 'samples/recursive_union_list', 'samples/recursive_union_managed', 'samples/recursive_union_multi_case', 'samples/recursive_union_mutual', 'samples/recursive_union_terminal_ownership', 'samples/recursive_union_tree_shared', 'samples/rust_emit_expr_macro', 'samples/rust_global_item_macro', 'samples/rust_static_closure_chain', 'samples/rust_target_globals', 'samples/static_string', 'samples/string_eq', 'samples/string_ord', 'samples/string_utf8', 'samples/tagged_union_enum', 'samples/tagged_union_heterogeneous', 'samples/tagged_union_scalar', 'samples/tagged_union_three_case', 'samples/tail_loop', 'samples/target_global_conflict', 'samples/tuple_mixed', 'samples/tuple_pair', 'samples/typecheck_long_let_body', 'samples/union3_all_heap_union_heap_union_heap_pair_heaps', 'samples/union3_both_heap_union_heap_union_heap_pair_heaps', 'samples/union3_heap_union_heap_union_heap_pair_heaps', 'samples/upstream_type_if', 'samples/wgsl_array_scalar', 'samples/wgsl_array_tuple', 'samples/wgsl_gadt_payload_union', 'samples/wgsl_nullary_union', 'samples/wgsl_payload_union', 'samples/wgsl_record_loop', 'samples/wgsl_tail_call_in_match', 'samples/wgsl_unit_self_loop'
     )
     Lua = @(
+        'samples/mega_lean_cic_bottom_up_kernel/runtime_native'
         'samples/gadt_font_joining'
         'samples/gadt_fiscal_lifecycle'
         'samples/gadt_index_refined_equality'
@@ -1283,6 +1880,7 @@
         'samples/typecheck_long_let_body'
     )
     Bend = @(
+        'samples/mega_lean_cic_bottom_up_kernel/runtime_native'
         'samples/union_tag_nullary'
         'samples/gadt_pruned_union_tag'
         'samples/prim_to_string_all'
@@ -1515,6 +2113,7 @@
         'samples/native_float_math_f32'
     )
     Lean = @(
+        'samples/mega_lean_cic_bottom_up_kernel/runtime_native'
         'samples/gadt_font_joining'
         'samples/gadt_fiscal_lifecycle'
         'samples/gadt_index_refined_equality'
@@ -1695,6 +2294,7 @@
         'samples/rust_static_closure_chain'
     )
     Wasm = @(
+            'samples/mega_lean_cic_bottom_up_kernel/runtime_native'
         'samples/char_ordering'
         'samples/char_nul_literal'
         'samples/assign_primitive_loop'
@@ -1945,6 +2545,7 @@
         'samples/qualified_union_case_no_payload'
     )
     Wgsl = @(
+        'samples/mega_lean_cic_bottom_up_kernel/runtime_native'
         'samples/wgsl_descend_count'
         'samples/gpu_stages_boundary'
         'samples/gpu_stage_boundary_in_join_point_negative'
@@ -2080,6 +2681,7 @@
         'samples/zig_exit_wide'
     )
     Calyx = @(
+        'samples/mega_lean_cic_bottom_up_kernel/runtime_native'
         'samples/backend_smoke'
         'samples/arithmetic_branch'
         'samples/branch_select'
@@ -2145,6 +2747,7 @@
         'samples/package_default_int_i64'
     )
     Kotlin = @(
+        'samples/mega_lean_cic_bottom_up_kernel/runtime_native'
         'samples/assign_primitive_loop'
         'samples/gadt_font_joining'
         'samples/gadt_fiscal_lifecycle'
@@ -2259,6 +2862,7 @@
         'samples/portable_math_rounding'
     )
     Swift = @(
+        'samples/mega_lean_cic_bottom_up_kernel/runtime_native'
         'samples/assign_primitive_loop'
         'samples/gadt_font_joining'
         'samples/gadt_fiscal_lifecycle'
@@ -2418,6 +3022,7 @@
         'samples/portable_math_rounding'
     )
     OpenQasm = @(
+        'samples/mega_lean_cic_bottom_up_kernel/runtime_native'
         'samples/backend_smoke'
         'samples/arithmetic_branch'
         'samples/branch_select'
@@ -2563,6 +3168,7 @@
         'samples/i64_scalar'
     )
     Zig = @(
+        'samples/mega_lean_cic_bottom_up_kernel/runtime_native'
         'samples/gadt_font_joining'
         'samples/gadt_fiscal_lifecycle'
         'samples/gadt_index_refined_equality'
