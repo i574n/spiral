@@ -6,6 +6,8 @@ param(
     [int] $MinFreeMB = 1536,
     [ValidateSet('process', 'private-daemon')] [string] $CellsCompiler = 'process'
 )
+$procFast = Join-Path $PSScriptRoot 'proc-fast.ps1'
+if (Test-Path -LiteralPath $procFast) { . $procFast } else { function Get-FastWin32Process { param([string] $Filter = '', [int] $OperationTimeoutSec = 0) if ($Filter) { Get-CimInstance -ClassName Win32_Process -Filter $Filter } else { Get-CimInstance -ClassName Win32_Process } }; function Get-FastCpuLoad { [int]((Get-CimInstance -ClassName Win32_Processor | Measure-Object LoadPercentage -Average).Average) } }
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'tree-cpu.ps1')
 $Families = (Resolve-Path $Families).Path
@@ -31,7 +33,7 @@ function Measure-Side([string] $Side, [int] $Round, [string[]] $ArgList, [hashta
     $stdout = $process.StandardOutput.ReadToEndAsync()
     $stderr = $process.StandardError.ReadToEndAsync()
     $loads = [Collections.Generic.List[int]]::new()
-    while (-not $process.WaitForExit(10000)) { $loads.Add([int](Get-CimInstance Win32_Processor | Measure-Object LoadPercentage -Average).Average) }
+    while (-not $process.WaitForExit(10000)) { $loads.Add((Get-FastCpuLoad)) }
     $process.WaitForExit()
     $clock.Stop()
     $cpu = [TreeCpu]::Query($job)
@@ -74,7 +76,7 @@ exit $code
 '@)
 $matrixArgs = @('-NoProfile', '-File', (Join-Path $scripts 'test.ps1'), '-Mode', 'single-flight', '-Suite', 'all', '-Filter', $filter, '-Backend', 'C,Zig', '-Native')
 $rows = foreach ($round in 1..$Rounds) {
-    $freeMB = [int]((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1KB)
+    $freeMB = [int]((Get-FastMemory).FreePhysicalMemoryKB / 1KB)
     if ($freeMB -lt $MinFreeMB) {
         [pscustomobject]@{ Round = $round; Side = 'void'; Exit = -1; CpuS = 0; Processes = 0; WallS = 0; LoadPct = -1 }
         Write-Host "round $round VOID: $freeMB MB free < $MinFreeMB"

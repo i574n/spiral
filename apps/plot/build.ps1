@@ -24,7 +24,7 @@ if (!$svg.StartsWith("<svg") -or !$svg.Contains("square") -or !$svg.Contains("li
 }
 Write-Output "RUST-OK apps/plot / $plotExe"
 
-$livebook = @('', 'spi/' | ForEach-Object { Join-Path ($env:SPIRAL_CELLS_ROOT ? $env:SPIRAL_CELLS_ROOT : (Join-Path $ScriptDir "../cells")) "${_}run_notebook.ps1" } | Where-Object { Test-Path $_ } | Select-Object -First 1 -OutVariable cellsRunner)[0]
+$livebook = @('', 'spi/' | ForEach-Object { Join-Path ($env:SPIRAL_CELLS_ROOT ? $env:SPIRAL_CELLS_ROOT : (Join-Path $ScriptDir "../cells")) "${_}run_grimoire.ps1" } | Where-Object { Test-Path $_ } | Select-Object -First 1 -OutVariable cellsRunner)[0]
 $notebook = Join-Path $ScriptDir "charts.spi"
 $log = @(pwsh -NoProfile -File $livebook --path $notebook --livemd --output-path "$notebook.ipynb" 2>&1 | ForEach-Object { "$_" })
 $notebookExit = $LASTEXITCODE

@@ -21,6 +21,7 @@ param(
     [string[]]$Oracle = @('Zig', 'C')
 )
 . $PSScriptRoot/env.ps1
+$procFast = Join-Path $PSScriptRoot 'proc-fast.ps1'; if (Test-Path -LiteralPath $procFast) { . $procFast }
 $matrix = Import-PowerShellDataFile (Join-Path $BundleRoot 'tests/matrix.psd1') -SkipLimitCheck
 $Suite = @($Suite | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 function ConvertTo-BackendName([string]$name) { if ($name -eq 'Delphi') { 'Pascal' } else { $name } }
@@ -90,7 +91,7 @@ if ($recycleWarmBatches) { $env:SPIRAL_BATCH_RECYCLE_AFTER_ERROR = '1' }
 if ($Parallel -le 0) {
     $cpus = [Environment]::ProcessorCount
     $byCpu = [Math]::Ceiling($cpus / 2)
-    $freeGb = try { (Get-CimInstance Win32_OperatingSystem -ErrorAction Stop).FreePhysicalMemory / 1MB } catch {
+    $freeGb = try { (Get-FastMemory).FreePhysicalMemoryKB / 1MB } catch {
         $available = if (Test-Path /proc/meminfo) { Select-String -Path /proc/meminfo -Pattern '^MemAvailable:\s+(\d+) kB' | Select-Object -First 1 }
         if ($available) { [double]$available.Matches[0].Groups[1].Value / 1MB } else { 3 }
     }
@@ -170,6 +171,7 @@ if ($Suite -contains 'typescript') {
     }
     New-Item -ItemType Directory -Force $runDir | Out-Null
     $rows | Export-Csv -Delimiter "`t" -NoTypeInformation -UseQuotes Never (Join-Path $runDir 'results.tsv')
+    try { . $PSScriptRoot/results-path.ps1; Write-SpiralSuiteRows @($rows) 'typescript' (Join-Path $runDir 'results.spi') } catch { Write-Host "results.spi not written: $($_.Exception.Message)" -ForegroundColor Yellow }
     $rows | Format-Table -AutoSize | Out-String -Width 200 | Write-Host
     $failed = @($rows | Where-Object verdict -ne 'PASS').Count
     Write-Host "typescript $(@($rows).Count) cases, $failed failed, tsc $tscVersion; results: $(Join-Path $runDir 'results.tsv')"
@@ -235,15 +237,40 @@ if ($Suite -contains 'refusal') {
                 [pscustomobject]@{ set = $set; case = $case.BaseName; stage = 'residue'; rc = '-'; first_error = "out.rs $(@(Get-Content -LiteralPath $rust).Count) lines, clone=$(& $count '.clone()') Rc::new=$(& $count 'Rc::new') PhantomData=$(& $count 'PhantomData')" }
                 if ($env:RESIDUE_TEXT) { [pscustomobject]@{ set = $set; case = $case.BaseName; stage = 'residue_text'; rc = '-'; first_error = "$(& $count $env:RESIDUE_TEXT)" } }
             }
+            $expected = if ($matrix.Refusal) { $matrix.Refusal[$case.BaseName] } else { $null }
+            if ($case.BaseName -like '*_bad_parteval') {
+                $said = [bool]$expected -and [bool](Select-String -LiteralPath $buildLog -SimpleMatch $expected -Quiet)
+                $contract = if ($code -eq 5 -and $said) { 'ok' } else { "BROKEN: a parteval-rejected case must exit 5 at --backend Rust and print the Refusal text '$expected'" }
+                [pscustomobject]@{ set = $set; case = $case.BaseName; stage = 'contract(--backend Rust)'; rc = $code; first_error = $contract }
+            }
+            if ($case.BaseName -like '*_bad_run') {
+                $runCode = '-'
+                $said = $false
+                $exe = Join-Path $dir $(if ($IsWindows) { 'case.exe' } else { 'case' })
+                if ($code -eq 0 -and (Test-Path -LiteralPath $rust)) {
+                    & rustc -O --edition 2021 -o $exe $rust *> (Join-Path $dir 'rustc.log')
+                    if (Test-Path -LiteralPath $exe) {
+                        $runLog = Join-Path $dir 'run.log'
+                        & $exe *> $runLog
+                        $runCode = $LASTEXITCODE
+                        $said = [bool]$expected -and [bool](Select-String -LiteralPath $runLog -SimpleMatch $expected -Quiet)
+                    }
+                }
+                $contract = if ($runCode -ne '-' -and $runCode -ne 0 -and $said) { 'ok' } else { "BROKEN: a run-rejected case must build, exit non-zero when run and print the Refusal text '$expected'" }
+                [pscustomobject]@{ set = $set; case = $case.BaseName; stage = 'contract(run)'; rc = $runCode; first_error = $contract }
+            }
         }
     }
     $rows | Export-Csv -Delimiter "`t" -NoTypeInformation -UseQuotes Never (Join-Path $runDir 'results.tsv')
+    try { . $PSScriptRoot/results-path.ps1; Write-SpiralSuiteRows @($rows) 'refusal' (Join-Path $runDir 'results.spi') } catch { Write-Host "results.spi not written: $($_.Exception.Message)" -ForegroundColor Yellow }
     $rows | Format-Table -AutoSize -Wrap | Out-String -Width 400 | Write-Host
     Write-Host "refusal $(@($rows | Where-Object stage -eq 'infer(--check)').Count) cases; results: $(Join-Path $runDir 'results.tsv')"
     Write-Host "contract(--check) broken: $(@($rows | Where-Object { $_.stage -eq 'contract(--check)' -and $_.first_error -ne 'ok' }).Count) (COMPILER-STABILITY-CONTRACT line 4)"
     Write-Host "contract(ETY) broken: $(@($rows | Where-Object { $_.stage -eq 'contract(ETY)' -and $_.first_error -ne 'ok' }).Count) (COMPILER-STABILITY-CONTRACT line 7)"
+    Write-Host "contract(--backend Rust) and contract(run) broken: $(@($rows | Where-Object { $_.stage -in 'contract(--backend Rust)', 'contract(run)' -and $_.first_error -ne 'ok' }).Count)"
+    $broken = @($rows | Where-Object { $_.stage -like 'contract(*' -and $_.first_error -ne 'ok' }).Count
     if ($lockHeld) { $lock.ReleaseMutex() }
-    exit 0
+    exit $(if ($broken -gt 0) { 1 } else { 0 })
 }
 
 if ($Suite -contains 'linked') {
@@ -274,15 +301,16 @@ if ($Suite -contains 'linked') {
             if ($spec['Env']) { foreach ($k in $spec['Env'].Keys) { $envSaved[$k] = [Environment]::GetEnvironmentVariable($k); [Environment]::SetEnvironmentVariable($k, [string]$spec['Env'][$k]) } }
             $entryOf = { param($u) @('main.spi', "$u.spi") + @($units[$u].Modules | Select-Object -Last 1 | ForEach-Object { "$_.spi"; "$_.spir" }) | ForEach-Object { Join-Path $units[$u].Dir $_ } | Where-Object { Test-Path $_ } | Select-Object -First 1 }
             if ($env:SPIRAL_LINKED_WARM -ne '0') {
-                $jobsPath = Join-Path $out 'warm.jobs.tsv'
-                $resultsPath = Join-Path $out 'warm.results.tsv'
+                $jobsPath = Join-Path $out 'warm.jobs.spi'
+                $resultsPath = Join-Path $out 'warm.results.spi'
                 $logPath = Join-Path $out 'warm.log'
                 Remove-Item $resultsPath -ErrorAction Ignore
-                $order | ForEach-Object { "$_`t$b`t$(& $entryOf $_)`t$(Join-Path $out "$_.$($unitExtension[$b])")`t120000" } | Set-Content $jobsPath
+                . (Join-Path $PSScriptRoot 'results-path.ps1')
+                Write-SpiralBatchJobs @($order | ForEach-Object { @{ id = $_; backend = $b; input = (& $entryOf $_); output = (Join-Path $out "$_.$($unitExtension[$b])"); timeout_ms = 120000 } }) $jobsPath
                 & $compilerProgram @compilerArgs --batch $jobsPath $resultsPath 2> $logPath | Out-Null
                 $text = if (Test-Path $logPath) { (Get-Content $logPath | ForEach-Object { "$_" }) -join "`n" } else { '' }
                 $results = @{}
-                if (Test-Path $resultsPath) { foreach ($line in Get-Content $resultsPath) { $f = $line.Split("`t", 4); if ($f.Count -ge 2) { $results[$f[0]] = $f } } }
+                $results = Read-SpiralBatchResults $resultsPath
                 foreach ($u in $order) {
                     $r = $results[$u]
                     if (-not $r -or $r[1] -ne 'ok') {
@@ -358,6 +386,7 @@ if ($Suite -contains 'linked') {
     }
     $rows = @($rows)
     $rows | Export-Csv -Delimiter "`t" -NoTypeInformation -UseQuotes Never (Join-Path $runDir 'results.tsv')
+    try { . $PSScriptRoot/results-path.ps1; Write-SpiralSuiteRows @($rows) 'linked' (Join-Path $runDir 'results.spi') } catch { Write-Host "results.spi not written: $($_.Exception.Message)" -ForegroundColor Yellow }
     $rows | Format-Table id, backend, compile, linked, native, exit, want, verdict -AutoSize | Out-String -Width 200 | Write-Host
     $failed = @($rows | Where-Object verdict -ne 'pass')
     $failed | ForEach-Object { Write-Host "FAIL $($_.id) $($_.backend): $($_.detail)" }
@@ -411,12 +440,13 @@ if ($Suite -contains 'split') {
             $splitWarm = $env:SPIRAL_LINKED_WARM -ne '0'
             $warmResults = @{}
             if ($splitWarm -and $cuts.Count) {
-                $jobsPath = Join-Path $base 'warm.jobs.tsv'
-                $resultsPath = Join-Path $base 'warm.results.tsv'
+                $jobsPath = Join-Path $base 'warm.jobs.spi'
+                $resultsPath = Join-Path $base 'warm.results.spi'
                 Remove-Item $resultsPath -ErrorAction Ignore
-                $cuts | ForEach-Object { $c = $_; $cutUnits | ForEach-Object { "cut$($c.K)/$($_[0])`t$b`t$(Join-Path $c.Dir "$($_[0])/$($_[1])")`t$(Join-Path $c.Dir "app/$($_[2]).$ext")`t120000" } } | Set-Content $jobsPath
+                . (Join-Path $PSScriptRoot 'results-path.ps1')
+                Write-SpiralBatchJobs @($cuts | ForEach-Object { $c = $_; $cutUnits | ForEach-Object { @{ id = "cut$($c.K)/$($_[0])"; backend = $b; input = (Join-Path $c.Dir "$($_[0])/$($_[1])"); output = (Join-Path $c.Dir "app/$($_[2]).$ext"); timeout_ms = 120000 } } }) $jobsPath
                 & $compilerProgram @compilerArgs --batch $jobsPath $resultsPath 2> (Join-Path $base 'warm.log') | Out-Null
-                if (Test-Path $resultsPath) { foreach ($line in Get-Content $resultsPath) { $f = $line.Split("`t", 4); if ($f.Count -ge 2) { $warmResults[$f[0]] = $f } } }
+                $warmResults = Read-SpiralBatchResults $resultsPath
             }
             foreach ($c in $cuts) {
                 $k = $c.K
@@ -454,6 +484,7 @@ if ($Suite -contains 'split') {
     }
     $rows = @($rows)
     $rows | Export-Csv -Delimiter "`t" -NoTypeInformation -UseQuotes Never (Join-Path $runDir 'results.tsv')
+    try { . $PSScriptRoot/results-path.ps1; Write-SpiralSuiteRows @($rows) 'split' (Join-Path $runDir 'results.spi') } catch { Write-Host "results.spi not written: $($_.Exception.Message)" -ForegroundColor Yellow }
     $legal = @($rows | Where-Object result -eq 'LEGAL').Count
     $failed = @($rows | Where-Object verdict -ne 'pass')
     $failed | ForEach-Object { Write-Host "FAIL $($_.id) $($_.backend) cut $($_.cut): $($_.result)" }
@@ -552,6 +583,7 @@ if ($Suite -contains 'split-corpus') {
     }
     $rows = @($rows)
     $rows | Export-Csv -Delimiter "`t" -NoTypeInformation -UseQuotes Never (Join-Path $runDir 'results.tsv')
+    try { . $PSScriptRoot/results-path.ps1; Write-SpiralSuiteRows @($rows) 'split-corpus' (Join-Path $runDir 'results.spi') } catch { Write-Host "results.spi not written: $($_.Exception.Message)" -ForegroundColor Yellow }
     $failed = @($rows | Where-Object verdict -ne 'pass')
     $failed | ForEach-Object { Write-Host "FAIL $($_.id) cut $($_.cut)/$($_.blocks): single --check exit $($_.want), split exit $($_.got): $($_.detail)" }
     Write-Host "split-corpus $($rows.Count) cuts over $(@($rows | Select-Object -ExpandProperty id -Unique).Count) roots, $($failed.Count) fail (the split --check verdict differs from the single package's); results: $(Join-Path $runDir 'results.tsv')"
@@ -649,9 +681,10 @@ if ($fastSuite) {
 $samples = $suites | ForEach-Object { Get-Samples $_ } | Sort-Object Id -Unique
 if ($ChangedBetween) {
     $pair = @($ChangedBetween | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
-    if ($pair.Count -ne 2) { throw '-ChangedBetween takes two results.tsv paths: the control run, then the candidate run' }
-    $left = @{}; foreach ($row in Import-Csv -Delimiter "`t" $pair[0]) { $left["$($row.id)|$(ConvertTo-BackendName $row.backend)"] = $row.residual }
-    $changedIds = @(Import-Csv -Delimiter "`t" $pair[1] | Where-Object { $_.residual -and $left["$($_.id)|$(ConvertTo-BackendName $_.backend)"] -and $_.residual -ne $left["$($_.id)|$(ConvertTo-BackendName $_.backend)"] } | ForEach-Object id | Sort-Object -Unique)
+    if ($pair.Count -ne 2) { throw '-ChangedBetween takes two run results paths (results.spi or results.tsv): the control run, then the candidate run' }
+    . $PSScriptRoot/results-path.ps1
+    $left = @{}; foreach ($row in Import-RunResultsFile $pair[0]) { $left["$($row.id)|$(ConvertTo-BackendName $row.backend)"] = $row.residual }
+    $changedIds = @(Import-RunResultsFile $pair[1] | Where-Object { $_.residual -and $left["$($_.id)|$(ConvertTo-BackendName $_.backend)"] -and $_.residual -ne $left["$($_.id)|$(ConvertTo-BackendName $_.backend)"] } | ForEach-Object id | Sort-Object -Unique)
     Write-Host "-ChangedBetween: $($changedIds.Count) samples whose residual differs"
     if (-not $changedIds) { Write-Host 'nothing changed between the two runs'; if ($lockHeld) { $lock.ReleaseMutex() }; exit 0 }
     $samples = $samples | Where-Object { $_.Id -in $changedIds }
@@ -677,17 +710,18 @@ $timeoutText = if ($TimeoutSec -gt 0) { "${TimeoutSec}s" } else { 'per suite' }
 Write-Host "== $mode | suites: $($suites -join ',') | $($jobs.Count) jobs | $Parallel worker(s) | timeout $timeoutText | run dir $runDir"
 
 $workerScript = {
-    param($compilerProgram, $compilerArgs, $jobs, $dir, $index, $fresh, $workDir)
+    param($compilerProgram, $compilerArgs, $jobs, $dir, $index, $fresh, $workDir, $resultsLib)
+    . $resultsLib
     $results = @{}
     $remaining = @($jobs)
     $attempt = 0
     while ($remaining.Count -gt 0) {
         $attempt++
-        $jobsPath = Join-Path $dir "worker$index-$attempt.jobs.tsv"
-        $resultsPath = Join-Path $dir "worker$index-$attempt.results.tsv"
+        $jobsPath = Join-Path $dir "worker$index-$attempt.jobs.spi"
+        $resultsPath = Join-Path $dir "worker$index-$attempt.results.spi"
         $logPath = Join-Path $dir "worker$index-$attempt.log"
         $batch = if ($fresh) { @($remaining[0]) } else { $remaining }
-        $batch | ForEach-Object { "$($_.Key)`t$($_.CoreBackend)`t$($_.Input)`t$($_.Output)`t$($_.TimeoutSec * 1000)" } | Set-Content $jobsPath
+        Write-SpiralBatchJobs @($batch | ForEach-Object { @{ id = $_.Key; backend = $_.CoreBackend; input = $_.Input; output = $_.Output; timeout_ms = $_.TimeoutSec * 1000 } }) $jobsPath
         $arguments = @($compilerArgs) + @('--batch', $jobsPath, $resultsPath)
         $process = Start-Process -FilePath $compilerProgram -ArgumentList $arguments -NoNewWindow -PassThru -WorkingDirectory $workDir `
             -RedirectStandardOutput "$logPath.out" -RedirectStandardError $logPath
@@ -699,12 +733,8 @@ $workerScript = {
         }
         [void]$process.WaitForExit(10000)
         $exitCode = if ($process.HasExited) { $process.ExitCode } else { -1 }
-        if (Test-Path $resultsPath) {
-            foreach ($row in Get-Content $resultsPath) {
-                $f = $row.Split("`t", 4)
-                if ($f.Count -ge 3) { $results[$f[0]] = [pscustomobject]@{ Status = $f[1]; Ms = [int64]$f[2]; Detail = if ($f.Count -ge 4) { $f[3] } else { '' }; Log = $logPath } }
-            }
-        }
+        $typed = Read-SpiralBatchResults $resultsPath
+        foreach ($id in $typed.Keys) { $f = $typed[$id]; $results[$id] = [pscustomobject]@{ Status = $f[1]; Ms = [int64]$f[2]; Detail = $f[3]; Log = $logPath } }
         $rest = @($remaining | Select-Object -Skip $batch.Count)
         $remaining = @($batch)
         $firstMissing = -1
@@ -803,10 +833,11 @@ foreach ($bySample in ($jobsToCompile | Group-Object Id)) {
 }
 $sw = [Diagnostics.Stopwatch]::StartNew()
 $workerText = $workerScript.ToString()
+$resultsLib = Join-Path $PSScriptRoot 'results-path.ps1'
 $workers = $groups.Keys | ForEach-Object { [pscustomobject]@{ Index = $_; Jobs = @($groups[$_]) } }
 $partials = $workers | ForEach-Object -ThrottleLimit $Parallel -Parallel {
     $runner = [scriptblock]::Create($using:workerText)
-    & $runner $using:compilerProgram $using:compilerArgs $_.Jobs $using:runDir $_.Index $using:freshProcess $using:scratch
+    & $runner $using:compilerProgram $using:compilerArgs $_.Jobs $using:runDir $_.Index $using:freshProcess $using:scratch $using:resultsLib
 }
 foreach ($p in $partials) { foreach ($k in $p.Keys) { $compiled[$k] = $p[$k] } }
 foreach ($k in @($compiled.Keys)) {
@@ -892,9 +923,11 @@ function Get-ToolStamp([string]$path) {
 $toolchain = @($tools.PSObject.Properties | Sort-Object Name | ForEach-Object { [pscustomobject]@{ tool = $_.Name; stamp = Get-ToolStamp $_.Value } })
 $baselineToolchainPath = Join-Path (Split-Path (Get-SpiralBaselinePath)) 'toolchain.tsv'
 $toolchainChanges = @()
-if ($Native -and (Test-Path -LiteralPath $baselineToolchainPath)) {
+$baselineToolchainSpi = [IO.Path]::ChangeExtension($baselineToolchainPath, '.spi')
+if ($Native -and ((Test-Path -LiteralPath $baselineToolchainSpi) -or (Test-Path -LiteralPath $baselineToolchainPath))) {
     $baselineStamps = @{}
-    Import-Csv $baselineToolchainPath -Delimiter "`t" | ForEach-Object { $baselineStamps[$_.tool] = $_.stamp }
+    $baselineRows = if (Test-Path -LiteralPath $baselineToolchainSpi) { . $PSScriptRoot/results-path.ps1; Read-SpiralSuiteRows $baselineToolchainSpi 'toolchain' } else { @(Import-Csv $baselineToolchainPath -Delimiter "`t") }
+    $baselineRows | ForEach-Object { $baselineStamps[$_.tool] = $_.stamp }
     $toolchainChanges = @($toolchain | Where-Object { $baselineStamps.ContainsKey($_.tool) -and $baselineStamps[$_.tool] -ne $_.stamp } | ForEach-Object { "$($_.tool): $($baselineStamps[$_.tool]) -> $($_.stamp)" })
 }
 if ($toolchainChanges) {
@@ -904,7 +937,10 @@ if ($toolchainChanges) {
     $verdictTools = @($toolchainChanges | Where-Object { $_ -match '^(CC|Fpc): ' })
     if ($verdictTools -and -not $AcceptToolchain) { throw "test.ps1 refuses a -Native run whose C or Pascal compiler differs from the baseline's toolchain.tsv, because a different CC or FPC fakes NATIVE-DIFF rows: $($verdictTools -join '; '). Pin SPIRAL_CC / SPIRAL_FPC to the baseline's paths, or pass -AcceptToolchain to run anyway" }
 }
-if ($Native) { $toolchain | Export-Csv (Join-Path $runDir 'toolchain.tsv') -Delimiter "`t" -NoTypeInformation -UseQuotes Never }
+if ($Native) {
+    $toolchain | Export-Csv (Join-Path $runDir 'toolchain.tsv') -Delimiter "`t" -NoTypeInformation -UseQuotes Never
+    try { . $PSScriptRoot/results-path.ps1; Write-SpiralSuiteRows @($toolchain) 'toolchain' (Join-Path $runDir 'toolchain.spi') } catch { Write-Host "toolchain.spi not written: $($_.Exception.Message)" -ForegroundColor Yellow }
+}
 function Get-NativeSignature([string]$ScriptPath = $PSCommandPath) {
     $language = [System.Management.Automation.Language.Parser]
     $script = $language::ParseFile($ScriptPath, [ref]$null, [ref]$null)
@@ -1642,9 +1678,10 @@ foreach ($row in $rows) {
         else { 'parity' }
 }
 
-$resultPath = Join-Path $runDir 'results.tsv'
-$rows | Export-Csv $resultPath -Delimiter "`t" -NoTypeInformation -UseQuotes Never
-Copy-Item $resultPath (Join-Path $cache "results/latest-$mode.tsv") -Force -ErrorAction SilentlyContinue
+. $PSScriptRoot/results-path.ps1
+$resultPath = Join-Path $runDir 'results.spi'
+Write-SpiralResults $rows $resultPath
+Copy-Item $resultPath (Join-Path $cache "results/latest-$mode.spi") -Force -ErrorAction SilentlyContinue
 
 function Count($set, $pred) {
     if ($null -eq $set) { return 0 }
@@ -1694,8 +1731,13 @@ if ($Accept) {
         [pscustomobject]@{ id = $_.id; backend = $_.backend; compile = $_.compile; residual = $_.residual; native = $_.native; exit = $_.exit; stdout = $_.stdout } })
     New-Item -ItemType Directory -Force (Split-Path $expectedPath) | Out-Null
     $merged | Sort-Object id, backend | Export-Csv $expectedPath -Delimiter "`t" -NoTypeInformation -UseQuotes Never
+    try { . $PSScriptRoot/results-path.ps1; Write-SpiralExpected @($merged | Sort-Object id, backend) ([IO.Path]::ChangeExtension($expectedPath, '.spi')) } catch { Write-Host "EXPECTED.spi not written: $($_.Exception.Message)" -ForegroundColor Yellow }
     Write-Host "accepted $($acceptRows.Count) rows into $expectedPath"
-    if ($Native) { Copy-Item -LiteralPath (Join-Path $runDir 'toolchain.tsv') $baselineToolchainPath -Force; Write-Host "baseline toolchain recorded in $baselineToolchainPath" }
+    if ($Native) {
+        Copy-Item -LiteralPath (Join-Path $runDir 'toolchain.tsv') $baselineToolchainPath -Force
+        if (Test-Path -LiteralPath (Join-Path $runDir 'toolchain.spi')) { Copy-Item -LiteralPath (Join-Path $runDir 'toolchain.spi') $baselineToolchainSpi -Force }
+        Write-Host "baseline toolchain recorded in $baselineToolchainPath and $baselineToolchainSpi"
+    }
 }
 if ($Record) {
     $board = Get-SpiralScoreboardPath $mode

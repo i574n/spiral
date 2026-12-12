@@ -221,7 +221,7 @@
 ///> gleam -d exception=">= 2.0.0 and < 3.0.0"
 :# a_launch_opens_an_executable_and_a_missing_one_fails_without_raising =
     := erl = erlang_term::charlist_text (erlang_term::apply "os" "find_executable" [ erlang_term::charlist "erl" ])
-    := quiet = { env = [ ("SPIRAL_PORT_PROBE", Some "1"); ("SPIRAL_PORT_GONE", None) ]; cwd = None }
+    := quiet = { env = [ ("SPIRAL_PORT_TRIAL", Some "1"); ("SPIRAL_PORT_GONE", None) ]; cwd = None }
     := good = open_launch (Executable (erl, [ "-noshell"; "-eval"; "halt(0)." ])) quiet
     := bad = open_launch (Executable ("spiral_no_such_dir/nothing_here", [])) quiet
     (opened_ok good, opened_ok bad) |> _assert_eq (!+, !-)

@@ -40,7 +40,7 @@
             |> element_to_view
             details [
                 class_fn
-                    "flex flex-1 [&_summary::-webkit-details-marker]:hidden [&>summary>span]:open:-rotate-180 "
+                    "flex flex-1 flex-col [&_summary::-webkit-details-marker]:hidden [&>summary>span]:open:-rotate-180 "
                     props::details_class
                 attr_fn "open" props::open'
             ] \ () =>

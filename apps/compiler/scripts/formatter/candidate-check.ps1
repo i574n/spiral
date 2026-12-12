@@ -179,16 +179,16 @@ $joined = @($flagged | Where-Object { Test-AuthoredLine $_ } | ForEach-Object { 
 "== joined authored lines that fit in 120 (then lines included): $($joined.Count)"
 $joined | Select-Object -First 25 | ForEach-Object { "  JOINED: $_" }
 if ($joined.Count) { $verdict = $false }
-$probe = Join-Path $Work 'live-store-probe'
-if (Test-Path $probe) { Remove-Item -Recurse -Force $probe }
+$trial = Join-Path $Work 'live-store-trial'
+if (Test-Path $trial) { Remove-Item -Recurse -Force $trial }
 $unformatted = "inl   b ()   :   i32 =    2i32   `n`n`n`ninl c () = b ()`n"
-$store = Join-Path $probe 'docs\backlog\state\agile.spi'
-$control = Join-Path $probe 'src\normal.spi'
+$store = Join-Path $trial 'docs\backlog\state\agile.spi'
+$control = Join-Path $trial 'src\normal.spi'
 foreach ($file in $store, $control) {
     New-Item -ItemType Directory -Force (Split-Path $file) | Out-Null
     [IO.File]::WriteAllText($file, $unformatted)
 }
-& $dotnet $Dll format $probe 2>&1 | Out-Null
+& $dotnet $Dll format $trial 2>&1 | Out-Null
 if ([IO.File]::ReadAllText($control) -eq $unformatted) {
     "== live store: VOID (the control file src\normal.spi was not rewritten, so an untouched store file would prove nothing)"
     $verdict = $false
@@ -198,10 +198,10 @@ elseif ([IO.File]::ReadAllText($store) -ne $unformatted) {
     $verdict = $false
 }
 else { "== live store: PASS (control file rewritten, store file untouched)" }
-$linesDir = Join-Path $Work 'format-lines-probe'
+$linesDir = Join-Path $Work 'format-lines-trial'
 if (Test-Path $linesDir) { Remove-Item -Recurse -Force $linesDir }
 New-Item -ItemType Directory -Force $linesDir | Out-Null
-$lineFile = Join-Path $linesDir 'probe.spi'
+$lineFile = Join-Path $linesDir 'trial.spi'
 $driftFile = Join-Path $linesDir 'drift.spi'
 [IO.File]::WriteAllText($lineFile, $unformatted)
 [IO.File]::WriteAllText($driftFile, "inl x () = true`n")
@@ -217,15 +217,15 @@ if ($broken.Count) {
     $verdict = $false
 }
 else { "== output lines: PASS (would change:, formatted: and the respell-drift path:line:col: finding keep their shape)" }
-$compiledDir = Join-Path $Work 'compiled-line-probe'
+$compiledDir = Join-Path $Work 'compiled-line-trial'
 if (Test-Path $compiledDir) { Remove-Item -Recurse -Force $compiledDir }
 New-Item -ItemType Directory -Force $compiledDir | Out-Null
-[IO.File]::WriteAllText((Join-Path $compiledDir 'package.spiproj'), "modules:`n    main`n")
+[IO.File]::WriteAllText((Join-Path $compiledDir 'spiral.toml'), (ConvertTo-SpiralToml ([pscustomobject]@{ PackageDir = ''; Packages = @(); Modules = @('main') })))
 [IO.File]::WriteAllText((Join-Path $compiledDir 'main.spi'), ":= main () : i32 = 0i32`n")
 $compiledOut = @(& $dotnet $Dll --backend Rust (Join-Path $compiledDir 'main.spi') (Join-Path $compiledDir 'main.rs') 2>&1 | ForEach-Object { "$_" })
 if (@($compiledOut | Where-Object { $_ -match '^compiled .+ -> .+ \(Rust, \d+ bytes, entry=main, revision=\S+, pid=\d+\)$' }).Count -eq 1) { "== compiled line: PASS (compiled X -> Y (Rust, N bytes, entry=, revision=, pid=) keeps its shape)" }
 else {
-    "== compiled line: FAIL (kit and rig parse 'compiled X -> Y (Backend, N bytes, entry=..., revision=..., pid=...)'; got: $(($compiledOut | Select-Object -First 2) -join ' | '))"
+    "== compiled line: FAIL (rig parses 'compiled X -> Y (Backend, N bytes, entry=..., revision=..., pid=...)'; got: $(($compiledOut | Select-Object -First 2) -join ' | '))"
     $verdict = $false
 }
 "automatic part: $(if ($verdict) { 'PASS' } else { 'FAIL' }) (candidate exits equal the installed ones or are 0, no file differs beyond parentheses, whitespace and backslash continuations, no authored break that fit is joined, a second format pass changes no synthetic file and no file the installed formatter keeps stable, and the $ComplaintCorpus files, when that corpus is given, have no parenthesized join head and no off-grid line); then read every hunk in $Work\review-*.diff by hand"

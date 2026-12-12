@@ -9,6 +9,8 @@
 
 := at (key : string) (v : value) : value = $'!v[&*!key].clone()'
 
+:= json_text (v : value) : sm'::std_string = $'!v.to_string()'
+
 := text_or (fallback : string) (v : value) : string = $'Rc::<str>::from(!v.as_str().unwrap_or(&*!fallback))'
 
 ///> rust -d serde_json

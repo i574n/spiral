@@ -37,6 +37,31 @@
 
 :~ instantiate (body : term) (value : term) : term = instantiate_at body 0i32 value
 
+:~ ^ value_at (values : list term) (i : i32) : term =
+    ?= values ?|
+    | v :: rest => ? i = 0i32 ?> v |: value_at rest (i - 1i32)
+    | [] => BVar i
+
+:~ ^ instantiate_window (t : term) (depth : i32) (k : i32) (values : list term) : term =
+    ?= t ?|
+    | BVar i => ? i < depth ?> t |? i < depth + k ?> lift (value_at values (i - depth)) depth |: BVar (i - k)
+    | App (f, a) => App (instantiate_window f depth k values, instantiate_window a depth k values)
+    | Lam (n, b, ty, body) =>
+        Lam (n, b, instantiate_window ty depth k values, instantiate_window body (depth + 1i32) k values)
+    | Pi (n, b, ty, body) =>
+        Pi (n, b, instantiate_window ty depth k values, instantiate_window body (depth + 1i32) k values)
+    | Let (n, ty, v, body) =>
+        := ty2 = instantiate_window ty depth k values
+        Let (n, ty2, instantiate_window v depth k values, instantiate_window body (depth + 1i32) k values)
+    | Proj (s, i, x) => Proj (s, i, instantiate_window x depth k values)
+    | _ => t
+
+:~ instantiate_many (body : term) (innermost_first : list term) : term =
+    := k : i32 = listm::length innermost_first
+    ? k = 0i32
+    ?> body
+    |: instantiate_window body 0i32 k innermost_first
+
 :~ ^ abstract_at (t : term) (depth : i32) (n : name) : term =
     ?= t ?|
     | FVar m => ? same_as t (FVar n) ?> BVar depth |: t
@@ -108,3 +133,24 @@
     := lifted_back = \ (b : term) => same_as (lower (lift b 3i32) 3i32) b
     (listm::map opened_back bodies, listm::map lifted_back bodies)
     |> _assert_eq ([ !+; !+; !+; !+ ], [ !+; !+; !+; !+ ])
+
+///> rust
+:# instantiating_two_at_once_equals_peeling_them_one_by_one_even_with_loose_variables_in_the_values =
+    := a = App (FVar (name "a"), BVar 0i32)
+    := b = App (BVar 2i32, FVar (name "b"))
+    := bodies =
+        [
+            App (BVar 0i32, BVar 1i32)
+            App (App (BVar 1i32, BVar 3i32), Lam (name "z", Default, BVar 0i32, App (BVar 1i32, BVar 2i32)))
+            Let (name "w", Sort Zero, BVar 1i32, App (BVar 0i32, App (BVar 1i32, BVar 4i32)))
+            Pi (name "p", Implicit, BVar 0i32, BVar 3i32)
+        ]
+    := law = \ (t : term) => same_as (instantiate_many t [ b; a ]) (instantiate (instantiate_at t 1i32 a) b)
+    listm::map law bodies |> _assert_eq [ !+; !+; !+; !+ ]
+
+///> rust
+:# instantiating_one_at_once_is_instantiate_and_none_is_the_identity =
+    := v = App (FVar (name "v"), BVar 1i32)
+    := t = App (Lam (name "x", Default, BVar 0i32, App (BVar 0i32, BVar 1i32)), BVar 2i32)
+    (same_as (instantiate_many t [ v ]) (instantiate t v), same_as (instantiate_many t []) t)
+    |> _assert_eq (!+, !+)

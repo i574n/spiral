@@ -8,7 +8,10 @@
 
 := ^ reserve_n (n : i32) (s : saga) : saga = ? n = 0i32 ?> s |: reserve_n (n - 1i32) (reserve s "seat")
 
-:= charge (s : saga) : saga = ? s::reserves > 0i32 ?> { s ?| steps = "charge" :: s::steps } |: error_type "zero-or-more: charge needs at least one reserve"
+:= charge (s : saga) : saga =
+    ? s::reserves > 0i32
+    ?> { s ?| steps = "charge" :: s::steps }
+    |: error_type "zero-or-more: charge needs at least one reserve"
 
 := steps_of (s : saga) : i32 = listm::length s::steps
 

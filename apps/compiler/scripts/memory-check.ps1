@@ -118,7 +118,7 @@ function Invoke-Arm([string]$arm, [bool]$planted) {
                     Remove-Item -Recurse -Force $copy -ErrorAction Ignore
                     New-Item -ItemType Directory -Force $copy | Out-Null
                     [IO.File]::WriteAllText((Join-Path $copy 'main.spi'), "$plantSource`n")
-                    [IO.File]::WriteAllText((Join-Path $copy 'package.spiproj'), "packages:`n    |core-`nmodules:`n    main`n")
+                    [IO.File]::WriteAllText((Join-Path $copy 'spiral.toml'), (ConvertTo-SpiralToml ([pscustomobject]@{ PackageDir = ''; Packages = @('|core-'); Modules = @('main') })))
                     $copies.Add($copy)
                     $jobs.Add("c$k|plant$j|C`tC`t$(Join-Path $copy 'main.spi')`t$(Join-Path $copy 'main.c')`t$($TimeoutSec * 1000)")
                 }

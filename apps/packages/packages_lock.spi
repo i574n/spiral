@@ -260,9 +260,9 @@
     | Rejected _ => !- |> _assert_eq !+
 
 ///> rust -d sha2
-:# a_parsed_release_keeps_its_digest =
+:# a_parsed_release_keeps_its_fingerprint =
     ?= release_of_text (release_text (sample ())) ?|
-    | Accepted m => release_digest m |> _assert_eq (release_digest (sample ()))
+    | Accepted m => release_fingerprint m |> _assert_eq (release_fingerprint (sample ()))
     | Rejected _ => !- |> _assert_eq !+
 
 ///> rust

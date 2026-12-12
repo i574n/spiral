@@ -20,7 +20,7 @@
 := module_entry_of (f : source_file) : module_entry =
     {
         module_path = relative_path f::path
-        content = blob_id (text_digest f::text)
+        content = blob_id (text_fingerprint f::text)
         content_bytes = conv (sm'::length f::text : i32)
     }
 
@@ -53,7 +53,7 @@
     }
 
 := blobs_of (files : list source_file) : list (blob_id * string) =
-    listm::map (\ (f : source_file) => blob_id (text_digest f::text), f::text) files
+    listm::map (\ (f : source_file) => blob_id (text_fingerprint f::text), f::text) files
 
 := prepare
     (identity : release_identity) (build : release_build) (requires : list exact_requirement) (files : list source_file)
@@ -101,7 +101,7 @@
         | _ => Rejected (BumpTooSmall ("the API change needs at least a " ++# bump_name needed ++# " version bump"))
 
 := index_line (m : release_manifest) : string =
-    name_text m::identity::name ++# " " ++# version_text m::identity::version ++# " " ++# id_text (release_digest m)
+    name_text m::identity::name ++# " " ++# version_text m::identity::version ++# " " ++# id_text (release_fingerprint m)
 
 := file_of (path : string) (text : string) : source_file = { path = path; text = text }
 

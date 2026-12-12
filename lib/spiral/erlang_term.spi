@@ -208,6 +208,8 @@
 
 := rfc3339_seconds (stamp : string) : i64 = apply "calendar" "rfc3339_to_system_time" [ charlist stamp ] |> cast
 
+:= system_seconds () : i64 = apply "os" "system_time" [ atom "second" ] |> cast
+
 := zulu () : term = list_term [ tuple [ atom "offset"; charlist "Z" ] ]
 
 := rfc3339_text (seconds : i64) : string =

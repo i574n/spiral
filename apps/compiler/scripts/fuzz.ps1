@@ -28,7 +28,7 @@ New-Item -ItemType Directory -Force $OutDir, $ReproDir | Out-Null
 $identity = Get-Content (Join-Path (Split-Path $dll) 'build-identity.json') -Raw | ConvertFrom-Json
 "fuzz: compiler sourceSha16 $($identity.sourceSha16) hostSha16 $($identity.hostSha16); backends $($Backends -join ','); workers $Workers; until $($Until.ToString('yyyy-MM-dd HH:mm'))"
 
-$spi = Join-Path $BundleRoot 'spi'
+$spi = $BundleRoot
 $proj = Join-Path $spi 'package.spiproj'
 $projText = [IO.File]::ReadAllText($proj)
 $driver = Join-Path $spi 'fuzz_round.spi'

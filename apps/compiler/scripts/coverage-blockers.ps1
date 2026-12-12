@@ -6,7 +6,8 @@ param(
 )
 . (Join-Path $Root 'scripts/env.ps1')
 $runDir = if (Test-Path -LiteralPath $Run) { $Run } else { Join-Path "$env:LOCALAPPDATA\spiral-bin\runs" $Run }
-$rows = Import-Csv (Join-Path $runDir 'results.tsv') -Delimiter "`t"
+. (Join-Path $Root 'scripts/results-path.ps1')
+$rows = Import-RunResults $runDir
 $listed = @((Import-PowerShellDataFile (Join-Path $Root 'tests/matrix.psd1') -SkipLimitCheck).$Backend)
 $present = @($rows | Where-Object backend -eq $Backend | ForEach-Object id) + $listed
 $candidates = @($rows | Where-Object { $_.backend -eq 'C' -and $_.compile -eq 'ok' -and $_.native -eq 'ran' -and $_.id -notin $present } | ForEach-Object id | Sort-Object -Unique)

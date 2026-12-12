@@ -76,6 +76,52 @@
 
 := minted_matrix (x : option q8_matrix) : bool = ?= x ?| | Some _ => !+ | None => !-
 
+:! !! q8_view = { w : q8; off : i32; rows : i32; n : i32 }
+
+:= q8_view_of (w : q8) (off : i32) (rows : i32) (n : i32) : option q8_view =
+    := whole_groups = w::gs > 0 && n > 0 && n % w::gs = 0 && off >= 0 && off % w::gs = 0
+    ? whole_groups && rows >= 0 && off + rows * n <= length w::q
+    ?> Some (q8_view { w = w; off = off; rows = rows; n = n })
+    |: None
+
+:= view_n ((q8_view v) : q8_view) : i32 = v::n
+
+:= view_rows ((q8_view v) : q8_view) : i32 = v::rows
+
+:= view_off ((q8_view v) : q8_view) : i32 = v::off
+
+:= view_weights ((q8_view v) : q8_view) : q8 = v::w
+
+:= matmul_view ((q8_view v) : q8_view) (o : floats) (x : floats) : () = matmul_q8 v::w o x v::off v::n v::rows
+
+:~ ^ dequantize_from (w : q8) (o : floats) (at : i32) (n : i32) (i : i32) : () =
+    ? i < n ?>
+        set o i (conv (index w::q (at + i)) * index w::s ((at + i) / w::gs))
+        dequantize_from w o at n (i + 1)
+
+:= dequantize_row ((q8_view v) : q8_view) (o : floats) (row : i32) : () =
+    dequantize_from v::w o (v::off + row * v::n) v::n 0
+
+:= minted_view (x : option q8_view) : bool = ?= x ?| | Some _ => !+ | None => !-
+
+:! !! q8_fused = { a : q8_view; b : q8_view; c : q8_view }
+
+:= q8_fused_of (w : q8) (n : i32) (a : i32 * i32) (b : i32 * i32) (c : i32 * i32) : option q8_fused =
+    := view_at ((off, rows) : i32 * i32) = q8_view_of w off rows n
+    ?= view_at a ?|
+    | Some va =>
+        ?= view_at b ?|
+        | Some vb =>
+            ?= view_at c ?|
+            | Some vc => Some (q8_fused { a = va; b = vb; c = vc })
+            | None => None
+        | None => None
+    | None => None
+
+:= fused_parts ((q8_fused f) : q8_fused) : q8_view * q8_view * q8_view = f::a, f::b, f::c
+
+:= minted_fused (x : option q8_fused) : bool = ?= x ?| | Some _ => !+ | None => !-
+
 ///> rust
 :# a_q8_matrix_is_minted_only_when_its_group_size_divides_the_row =
     := wide : floats = create 1376
@@ -96,6 +142,72 @@
         := close (v : f32) (want : f32) : bool = (? v - want < 0.0f32 ?> want - v |: v - want) < 0.00001f32
         (matrix_rows m, matrix_n m, matrix_gs m, close (index o 0) 1.0f32, close (index o 1) 2.0f32)
         |> _assert_eq (2i32, 4i32, 4i32, !+, !+)
+    | None => _assert_eq !+ !-
+
+///> rust
+:# a_q8_view_is_minted_only_over_whole_groups_inside_its_weights =
+    := w = q8_of (floats_of [ 1.0f32; 2.0f32; 3.0f32; 4.0f32; 5.0f32; 6.0f32; 7.0f32; 8.0f32 ]) 4
+    (
+        minted_view (q8_view_of w 0 2 4),
+        minted_view (q8_view_of w 4 1 4),
+        minted_view (q8_view_of w 0 1 6),
+        minted_view (q8_view_of w 2 1 4),
+        minted_view (q8_view_of w 4 2 4),
+        minted_view (q8_view_of w 0 0 4)
+    )
+    |> _assert_eq (!+, !+, !-, !-, !-, !+)
+
+///> rust
+:# a_q8_view_matmul_equals_the_flat_matmul_at_its_offset =
+    := w =
+        q8_of
+            (
+                floats_of [
+                    9.0f32
+                    9.0f32
+                    9.0f32
+                    9.0f32
+                    1.0f32
+                    0.0f32
+                    0.0f32
+                    0.0f32
+                    0.0f32
+                    1.0f32
+                    1.0f32
+                    0.0f32
+                ]
+            )
+            4
+    := x = floats_of [ 1.0f32; 1.0f32; 1.0f32; 1.0f32 ]
+    := flat : floats = create 2
+    matmul_q8 w flat x 4 4 2
+    ?= q8_view_of w 4 2 4 ?|
+    | Some v =>
+        := viewed : floats = create 2
+        matmul_view v viewed x
+        (index viewed 0 = index flat 0, index viewed 1 = index flat 1, view_n v, view_rows v, view_off v)
+        |> _assert_eq (!+, !+, 4i32, 2i32, 4i32)
+    | None => _assert_eq !+ !-
+
+///> rust
+:# a_dequantized_row_reads_its_own_group_scales =
+    := w = q8_of (floats_of [ 1.0f32; 0.5f32; 0.0f32; 0.0f32; 4.0f32; 2.0f32; 0.0f32; 0.0f32 ]) 4
+    ?= q8_view_of w 0 2 4 ?|
+    | Some v =>
+        := o : floats = create 4
+        dequantize_row v o 1
+        := close (v : f32) (want : f32) : bool = (? v - want < 0.0f32 ?> want - v |: v - want) < 0.05f32
+        (close (index o 0) 4.0f32, close (index o 1) 2.0f32) |> _assert_eq (!+, !+)
+    | None => _assert_eq !+ !-
+
+///> rust
+:# a_fused_group_shares_one_row_length_and_refuses_a_part_that_does_not_fit =
+    := w = q8_of (floats_of [ 1.0f32; 2.0f32; 3.0f32; 4.0f32; 5.0f32; 6.0f32; 7.0f32; 8.0f32 ]) 4
+    ?= q8_fused_of w 4 (0, 1) (4, 1) (0, 0) ?|
+    | Some f =>
+        := va, vb, vc = fused_parts f
+        (view_n va = view_n vb, view_off vb, view_rows vc, minted_fused (q8_fused_of w 4 (0, 1) (4, 2) (0, 0)))
+        |> _assert_eq (!+, 4i32, 0i32, !-)
     | None => _assert_eq !+ !-
 
 ///> rust

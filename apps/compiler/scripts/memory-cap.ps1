@@ -1,8 +1,10 @@
 param([Parameter(Mandatory)] [int] $RootPid, [int] $CapMb = 16000, [Parameter(Mandatory)] [string] $Out, [int] $EverySeconds = 5)
+$procFast = Join-Path $PSScriptRoot 'proc-fast.ps1'
+if (Test-Path -LiteralPath $procFast) { . $procFast } else { function Get-FastWin32Process { param([string] $Filter = '', [int] $OperationTimeoutSec = 0) if ($Filter) { Get-CimInstance -ClassName Win32_Process -Filter $Filter } else { Get-CimInstance -ClassName Win32_Process } }; function Get-FastCpuLoad { [int]((Get-CimInstance -ClassName Win32_Processor | Measure-Object LoadPercentage -Average).Average) } }
 $peak = 0
 while (Get-Process -Id $RootPid -ErrorAction SilentlyContinue) {
     $table = @{}
-    foreach ($p in Get-CimInstance Win32_Process) { $table[[int]$p.ProcessId] = $p }
+    foreach ($p in Get-FastWin32Process) { $table[[int]$p.ProcessId] = $p }
     $children = @{}
     foreach ($p in $table.Values) {
         $parent = [int]$p.ParentProcessId

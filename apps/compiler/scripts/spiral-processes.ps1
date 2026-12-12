@@ -3,6 +3,8 @@ param(
     [switch]$Stop,
     [int]$IdleMin = 0
 )
+$procFast = Join-Path $PSScriptRoot 'proc-fast.ps1'
+if (Test-Path -LiteralPath $procFast) { . $procFast } else { function Get-FastWin32Process { param([string] $Filter = '', [int] $OperationTimeoutSec = 0) if ($Filter) { Get-CimInstance -ClassName Win32_Process -Filter $Filter } else { Get-CimInstance -ClassName Win32_Process } }; function Get-FastCpuLoad { [int]((Get-CimInstance -ClassName Win32_Processor | Measure-Object LoadPercentage -Average).Average) } }
 $ErrorActionPreference = 'Stop'
 
 $patterns = [ordered]@{
@@ -15,7 +17,7 @@ function Get-Kind([string]$cmd) {
     $null
 }
 function Get-Matches {
-    Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, Name, CommandLine, CreationDate, KernelModeTime, UserModeTime, WorkingSetSize |
+    Get-FastWin32Process -Property ProcessId, ParentProcessId, Name, CommandLine, CreationDate, KernelModeTime, UserModeTime, WorkingSetSize |
         Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine } | ForEach-Object {
             $k = Get-Kind $_.CommandLine
             if ($k -and ($Kind -eq 'all' -or $Kind -eq $k)) {
@@ -39,7 +41,7 @@ if (-not $Stop) { exit 0 }
 
 $stopped = 0
 foreach ($m in $first) {
-    $now = Get-CimInstance Win32_Process -Filter "ProcessId=$($m.Pid)" -Property CreationDate, CommandLine
+    $now = Get-FastWin32Process -Filter "ProcessId=$($m.Pid)" -Property CreationDate, CommandLine
     if (-not $now -or $now.CreationDate -ne $m.Started -or $now.CommandLine -ne $m.Cmd) { "skip $($m.Pid): gone or reused"; continue }
     try { (Get-Process -Id $m.Pid -ErrorAction Stop).Kill($true); $stopped++; "stopped $($m.Pid) $($m.Kind) ($($m.Name)) with its tree" }
     catch {

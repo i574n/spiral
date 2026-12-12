@@ -10,8 +10,8 @@ Development-stage Spiral language support for [Zed](https://zed.dev).
 > before treating diagnostics, hover, semantic tokens, or build actions as
 > working.
 
-See [`DEVELOPMENT.md`](DEVELOPMENT.md) for the architecture, Zed API contracts,
-known gaps, failed approaches, and continuation checklist.
+Open work, known gaps and failed approaches are tracked on the `ZED-*` items of
+the backlog (`i574n.github/docs/backlog`).
 
 ## Current status
 
@@ -172,7 +172,7 @@ After rebuilding the dev extension:
    - a sibling project such as `C:\home\git\rig`
 
 Record the Zed version, extension rebuild time, relevant log lines, and result
-in `DEVELOPMENT.md`. Until this checklist passes, editor-facing behavior remains
+in a note on the matching `ZED-*` backlog item. Until this checklist passes, editor-facing behavior remains
 unverified.
 
 ## Tests and the run button
@@ -203,8 +203,8 @@ so each test block gets a gutter button once the dev extension is rebuilt.
 - Checks use on-disk files on open/save; unsaved edits are not compiled.
 - Semantic tokens are lexical, not compiler-resolved, and currently count Rust
   `char`s rather than LSP UTF-16 code units.
-- `.spiproj` parsing handles only a narrow multiline form and has URI/edit edge
-  cases documented in `DEVELOPMENT.md`.
+- `.spiproj` parsing handles only a narrow multiline form and has URI and edit
+  edge cases still open.
 - Quote auto-closing is not configured; only `()`, `[]`, and `{}` are paired.
 - Linux/macOS paths and file URIs need correction and end-to-end testing.
 

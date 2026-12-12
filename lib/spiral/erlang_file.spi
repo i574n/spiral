@@ -199,7 +199,7 @@
 
 ///> gleam
 :# an_environment_variable_is_put_read_back_and_dropped =
-    := name = "SPIRAL_ERLANG_FILE_ENV_PROBE"
+    := name = "SPIRAL_ERLANG_FILE_ENV_TRIAL"
     put_environment name "one two\nthree"
     := seen =
         listm::fold

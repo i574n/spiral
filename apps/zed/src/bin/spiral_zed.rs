@@ -233,6 +233,25 @@ fn apply_edit(text: &str, edit: &Value) -> String {
     format!("{}{new_text}{}", &text[..offset("start")], &text[offset("end")..])
 }
 
+#[cfg(test)]
+#[test]
+fn formatting_edit_replaces_the_whole_document() {
+    assert!(whole_document_edit("inl x = 1\n", "inl x = 1\n").is_none());
+    for (original, formatted) in [
+        ("inl x=1\n", "inl x = 1\n"),
+        ("inl x=1\nlast 한", "inl x = 1\nlast 한\n"),
+        ("a\n😀 b", "a\n"),
+        ("", "inl x = 1\n"),
+    ] {
+        let edit = whole_document_edit(original, formatted).unwrap();
+        assert_eq!(apply_edit(original, &edit), formatted);
+    }
+    let edit = whole_document_edit("inl x=1\nlast 한", "y").unwrap();
+    assert_eq!(edit.pointer("/range/end/line").and_then(Value::as_u64), Some(1));
+    assert_eq!(edit.pointer("/range/end/character").and_then(Value::as_u64), Some(6));
+    assert_eq!(byte_offset_of("a\n😀 b", 1, 2), 6);
+}
+
 fn format_trial(options: &Options, path: &Path) -> i32 {
     let text = match std::fs::read_to_string(path) {
         Ok(text) => text,
@@ -897,6 +916,44 @@ fn diagnostic_with(severity: u8, line: usize, start: usize, end: usize, message:
     })
 }
 
+#[cfg(test)]
+#[test]
+fn trace_location_is_zero_based() {
+    let text = "Error trace on line: 2, column: 5 in module: main.spi .\n    \"no\"\n    ^\n";
+    assert_eq!(trace_location(text), Some((1, 4)));
+    let diagnostics = diagnostics_from(text, "", 5);
+    assert_eq!(diagnostics.len(), 1);
+    assert_eq!(diagnostics[0].pointer("/range/start/line").and_then(Value::as_u64), Some(1));
+    assert_eq!(diagnostics[0].pointer("/range/start/character").and_then(Value::as_u64), Some(4));
+}
+
+#[cfg(test)]
+#[test]
+fn compiler_warnings_for_the_open_file_are_warnings() {
+    let stderr = "warning: C:\\repo\\main.spi:3:7: XC004 autolink: listm.map (wrap code)\nwarning: C:\\repo\\other.spi:1:1: XC001 hashtag: #x (escape)\nerror text\n";
+    let found = warning_diagnostics(stderr, Path::new("c:/repo/main.spi"));
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].get("severity").and_then(Value::as_u64), Some(2));
+    assert_eq!(found[0].pointer("/range/start/line").and_then(Value::as_u64), Some(2));
+    assert_eq!(found[0].pointer("/range/start/character").and_then(Value::as_u64), Some(6));
+    assert_eq!(found[0].get("message").and_then(Value::as_str), Some("XC004 autolink: listm.map (wrap code)"));
+    assert!(warning_diagnostics("warning: no location here\n", Path::new("main.spi")).is_empty());
+}
+
+#[cfg(test)]
+#[test]
+fn a_clean_check_publishes_nothing() {
+    assert!(diagnostics_from("", "checked package x", 0).is_empty());
+}
+
+#[cfg(test)]
+#[test]
+fn a_rejection_without_a_trace_is_one_diagnostic() {
+    let diagnostics = diagnostics_from("Package typecheck rejected: pkg\nmore detail\n", "", 5);
+    assert_eq!(diagnostics.len(), 1);
+    assert_eq!(diagnostics[0].pointer("/range/start/line").and_then(Value::as_u64), Some(0));
+}
+
 fn document_links(uri: &str, text: &str) -> Vec<Value> {
     if !uri.ends_with("package.spiproj") {
         return Vec::new();
@@ -1013,6 +1070,23 @@ fn create_module_file(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(test)]
+#[test]
+fn missing_module_offers_create_file() {
+    let dir = std::env::temp_dir().join("spiral-zed-missing-module");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let project = dir.join("package.spiproj");
+    let actions = project_actions("file:///pkg/package.spiproj", "modules:\n    gone\n", &project);
+    assert!(actions.iter().any(|action| action["title"] == "Create file."));
+    let created = dir.join("gone.spi");
+    create_module_file(&created).unwrap();
+    let again = project_actions("file:///pkg/package.spiproj", "modules:\n    gone\n", &project);
+    assert!(again.iter().any(|action| action["title"] == "Delete file."));
+    assert!(create_module_file(&created).is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 fn word_at(line: &str, character: usize) -> (usize, String) {
     let chars: Vec<char> = line.chars().collect();
     if chars.is_empty() {
@@ -1057,6 +1131,40 @@ fn token_kind(word: &str) -> &'static str {
     } else {
         "variable"
     }
+}
+
+#[cfg(test)]
+#[test]
+fn hover_includes_the_compiler_note() {
+    let mut server = Server {
+        options: Options {
+            dotnet: "dotnet".into(),
+            compiler: "SpiralCompiler.dll".into(),
+            backend: "Rust".into(),
+        },
+        docs: HashMap::new(),
+        notes: HashMap::new(),
+        stdout: Mutex::new(std::io::stdout()),
+    };
+    let uri = "file:///C:/fixture/main.spi";
+    server.docs.insert(
+        uri.into(),
+        Doc {
+            path: PathBuf::from("main.spi"),
+            text: "inl main () : i32 = 0i32\n".into(),
+        },
+    );
+    server.notes.insert(uri.into(), "Package typecheck rejected".into());
+    let hover = server.hover(&json!({
+        "params": {
+            "textDocument": { "uri": uri },
+            "position": { "line": 0, "character": 0 }
+        }
+    }));
+    let body = hover.pointer("/contents/value").and_then(Value::as_str).unwrap();
+    assert!(body.contains("inl"));
+    assert!(body.contains("keyword"));
+    assert!(body.contains("Package typecheck rejected"));
 }
 
 fn semantic_tokens(text: &str) -> Vec<u32> {
@@ -1584,6 +1692,93 @@ fn take_triple(chars: &[char], start: usize, tokens: &mut Vec<ScanToken>, line: 
     index
 }
 
+#[cfg(test)]
+#[test]
+fn empty_string_at_end_of_line_is_closed() {
+    let tokens = scan_tokens("if ready then \"\"\nnext\n");
+    let strings: Vec<_> = tokens.iter().filter(|token| token.kind == KIND_STRING).collect();
+    assert_eq!(strings.len(), 2);
+    assert_eq!(strings[0].length + strings[1].length, 2);
+    assert_eq!(strings[0].line, 0);
+    assert!(tokens.iter().any(|token| token.line == 1 && token.kind == KIND_VARIABLE));
+}
+
+#[cfg(test)]
+#[test]
+fn escaped_quote_before_closer_stays_on_its_line() {
+    let tokens = scan_tokens("value = \"Include=\\\"\"\nnext\n");
+    assert!(tokens.iter().any(|token| token.kind == KIND_UNESCAPED_CHAR && token.length == 2 && token.line == 0));
+    assert!(tokens.iter().any(|token| token.line == 1 && token.kind == KIND_VARIABLE));
+    assert!(tokens.iter().filter(|token| token.kind == KIND_STRING).all(|token| token.line == 0));
+}
+
+#[cfg(test)]
+#[test]
+fn quoted_escapes_and_macro_splices_use_the_legend() {
+    let quoted = scan_tokens("\"a\\nb\"\n");
+    assert!(quoted.iter().any(|token| token.kind == KIND_ESCAPED_CHAR && token.length == 2));
+    let raw = scan_tokens("@\"a\\nb\"");
+    assert_eq!(raw.len(), 1);
+    assert_eq!(raw[0].kind, KIND_STRING);
+    assert_eq!(raw[0].length, 7);
+    let macro_text = scan_tokens("$'num_complex_Complex<`t>'\n$'emit !args '\n$\"a\\nb\\v\\#\"\n$'println\\!('\n");
+    assert!(macro_text.iter().any(|token| token.kind == KIND_TYPE_VARIABLE && token.length == 2));
+    assert!(macro_text.iter().any(|token| token.kind == KIND_VARIABLE && token.length == 5));
+    assert!(macro_text.iter().any(|token| token.kind == KIND_ESCAPED_CHAR && token.length == 2));
+    assert!(macro_text.iter().any(|token| token.kind == KIND_ESCAPED_VAR && token.length == 2));
+    assert!(macro_text.iter().any(|token| token.kind == KIND_UNESCAPED_CHAR && token.length == 2));
+    let nested = scan_tokens("$'$\"hangulize{!(platform.get_executable_suffix ())}\"'");
+    assert!(nested.iter().any(|token| token.kind == KIND_PAREN && token.length == 2));
+    assert!(nested.iter().any(|token| token.kind == KIND_VARIABLE && token.length == 8));
+    assert!(nested.iter().any(|token| token.kind == KIND_SYMBOL));
+    assert!(!nested.iter().any(|token| token.kind == KIND_COMMENT));
+}
+
+#[cfg(test)]
+#[test]
+fn comments_numbers_and_operator_symbols_follow_the_tokenizer() {
+    let nested = scan_tokens("(* (* a *) b *)\ncode\n");
+    assert!(nested.iter().any(|token| token.kind == KIND_COMMENT && token.line == 0));
+    assert!(nested.iter().any(|token| token.line == 1 && token.kind == KIND_VARIABLE));
+    assert!(!nested.iter().any(|token| token.line == 1 && token.kind == KIND_COMMENT));
+    let lines = scan_tokens("(* open\nstill *)\n_ inl\n");
+    assert_eq!(lines.iter().filter(|token| token.kind == KIND_COMMENT).count(), 2);
+    assert!(lines.iter().any(|token| token.line == 2 && token.kind == KIND_KEYWORD && token.length == 1));
+    let bare = scan_tokens("//note\n// note\n");
+    assert!(bare.iter().any(|token| token.line == 0 && token.kind == KIND_UNARY && token.length == 2));
+    assert!(bare.iter().any(|token| token.line == 0 && token.kind == KIND_VARIABLE));
+    assert!(!bare.iter().any(|token| token.line == 0 && token.kind == KIND_COMMENT));
+    assert!(bare.iter().any(|token| token.line == 1 && token.kind == KIND_COMMENT));
+    let numbers = scan_tokens("true\n1_024i32\n-1i32\nx - y\nx-1\n.(+)\n");
+    assert!(numbers.iter().any(|token| token.kind == KIND_NUMBER && token.length == 4));
+    assert!(numbers.iter().any(|token| token.kind == KIND_NUMBER && token.length == 5));
+    assert!(numbers.iter().any(|token| token.kind == KIND_NUMBER && token.length == 2));
+    assert!(numbers.iter().any(|token| token.kind == KIND_OPERATOR));
+    assert!(numbers.iter().any(|token| token.kind == KIND_SYMBOL && token.length == 4));
+    let triple = scan_tokens("\"\"\"one\ntwo\"\"\"\nnext\n");
+    assert_eq!(triple.iter().filter(|token| token.kind == KIND_STRING).count(), 2);
+    assert!(triple.iter().all(|token| token.kind != KIND_STRING || token.line < 2));
+    assert!(triple.iter().any(|token| token.line == 2 && token.kind == KIND_VARIABLE));
+    let spaced_negative = scan_tokens("x -1\n");
+    assert!(spaced_negative.iter().any(|token| token.kind == KIND_NUMBER && token.length == 2));
+    assert!(!spaced_negative.iter().any(|token| token.kind == KIND_UNARY || token.kind == KIND_OPERATOR));
+}
+
+#[cfg(test)]
+#[test]
+fn vscode_token_kinds_cover_suffix_tilde_symbol_and_char() {
+    let tokens = scan_tokens("inl ~x = 6i32\n.name\n'a'\n-y\n");
+    assert!(tokens.iter().any(|token| token.kind == KIND_ESCAPED_VAR && token.length == 1));
+    assert!(tokens.iter().any(|token| token.kind == KIND_NUMBER && token.length == 1));
+    assert!(tokens.iter().any(|token| token.kind == KIND_NUMBER_SUFFIX && token.length == 3));
+    assert!(tokens.iter().any(|token| token.kind == KIND_SYMBOL && token.length == 5));
+    assert!(tokens.iter().any(|token| token.kind == KIND_STRING && token.length == 3));
+    assert!(tokens.iter().any(|token| token.kind == KIND_UNARY));
+    let between = scan_tokens("x - y\n");
+    assert!(between.iter().any(|token| token.kind == KIND_OPERATOR));
+    assert!(!between.iter().any(|token| token.kind == KIND_UNARY));
+}
+
 fn text_of(message: &Value, field: &str) -> Option<(String, String)> {
     let uri = message
         .pointer(&format!("/params/{field}/uri"))
@@ -1654,192 +1849,4 @@ fn read_message(reader: &mut BufReader<impl Read>) -> Option<Value> {
     let mut body = vec![0; content_length];
     reader.read_exact(&mut body).ok()?;
     serde_json::from_slice(&body).ok()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn empty_string_at_end_of_line_is_closed() {
-        let tokens = scan_tokens("if ready then \"\"\nnext\n");
-        let strings: Vec<_> = tokens.iter().filter(|token| token.kind == KIND_STRING).collect();
-        assert_eq!(strings.len(), 2);
-        assert_eq!(strings[0].length + strings[1].length, 2);
-        assert_eq!(strings[0].line, 0);
-        assert!(tokens.iter().any(|token| token.line == 1 && token.kind == KIND_VARIABLE));
-    }
-
-    #[test]
-    fn escaped_quote_before_closer_stays_on_its_line() {
-        let tokens = scan_tokens("value = \"Include=\\\"\"\nnext\n");
-        assert!(tokens.iter().any(|token| token.kind == KIND_UNESCAPED_CHAR && token.length == 2 && token.line == 0));
-        assert!(tokens.iter().any(|token| token.line == 1 && token.kind == KIND_VARIABLE));
-        assert!(tokens.iter().filter(|token| token.kind == KIND_STRING).all(|token| token.line == 0));
-    }
-
-    #[test]
-    fn quoted_escapes_and_macro_splices_use_the_legend() {
-        let quoted = scan_tokens("\"a\\nb\"\n");
-        assert!(quoted.iter().any(|token| token.kind == KIND_ESCAPED_CHAR && token.length == 2));
-        let raw = scan_tokens("@\"a\\nb\"");
-        assert_eq!(raw.len(), 1);
-        assert_eq!(raw[0].kind, KIND_STRING);
-        assert_eq!(raw[0].length, 7);
-        let macro_text = scan_tokens("$'num_complex_Complex<`t>'\n$'emit !args '\n$\"a\\nb\\v\\#\"\n$'println\\!('\n");
-        assert!(macro_text.iter().any(|token| token.kind == KIND_TYPE_VARIABLE && token.length == 2));
-        assert!(macro_text.iter().any(|token| token.kind == KIND_VARIABLE && token.length == 5));
-        assert!(macro_text.iter().any(|token| token.kind == KIND_ESCAPED_CHAR && token.length == 2));
-        assert!(macro_text.iter().any(|token| token.kind == KIND_ESCAPED_VAR && token.length == 2));
-        assert!(macro_text.iter().any(|token| token.kind == KIND_UNESCAPED_CHAR && token.length == 2));
-        let nested = scan_tokens("$'$\"hangulize{!(platform.get_executable_suffix ())}\"'");
-        assert!(nested.iter().any(|token| token.kind == KIND_PAREN && token.length == 2));
-        assert!(nested.iter().any(|token| token.kind == KIND_VARIABLE && token.length == 8));
-        assert!(nested.iter().any(|token| token.kind == KIND_SYMBOL));
-        assert!(!nested.iter().any(|token| token.kind == KIND_COMMENT));
-    }
-
-    #[test]
-    fn comments_numbers_and_operator_symbols_follow_the_tokenizer() {
-        let nested = scan_tokens("(* (* a *) b *)\ncode\n");
-        assert!(nested.iter().any(|token| token.kind == KIND_COMMENT && token.line == 0));
-        assert!(nested.iter().any(|token| token.line == 1 && token.kind == KIND_VARIABLE));
-        assert!(!nested.iter().any(|token| token.line == 1 && token.kind == KIND_COMMENT));
-        let lines = scan_tokens("(* open\nstill *)\n_ inl\n");
-        assert_eq!(lines.iter().filter(|token| token.kind == KIND_COMMENT).count(), 2);
-        assert!(lines.iter().any(|token| token.line == 2 && token.kind == KIND_KEYWORD && token.length == 1));
-        let bare = scan_tokens("//note\n// note\n");
-        assert!(bare.iter().any(|token| token.line == 0 && token.kind == KIND_UNARY && token.length == 2));
-        assert!(bare.iter().any(|token| token.line == 0 && token.kind == KIND_VARIABLE));
-        assert!(!bare.iter().any(|token| token.line == 0 && token.kind == KIND_COMMENT));
-        assert!(bare.iter().any(|token| token.line == 1 && token.kind == KIND_COMMENT));
-        let numbers = scan_tokens("true\n1_024i32\n-1i32\nx - y\nx-1\n.(+)\n");
-        assert!(numbers.iter().any(|token| token.kind == KIND_NUMBER && token.length == 4));
-        assert!(numbers.iter().any(|token| token.kind == KIND_NUMBER && token.length == 5));
-        assert!(numbers.iter().any(|token| token.kind == KIND_NUMBER && token.length == 2));
-        assert!(numbers.iter().any(|token| token.kind == KIND_OPERATOR));
-        assert!(numbers.iter().any(|token| token.kind == KIND_SYMBOL && token.length == 4));
-        let triple = scan_tokens("\"\"\"one\ntwo\"\"\"\nnext\n");
-        assert_eq!(triple.iter().filter(|token| token.kind == KIND_STRING).count(), 2);
-        assert!(triple.iter().all(|token| token.kind != KIND_STRING || token.line < 2));
-        assert!(triple.iter().any(|token| token.line == 2 && token.kind == KIND_VARIABLE));
-        let spaced_negative = scan_tokens("x -1\n");
-        assert!(spaced_negative.iter().any(|token| token.kind == KIND_NUMBER && token.length == 2));
-        assert!(!spaced_negative.iter().any(|token| token.kind == KIND_UNARY || token.kind == KIND_OPERATOR));
-    }
-
-    #[test]
-    fn trace_location_is_zero_based() {
-        let text = "Error trace on line: 2, column: 5 in module: main.spi .\n    \"no\"\n    ^\n";
-        assert_eq!(trace_location(text), Some((1, 4)));
-        let diagnostics = diagnostics_from(text, "", 5);
-        assert_eq!(diagnostics.len(), 1);
-        assert_eq!(diagnostics[0].pointer("/range/start/line").and_then(Value::as_u64), Some(1));
-        assert_eq!(diagnostics[0].pointer("/range/start/character").and_then(Value::as_u64), Some(4));
-    }
-
-    #[test]
-    fn formatting_edit_replaces_the_whole_document() {
-        assert!(whole_document_edit("inl x = 1\n", "inl x = 1\n").is_none());
-        for (original, formatted) in [
-            ("inl x=1\n", "inl x = 1\n"),
-            ("inl x=1\nlast 한", "inl x = 1\nlast 한\n"),
-            ("a\n😀 b", "a\n"),
-            ("", "inl x = 1\n"),
-        ] {
-            let edit = whole_document_edit(original, formatted).unwrap();
-            assert_eq!(apply_edit(original, &edit), formatted);
-        }
-        let edit = whole_document_edit("inl x=1\nlast 한", "y").unwrap();
-        assert_eq!(edit.pointer("/range/end/line").and_then(Value::as_u64), Some(1));
-        assert_eq!(edit.pointer("/range/end/character").and_then(Value::as_u64), Some(6));
-        assert_eq!(byte_offset_of("a\n😀 b", 1, 2), 6);
-    }
-
-    #[test]
-    fn compiler_warnings_for_the_open_file_are_warnings() {
-        let stderr = "warning: C:\\repo\\main.spi:3:7: XC004 autolink: listm.map (wrap code)\nwarning: C:\\repo\\other.spi:1:1: XC001 hashtag: #x (escape)\nerror text\n";
-        let found = warning_diagnostics(stderr, Path::new("c:/repo/main.spi"));
-        assert_eq!(found.len(), 1);
-        assert_eq!(found[0].get("severity").and_then(Value::as_u64), Some(2));
-        assert_eq!(found[0].pointer("/range/start/line").and_then(Value::as_u64), Some(2));
-        assert_eq!(found[0].pointer("/range/start/character").and_then(Value::as_u64), Some(6));
-        assert_eq!(found[0].get("message").and_then(Value::as_str), Some("XC004 autolink: listm.map (wrap code)"));
-        assert!(warning_diagnostics("warning: no location here\n", Path::new("main.spi")).is_empty());
-    }
-
-    #[test]
-    fn a_clean_check_publishes_nothing() {
-        assert!(diagnostics_from("", "checked package x", 0).is_empty());
-    }
-
-    #[test]
-    fn a_rejection_without_a_trace_is_one_diagnostic() {
-        let diagnostics = diagnostics_from("Package typecheck rejected: pkg\nmore detail\n", "", 5);
-        assert_eq!(diagnostics.len(), 1);
-        assert_eq!(diagnostics[0].pointer("/range/start/line").and_then(Value::as_u64), Some(0));
-    }
-
-    #[test]
-    fn hover_includes_the_compiler_note() {
-        let mut server = Server {
-            options: Options {
-                dotnet: "dotnet".into(),
-                compiler: "SpiralCompiler.dll".into(),
-                backend: "Rust".into(),
-            },
-            docs: HashMap::new(),
-            notes: HashMap::new(),
-            stdout: Mutex::new(std::io::stdout()),
-        };
-        let uri = "file:///C:/fixture/main.spi";
-        server.docs.insert(
-            uri.into(),
-            Doc {
-                path: PathBuf::from("main.spi"),
-                text: "inl main () : i32 = 0i32\n".into(),
-            },
-        );
-        server.notes.insert(uri.into(), "Package typecheck rejected".into());
-        let hover = server.hover(&json!({
-            "params": {
-                "textDocument": { "uri": uri },
-                "position": { "line": 0, "character": 0 }
-            }
-        }));
-        let body = hover.pointer("/contents/value").and_then(Value::as_str).unwrap();
-        assert!(body.contains("inl"));
-        assert!(body.contains("keyword"));
-        assert!(body.contains("Package typecheck rejected"));
-    }
-
-    #[test]
-    fn vscode_token_kinds_cover_suffix_tilde_symbol_and_char() {
-        let tokens = scan_tokens("inl ~x = 6i32\n.name\n'a'\n-y\n");
-        assert!(tokens.iter().any(|token| token.kind == KIND_ESCAPED_VAR && token.length == 1));
-        assert!(tokens.iter().any(|token| token.kind == KIND_NUMBER && token.length == 1));
-        assert!(tokens.iter().any(|token| token.kind == KIND_NUMBER_SUFFIX && token.length == 3));
-        assert!(tokens.iter().any(|token| token.kind == KIND_SYMBOL && token.length == 5));
-        assert!(tokens.iter().any(|token| token.kind == KIND_STRING && token.length == 3));
-        assert!(tokens.iter().any(|token| token.kind == KIND_UNARY));
-        let between = scan_tokens("x - y\n");
-        assert!(between.iter().any(|token| token.kind == KIND_OPERATOR));
-        assert!(!between.iter().any(|token| token.kind == KIND_UNARY));
-    }
-
-    #[test]
-    fn missing_module_offers_create_file() {
-        let dir = std::env::temp_dir().join("spiral-zed-missing-module");
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let project = dir.join("package.spiproj");
-        let actions = project_actions("file:///pkg/package.spiproj", "modules:\n    gone\n", &project);
-        assert!(actions.iter().any(|action| action["title"] == "Create file."));
-        let created = dir.join("gone.spi");
-        create_module_file(&created).unwrap();
-        let again = project_actions("file:///pkg/package.spiproj", "modules:\n    gone\n", &project);
-        assert!(again.iter().any(|action| action["title"] == "Delete file."));
-        assert!(create_module_file(&created).is_err());
-        let _ = std::fs::remove_dir_all(&dir);
-    }
 }

@@ -14,7 +14,10 @@
 
 :~ charge ((saga xs) : saga reserved) : saga reserved = saga ("charge" :: xs)
 
-:~ ^ reserve_all (n : i32) (sg : saga reserved) : saga reserved = ? n = 0i32 ?> sg |: reserve_all (n - 1i32) (reserve sg n)
+:~ ^ reserve_all (n : i32) (sg : saga reserved) : saga reserved =
+    ? n = 0i32
+    ?> sg
+    |: reserve_all (n - 1i32) (reserve sg n)
 
 :~ steps_of \* s. ((saga xs) : saga s) : i32 = listm::length xs
 

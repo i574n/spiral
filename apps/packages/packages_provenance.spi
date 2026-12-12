@@ -21,7 +21,7 @@
         (Some v)
         keys
 
-:~ subject_digest (s : json_tree::json) : option string =
+:~ subject_fingerprint (s : json_tree::json) : option string =
     ?= path_field [ "digest"; "sha256" ] s ?|
     | Some (json_tree::JStr h) => Some h
     | _ => None
@@ -30,7 +30,7 @@
     ?= json_tree::parse text ?|
     | None => None
     | Some st =>
-        := subjects = json_tree::field_array "subject" st |> listm::map subject_digest |> listm'::choose id
+        := subjects = json_tree::field_array "subject" st |> listm::map subject_fingerprint |> listm'::choose id
         := workflow =
             ?= path_field [ "predicate"; "buildDefinition"; "externalParameters"; "workflow" ] st ?|
             | Some w => w
@@ -54,21 +54,21 @@
         }
 
 :~ provenance_verdict_of
-    (blob_digest : string) (declared_workflow : string) (statement_text : string)
+    (blob_fingerprint : string) (declared_workflow : string) (statement_text : string)
     : provenance_verdict
     =
     ?= statement_of statement_text ?|
     | None => Unreadable
     | Some p =>
-        ? not (listm'::contains blob_digest p::subjects)
+        ? not (listm'::contains blob_fingerprint p::subjects)
         ?> WrongDigest (sm'::concat_list "," p::subjects)
         |? p::workflow <> declared_workflow
         ?> WrongWorkflow p::workflow
         |: Attested
 
-:~ fixture (digest : string) (workflow : string) : string =
+:~ fixture (fingerprint : string) (workflow : string) : string =
     "{\"_type\":\"https://in-toto.io/Statement/v1\",\"subject\":[{\"name\":\"pdf2md.tar\",\"digest\":{\"sha256\":\""
-    ++# digest
+    ++# fingerprint
     ++# (
         "\"}}],\"predicateType\":\"https://slsa.dev/provenance/v1\",\"predicate\":{\"buildDefinition\":{\"externalP"
         ^^ "arameters\":{\"workflow\":{\"path\":\""
@@ -85,7 +85,7 @@
     | None => !- |> _assert_eq !+
 
 ///> rust
-:# verify_accepts_the_attested_blob_and_refuses_another_digest_or_workflow =
+:# verify_accepts_the_attested_blob_and_refuses_another_fingerprint_or_workflow =
     := wf = ".github/workflows/publish.yml"
     (
         provenance_verdict_of "abc123" wf (fixture "abc123" wf),

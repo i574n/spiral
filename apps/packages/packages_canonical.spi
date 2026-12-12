@@ -130,10 +130,10 @@
 
 := release_text (m : release_manifest) : string = (release_lines m |> sm'::concat_list "\n") ++# "\n"
 
-:= text_digest (text : string) : sha256_hex =
+:= text_fingerprint (text : string) : sha256_hex =
     sha256_hex (crypto::hash_text text)
 
-:= release_digest (m : release_manifest) : package_id = package_id (text_digest (release_text m))
+:= release_fingerprint (m : release_manifest) : package_id = package_id (text_fingerprint (release_text m))
 
 := two_modules (first : string) (second : string) : source_layout =
     := entry (s : string) : module_entry = { module_path = relative_path s; content = blob_of s; content_bytes = 10u64 }
@@ -158,22 +158,22 @@
     version_text { major = 1u32; minor = 12u32; patch = 0u32 } |> _assert_eq "1.12.0"
 
 ///> rust -d sha2
-:# the_digest_of_empty_text_is_the_sha256_of_nothing =
-    text_digest "" |> _assert_eq (sha256_hex (crypto::sha256_of_empty ()))
+:# the_fingerprint_of_empty_text_is_the_sha256_of_nothing =
+    text_fingerprint "" |> _assert_eq (sha256_hex (crypto::sha256_of_empty ()))
 
 ///> rust -d sha2
-:# list_order_does_not_change_the_digest =
+:# list_order_does_not_change_the_fingerprint =
     := caps = [ WallClock; ReadFiles OwnPackageDirectory ]
     := a = with_parts [ TargetRust; TargetC ] [ needs "core"; needs "lib" ] caps (two_modules "a.spi" "b.spi")
     := b =
         with_parts [ TargetC; TargetRust ] [ needs "lib"; needs "core" ] (listm::rev caps) (two_modules "b.spi" "a.spi")
-    release_digest a |> _assert_eq (release_digest b)
+    release_fingerprint a |> _assert_eq (release_fingerprint b)
 
 ///> rust -d sha2
-:# a_changed_module_changes_the_digest =
+:# a_changed_module_changes_the_fingerprint =
     := a = with_parts [ TargetRust ] [] [] (two_modules "a.spi" "b.spi")
     := b = with_parts [ TargetRust ] [] [] (two_modules "a.spi" "c.spi")
-    (release_digest a = release_digest b) |> _assert_eq !-
+    (release_fingerprint a = release_fingerprint b) |> _assert_eq !-
 
 ///> rust
 :# the_release_text_is_one_sorted_fact_per_line =

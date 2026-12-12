@@ -147,7 +147,11 @@
     | Stories110M => rows_for (dims_110m ()) s o x w off
     | Stories260K => rows_for (dims_260k ()) s o x w off
     | Unknown => f32_kernels::matmul o x w off n d
-:== model = { c : config; l : layout; w : floats; k : known; q8 : option q8 }
+:== q8_layer = { qkv : q8_fused; wo : q8_view; up : q8_fused; w2 : q8_view }
+
+:== q8_model = { w : q8; embed : q8_view; cls : q8_view; layers : array_base q8_layer }
+
+:== model = { c : config; l : layout; w : floats; k : known; q8 : option q8_model }
 
 := weight_count (l : layout) : i32 =
     := last = ? l::cls::at = l::embed::at ?> l::final |: l::cls
@@ -222,12 +226,56 @@
     read_tensors b c l w (norms_into b c l norms)
     norms, w
 
+:= q8_layer_of (c : config) (l : layout) (w : q8) (layer : i32) : option q8_layer =
+    := a, f, d, h, kv = l::att, l::ffn, c::dim, c::hidden, kv_dim c
+    := at (sl : slab) (per : i32) = sl::at + layer * per
+    ?= q8_fused_of w d (at a::wq (d * d), d) (at a::wk (d * kv), kv) (at a::wv (d * kv), kv) ?|
+    | Some qkv =>
+        ?= q8_view_of w (at a::wo (d * d)) d d ?|
+        | Some wo =>
+            ?= q8_fused_of w d (at f::w1 (d * h), h) (at f::w3 (d * h), h) (0, 0) ?|
+            | Some up =>
+                ?= q8_view_of w (at f::w2 (h * d)) d h ?|
+                | Some w2 => Some { qkv = qkv; wo = wo; up = up; w2 = w2 }
+                | None => None
+            | None => None
+        | None => None
+    | None => None
+
+:~ ^ q8_layers_valid (c : config) (l : layout) (w : q8) (layer : i32) : bool =
+    ? layer < c::layers ?>
+        ?= q8_layer_of c l w layer ?|
+        | Some _ => q8_layers_valid c l w (layer + 1)
+        | None => false
+    |: true
+
+:= q8_layer_at (c : config) (l : layout) (w : q8) (layer : i32) : q8_layer =
+    ?= q8_layer_of c l w layer ?|
+    | Some x => x
+    | None => failwith "q8 layer view refused after its validity check"
+
+:= q8_model_of (c : config) (l : layout) (w : q8) : option q8_model =
+    ?= q8_view_of w l::embed::at c::vocab c::dim ?|
+    | Some embed =>
+        ?= q8_view_of w l::cls::at c::vocab c::dim ?|
+        | Some cls =>
+            ? q8_layers_valid c l w (dyn 0i32)
+            ?> Some { w = w; embed = embed; cls = cls; layers = am'::init_base c::layers (q8_layer_at c l w) }
+            |: None
+        | None => None
+    | None => None
+
+:= q8_minted (c : config) (l : layout) (w : q8) (what : string) : q8_model =
+    ?= q8_model_of c l w ?|
+    | Some q => q
+    | None => failwith ("q8 refused: group size " ++#? w::gs ++# " leaves a row tail or a misaligned slab in " ++# what)
+
 := model_q8_at (path : string) : model =
     := b = file_system::read_bytes path
     := c = config_v2 b
     := l = layout_of c (index b 36 <> 0u8)
     := norms, w = read_q8_parts b c l
-    { c = c; l = l; w = norms; k = known_of c; q8 = Some w }
+    { c = c; l = l; w = norms; k = known_of c; q8 = Some (q8_minted c l w path) }
 
 := model_at (path : string) : model =
     ? u32_at (file_system::read_prefix path 4) 0 = q8_magic () ?> model_q8_at path |: fp32_model_at path
@@ -254,7 +302,7 @@
 := with_q8 (m : model) : model =
     ?= m::q8 ?|
     | Some _ => m
-    | None => { m ?| q8 = Some (q8_of m) }
+    | None => { m ?| q8 = Some (q8_minted m::c m::l (q8_of m) "the quantized model") }
 
 := put_u32 (o : bytes) (at : i32) (v : u32) : () =
     set o at (conv (v &&& 255u32))
@@ -317,7 +365,7 @@
 
 := write_q8_file (m : model) (path : string) : () =
     ?= (with_q8 m)::q8 ?|
-    | Some w => file_system::write_bytes path (q8_file_bytes m w)
+    | Some q => file_system::write_bytes path (q8_file_bytes m q::w)
     | None => ()
 := row_into (xq : array i8) (xs : floats) (w : q8) (n : i32) (g : rows_group) (i : i32) : () =
     set g::o i (row_q8 xq xs w (g::off + i * n) n 0 0.0f32)
@@ -335,7 +383,12 @@
         |: row_into xq xs w n c (r - a::d - b::d)
         rows_fused xq xs w n a b c hi (r + 1)
 
-:= matmul_q8_fused (w : q8) (x : floats) (n : i32) (a : rows_group) (b : rows_group) (c : rows_group) : () =
+:= matmul_q8_fused (f : q8_fused) (x : floats) (oa : floats) (ob : floats) (oc : floats) : () =
+    := va, vb, vc = fused_parts f
+    := w = view_weights va
+    := n = view_n va
+    := group (o : floats) (v : q8_view) = { o = o; off = view_off v; d = view_rows v }
+    := a, b, c = group oa va, group ob vb, group oc vc
     := xq : array i8 = create n
     := xs : floats = create (n / w::gs)
     quantize_groups !- x xq xs w::gs 0 (n / w::gs * w::gs)
@@ -346,19 +399,13 @@
 
 := matmul_model (m : model) (at : site) (o : floats) (x : floats) (off : i32) (n : i32) (d : i32) : () =
     ?= m::q8 ?|
-    | Some w => matmul_q8 w o x off n d
+    | Some _ => failwith "matmul_model: a q8 model multiplies through its minted views"
     | None => matmul_known m::k at o x m::w off n d
 
-:~ ^ embed_q8 (o : floats) (w : q8) (at : i32) (n : i32) (i : i32) : () =
-    ? i < n ?>
-        set o i (conv (index w::q (at + i)) * index w::s ((at + i) / w::gs))
-        embed_q8 o w at n (i + 1)
-
 := embed (m : model) (o : floats) (token : i32) : () =
-    := at = m::l::embed::at + token * m::c::dim
     ?= m::q8 ?|
-    | Some w => embed_q8 o w at m::c::dim 0
-    | None => copy_into o 0 m::w at m::c::dim 0
+    | Some q => dequantize_row q::embed o token
+    | None => copy_into o 0 m::w (m::l::embed::at + token * m::c::dim) m::c::dim 0
 
 :== buffers = { x : floats; xb : floats; xb2 : floats; hb : floats; hb2 : floats; q : floats; k : floats; v : floats }
 
@@ -442,7 +489,9 @@
     := gk : rows_group = { o = b::k; off = layer_at a::wk layer (d * kv); d = kv }
     := gv : rows_group = { o = b::v; off = layer_at a::wv layer (d * kv); d = kv }
     ?= m::q8 ?|
-    | Some w => matmul_q8_fused w b::xb d gq gk gv
+    | Some q =>
+        := ql = am'::index_base layer q::layers
+        matmul_q8_fused ql::qkv b::xb b::q b::k b::v
     | None =>
         ? fused_known m::k b::xb m::w gq gk gv = !- ?>
             project m Square b::q b::xb a::wq layer d d
@@ -459,7 +508,11 @@
     qkv m b layer
     cache_kv m::c b s layer pos
     attend_heads m::c b s layer pos
-    project m Square b::xb2 b::xb m::l::att::wo layer d d
+    ?= m::q8 ?|
+    | Some q =>
+        := ql = am'::index_base layer q::layers
+        matmul_view ql::wo b::xb2 b::xb
+    | None => project m Square b::xb2 b::xb m::l::att::wo layer d d
     add_into b::x b::xb2 d 0
 
 :~ ^ swiglu_from (hb : floats) (hb2 : floats) (n : i32) (i : i32) : () =
@@ -477,7 +530,9 @@
     := g3 : rows_group = { o = b::hb2; off = layer_at f::w3 layer (d * h); d = h }
     := none : rows_group = { o = b::hb2; off = 0; d = 0 }
     ?= m::q8 ?|
-    | Some w => matmul_q8_fused w b::xb d g1 g3 none
+    | Some q =>
+        := ql = am'::index_base layer q::layers
+        matmul_q8_fused ql::up b::xb b::hb b::hb2 b::hb2
     | None =>
         ? fused_known m::k b::xb m::w g1 g3 none = !- ?>
             project m ToHidden b::hb b::xb f::w1 layer d h
@@ -486,7 +541,11 @@
 := feed_forward (m : model) (b : buffers) (layer : i32) : () =
     ffn_hidden m b layer
     swiglu_from b::hb b::hb2 m::c::hidden 0
-    project m FromHidden b::xb b::hb m::l::ffn::w2 layer m::c::hidden m::c::dim
+    ?= m::q8 ?|
+    | Some q =>
+        := ql = am'::index_base layer q::layers
+        matmul_view ql::w2 b::xb b::hb
+    | None => project m FromHidden b::xb b::hb m::l::ffn::w2 layer m::c::hidden m::c::dim
     add_into b::x b::xb m::c::dim 0
 
 :~ ^ layers_from (m : model) (b : buffers) (s : caches) (pos : i32) (layer : i32) : () =
@@ -497,7 +556,9 @@
 
 := logits_of (m : model) (b : buffers) (s : caches) : () =
     rmsnorm b::x b::x m::w m::l::final::at m::c::dim
-    matmul_model m ToVocab s::logits b::x m::l::cls::at m::c::dim m::c::vocab
+    ?= m::q8 ?|
+    | Some q => matmul_view q::cls s::logits b::x
+    | None => matmul_model m ToVocab s::logits b::x m::l::cls::at m::c::dim m::c::vocab
 
 := forward (m : model) (b : buffers) (s : caches) (token : i32) (pos : i32) : () =
     embed m b::x token
@@ -933,6 +994,32 @@
 :# a_q8_matrix_built_by_hand_with_a_tail_does_not_compile =
     := w = i8_group_quant::q8_of (f32_kernels::floats_of [ 1.0f32; 2.0f32; 3.0f32; 4.0f32 ]) 4
     i8_group_quant::matrix_n (i8_group_quant::q8_matrix { w = w; rows = 1; n = 1376 }) |> _assert_eq 1376
+
+///> rust
+:# a_q8_view_from_another_module_comes_only_through_its_constructor =
+    := w =
+        i8_group_quant::q8_of
+            (f32_kernels::floats_of [ 1.0f32; 2.0f32; 3.0f32; 4.0f32; 5.0f32; 6.0f32; 7.0f32; 8.0f32 ])
+            4
+    ?= i8_group_quant::q8_view_of w 4 1 4 ?|
+    | Some v => (i8_group_quant::view_n v, i8_group_quant::view_off v) |> _assert_eq (4i32, 4i32)
+    | None => _assert_eq !+ !-
+
+///> rust
+///- --test --fails ETY-ModuleIndexFailed "does not have the key: q8_view"
+:# a_q8_view_built_by_hand_with_another_row_length_does_not_compile =
+    := w =
+        i8_group_quant::q8_of
+            (f32_kernels::floats_of [ 1.0f32; 2.0f32; 3.0f32; 4.0f32; 5.0f32; 6.0f32; 7.0f32; 8.0f32 ])
+            4
+    i8_group_quant::view_n (i8_group_quant::q8_view { w = w; off = 0; rows = 1; n = 6 }) |> _assert_eq 6
+
+///> rust
+:# a_q8_model_is_refused_when_its_group_size_leaves_a_row_tail =
+    := c : config = { dim = 96; hidden = 160; layers = 1; heads = 2; kv_heads = 2; vocab = 32; seq = 8 }
+    := l = layout_of c !+
+    := minted_with (gs : i32) : bool = kld_receipt::minted (q8_model_of c l (q8_blank (weight_count l) gs))
+    (minted_with 64, minted_with 48, minted_with 32) |> _assert_eq (!-, !-, !+)
 
 ///> rust
 :# the_exact_kld_gate_takes_a_single_accumulator_kernel_from_another_module =

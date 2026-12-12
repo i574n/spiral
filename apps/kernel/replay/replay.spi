@@ -69,6 +69,11 @@
     ?> first
     |: line :: first
 
+:~ refusal_counted (t : replay_counts) (why : refusal) (line : string) : replay_counts =
+    ?= why ?|
+    | TooDeep => { t ?| skipped = t::skipped + 1i32; first = noted t::first line }
+    | _ => { t ?| refused = t::refused + 1i32; first = noted t::first line }
+
 :~ ^ recs_missing (env : list decl) (inds : list inductive) (first : list string) : list string =
     ?= inds ?|
     | (Inductive (n, _, _, _, _)) :: rest =>
@@ -182,7 +187,7 @@
                     replayed_with env partials rest { t ?| refused = t::refused + 1i32; first = noted t::first line }
             | Refused why =>
                 := line = item_text it ++# ": " ++# sm'::obj_to_string why
-                replayed_with env partials rest { t ?| refused = t::refused + 1i32; first = noted t::first line }
+                replayed_with env partials rest (refusal_counted t why line)
     | [] => t
 
 :~ replayed (env : list decl) (items : list item) (t : replay_counts) : replay_counts = replayed_with env [] items t
@@ -203,6 +208,12 @@
     | _ :: body => nonempty body
     | [] => []
 
+///> rust
+:# a_declaration_that_runs_out_of_fuel_declines_instead_of_rejecting =
+    := fresh = { accepted = 0i32; refused = 0i32; skipped = 0i32; first = [] }
+    := deep = refusal_counted fresh TooDeep "decl x: too deep"
+    := wrong = refusal_counted fresh (Mismatch "heads") "decl y: mismatch"
+    ((deep::skipped, deep::refused), (wrong::skipped, wrong::refused)) |> _assert_eq ((1i32, 0i32), (0i32, 1i32))
 ///> rust
 :# init_prelude_replays_through_the_kernel_with_no_refusal =
     := path = file_system::get_temp_path () ++# "/init-prelude.ndjson"

@@ -5,7 +5,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $BundleRoot = Split-Path $PSScriptRoot
 . (Join-Path $PSScriptRoot 'env.ps1')
-if (-not $Package) { $Package = Join-Path $BundleRoot 'spi' }
+if (-not $Package) { $Package = $BundleRoot }
 $Package = (Resolve-Path $Package).Path
 $dotnet = Resolve-SpiralDotnet
 $dll = Get-SpiralCompilerDll 'single-flight'
@@ -16,12 +16,11 @@ if (-not $Out) { $Out = Join-Path ([IO.Path]::GetTempPath()) "drift-ratchet-$PID
 $work = Join-Path $Out 'spi'
 if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }
 New-Item -ItemType Directory -Force $Out | Out-Null
-Copy-Item -LiteralPath $Package $work -Recurse
+Copy-SpiralCompilerPackage $work $Package
 try {
-    $pj = Join-Path $work 'package.spiproj'
-    $proj = [IO.File]::ReadAllText($pj) -replace '(?m)^packageDir:.*$', "packageDir: $libDir"
-    $nl = if ($proj.Contains("`r`n")) { "`r`n" } else { "`n" }
-    $modules = @([regex]::Matches($proj, '(?m)^    ([a-z_][a-z0-9_]*)\s*$') | ForEach-Object { $_.Groups[1].Value })
+    $manifest = ConvertFrom-SpiralManifest (Get-SpiralManifestText $work)
+    $manifest.PackageDir = $libDir
+    $modules = @($manifest.Modules)
     if ('drift_census' -notin $modules) { throw "drift-ratchet: $Package does not register drift_census" }
     $files = @($modules | Where-Object { Test-Path (Join-Path $work "$_.spi") } | ForEach-Object { "$_.spi" })
     $tsv = (Join-Path $Out 'ratchet.tsv') -replace '\\', '/'
@@ -32,7 +31,11 @@ try {
         "    console::write_line (""grew "" ++# sm'::format grew)",
         '    grew')
     [IO.File]::WriteAllLines((Join-Path $work 'ratchet_driver.spi'), $driver)
-    [IO.File]::WriteAllText($pj, $proj.Replace("    drift_census$nl", "    drift_census$nl    ratchet_driver$nl"))
+    $at = [array]::IndexOf($modules, 'drift_census')
+    $manifest.Modules = @($modules | Select-Object -First ($at + 1)) + @('ratchet_driver') + @($modules | Select-Object -Skip ($at + 1))
+    $pj = Join-Path $work 'package.spiproj'
+    if (Test-Path -LiteralPath $pj) { Remove-Item -LiteralPath $pj }
+    [IO.File]::WriteAllText((Join-Path $work 'spiral.toml'), (ConvertTo-SpiralToml $manifest))
     $rs = Join-Path $Out 'ratchet.rs'
     $exe = Join-Path $Out "ratchet$(if ($IsWindows) { '.exe' })"
     Push-Location $work

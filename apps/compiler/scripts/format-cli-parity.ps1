@@ -14,10 +14,13 @@ $repo = (Resolve-Path (Join-Path $BundleRoot '../..')).Path -replace '\\', '/'
 if (-not $env:SPIRAL_COMPILER_PACKAGE_DIR) { $env:SPIRAL_COMPILER_PACKAGE_DIR = Get-SpiralPackageDir }
 $env:SPIRAL_LIB_ROOT = "$repo/lib"
 $work = "$Out/spi"
-Copy-Item -LiteralPath (Join-Path $BundleRoot 'spi') $work -Recurse
-$project = [IO.File]::ReadAllText("$work/package.spiproj").Replace("`r`n", "`n") -replace '(?m)^packageDir:.*$', "packageDir: $repo/lib"
-[IO.File]::WriteAllText("$work/package.spiproj", $project)
+Copy-SpiralCompilerPackage $work
+$manifest = ConvertFrom-SpiralManifest (Get-SpiralManifestText $work)
+$manifest.PackageDir = "$repo/lib"
+if (Test-Path -LiteralPath "$work/package.spiproj") { Remove-Item -LiteralPath "$work/package.spiproj" }
+[IO.File]::WriteAllText("$work/spiral.toml", (ConvertTo-SpiralToml $manifest))
 $files = @(Get-ChildItem -LiteralPath "$repo/$Root" -Recurse -File -Filter $Pattern | Sort-Object FullName)
+if ($files.Count -eq 0) { "VOID: $Root has no $Pattern files, so there is nothing to compare"; exit 75 }
 $corpus = [Text.StringBuilder]::new()
 foreach ($f in $files) { [void] $corpus.Append((Get-FileHash -LiteralPath $f.FullName).Hash) }
 $digest = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::ASCII.GetBytes($corpus.ToString()))).Substring(0, 16)

@@ -16,7 +16,7 @@ $moduleLines = foreach ($module in $Modules) {
     Copy-Item -LiteralPath $file.FullName (Join-Path $run $file.Name)
     if ($file.Extension -eq '.spir') { "    $($file.BaseName)*" } else { "    $($file.BaseName)" }
 }
-[IO.File]::WriteAllText((Join-Path $run 'package.spiproj'), "packages:`n    |core-`nmodules:`n" + ((@($moduleLines) + @('    main')) -join "`n") + "`n")
+[IO.File]::WriteAllText((Join-Path $run 'spiral.toml'), (ConvertTo-SpiralToml ([pscustomobject]@{ PackageDir = ''; Packages = @('|core-'); Modules = @(@($moduleLines | ForEach-Object { $_.Substring(4) }) + @('main')) })))
 Copy-Item -LiteralPath $Source (Join-Path $run 'main.spi')
 $extension = @{ C = 'c'; Zig = 'zig'; Lua = 'lua'; Rust = 'rs' }[$Backend]
 $output = Join-Path $run "main.$extension"

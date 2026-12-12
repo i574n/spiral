@@ -1037,8 +1037,15 @@ module Program =
                     List.foldBack (files package) package.files.files.tree []
                     |> List.collect (fun (path, file) -> let _, _, bundles = file.input in availableParseErrors [] bundles |> List.map (located path))
                  with ex -> [$"(could not list the parser's errors: {ex.GetType().Name}: {ex.Message})"])
+            let deferredCellFiles =
+                if scope = WithCells then
+                    cells_unsafe_files |> Seq.map (fun kv -> kv.Key) |> Seq.filter (fun k -> k.StartsWith (packageDir.TrimEnd '/' + "/", StringComparison.Ordinal)) |> HashSet
+                else HashSet<string>()
             let failCells =
-                if scope = WithCells then List.foldBack (files package) package.files.files.tree [] |> List.collect (fun (path, _) -> ExpectedFails.cellsOf path)
+                if scope = WithCells then
+                    List.foldBack (files package) package.files.files.tree []
+                    |> List.filter (fun (path, _) -> not (deferredCellFiles.Contains path))
+                    |> List.collect (fun (path, _) -> ExpectedFails.cellsOf path)
                 else []
             let typerErrors () =
                 let states =
@@ -1131,8 +1138,11 @@ module Program =
                                 let lines =
                                     List.foldBack (files tc) tc.files.files.tree []
                                     |> List.collect (fun (path, f) -> let _, _, bundles = f.input in (availableParseErrors [] bundles @ availableErrors [] f.result) |> List.map (located path >> rename))
-                                if bad || not lines.IsEmpty then
-                                    lines |> List.iter (eprintfn "%s")
+                                let unexpected, hit, missed = ExpectedFails.split (ExpectedFails.cellsOf file) lines
+                                hit |> List.iter (fun c -> printfn "expected failure: %s %s (%s \"%s\")" c.file c.name c.code c.text)
+                                missed |> List.iter (fun c -> eprintfn "%s:%d: cell %s is marked --fails %s \"%s\" but did not fail that way" c.file c.first c.name c.code c.text)
+                                if not unexpected.IsEmpty || not missed.IsEmpty || (bad && lines.IsEmpty) then
+                                    unexpected |> List.iter (eprintfn "%s")
                                     failures.Add file
                             | None ->
                                 let reasons =
@@ -1310,17 +1320,58 @@ module Program =
     let private stallDetail () =
         ""
 
+    let private spiralRowString = Text.RegularExpressions.Regex("\"((?:[^\"\\\\]|\\\\.)*)\"", Text.RegularExpressions.RegexOptions.Compiled)
+    let private spiralUnescape = Text.RegularExpressions.Regex(@"\\(.)", Text.RegularExpressions.RegexOptions.Compiled)
+    let private spiralStrings (text : string) = spiralRowString.Matches text |> Seq.map (fun m -> spiralUnescape.Replace(m.Groups.[1].Value, "$1")) |> Seq.toArray
+    let private spiralQuote (text : string) = "\"" + text.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\""
+    let private batchResultModel =
+        "///- --no-respell\nunion batch_result_row =\n    | BatchResultRow :: string * string * string * string -> batch_result_row\n\ninl batch_result_row_columns () : list string = [\"id\"; \"status\"; \"ms\"; \"detail\"]\n\n"
+
+    let private batchJobs (jobsPath : string) : string [] [] =
+        if jobsPath.EndsWith(".spi", StringComparison.Ordinal) then
+            let lines = File.ReadAllLines jobsPath
+            let columns =
+                match lines |> Array.tryFind (fun line -> line.StartsWith("inl batch_job_row_columns () : list string = [", StringComparison.Ordinal)) with
+                | Some line -> spiralStrings line
+                | None -> failwith $"--batch: {jobsPath} has no batch_job_row_columns line"
+            let at (name : string) = columns |> Array.tryFindIndex (fun column -> column = name) |> Option.defaultValue -1
+            let order = [| at "id"; at "backend"; at "input"; at "output"; at "timeout_ms" |]
+            if order |> Array.take 4 |> Array.exists (fun i -> i < 0) then failwith $"--batch: {jobsPath} lacks one of the columns id, backend, input, output"
+            lines
+            |> Array.filter (fun line -> line.StartsWith("inl batch_job_row_", StringComparison.Ordinal) && line.Contains " = BatchJobRow (")
+            |> Array.map (fun line ->
+                let values = spiralStrings (line.Substring(line.IndexOf " = BatchJobRow ("))
+                order |> Array.map (fun i -> if i >= 0 && i < values.Length then values.[i] else ""))
+        else
+            File.ReadAllLines jobsPath
+            |> Array.filter (fun line -> not (String.IsNullOrWhiteSpace line) && not (line.StartsWith "#"))
+            |> Array.map (fun line -> line.Split('\t'))
+
     let private runBatch (jobsPath : string) (resultsPath : string) (timeoutMs : int) =
         let server = new_server<Job<unit>, obj, string option, Job<unit>, unit> ()
         let router = DiagnosticRouter()
         let revisions = SourceRevisionStore()
         startDiagnosticPump server.errors router
-        let jobs =
-            File.ReadAllLines jobsPath
-            |> Array.filter (fun line -> not (String.IsNullOrWhiteSpace line) && not (line.StartsWith "#"))
+        let jobs = batchJobs jobsPath
         let cache = CompilationCache(jobs.Length > 1)
+        let spiResults = resultsPath.EndsWith(".spi", StringComparison.Ordinal)
+        let resultsExist = File.Exists resultsPath && FileInfo(resultsPath).Length > 0L
+        let priorRows =
+            if spiResults && resultsExist then
+                File.ReadLines resultsPath
+                |> Seq.filter (fun line -> line.StartsWith("inl batch_result_row_", StringComparison.Ordinal) && line.Contains " = BatchResultRow (")
+                |> Seq.length
+            else 0
+        let written = ref priorRows
         use results = new StreamWriter(resultsPath, true, UTF8Encoding(false))
         results.AutoFlush <- true
+        if spiResults && not resultsExist then results.Write batchResultModel
+        let writeResult (fields : string []) =
+            if spiResults then
+                let quoted = fields |> Array.map spiralQuote |> String.concat ", "
+                results.WriteLine($"inl batch_result_row_{written.Value} () = BatchResultRow ({quoted})")
+                written.Value <- written.Value + 1
+            else results.WriteLine(String.concat "\t" fields)
         let recycleAfterError = String.Equals(Environment.GetEnvironmentVariable "SPIRAL_BATCH_RECYCLE_AFTER_ERROR", "1", StringComparison.Ordinal)
         let recycleRssMb = match Int64.TryParse(Environment.GetEnvironmentVariable "SPIRAL_BATCH_RECYCLE_RSS_MB") with | true, n when n > 0L -> n | _ -> 0L
         let mutable exitCode = 0
@@ -1329,33 +1380,33 @@ module Program =
         let mutable recycle = false
         let mutable failureDeferredToFreshProcess = false
         while not timedOut && not recycle && index < jobs.Length do
-            let fields = jobs.[index].Split('\t')
+            let fields = jobs.[index]
             let id, backend, input, output = fields.[0], fields.[1], fields.[2], fields.[3]
             let jobTimeoutMs = if fields.Length >= 5 && not (String.IsNullOrWhiteSpace fields.[4]) then int fields.[4] else timeoutMs
             let failureMayComeFromEarlierBuild = recycleAfterError && index > 0
-            let recordFailure (line : string) =
+            let recordFailure (fields : string []) =
                 recycle <- recycleAfterError
                 if failureMayComeFromEarlierBuild then failureDeferredToFreshProcess <- true
-                else results.WriteLine line
+                else writeResult fields
             let stopwatch = Diagnostics.Stopwatch.StartNew()
             let work = startOnCompileStack (fun () -> compileOne server.supervisor router revisions cache server.job_val backend input output)
             try
                 if work.Wait jobTimeoutMs then
                     match work.Result with
                     | Ok (bytes, binding, revisionMode) ->
-                        results.WriteLine($"{id}\tok\t{stopwatch.ElapsedMilliseconds}\tbytes={bytes} entry={binding} revision={revisionMode}")
+                        writeResult [| id; "ok"; string stopwatch.ElapsedMilliseconds; $"bytes={bytes} entry={binding} revision={revisionMode}" |]
                     | Error message ->
                         exitCode <- 1
-                        recordFailure $"{id}\terror\t{stopwatch.ElapsedMilliseconds}\t{cleanProtocolText message}"
+                        recordFailure [| id; "error"; string stopwatch.ElapsedMilliseconds; cleanProtocolText message |]
                 elif failureMayComeFromEarlierBuild then
-                    recordFailure ""
+                    recordFailure [||]
                 else
                     exitCode <- 3
                     timedOut <- true
-                    results.WriteLine($"{id}\ttimeout\t{stopwatch.ElapsedMilliseconds}\tno result within {jobTimeoutMs} ms{stallDetail ()}")
+                    writeResult [| id; "timeout"; string stopwatch.ElapsedMilliseconds; $"no result within {jobTimeoutMs} ms{stallDetail ()}" |]
             with error ->
                 exitCode <- 1
-                recordFailure $"{id}\terror\t{stopwatch.ElapsedMilliseconds}\t{cleanProtocolText error.Message}"
+                recordFailure [| id; "error"; string stopwatch.ElapsedMilliseconds; cleanProtocolText error.Message |]
             if not failureDeferredToFreshProcess then index <- index + 1
             if recycleRssMb > 0L && not timedOut && index < jobs.Length then
                 use self = Diagnostics.Process.GetCurrentProcess()
@@ -1706,11 +1757,17 @@ module Program =
 
     let private takeDefaultTypeFlags (argv : string []) : Result<string [], string> =
         let flagOf (text : string) = defaultTypeFlags |> List.tryFind (fun (name, _, _) -> name = text)
+        let dialectOfEdition (value : string) = if value = "2" then "upstream" else "i574n"
+        match Environment.GetEnvironmentVariable "SPIRAL_EDITION", Environment.GetEnvironmentVariable "SPIRAL_DIALECT" with
+        | edition, dialect when not (String.IsNullOrEmpty edition) && String.IsNullOrEmpty dialect ->
+            eprintfn "spiral: SPIRAL_EDITION is deprecated; set SPIRAL_DIALECT=%s instead" (dialectOfEdition edition)
+        | _ -> ()
         let rec go (rest : string list) (kept : string list) =
             match rest with
             | flag :: value :: tail when (flagOf flag).IsSome ->
                 let name, variable, allowed = (flagOf flag).Value
                 if List.contains value allowed then
+                    if name = "--edition" then eprintfn "spiral: --edition is deprecated; use --dialect %s instead" (dialectOfEdition value)
                     Environment.SetEnvironmentVariable(variable, value)
                     go tail kept
                 else Error $"""{name} expects one of {String.concat ", " allowed}, got '{value}'"""

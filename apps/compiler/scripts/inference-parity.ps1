@@ -16,7 +16,7 @@ $env:SPIRAL_LIB_ROOT = "$repo/lib"
 $work = "$Out/spi"; $samples = "$Out/samples"; $big = "$Out/big"
 foreach ($d in $work, $samples, $big) { if (Test-Path -LiteralPath $d) { Remove-Item -LiteralPath $d -Recurse -Force } }
 New-Item -ItemType Directory -Force $Out, $samples, $big | Out-Null
-Copy-Item -LiteralPath (Join-Path $BundleRoot 'spi') $work -Recurse
+Copy-SpiralCompilerPackage $work
 
 $hash = { param($path) (Get-FileHash -LiteralPath $path).Hash.Substring(0, 16) }
 $pin = [ordered]@{
@@ -74,6 +74,9 @@ $fsharp = Read-Fsharp
 $coreDir = (Join-Path $env:SPIRAL_COMPILER_PACKAGE_DIR 'core') -replace '\\', '/'
 $null = Invoke-Fsharp $coreDir @($coreDir) "$Out/core.tsv"
 "CORE $(@(Get-Content "$Out/core.tsv" | Where-Object { $_ -match "`tterm\." }).Count) core signatures from the F# oracle ($coreDir), given to the Spiral side for the test families"
+$libDir = "$repo/lib/spiral"
+$null = Invoke-Fsharp $libDir @($libDir) "$Out/lib.tsv"
+"LIB $(@(Get-Content "$Out/lib.tsv" | Where-Object { $_ -match "`tterm\." }).Count) lib signatures from the F# oracle ($libDir), given qualified to the Spiral side; a family's :< brings one module in"
 
 $driver = @'
 :< sm'_operators
@@ -83,8 +86,16 @@ $driver = @'
 := main () : i32 =
     ?= env::command_line_arguments () ?|
     | flag :: oracle :: port :: out :: _ ?& flag = "--compare" => divergence::compare_tsv "infer" oracle port out
-    | input :: output :: core :: _ =>
-        := known = signature::opened (infer_core::prelude ()) (sm'::split_list "\n" (file_system::read_all_text core))
+    | flag :: input :: output :: core :: lib :: _ ?& flag = "--lib" =>
+        := cored = signature::opened (infer_core::prelude ()) (sm'::split_list "\n" (file_system::read_all_text core))
+        := imported = signature::imported cored (sm'::split_list "\n" (file_system::read_all_text lib))
+        := texts = sm'::split_list "\n=====\n" (file_system::read_all_text input)
+        := known = listm::fold (\ (k : ordered_map::tree string infer_core::ty) (text : string) => infer_core::aliases_in k (sm'::split_list "\n" text)) imported texts
+        file_system::write_all_text output (sm'::concat_list "\n=====\n" (listm::map (\ (text : string) => sm'::concat_list "\n" (infer_core::rows_of_lines_in known (sm'::split_list "\n" text))) texts))
+        0i32
+    | input :: output :: core :: lib :: _ =>
+        := cored = signature::opened (infer_core::prelude ()) (sm'::split_list "\n" (file_system::read_all_text core))
+        := known = signature::imported cored (sm'::split_list "\n" (file_system::read_all_text lib))
         := texts = sm'::split_list "\n=====\n" (file_system::read_all_text input)
         file_system::write_all_text output (sm'::concat_list "\n=====\n" (listm::map (\ (text : string) => sm'::concat_list "\n" (infer_core::rows_of_lines_in known (sm'::split_list "\n" text))) texts))
         0i32
@@ -94,8 +105,7 @@ $driver = @'
         0i32
     | _ => 2i32
 '@
-$project = [IO.File]::ReadAllText("$work/package.spiproj").Replace("`r`n", "`n") -replace '(?m)^packageDir:.*$', "packageDir: $repo/lib"
-[IO.File]::WriteAllText("$work/package.spiproj", $project.TrimEnd() + "`n    inference_driver`n")
+Set-SpiralWorkManifest $work "$repo/lib" 'inference_driver'
 [IO.File]::WriteAllText("$work/inference_driver.spi", $driver.Replace("`r`n", "`n"))
 function Build-Spiral([string] $tag) {
     Push-Location $work
@@ -125,7 +135,7 @@ $null = Invoke-Fsharp "$Out/families" $families.Directory
 $familyTypes = Read-Fsharp
 $familyNames = @($families | ForEach-Object { Split-Path $_.Directory -Leaf })
 [IO.File]::WriteAllText("$Out/families.txt", (@($families | ForEach-Object { [IO.File]::ReadAllText("$($_.Directory)/main.spi").TrimEnd("`n") }) -join "`n=====`n"))
-& $exe "$Out/families.txt" "$Out/family-rows.txt" "$Out/core.tsv" | Out-Null
+& $exe "$Out/families.txt" "$Out/family-rows.txt" "$Out/core.tsv" "$Out/lib.tsv" | Out-Null
 $familyBlocks = [IO.File]::ReadAllText("$Out/family-rows.txt") -split "`n=====`n"
 $familySame = 0
 $familyTotal = 0
@@ -167,7 +177,7 @@ function Measure-Size([int] $n) {
     $text = ($all -join "`n`n") + "`n"
     New-Item -ItemType Directory -Force "$big/size" | Out-Null
     [IO.File]::WriteAllText("$big/size/main.spi", $text)
-    [IO.File]::WriteAllText("$big/size/package.spiproj", "packages:`n    core-`nmodules:`n    main`n")
+    [IO.File]::WriteAllText("$big/size/spiral.toml", (ConvertTo-SpiralToml ([pscustomobject]@{ PackageDir = ''; Packages = @('core-'); Modules = @('main') })))
     $spiral = @(); $fs = @()
     foreach ($round in 1..4) {
         $spiral += (Measure-Command { & $exe "$big/size/main.spi" "$Out/big.txt" }).TotalMilliseconds

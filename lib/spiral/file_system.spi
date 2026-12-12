@@ -540,14 +540,14 @@
 
 ///> rust
 :# a_missing_file_reads_as_its_fallback =
-    := ~path = "file_system_rust_missing_probe/absent.txt"
+    := ~path = "file_system_rust_missing_trial/absent.txt"
     := found = rust_text_of_file path
     (rust_text_found_ok found, rust_text_found_or "absent" found) |> _assert_eq (!-, "absent")
 
 ///> rust
 :# a_created_file_is_written_synced_and_renamed_into_place =
-    := ~from = "file_system_rust_replace_probe.tmp"
-    := ~into = "file_system_rust_replace_probe.txt"
+    := ~from = "file_system_rust_replace_trial.tmp"
+    := ~into = "file_system_rust_replace_trial.txt"
     := opened = rust_file_created from
     := made = rust_file_opened_ok opened
     := file = rust_file_of opened
@@ -703,7 +703,10 @@
 
 := get_source_directory () =
     run_target \|
-        | Rust => \ () => $'Rc::<str>::from(env\!("CARGO_MANIFEST_DIR"))' : string
+        | Rust => \ () =>
+            ?= env::try_get_environment_variable "CARGO_MANIFEST_DIR" ?|
+            | Some dir => dir
+            | None => $'Rc::<str>::from(env\!("CARGO_MANIFEST_DIR"))' : string
         | Fsharp => \ () => $'__SOURCE_DIRECTORY__' : string
         | _ => \ () => failwith "file_system.get_source_directory: no arm for this backend"
 
@@ -2055,7 +2058,7 @@
     | _ => !+
 
 ///> rust
-:# delete_target_is_protected_refuses_kits_cases_on_windows =
+:# delete_target_is_protected_refuses_root_and_profile_paths_on_windows =
     ? platform::is_windows () ?>
         (
             delete_target_is_protected "C:\\",

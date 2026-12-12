@@ -14,7 +14,8 @@ if (-not (Test-Path $target)) {
     if ($LASTEXITCODE -ne 0) { Remove-Item -LiteralPath $target -Recurse -Force; throw "gh run download $RunId failed (the job uploads compiler-oracle only once it starts)" }
 }
 "ci run $RunId -> $target"
-Get-ChildItem $target -Recurse -Filter results.tsv | ForEach-Object { "  $($_.Directory.FullName) ($(@(Get-Content $_.FullName).Count - 1) rows)" }
+. (Join-Path $PSScriptRoot 'results-path.ps1')
+Get-ChildItem $target -Recurse -Include results.spi, results.tsv | Group-Object { $_.Directory.FullName } | ForEach-Object { $file = $_.Group | Sort-Object { $_.Extension -ne '.spi' } | Select-Object -First 1; "  $($_.Name) ($(@(Import-RunResultsFile $file.FullName).Count) rows, $($file.Name))" }
 $outputDiff = Get-ChildItem $target -Recurse -Filter samples-output.diff | Select-Object -First 1
 if ($outputDiff) {
     $changed = @(Select-String -LiteralPath $outputDiff.FullName -Pattern '^diff --git a/(\S+)' | ForEach-Object { $_.Matches[0].Groups[1].Value })

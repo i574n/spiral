@@ -16,7 +16,7 @@ if (-not $env:SPIRAL_COMPILER_PACKAGE_DIR) { $env:SPIRAL_COMPILER_PACKAGE_DIR = 
 $env:SPIRAL_LIB_ROOT = "$repo/lib"
 $work = "$Out/spi"
 if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }
-Copy-Item -LiteralPath (Join-Path $BundleRoot 'spi') $work -Recurse
+Copy-SpiralCompilerPackage $work
 
 $samples = @(Get-ChildItem (Join-Path $BundleRoot 'samples') -Directory |
         Where-Object { (Test-Path (Join-Path $_.FullName 'package.spiproj')) -and (Test-Path (Join-Path $_.FullName 'main.spi')) } |
@@ -68,8 +68,7 @@ $driver = @'
         0i32
     | _ => 2i32
 '@
-$project = [IO.File]::ReadAllText("$work/package.spiproj").Replace("`r`n", "`n") -replace '(?m)^packageDir:.*$', "packageDir: $repo/lib"
-[IO.File]::WriteAllText("$work/package.spiproj", $project.TrimEnd() + "`n    prepass_driver`n")
+Set-SpiralWorkManifest $work "$repo/lib" 'prepass_driver'
 [IO.File]::WriteAllText("$work/prepass_driver.spi", $driver.Replace("`r`n", "`n"))
 function Build-Reader([string] $tag) {
     Push-Location $work

@@ -313,7 +313,7 @@ function Invoke-Notebook {
         [int] $Retries = 1
     )
     $fullPath = (Resolve-Path $Path).Path
-    $runNotebook = @('', 'spi/' | ForEach-Object { Join-Path ($env:SPIRAL_CELLS_ROOT ? $env:SPIRAL_CELLS_ROOT : ((Test-Path ($cellsBesideRig = Join-Path $PSScriptRoot "../../rig/apps/cells")) ? $cellsBesideRig : (Join-Path $PSScriptRoot "../apps/cells"))) "${_}run_notebook.ps1" } | Where-Object { Test-Path $_ } | Select-Object -First 1 -OutVariable cellsRunner)[0]
+    $runNotebook = @('', 'spi/' | ForEach-Object { Join-Path ($env:SPIRAL_CELLS_ROOT ? $env:SPIRAL_CELLS_ROOT : ((Test-Path ($cellsBesideRig = Join-Path $PSScriptRoot "../../rig/apps/cells")) ? $cellsBesideRig : (Join-Path $PSScriptRoot "../apps/cells"))) "${_}run_grimoire.ps1" } | Where-Object { Test-Path $_ } | Select-Object -First 1 -OutVariable cellsRunner)[0]
     { pwsh -NoProfile -File $runNotebook --path $fullPath @Arguments } | Invoke-Block -Retries $Retries
 }
 

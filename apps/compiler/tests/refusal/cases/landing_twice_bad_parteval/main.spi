@@ -1,0 +1,7 @@
+:= main () : i32 =
+    := spent = landing::ledger ()
+    := ~bytes = "release contents"
+    := proof = landing::prove (landing::draft_of bytes) "job-1" landing::Green
+    := first = landing::land spent proof bytes
+    := second = landing::land spent proof bytes
+    0

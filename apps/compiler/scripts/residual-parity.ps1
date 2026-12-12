@@ -14,7 +14,7 @@ $repo = (Resolve-Path (Join-Path $BundleRoot '../..')).Path -replace '\\', '/'
 if (-not $env:SPIRAL_COMPILER_PACKAGE_DIR) { $env:SPIRAL_COMPILER_PACKAGE_DIR = Get-SpiralPackageDir }
 $env:SPIRAL_LIB_ROOT = "$repo/lib"
 $work = "$Out/spi"
-Copy-Item -LiteralPath (Join-Path $BundleRoot 'spi') $work -Recurse
+Copy-SpiralCompilerPackage $work
 $samples = @(Get-ChildItem (Join-Path $BundleRoot 'samples') -Directory |
         Where-Object { (Test-Path (Join-Path $_.FullName 'package.spiproj')) -and (Test-Path (Join-Path $_.FullName 'main.spi')) } |
         Sort-Object Name)
@@ -60,8 +60,7 @@ $driver = @"
         0i32
     | _ => 2i32
 "@
-$project = [IO.File]::ReadAllText("$work/package.spiproj").Replace("`r`n", "`n") -replace '(?m)^packageDir:.*$', "packageDir: $repo/lib"
-[IO.File]::WriteAllText("$work/package.spiproj", $project.TrimEnd() + "`n    residual_driver`n")
+Set-SpiralWorkManifest $work "$repo/lib" 'residual_driver'
 [IO.File]::WriteAllText("$work/residual_driver.spi", $driver.Replace("`r`n", "`n") + "`n")
 function Read-Back([string] $tag) {
     Push-Location $work

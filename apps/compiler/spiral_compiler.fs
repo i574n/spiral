@@ -1386,8 +1386,8 @@ module spiral_compiler =
         else
             error_char s.from "comment"
 
-    /// ### edition3_symbol_token
-    let edition3_symbol_token = function
+    /// ### i574n_symbol_token
+    let i574n_symbol_token = function
         | ":=" -> Some (TokKeyword SpecInl) | ":~" -> Some (TokKeyword SpecLet)
         | "^" -> Some (TokKeyword SpecRec) | ":&" -> Some (TokKeyword SpecAnd)
         | ";;" -> Some (TokKeyword SpecIn) | "\\" -> Some (TokKeyword SpecFun)
@@ -1414,11 +1414,11 @@ module spiral_compiler =
         let is_separator_prev = is_prefix_separator_char (peek' s -1)
         let f (name : string) (s: Tokenizer) =
             let symbol_before_commas = name.TrimEnd [|','; ';'|]
-            match edition3_symbol_token name with
+            match i574n_symbol_token name with
             | Some keyword -> ok keyword
-            | None when symbol_before_commas.Length > 0 && symbol_before_commas.Length < name.Length && (edition3_symbol_token symbol_before_commas).IsSome ->
+            | None when symbol_before_commas.Length > 0 && symbol_before_commas.Length < name.Length && (i574n_symbol_token symbol_before_commas).IsSome ->
                 s.from <- s.from - (name.Length - symbol_before_commas.Length)
-                ok (edition3_symbol_token symbol_before_commas).Value
+                ok (i574n_symbol_token symbol_before_commas).Value
             | None ->
                 if is_separator_prev && (is_postfix_separator_char (peek s) = false) then TokUnaryOperator(name,SemanticTokenLegend.unary_operator) |> ok
                 else TokOperator(name,SemanticTokenLegend.operator) |> ok
@@ -15678,6 +15678,151 @@ module spiral_compiler =
                     previousCloser <- false
             System.String.Join("\n", out) + (if trailing then "\n" else "")
         | _ -> generated
+    /// ### rustCopyPropagation
+    let rustLinesOutsideLiterals (lines : string []) =
+        let outside = Array.zeroCreate<bool> lines.Length
+        let mutable inString = false
+        let mutable rawHashes = -1
+        for li in 0 .. lines.Length - 1 do
+            outside.[li] <- not inString && rawHashes < 0
+            let l = lines.[li]
+            let mutable i = 0
+            let mutable comment = false
+            while i < l.Length && not comment do
+                let c = l.[i]
+                if rawHashes >= 0 then
+                    if c = '"' && i + 1 + rawHashes <= l.Length && l.Substring(i + 1, rawHashes) = System.String('#', rawHashes) then
+                        i <- i + 1 + rawHashes
+                        rawHashes <- -1
+                    else i <- i + 1
+                elif inString then
+                    if c = '\\' then i <- i + 2
+                    elif c = '"' then (inString <- false; i <- i + 1)
+                    else i <- i + 1
+                elif c = '/' && i + 1 < l.Length && l.[i + 1] = '/' then comment <- true
+                elif c = 'r' && i + 1 < l.Length && (l.[i + 1] = '"' || l.[i + 1] = '#') && (i = 0 || not (System.Char.IsLetterOrDigit l.[i - 1] || l.[i - 1] = '_')) then
+                    let mutable j = i + 1
+                    let mutable hashes = 0
+                    while j < l.Length && l.[j] = '#' do
+                        hashes <- hashes + 1
+                        j <- j + 1
+                    if j < l.Length && l.[j] = '"' then (rawHashes <- hashes; i <- j + 1)
+                    else i <- i + 1
+                elif c = '"' then (inString <- true; i <- i + 1)
+                elif c = '\'' then
+                    let close =
+                        if i + 1 < l.Length && l.[i + 1] = '\\' then l.IndexOf('\'', min l.Length (i + 3))
+                        elif i + 2 < l.Length && l.[i + 2] = '\'' then i + 2
+                        else -1
+                    i <- if close > 0 then close + 1 else i + 1
+                else i <- i + 1
+        outside
+
+    let rustCodeSegments (l : string) =
+        let parts = ResizeArray<struct (bool * string)>()
+        let mutable codeStart = 0
+        let mutable i = 0
+        let mutable finished = false
+        let literal (from : int) (upto : int) =
+            parts.Add(struct (true, l.Substring(codeStart, from - codeStart)))
+            parts.Add(struct (false, l.Substring(from, upto - from)))
+            codeStart <- upto
+            i <- upto
+        while i < l.Length && not finished do
+            let c = l.[i]
+            if c = '/' && i + 1 < l.Length && l.[i + 1] = '/' then
+                literal i l.Length
+                finished <- true
+            elif c = '"' then
+                let mutable j = i + 1
+                let mutable found = false
+                while j < l.Length && not found do
+                    if l.[j] = '\\' then j <- j + 2
+                    elif l.[j] = '"' then found <- true
+                    else j <- j + 1
+                if found then literal i (j + 1)
+                else
+                    literal i l.Length
+                    finished <- true
+            elif c = 'r' && i + 1 < l.Length && (l.[i + 1] = '"' || l.[i + 1] = '#') && (i = 0 || not (System.Char.IsLetterOrDigit l.[i - 1] || l.[i - 1] = '_')) then
+                let mutable j = i + 1
+                let mutable hashes = 0
+                while j < l.Length && l.[j] = '#' do
+                    hashes <- hashes + 1
+                    j <- j + 1
+                if j < l.Length && l.[j] = '"' then
+                    let fence = "\"" + System.String('#', hashes)
+                    let close = l.IndexOf(fence, j + 1)
+                    if close >= 0 then literal i (close + fence.Length)
+                    else
+                        literal i l.Length
+                        finished <- true
+                else i <- i + 1
+            elif c = '\'' then
+                let close =
+                    if i + 1 < l.Length && l.[i + 1] = '\\' then l.IndexOf('\'', min l.Length (i + 3))
+                    elif i + 2 < l.Length && l.[i + 2] = '\'' then i + 2
+                    else -1
+                if close > 0 then literal i (close + 1) else i <- i + 1
+            else i <- i + 1
+        if codeStart < l.Length then parts.Add(struct (true, l.Substring codeStart))
+        parts
+
+    let rustCopyPropagation (generated : string) =
+        match System.Environment.GetEnvironmentVariable "SPIRAL_RUST_COPYPROP" with
+        | "1" ->
+            let trailing = generated.EndsWith "\n"
+            let lines = (if trailing then generated.Substring(0, generated.Length - 1) else generated).Split '\n'
+            let outside = rustLinesOutsideLiterals lines
+            let removed = Array.zeroCreate<bool> lines.Length
+            let copy = System.Text.RegularExpressions.Regex(@"^\s*let (v\d+)(?:: (.+?))? = (v\d+);\s*$")
+            let code (li : int) = rustCodeSegments lines.[li] |> Seq.choose (fun struct (isCode, text) -> if isCode then Some text else None) |> String.concat " "
+            let word (name : string) = System.Text.RegularExpressions.Regex(@"(?<![\w])" + name + @"(?![\w])")
+            for li in 0 .. lines.Length - 1 do
+                let m = if outside.[li] && not removed.[li] then copy.Match lines.[li] else System.Text.RegularExpressions.Match.Empty
+                let target, annotation, source = m.Groups.[1].Value, m.Groups.[2].Value, m.Groups.[3].Value
+                let declaredAlike () =
+                    if annotation = "" then true
+                    else
+                        let declared = System.Text.RegularExpressions.Regex(@"(?<![\w])" + source + @":\s*" + System.Text.RegularExpressions.Regex.Escape annotation + @"(?=[\s,)=;{])")
+                        let mutable k = li - 1
+                        let mutable found = false
+                        let mutable stop = false
+                        while not found && not stop && k >= 0 do
+                            if outside.[k] && not removed.[k] && declared.IsMatch (code k) then found <- true
+                            if lines.[k].Length > 0 && not (System.Char.IsWhiteSpace lines.[k].[0]) then stop <- true
+                            k <- k - 1
+                        found
+                if m.Success && target = source then removed.[li] <- true
+                if m.Success && target <> source && declaredAlike () then
+                    let mutable depth = 0
+                    let mutable last = -1
+                    let mutable sound = true
+                    let mutable j = li + 1
+                    while last < 0 && j < lines.Length do
+                        if not outside.[j] then sound <- false
+                        for ch in code j do
+                            if last < 0 then
+                                if ch = '{' then depth <- depth + 1
+                                elif ch = '}' then
+                                    depth <- depth - 1
+                                    if depth < 0 then last <- j
+                        j <- j + 1
+                    let last = if last < 0 then lines.Length - 1 else last
+                    let sourceWord, targetWord = word source, word target
+                    let fieldLike = System.Text.RegularExpressions.Regex(@"(\.\s*" + target + @"(?![\w]))|((?<![\w])" + target + @"\s*:(?!:))")
+                    for k in li + 1 .. last do
+                        if sound && not removed.[k] then
+                            let c = code k
+                            if sourceWord.IsMatch lines.[k] || fieldLike.IsMatch c || targetWord.Matches(lines.[k]).Count <> targetWord.Matches(c).Count then sound <- false
+                    if sound then
+                        removed.[li] <- true
+                        for k in li + 1 .. last do
+                            if not removed.[k] then
+                                lines.[k] <- rustCodeSegments lines.[k] |> Seq.map (fun struct (isCode, text) -> if isCode then targetWord.Replace(text, source) else text) |> String.concat ""
+            let kept = lines |> Array.indexed |> Array.filter (fun (i, _) -> not removed.[i]) |> Array.map snd
+            System.String.Join("\n", kept) + (if trailing then "\n" else "")
+        | _ -> generated
     /// ### rustStringsAsArc
     let rustStringsAsArc (generated : string) =
         if not (CompilerFlagOps.enabled CompilerFlag.RustStringArc) then generated
@@ -17427,6 +17572,7 @@ module spiral_compiler =
         |> rustBelow182
         |> rustStringsAsArc
         |> spiralArrayTraitOnDemand
+        |> rustCopyPropagation
         |> rustDenseClosers
 
     /// ### ParallelMove
@@ -21210,6 +21356,33 @@ def w64_xor(a: U32 & U32, b: U32 & U32) -> U32 & U32:
         let args x = x |> Array.map (fun (L(i,_)) -> sprintf "v%i" i) |> String.concat ", "
         let show_w = function WV (L(i,_)) -> sprintf "v%i" i | WLit a -> litGleam a
         let args' x = x |> data_term_vars |> Array.map show_w |> String.concat ", "
+        let rec gleamAssigned (x : TypedBind []) : TyV Set =
+            x |> Array.fold (fun s -> function TyLet(_,_,o) | TyLocalReturnOp(_,o,_) -> s + gleamAssignedOp o | TyLocalReturnData _ -> s) Set.empty
+        and gleamAssignedOp (x : TypedOp) : TyV Set =
+            match x with
+            | TyOp(Assign, [a; _]) -> data_free_vars a |> Set
+            | TyWhile(_,body) | TyDo body | TyIndent body -> gleamAssigned body
+            | TyIf(_,tr,fl) -> gleamAssigned tr + gleamAssigned fl
+            | TyUnionUnbox(_,_,on_succs,on_fail) -> Map.fold (fun s _ (_,body) -> s + gleamAssigned body) (match on_fail with Some x -> gleamAssigned x | None -> Set.empty) on_succs
+            | TyIntSwitch(_,on_succs,on_fail) -> Array.fold (fun s body -> s + gleamAssigned body) (gleamAssigned on_fail) on_succs
+            | _ -> Set.empty
+        let rec gleamDefined (x : TypedBind []) : TyV Set =
+            x |> Array.fold (fun s -> function TyLet(d,_,o) -> s + Set (data_free_vars d) + gleamDefinedOp o | TyLocalReturnOp(_,o,_) -> s + gleamDefinedOp o | TyLocalReturnData _ -> s) Set.empty
+        and gleamDefinedOp (x : TypedOp) : TyV Set =
+            match x with
+            | TyWhile(_,body) | TyDo body | TyIndent body -> gleamDefined body
+            | TyIf(_,tr,fl) -> gleamDefined tr + gleamDefined fl
+            | TyUnionUnbox(_,_,on_succs,on_fail) ->
+                Map.fold (fun s _ (lets,body) -> s + gleamDefined body + List.fold (fun s x -> s + Set (data_free_vars x)) Set.empty lets) (match on_fail with Some x -> gleamDefined x | None -> Set.empty) on_succs
+            | TyIntSwitch(_,on_succs,on_fail) -> Array.fold (fun s body -> s + gleamDefined body) (gleamDefined on_fail) on_succs
+            | _ -> Set.empty
+        let gleamScopedAssigns (scope : string) (bodies : (Data list * TypedBind []) seq) =
+            for lets, body in bodies do
+                let local = gleamDefined body + List.fold (fun s x -> s + Set (data_free_vars x)) Set.empty lets
+                let escaping = gleamAssigned body - local
+                if not escaping.IsEmpty then
+                    let names = escaping |> Seq.map (fun (L(i,_)) -> $"v{i}") |> String.concat ", "
+                    raise_codegen_error $"The Gleam backend cannot yet assign, inside a {scope}, to a variable defined outside it ({names}): Gleam rebinding ends with the {scope}."
 
         let global' =
             let has_added = HashSet env.globals
@@ -21386,6 +21559,17 @@ def w64_xor(a: U32 & U32, b: U32 & U32) -> U32 & U32:
                 |> simple
 
             match a with
+            | TyIf(_,tr,fl) -> gleamScopedAssigns "branch" [[], tr; [], fl]
+            | TyDo body -> gleamScopedAssigns "block" [[], body]
+            | TyIntSwitch(_,on_succs,on_fail) -> gleamScopedAssigns "switch" [ yield! on_succs |> Array.map (fun body -> [], body); yield [], on_fail ]
+            | TyUnionUnbox(_,_,on_succs,on_fail) -> gleamScopedAssigns "match" [ yield! on_succs |> Map.toSeq |> Seq.map snd; match on_fail with Some x -> yield [], x | None -> () ]
+            | _ -> ()
+
+            match a with
+            | TyOp(Assign, [a; b]) ->
+                if data_term_vars a |> Array.exists (function WLit _ -> true | WV _ -> false) then raise_codegen_error "The Gleam backend can only assign to variables."
+                line s $"let {tup a} = {tup b}"
+                if d.IsNone then line s "Nil"
             | TyMacro a -> a |> List.map (function CMText x -> x | CMTerm (x,inl) -> (if inl = TermInline then args' x else tup x) | CMType x -> tup_ty x | CMTypeLit x -> type_litGleam x) |> String.concat "" |> simple
             | TySizeOf t -> simple $"0"
             | TyIf(cond,tr,fl) ->
@@ -21434,6 +21618,7 @@ def w64_xor(a: U32 & U32, b: U32 & U32) -> U32 & U32:
                 and sets_op (x : TypedOp) : TyV Set =
                     match x with
                     | TyLayoutMutableSet(i,_,_) | TyOp(ArrayIndexSet, DV i :: _) -> Set.singleton i
+                    | TyOp(Assign, [a; _]) -> data_free_vars a |> Set
                     | TyWhile(_,body) | TyDo body | TyIndent body -> sets_binds body
                     | TyIf(_,tr,fl) -> sets_binds tr + sets_binds fl
                     | TyUnionUnbox(_,_,on_succs,on_fail) ->
@@ -34606,10 +34791,6 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
 
         type Line<'phase> = { Number : int; Shape : LineShape }
 
-        type Edition =
-            | Edition2
-            | Edition3
-
         type Unit' =
             | TopDown
             | BottomUp
@@ -34617,11 +34798,11 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
         type Source<'phase> =
             private
                 { Path : string
-                  Edition : Edition
+                  Dialect : SpiralDialect
                   Unit : Unit'
                   Lines : Line<'phase>[] }
             member this.FilePath = this.Path
-            member this.FileEdition = this.Edition
+            member this.FileDialect = this.Dialect
             member this.FileUnit = this.Unit
             member this.SourceLines = this.Lines
 
@@ -34725,7 +34906,7 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
             let lines = text.Replace("\r\n", "\n").Split '\n'
             if lines.Length > 1 && lines.[lines.Length - 1] = "" then lines.[0 .. lines.Length - 2] else lines
 
-        let lexText (path : string) (edition : Edition) (text : string) : Source<AsRead> =
+        let lexText (path : string) (edition : SpiralDialect) (text : string) : Source<AsRead> =
             let mutable state = lex_state_init
             let lines =
                 splitLines text
@@ -34734,7 +34915,7 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
                     state <- next
                     { Number = index + 1; Shape = shape })
             { Path = path
-              Edition = edition
+              Dialect = edition
               Unit = (if path.EndsWith ".spir" then BottomUp else TopDown)
               Lines = lines }
 
@@ -34747,7 +34928,7 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
                     state <- next
                     { Number = index + 1; Shape = shape })
             { Path = source.Path
-              Edition = source.Edition
+              Dialect = source.Dialect
               Unit = source.Unit
               Lines = lines }
 
@@ -34767,7 +34948,7 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
               default_int = Int32T
               default_uint = UInt32T
               default_float = Float64T
-              dialect = (match edition with Edition2 -> Upstream | Edition3 -> I574n)
+              dialect = edition
               test_entry = None }
 
         type ShapeKind =
@@ -34926,7 +35107,7 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
             { Offset : int
               Shape : string }
 
-        let blockShapes (edition : Edition) (unit : Unit') (text : string) =
+        let blockShapes (edition : SpiralDialect) (unit : Unit') (text : string) =
             let state = wdiff_tokenizer_all wdiff_tokenizer_init text
             let environment = environmentOf edition
             let topDown = (match unit with TopDown -> true | BottomUp -> false)
@@ -34976,7 +35157,7 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
             | ParseDiffers of firstBlockLine : int
             | OriginalHasErrors
 
-        let compareParses (edition : Edition) (unit : Unit') (before : string) (after : string) =
+        let compareParses (edition : SpiralDialect) (unit : Unit') (before : string) (after : string) =
             let left = blockShapes edition unit before |> List.filter (fun block -> block.Shape <> "error")
             let leftHasErrors = left |> List.exists (fun block -> block.Shape.StartsWith "error (" || block.Shape.StartsWith "test error (")
             let right = blockShapes edition unit after |> List.filter (fun block -> block.Shape <> "error")
@@ -35011,7 +35192,7 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
         let tailRange ((struct (_, b)) : VSCRange) (length : int) : VSCRange =
             struct (struct {| line = b.line; character = max 0 (b.character - length) |}, b)
 
-        let rowsOfScope (included : Map<string, Bound> list) (imports : Map<string, Map<string, Bound>>) (edition : Edition) (unit : Unit') (path : string) (text : string) : Row list =
+        let rowsOfScope (included : Map<string, Bound> list) (imports : Map<string, Map<string, Bound>>) (edition : SpiralDialect) (unit : Unit') (path : string) (text : string) : Row list =
             let rows = ResizeArray<Row> ()
             let ordinals = Collections.Generic.Dictionary<string, int> ()
             let unionCases = Collections.Generic.HashSet<string> ()
@@ -35308,9 +35489,9 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
             |> Seq.distinctBy (fun r -> r.Line, r.Col, r.Role, r.Name, r.Kind)
             |> List.ofSeq
 
-        let rowsOfWith (imports : Map<string, Map<string, Bound>>) (edition : Edition) (unit : Unit') (path : string) (text : string) : Row list = rowsOfScope [] imports edition unit path text
+        let rowsOfWith (imports : Map<string, Map<string, Bound>>) (edition : SpiralDialect) (unit : Unit') (path : string) (text : string) : Row list = rowsOfScope [] imports edition unit path text
 
-        let rowsOf (edition : Edition) (unit : Unit') (path : string) (text : string) : Row list = rowsOfWith Map.empty edition unit path text
+        let rowsOf (edition : SpiralDialect) (unit : Unit') (path : string) (text : string) : Row list = rowsOfWith Map.empty edition unit path text
 
         let exportsOf (modulePath : string) (rows : Row list) : Map<string, Bound> =
             let prefix = modulePath + "/"
@@ -35332,7 +35513,7 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
             |> List.filter (fun r -> r.Role = "def" && r.Kind = "record_field")
             |> List.fold (fun (m : Map<string, Bound>) r -> if m.ContainsKey r.Name then m else m.Add (r.Name, (r.BindingId, r.StableKey, r.Kind, r.Exposure))) seed
 
-        let packageFold (included0 : Map<string, Bound> list) (imports0 : Map<string, Map<string, Bound>>) (edition : Edition) (files : PackageModule list) =
+        let packageFold (included0 : Map<string, Bound> list) (imports0 : Map<string, Map<string, Bound>>) (edition : SpiralDialect) (files : PackageModule list) =
             let included, imports, fields, acc =
                 files
                 |> List.fold (fun (included : Map<string, Bound> list, imports : Map<string, Map<string, Bound>>, fields : Map<string, Bound>, acc) file ->
@@ -35343,13 +35524,13 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
                     included, (if file.TopLevel then imports.Add (modulePath, exported) else imports), fieldsOf fields rows, (file.Path, rows) :: acc) (included0, imports0, Map.empty, [])
             included @ [ fields ], imports, acc
 
-        let rowsOfPackageSeeded (included0 : Map<string, Bound> list) (imports0 : Map<string, Map<string, Bound>>) (edition : Edition) (files : PackageModule list) : (string * Row list) list =
+        let rowsOfPackageSeeded (included0 : Map<string, Bound> list) (imports0 : Map<string, Map<string, Bound>>) (edition : SpiralDialect) (files : PackageModule list) : (string * Row list) list =
             let _, _, acc = packageFold included0 imports0 edition files
             List.rev acc
 
-        let rowsOfPackage (edition : Edition) (files : PackageModule list) : (string * Row list) list = rowsOfPackageSeeded [] Map.empty edition files
+        let rowsOfPackage (edition : SpiralDialect) (files : PackageModule list) : (string * Row list) list = rowsOfPackageSeeded [] Map.empty edition files
 
-        let packageScope (edition : Edition) (files : PackageModule list) : Map<string, Bound> list * Map<string, Map<string, Bound>> =
+        let packageScope (edition : SpiralDialect) (files : PackageModule list) : Map<string, Bound> list * Map<string, Map<string, Bound>> =
             let included, imports, _ = packageFold [] Map.empty edition files
             included, imports
 
@@ -38375,7 +38556,7 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
                             | Kept text -> [ text ]
                             | Joined (text, lineStarts, sourceLines) ->
                                 let shapes (lines : string list) =
-                                    blockShapes source.FileEdition source.FileUnit (String.concat "\n" lines + "\n")
+                                    blockShapes source.FileDialect source.FileUnit (String.concat "\n" lines + "\n")
                                     |> List.map (fun block -> block.Shape)
                                     |> List.filter (fun shape -> shape <> "error")
                                 let kept () = original |> List.rev |> List.skipWhile (fun line -> line.Trim().Length = 0) |> List.rev
@@ -38621,7 +38802,7 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
 
         type Entry =
             { Corpus : string
-              Edition : Edition
+              Dialect : SpiralDialect
               Path : string
               Rel : string }
 
@@ -38634,11 +38815,11 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
                     |> Array.map (fun row ->
                         let cells = row.Split '\t'
                         { Corpus = cells.[0]
-                          Edition = (if cells.[1] = "2" then Edition2 else Edition3)
+                          Dialect = (if cells.[1] = "2" then Upstream else I574n)
                           Path = cells.[2]
                           Rel = cells.[3] })
                     |> List.ofArray
-                else [ { Corpus = "files"; Edition = Edition3; Path = input; Rel = Path.GetFileName input } ])
+                else [ { Corpus = "files"; Dialect = I574n; Path = input; Rel = Path.GetFileName input } ])
 
         let readText (entry : Entry) = File.ReadAllText(entry.Path).Replace ("\r\n", "\n")
 
@@ -38659,7 +38840,7 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
         let runCheck (entries : Entry list) (listing : TextWriter) =
             let counts = Counts ()
             for entry in entries do
-                let source = lexText entry.Path entry.Edition (readText entry)
+                let source = lexText entry.Path entry.Dialect (readText entry)
                 counts.Add (entry.Corpus + "\tlines") source.SourceLines.Length
                 for overflow in overflows source do
                     let name = constructName overflow.Construct
@@ -38687,7 +38868,7 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
             let counts = Counts ()
             for entry in entries do
                 let text = readText entry
-                let source = lexText entry.Path entry.Edition text
+                let source = lexText entry.Path entry.Dialect text
                 let spaced, changes = respace source
                 let output = joinLines (renderAll spaced)
                 let changedLines = changes |> Array.filter (fun (_, lineChanges, _) -> not (List.isEmpty lineChanges))
@@ -38700,7 +38881,7 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
                         counts.Add (entry.Corpus + "\trule\t" + changeName change) 1
                     let names = lineChanges |> List.map changeName |> List.distinct |> String.concat ","
                     listing.WriteLine (sprintf "%s:%d\t%s%s" entry.Rel number names (match guard with Some rejected -> "\t" + rejected | None -> ""))
-                let again, _ = respace (lexText entry.Path entry.Edition output)
+                let again, _ = respace (lexText entry.Path entry.Dialect output)
                 if joinLines (renderAll again) <> output then
                     counts.Add (entry.Corpus + "\tG1-not-idempotent") 1
                     listing.WriteLine (sprintf "%s\tG1-not-idempotent" entry.Rel)
@@ -38708,7 +38889,7 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
                     counts.Add (entry.Corpus + "\tF6-token-drift") 1
                     listing.WriteLine (sprintf "%s\tF6-token-drift" entry.Rel)
                 if verifyParse && output <> text then
-                    match compareParses entry.Edition spaced.FileUnit text output with
+                    match compareParses entry.Dialect spaced.FileUnit text output with
                     | SameParse -> counts.Add (entry.Corpus + "\tparse-same") 1
                     | OriginalHasErrors -> counts.Add (entry.Corpus + "\tparse-original-has-errors") 1
                     | ParseDiffers line ->
@@ -38727,18 +38908,18 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
             let counts = Counts ()
             for entry in entries do
                 let text = readText entry
-                let source = lexText entry.Path entry.Edition text
+                let source = lexText entry.Path entry.Dialect text
                 let original = joinLines (renderAll source)
                 let symbols, converted, rejected = convert Symbols source
                 let symbolText = joinLines symbols
                 let roundTrip, rejectedBack =
-                    match entry.Edition with
-                    | Edition3 ->
+                    match entry.Dialect with
+                    | I574n ->
                         let words, _, back = convert Words source
-                        let again, _, _ = convert Symbols (lexText entry.Path Edition2 (joinLines words))
+                        let again, _, _ = convert Symbols (lexText entry.Path Upstream (joinLines words))
                         joinLines again, back
-                    | Edition2 ->
-                        let words, _, back = convert Words (lexText entry.Path Edition3 symbolText)
+                    | Upstream ->
+                        let words, _, back = convert Words (lexText entry.Path I574n symbolText)
                         joinLines words, back
                 counts.Add (entry.Corpus + "\tfiles") 1
                 counts.Add (entry.Corpus + "\tlines-converted") converted
@@ -38757,7 +38938,7 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
                         File.WriteAllText (target, roundTrip)
                     | None -> ()
                 if verifyParse && converted > 0 then
-                    match compareParses entry.Edition source.FileUnit original symbolText with
+                    match compareParses entry.Dialect source.FileUnit original symbolText with
                     | SameParse -> counts.Add (entry.Corpus + "\tparse-same") 1
                     | OriginalHasErrors -> counts.Add (entry.Corpus + "\tparse-original-has-errors") 1
                     | ParseDiffers line ->
@@ -38776,7 +38957,7 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
             let counts = Counts ()
             for entry in entries do
                 let text = readText entry
-                let source = lexText entry.Path entry.Edition text
+                let source = lexText entry.Path entry.Dialect text
                 let lines, blocks = flatten source
                 let flatText = joinLines (Array.ofList lines)
                 counts.Add (entry.Corpus + "\tfiles") 1
@@ -38788,13 +38969,13 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
                     | Refused (reason, line, _) ->
                         counts.Add (entry.Corpus + "\tblocks-refused\t" + (sprintf "%A" reason)) 1
                         listing.WriteLine (sprintf "%s:%d\trefused\t%A" entry.Rel line reason)
-                let relexed = lexText entry.Path entry.Edition flatText
+                let relexed = lexText entry.Path entry.Dialect flatText
                 let opaque = relexed.SourceLines |> Array.filter (fun line -> match line.Shape with Opaque _ -> true | _ -> false) |> Array.length
                 let opaqueBefore = source.SourceLines |> Array.filter (fun line -> match line.Shape with Opaque _ -> true | _ -> false) |> Array.length
                 if opaque > opaqueBefore then
                     counts.Add (entry.Corpus + "\tG7-1-lex-errors") 1
                     listing.WriteLine (sprintf "%s\tG7-1-lex-errors\t%d" entry.Rel (opaque - opaqueBefore))
-                match compareParses entry.Edition source.FileUnit text flatText with
+                match compareParses entry.Dialect source.FileUnit text flatText with
                 | SameParse -> counts.Add (entry.Corpus + "\tG7-parse-same") 1
                 | OriginalHasErrors -> counts.Add (entry.Corpus + "\tG7-original-has-errors") 1
                 | ParseDiffers line ->
@@ -38809,7 +38990,7 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
             printTotals "flatten" counts
             counts
 
-        let formatText (path : string) (edition : Edition) (text : string) =
+        let formatText (path : string) (edition : SpiralDialect) (text : string) =
             let prespaced = let spaced, _ = respace (lexText path edition (joinMacroContinuations text)) in joinLines (renderAll spaced)
             let laid = joinLines (Array.ofList (layout (lexText path edition prespaced)))
             if laid = prespaced && not (CompilerFlagOps.enabled CompilerFlag.FormatFullSecondPass) then prespaced
@@ -38837,12 +39018,12 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
             let counts = Counts ()
             for entry in entries do
                 let text = readText entry
-                let original = joinLines (renderAll (lexText entry.Path entry.Edition text))
+                let original = joinLines (renderAll (lexText entry.Path entry.Dialect text))
                 let guardedBefore = layoutTotals.GuardedBlocks
                 let blocksBefore = layoutTotals.VerbatimBlocks
                 let linesBefore = layoutTotals.VerbatimLines
                 let keptBefore = layoutTotals.Kept.Count
-                let formatted = formatText entry.Path entry.Edition text
+                let formatted = formatText entry.Path entry.Dialect text
                 for index in keptBefore .. layoutTotals.Kept.Count - 1 do
                     let reason, head = layoutTotals.Kept.[index]
                     listing.WriteLine (sprintf "%s\tkept-verbatim\t%s\t%s" entry.Rel reason (head.Trim ()))
@@ -38871,8 +39052,8 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
                 let outsideFences = Array.zip formattedLines insideFences |> Array.filter (fun (line, fenced) -> displayWidth line > 120 && not fenced) |> Array.map fst
                 counts.Add (entry.Corpus + "\tover120-out-outside-fences") outsideFences.Length
                 for line in outsideFences do listing.WriteLine (sprintf "%s\tover120-left\t%d\t%s" entry.Rel (displayWidth line) (line.Trim().Substring (0, min 60 (line.Trim().Length))))
-                let formattedSource = lexText entry.Path entry.Edition formatted
-                let inputSource = lexText entry.Path entry.Edition text
+                let formattedSource = lexText entry.Path entry.Dialect formatted
+                let inputSource = lexText entry.Path entry.Dialect text
                 let layoutOverflows (source : Source<'p>) =
                     overflows source |> Array.filter (fun overflow -> match overflow.Construct with LiteralTooWide _ | CommentTail | OpaqueText -> false | _ -> true)
                 counts.Add (entry.Corpus + "\tover120-layout-in") (layoutOverflows inputSource).Length
@@ -38895,7 +39076,7 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
                     |> Set.ofArray
                 let sha256 (text : string) = Security.Cryptography.SHA256.HashData(Text.Encoding.UTF8.GetBytes text) |> Convert.ToHexString |> fun hex -> hex.ToLowerInvariant ()
                 let unparsableLines =
-                    let shapes = blockShapes entry.Edition formattedSource.FileUnit formatted
+                    let shapes = blockShapes entry.Dialect formattedSource.FileUnit formatted
                     let total = (splitLines formatted).Length
                     shapes
                     |> List.mapi (fun index block ->
@@ -38951,16 +39132,16 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
                     listing.WriteLine (sprintf "%s\tcomments-differ\t%d\t%d" entry.Rel before.Length after.Length)
                 else counts.Add (entry.Corpus + "\tcomments-same") 1
                 if formatted = original then counts.Add (entry.Corpus + "\tfiles-unchanged") 1
-                let again = formatText entry.Path entry.Edition formatted
+                let again = formatText entry.Path entry.Dialect formatted
                 if again <> formatted then
                     counts.Add (entry.Corpus + "\tG1-not-idempotent") 1
                     listing.WriteLine (sprintf "%s\tG1-not-idempotent" entry.Rel)
-                let flatText = let lines, _ = flatten (lexText entry.Path entry.Edition (joinMacroContinuations text)) in joinLines (Array.ofList lines)
-                if formatText entry.Path entry.Edition flatText <> formatted then
+                let flatText = let lines, _ = flatten (lexText entry.Path entry.Dialect (joinMacroContinuations text)) in joinLines (Array.ofList lines)
+                if formatText entry.Path entry.Dialect flatText <> formatted then
                     counts.Add (entry.Corpus + "\tG7-2-format-of-flat-differs") 1
                     listing.WriteLine (sprintf "%s\tG7-2-format-of-flat-differs" entry.Rel)
                 else counts.Add (entry.Corpus + "\tG7-2-same") 1
-                match compareParses entry.Edition (lexText entry.Path entry.Edition text).FileUnit text formatted with
+                match compareParses entry.Dialect (lexText entry.Path entry.Dialect text).FileUnit text formatted with
                 | SameParse -> counts.Add (entry.Corpus + "\tparse-same") 1
                 | OriginalHasErrors -> counts.Add (entry.Corpus + "\tparse-original-has-errors") 1
                 | ParseDiffers line ->
@@ -39420,13 +39601,13 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
 
         let editionOf (path : string) =
             let rec search (dir : DirectoryInfo) =
-                if isNull dir then Edition3
+                if isNull dir then I574n
                 else
                     let toml = Path.Combine (dir.FullName, "spiral.toml")
                     let project = if File.Exists toml then toml else Path.Combine (dir.FullName, "package.spiproj")
                     if File.Exists project then
                         let declares2 = File.ReadAllLines project |> Array.exists (fun line -> let t = line.Trim().Replace(" ", "").Replace("'", "").Replace("\"", "") in t = "edition:2" || t = "edition=2" || t = "dialect:upstream" || t = "dialect=upstream")
-                        if declares2 then Edition2 else Edition3
+                        if declares2 then Upstream else I574n
                     else search dir.Parent
             search (DirectoryInfo (Path.GetDirectoryName (Path.GetFullPath path)))
 
@@ -39624,8 +39805,8 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
                 let respellDriftFindings = ref 0
                 let respellDriftLint (file : string) (text : string) =
                     [ match editionOf file with
-                      | Edition3 ->
-                        let lexed = lexText file Edition3 text
+                      | I574n ->
+                        let lexed = lexText file I574n text
                         let converted, _, _ = FormatterConvert.convert FormatterConvert.Symbols lexed
                         let converted = Seq.toArray converted
                         let original = text.Split '\n'
@@ -39672,13 +39853,21 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
                     match System.Int32.TryParse (System.Environment.GetEnvironmentVariable "SPIRAL_FORMAT_FILE_TIMEOUT_MS") with
                     | true, ms when ms > 0 -> ms
                     | _ -> 60000
+                let fileBytesPerSecond =
+                    match System.Int32.TryParse (System.Environment.GetEnvironmentVariable "SPIRAL_FORMAT_FILE_BYTES_PER_SECOND") with
+                    | true, rate when rate > 0 -> rate
+                    | _ -> 20000
+                let budgetMsOf (file : string) =
+                    let bytes = try (FileInfo file).Length with _ -> 0L
+                    max (int64 fileTimeoutMs) (bytes * 1000L / int64 fileBytesPerSecond) |> min (int64 System.Int32.MaxValue) |> int
                 let examineWithin (file : string) =
+                    let budgetMs = budgetMsOf file
                     let result = ref (Error "")
                     let worker = Threading.Thread ((fun () -> result.Value <- examineText file), 1 <<< 28)
                     worker.IsBackground <- true
                     worker.Start ()
-                    if worker.Join fileTimeoutMs then result.Value
-                    else Error $"format stopped after {fileTimeoutMs} ms on this file and left it as written; raise SPIRAL_FORMAT_FILE_TIMEOUT_MS if the file is legitimately that slow"
+                    if worker.Join budgetMs then result.Value
+                    else Error $"format stopped after {budgetMs} ms on this file (the larger of {fileTimeoutMs} ms and its size at {fileBytesPerSecond} bytes per second) and left it as written; raise SPIRAL_FORMAT_FILE_TIMEOUT_MS or lower SPIRAL_FORMAT_FILE_BYTES_PER_SECOND if the file is legitimately that slow"
                 let examine (file : string) =
                     let outcome = examineWithin file
                     match outcome with
@@ -39686,7 +39875,7 @@ fn spiral_f32_of_w64(a: vec2<u32>, is_signed: bool) -> f32 {
                         try
                             let source = lexText file (editionOf file) formatted
                             let lines =
-                                FormatterParsed.blockShapes source.FileEdition source.FileUnit (formatted + "\n")
+                                FormatterParsed.blockShapes source.FileDialect source.FileUnit (formatted + "\n")
                                 |> List.filter (fun block -> block.Shape.StartsWith "error (")
                                 |> List.map (fun block -> block.Offset + 1)
                             if not lines.IsEmpty then unparsed.[file] <- lines

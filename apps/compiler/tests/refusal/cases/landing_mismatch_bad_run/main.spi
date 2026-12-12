@@ -1,0 +1,7 @@
+:= main () : i32 =
+    := spent = landing::ledger ()
+    := ~proven_bytes = "release contents"
+    := ~other_bytes = "tampered contents"
+    := proof = landing::prove (landing::draft_of proven_bytes) "job-1" landing::Green
+    := done = landing::land spent proof other_bytes
+    0

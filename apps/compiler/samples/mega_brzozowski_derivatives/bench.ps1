@@ -83,10 +83,10 @@ function Invoke-Timed([string]$exe, [string[]]$arguments) {
     $sw.Elapsed.TotalMilliseconds
 }
 
-$os = Get-CimInstance Win32_OperatingSystem
-$cpu = (Get-CimInstance Win32_Processor | Select-Object -First 1)
-Write-Host ("machine: {0}, {1} logical CPUs; {2:N1} GB free of {3:N1} GB; load {4}%; {5}" -f $cpu.Name.Trim(), [Environment]::ProcessorCount,
-    ($os.FreePhysicalMemory / 1MB), ($os.TotalVisibleMemorySize / 1MB), $cpu.LoadPercentage, (Get-Date -Format 'yyyy-MM-dd HH:mm'))
+$procFast = Join-Path $PSScriptRoot '../../scripts/proc-fast.ps1'; if (Test-Path -LiteralPath $procFast) { . $procFast }
+$memory = Get-FastMemory
+Write-Host ("machine: {0}, {1} logical CPUs; {2:N1} GB free of {3:N1} GB; load {4}%; {5}" -f (Get-FastCpuName), [Environment]::ProcessorCount,
+    ($memory.FreePhysicalMemoryKB / 1MB), ($memory.TotalVisibleMemorySizeKB / 1MB), (Get-FastCpuLoad), (Get-Date -Format 'yyyy-MM-dd HH:mm'))
 # Build everything first, then time round-robin (every target once per round), so load changes on a busy machine hit
 # all targets alike instead of whichever program happened to run during them.
 $targets = [Collections.Generic.List[object]]::new()

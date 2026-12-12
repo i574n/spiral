@@ -15,7 +15,7 @@ if (-not $env:SPIRAL_COMPILER_PACKAGE_DIR) { $env:SPIRAL_COMPILER_PACKAGE_DIR = 
 $env:SPIRAL_LIB_ROOT = "$repo/lib"
 $work = "$Out/spi"
 if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }
-Copy-Item -LiteralPath (Join-Path $BundleRoot 'spi') $work -Recurse
+Copy-SpiralCompilerPackage $work
 
 $table = [ordered]@{
     'layout-nodes'   = @{ Module = 'layout_nodes'; Dump = 'dump_layout_nodes'; Right = ':~ simplify (nodes : list node) : list node = simplified nodes []'; Wrong = ':~ simplify (nodes : list node) : list node = nodes' }
@@ -50,8 +50,7 @@ $($i = 0; ($Stages | ForEach-Object { $lead = if ($i++) { '            |? ' } el
         0i32
     | _ => 2i32
 "@
-$project = [IO.File]::ReadAllText("$work/package.spiproj").Replace("`r`n", "`n") -replace '(?m)^packageDir:.*$', "packageDir: $repo/lib"
-[IO.File]::WriteAllText("$work/package.spiproj", $project.TrimEnd() + "`n    formatter_driver`n")
+Set-SpiralWorkManifest $work "$repo/lib" 'formatter_driver'
 [IO.File]::WriteAllText("$work/formatter_driver.spi", $driver.Replace("`r`n", "`n") + "`n")
 function Build-Driver([string] $tag) {
     Push-Location $work

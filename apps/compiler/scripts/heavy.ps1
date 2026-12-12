@@ -1,3 +1,4 @@
+$procFast = Join-Path $PSScriptRoot 'proc-fast.ps1'; if (Test-Path -LiteralPath $procFast) { . $procFast }
 $script:HeavyState = Join-Path ($env:LOCALAPPDATA ?? $HOME) 'spiral-bin'
 $script:HeavyQueue = Join-Path $script:HeavyState 'heavy-queue'
 $script:RunLedger = Join-Path $script:HeavyState 'ledger/runs.tsv'
@@ -5,7 +6,7 @@ $script:HeavySecondSlotMinFreeMB = 3072
 $script:WslTicketMaxWaitMinutes = 45
 
 function Get-HeavyFreeMB {
-    if ($IsWindows) { return [int]((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1KB) }
+    if ($IsWindows) { return [int]((Get-FastMemory).FreePhysicalMemoryKB / 1KB) }
     $available = Select-String -Path /proc/meminfo -Pattern '^MemAvailable:\s+(\d+) kB' -ErrorAction Ignore | Select-Object -First 1
     if ($available) { [int]([long]$available.Matches[0].Groups[1].Value / 1KB) } else { [int]::MaxValue }
 }

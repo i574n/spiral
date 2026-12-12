@@ -1,0 +1,2290 @@
+///- --package .
+:< sm'_operators
+
+:# infer_core static =
+    :< testing
+
+:| constraint =
+    | CUInt
+    | CSInt
+    | CInt
+    | CFloat
+    | CNumber
+    | COrd
+    | CPrim
+    | CSymbol
+    | CRecord
+    | CPrototype : i32 * string
+
+:== kind = { rules : list constraint; arity : i32 }
+
+:~ any_type () : kind = { rules = []; arity = 0i32 }
+
+:~ ruled (rules : list constraint) : kind = { rules = rules; arity = 0i32 }
+
+:~ container (rules : list constraint) : kind = { rules = rules; arity = 1i32 }
+
+:~ rank (c : constraint) : i32 =
+    ?= c ?|
+    | CUInt => 0i32
+    | CSInt => 1i32
+    | CInt => 2i32
+    | CFloat => 3i32
+    | CNumber => 4i32
+    | COrd => 5i32
+    | CPrim => 6i32
+    | CSymbol => 7i32
+    | CRecord => 8i32
+    | CPrototype (order, _) => 9i32 + order
+
+:~ constraint_name (c : constraint) : string =
+    ?= c ?|
+    | CUInt => "uint"
+    | CSInt => "sint"
+    | CInt => "int"
+    | CFloat => "float"
+    | CNumber => "number"
+    | COrd => "ord"
+    | CPrim => "prim"
+    | CSymbol => "symbol"
+    | CRecord => "record"
+    | CPrototype (_, name) => name
+
+:~ same_rule (a : constraint) (b : constraint) : bool = rank a = rank b && constraint_name a = constraint_name b
+
+:~ ^ with_rule (c : constraint) (rules : list constraint) : list constraint =
+    ?= rules ?|
+    | [] => [ c ]
+    | x :: rest => ? same_rule c x ?> rules |? rank c < rank x ?> c :: rules |: x :: with_rule c rest
+
+:~ constraint_named (name : string) : option constraint =
+    ? name = "uint"
+    ?> Some CUInt
+    |? name = "sint"
+    ?> Some CSInt
+    |? name = "int"
+    ?> Some CInt
+    |? name = "float"
+    ?> Some CFloat
+    |? name = "number"
+    ?> Some CNumber
+    |? name = "ord"
+    ?> Some COrd
+    |? name = "prim"
+    ?> Some CPrim
+    |? name = "symbol"
+    ?> Some CSymbol
+    |? name = "record"
+    ?> Some CRecord
+    |? name = "equable"
+    ?> Some (CPrototype (0i32, name))
+    |? name = "comparable"
+    ?> Some (CPrototype (1i32, name))
+    |? name = "hashable"
+    ?> Some (CPrototype (2i32, name))
+    |? name = "create"
+    ?> Some (CPrototype (3i32, name))
+    |? name = "index"
+    ?> Some (CPrototype (4i32, name))
+    |? name = "set"
+    ?> Some (CPrototype (5i32, name))
+    |? name = "length"
+    ?> Some (CPrototype (6i32, name))
+    |: Some (CPrototype (100i32, name))
+
+:| ^ ty =
+    | TB
+    | TPrim : ast::prim_type
+    | TSym : string
+    | TFun : ty * ty
+    | TPair : ty * ty
+    | TMeta : i32
+    | TVar : string * kind
+    | TForall : string * kind * ty
+    | TExists : list (string * kind) * ty
+    | TRecord : list (string * ty)
+    | TNom : string
+    | TApply : ty * ty
+    | TMacro : list (string * option ty)
+
+:== meta = { level : i32; kind : kind; link : option ty }
+
+:~ ^ macro_parts_match (a : list (string * option ty)) (b : list (string * option ty)) : bool =
+    ?= a, b ?|
+    | [], [] => !+
+    | (x :: xs), (y :: ys) =>
+        := same_shape = (?= snd x, snd y ?| | (Some _), (Some _) => !+ | None, None => !+ | _ => !-)
+        fst x = fst y && same_shape && macro_parts_match xs ys
+    | _ => !-
+
+:~ ^ macro_pairs (a : list (string * option ty)) (b : list (string * option ty)) (acc : list (ty * ty)) : list (ty * ty) =
+    ?= a, b ?|
+    | (x :: xs), (y :: ys) =>
+        ?= snd x, snd y ?|
+        | (Some u), (Some v) => macro_pairs xs ys ((u, v) :: acc)
+        | _ => macro_pairs xs ys acc
+    | _ => listm::rev acc
+
+:| finding =
+    | Rule : model::type_error ty
+    | NotPorted : string
+
+:== infer_state =
+    {
+        metas : ordered_map::tree i32 meta
+        next : i32
+        named : i32
+        errors : list finding
+        known : list (string * ty)
+    }
+
+:~ fresh_state () : infer_state =
+    { metas = ordered_map::empty (); next = 0i32; named = 0i32; errors = []; known = [] }
+
+:~ fresh (level : i32) (kind : kind) (s : infer_state) : ty * infer_state =
+    := i = s::next
+    TMeta i,
+    { s ?|
+        next = i + 1i32
+        metas = ordered_map::insert ordered_map::compare_i32 i { level = level; kind = kind; link = None } s::metas
+    }
+
+:~ meta_of (i : i32) (s : infer_state) : meta =
+    ?= ordered_map::find ordered_map::compare_i32 i s::metas ?|
+    | Some m => m
+    | None => { level = 0i32; kind = any_type (); link = None }
+
+:~ set_meta (i : i32) (m : meta) (s : infer_state) : infer_state =
+    { s ?| metas = ordered_map::insert ordered_map::compare_i32 i m s::metas }
+
+:~ report (what : finding) (s : infer_state) : infer_state = { s ?| errors = what :: s::errors }
+
+:~ ^ known_type (n : string) (known : list (string * ty)) : option ty =
+    ?= known ?|
+    | [] => None
+    | (k, v) :: rest => ? k = n ?> Some v |: known_type n rest
+
+:~ ^ resolve (t : ty) (s : infer_state) : ty =
+    ?= t ?|
+    | TMeta i =>
+        := m = meta_of i s
+        ?= m::link ?|
+        | Some x => resolve x s
+        | None => t
+    | TVar (n, _) =>
+        ?= known_type n s::known ?|
+        | Some x => resolve x s
+        | None => t
+    | _ => t
+
+:~ ^ insert_field (kv : string * ty) (xs : list (string * ty)) : list (string * ty) =
+    ?= xs ?|
+    | [] => [ kv ]
+    | x :: rest => ? ordered_map::compare_string (fst kv) (fst x) < 0i32 ?> kv :: xs |: x :: insert_field kv rest
+
+:~ sorted_fields (xs : list (string * ty)) : list (string * ty) = listm::rev xs
+
+:~ ^ field_of (name : string) (xs : list (string * ty)) : option ty =
+    ?= xs ?|
+    | [] => None
+    | (k, v) :: rest => ? k = name ?> Some v |: field_of name rest
+
+:~ ^ with_field (name : string) (v : ty) (xs : list (string * ty)) : list (string * ty) =
+    ?= xs ?|
+    | [] => [ (name, v) ]
+    | (k, u) :: rest => ? k = name ?> (name, v) :: rest |: (k, u) :: with_field name v rest
+
+:~ ^ zonk (t : ty) (s : infer_state) : ty =
+    ?= resolve t s ?|
+    | TRecord fs => TRecord (listm::map (\ (kv : string * ty) => fst kv, zonk (snd kv) s) fs)
+    | TApply (a, b) => TApply (zonk a s, zonk b s)
+    | TMacro ps => TMacro (listm::map (\ (p : string * option ty) => fst p, (?= snd p ?| | Some u => Some (zonk u s) | None => None)) ps)
+    | TFun (a, b) => TFun (zonk a s, zonk b s)
+    | TPair (a, b) => TPair (zonk a s, zonk b s)
+    | TForall (n, c, b) => TForall (n, c, zonk b s)
+    | TExists (vs, b) => TExists (vs, zonk b s)
+    | x => x
+
+:~ prim_name (p : ast::prim_type) : string =
+    ?= p ?|
+    | ast::UInt8T => "u8"
+    | ast::UInt16T => "u16"
+    | ast::UInt32T => "u32"
+    | ast::UInt64T => "u64"
+    | ast::Int8T => "i8"
+    | ast::Int16T => "i16"
+    | ast::Int32T => "i32"
+    | ast::Int64T => "i64"
+    | ast::Float32T => "f32"
+    | ast::Float64T => "f64"
+    | ast::BoolT => "bool"
+    | ast::StringT => "string"
+    | ast::CharT => "char"
+
+:~ is_number_prim (p : ast::prim_type) : bool =
+    ?= p ?|
+    | ast::BoolT => !-
+    | ast::StringT => !-
+    | ast::CharT => !-
+    | _ => !+
+
+:~ lit_type (l : tokens::literal) : ty =
+    ?= l ?|
+    | tokens::LitUInt8 _ => TPrim ast::UInt8T
+    | tokens::LitUInt16 _ => TPrim ast::UInt16T
+    | tokens::LitUInt32 _ => TPrim ast::UInt32T
+    | tokens::LitUInt64 _ => TPrim ast::UInt64T
+    | tokens::LitInt8 _ => TPrim ast::Int8T
+    | tokens::LitInt16 _ => TPrim ast::Int16T
+    | tokens::LitInt32 _ => TPrim ast::Int32T
+    | tokens::LitInt64 _ => TPrim ast::Int64T
+    | tokens::LitFloat32 _ => TPrim ast::Float32T
+    | tokens::LitFloat64 _ => TPrim ast::Float64T
+    | tokens::LitBool _ => TPrim ast::BoolT
+    | tokens::LitString _ => TPrim ast::StringT
+    | tokens::LitChar _ => TPrim ast::CharT
+
+:~ prim_of_name (n : string) : option ast::prim_type =
+    ? n = "i32" || n = "int"
+    ?> Some ast::Int32T
+    |? n = "i8"
+    ?> Some ast::Int8T
+    |? n = "i16"
+    ?> Some ast::Int16T
+    |? n = "i64"
+    ?> Some ast::Int64T
+    |? n = "u8"
+    ?> Some ast::UInt8T
+    |? n = "u16"
+    ?> Some ast::UInt16T
+    |? n = "u32"
+    ?> Some ast::UInt32T
+    |? n = "u64"
+    ?> Some ast::UInt64T
+    |? n = "f32"
+    ?> Some ast::Float32T
+    |? n = "f64" || n = "float"
+    ?> Some ast::Float64T
+    |? n = "bool"
+    ?> Some ast::BoolT
+    |? n = "string"
+    ?> Some ast::StringT
+    |? n = "char"
+    ?> Some ast::CharT
+    |: None
+
+:~ paren (prec : i32) (at : i32) (x : string) : string = ? prec < at ?> x |: "(" ++# x ++# ")"
+
+:~ ^ kind_text (arity : i32) : string = ? arity <= 0i32 ?> "*" |: "* -> " ++# kind_text (arity - 1i32)
+
+:~ var_text (n : string) (k : kind) : string =
+    := name = ? k::arity > 0i32 ?> "(" ++# n ++# " : " ++# kind_text k::arity ++# ")" |: n
+    ?= k::rules ?|
+    | [] => name
+    | rules => name ++# " {" ++# sm'::concat_list "; " (listm::map constraint_name rules) ++# "}"
+
+:~ ^ forall_head (t : ty) (acc : list string) : list string * ty =
+    ?= t ?|
+    | TForall (n, c, b) => forall_head b (var_text n c :: acc)
+    | _ => listm::rev acc, t
+
+:~ ^ show_at (prec : i32) (t : ty) (s : infer_state) : string =
+    ?= resolve t s ?|
+    | TB => "()"
+    | TPrim p => prim_name p
+    | TSym x => "." ++# x
+    | TMeta _ => "_"
+    | TVar (n, _) => n
+    | TNom n => ? prec < 0i32 ?> "(" ++# n ++# " : *)" |: n
+    | TApply (a, b) => paren prec 30i32 (show_at 29i32 a s ++# " " ++# show_at 30i32 b s)
+    | TMacro ps => paren prec 30i32 (sm'::concat_list "" (listm::map (\ (p : string * option ty) => (?= snd p ?| | Some u => show_at -1i32 u s | None => fst p)) ps))
+    | TForall (n, c, b) =>
+        := vars, body = forall_head b [ var_text n c ]
+        paren prec 0i32 ("forall " ++# sm'::concat_list " " vars ++# ". " ++# show_at -1i32 body s)
+    | TExists (vs, b) =>
+        := vars = listm::map (\ (v : string * kind) => var_text (fst v) (snd v)) vs
+        paren prec 0i32 ("exists " ++# sm'::concat_list " " vars ++# ". " ++# show_at -1i32 b s)
+    | TPair (a, b) => paren prec 25i32 (show_at 25i32 a s ++# " * " ++# show_at 24i32 b s)
+    | TFun (a, b) => paren prec 20i32 (show_at 20i32 a s ++# " -> " ++# show_at 19i32 b s)
+    | TRecord fs => "{" ++# sm'::concat_list "; " (listm::map (\ (kv : string * ty) => fst kv ++# " : " ++# show_at -1i32 (snd kv) s) fs) ++# "}"
+
+:~ show (t : ty) (s : infer_state) : string = show_at -2i32 t s
+
+:~ rule_text (s : infer_state) (e : model::type_error ty) : string =
+    ?= e ?|
+    | model::TermError (a, b) => show a s ++# " vs " ++# show b s
+    | model::RecursiveMetavarsNotAllowed (_, b) => show b s
+    | model::ConstraintError (c, t) => show t s ++# " is not " ++# c
+    | model::UnboundVariable name => name
+    | model::RecordIndexFailed name => name
+    | model::CasePatternNotFound name => name
+    | _ => ""
+
+:~ finding_text (s : infer_state) (f : finding) : string =
+    ?= f ?|
+    | Rule e => "ETY-" ++# model::type_error_name e ++# ": " ++# rule_text s e
+    | NotPorted what => what
+
+:~ ^ occurs_adjust (i : i32) (level : i32) (t : ty) (s : infer_state) : bool * infer_state =
+    ?= resolve t s ?|
+    | TMeta j =>
+        ? j = i
+        ?> !+, s
+        |:
+            := m = meta_of j s
+            !-, (? m::level > level ?> set_meta j { m ?| level = level } s |: s)
+    | TFun (a, b) =>
+        := x, s = occurs_adjust i level a s
+        := y, s = occurs_adjust i level b s
+        x || y, s
+    | TPair (a, b) =>
+        := x, s = occurs_adjust i level a s
+        := y, s = occurs_adjust i level b s
+        x || y, s
+    | TForall (_, _, b) => occurs_adjust i level b s
+    | TExists (_, b) => occurs_adjust i level b s
+    | TRecord fs =>
+        listm::fold (\ (acc : bool * infer_state) (kv : string * ty) =>
+            := hit, s = acc
+            := h2, s = occurs_adjust i level (snd kv) s
+            hit || h2, s) (!-, s) fs
+    | TApply (a, b) =>
+        := x, s = occurs_adjust i level a s
+        := y, s = occurs_adjust i level b s
+        x || y, s
+    | TMacro ps =>
+        listm::fold (\ (acc : bool * infer_state) (p : string * option ty) =>
+            := hit, s = acc
+            ?= snd p ?|
+            | Some u =>
+                := h2, s = occurs_adjust i level u s
+                hit || h2, s
+            | None => hit, s) (!-, s) ps
+    | _ => !-, s
+
+:~ is_int_prim (p : ast::prim_type) : bool =
+    ?= p ?|
+    | ast::Float32T => !-
+    | ast::Float64T => !-
+    | _ => is_number_prim p
+
+:~ is_unsigned_prim (p : ast::prim_type) : bool =
+    ?= p ?|
+    | ast::UInt8T => !+
+    | ast::UInt16T => !+
+    | ast::UInt32T => !+
+    | ast::UInt64T => !+
+    | _ => !-
+
+:~ is_char_prim (p : ast::prim_type) : bool =
+    ?= p ?|
+    | ast::CharT => !+
+    | _ => !-
+
+:~ prim_obeys (c : constraint) (p : ast::prim_type) : bool =
+    ?= c ?|
+    | CUInt => is_unsigned_prim p
+    | CSInt => is_int_prim p && not (is_unsigned_prim p)
+    | CInt => is_int_prim p
+    | CFloat => is_number_prim p && not (is_int_prim p)
+    | CNumber => is_number_prim p
+    | COrd => is_number_prim p || is_char_prim p
+    | CPrim => !+
+    | _ => !-
+
+:~ ^ has_rule (c : constraint) (rules : list constraint) : bool =
+    ?= rules ?|
+    | [] => !-
+    | x :: rest => same_rule x c || (rank c = rank COrd && rank x < rank COrd) || has_rule c rest
+
+:~ ^ is_nominal_head (t : ty) (s : infer_state) : bool =
+    ?= resolve t s ?|
+    | TNom _ => !+
+    | TApply (a, _) => is_nominal_head a s
+    | _ => !-
+
+:~ obeys (c : constraint) (t : ty) (s : infer_state) : option infer_state =
+    := holds (b : bool) : option infer_state = ? b ?> Some s |: None
+    ?= resolve t s ?|
+    | TMeta j =>
+        := m = meta_of j s
+        := k = m::kind
+        Some (set_meta j { m ?| kind = { k ?| rules = with_rule c k::rules } } s)
+    | TVar (_, k) => holds (has_rule c k::rules)
+    | TPrim p => holds (prim_obeys c p)
+    | TSym _ => holds (rank c = rank CSymbol)
+    | TRecord _ => holds (rank c = rank CRecord)
+    | x => holds ((?= c ?| | CPrototype _ => !+ | _ => !-) && is_nominal_head x s)
+
+:~ same_arity (k : kind) (t : ty) (s : infer_state) : infer_state =
+    ?= resolve t s ?|
+    | TMeta j ?& k::arity > 0i32 =>
+        := m = meta_of j s
+        := own = m::kind
+        set_meta j { m ?| kind = { own ?| arity = k::arity } } s
+    | _ => s
+
+:~ bind_meta (i : i32) (t : ty) (s : infer_state) : infer_state =
+    := m = meta_of i s
+    := hit, s = occurs_adjust i m::level t s
+    ? hit
+    ?> report (Rule (model::RecursiveMetavarsNotAllowed (TMeta i, t))) s
+    |:
+        := s = same_arity m::kind t s
+        := s, holds = listm::fold (\ ((s, holds) : infer_state * bool) (c : constraint) =>
+            ?= obeys c t s ?|
+            | Some s => s, holds
+            | None => report (Rule (model::ConstraintError (constraint_name c, t))) s, !-) (s, !+) m::kind::rules
+        := m2 = meta_of i s
+        ? holds ?> set_meta i { m2 ?| link = Some t } s |: s
+
+:~ ^ pair_up \* a b. (xs : list a) (ys : list b) (acc : list (a * b)) : list (a * b) =
+    ?= xs, ys ?|
+    | (x :: xr), (y :: yr) => pair_up xr yr ((x, y) :: acc)
+    | _ => listm::rev acc
+
+:~ ^ any_of \* t. (p : t -> bool) (xs : list t) : bool =
+    ?= xs ?|
+    | x :: r => ? p x ?> !+ |: any_of p r
+    | [] => !-
+
+:~ ^ keep_if \* t. (p : t -> bool) (xs : list t) (acc : list t) : list t =
+    ?= xs ?|
+    | x :: r => keep_if p r (? p x ?> x :: acc |: acc)
+    | [] => listm::rev acc
+
+:~ ^ lookup_var (n : string) (subst : list (string * ty)) : option ty =
+    ?= subst ?|
+    | [] => None
+    | (k, v) :: rest => ? k = n ?> Some v |: lookup_var n rest
+
+:~ ^ replace_vars (subst : list (string * ty)) (t : ty) : ty =
+    ?= t ?|
+    | TVar (n, _) =>
+        ?= lookup_var n subst ?|
+        | Some x => x
+        | None => t
+    | TFun (a, b) => TFun (replace_vars subst a, replace_vars subst b)
+    | TPair (a, b) => TPair (replace_vars subst a, replace_vars subst b)
+    | TForall (n, c, b) => TForall (n, c, replace_vars subst b)
+    | TExists (vs, b) =>
+        := bound = listm::map fst vs
+        TExists (vs, replace_vars (listm'::filter (\ (kv : string * ty) => not (any_of (\ (x : string) => x = fst kv) bound)) subst) b)
+    | TRecord fs => TRecord (listm::map (\ (kv : string * ty) => fst kv, replace_vars subst (snd kv)) fs)
+    | TApply (a, b) => TApply (replace_vars subst a, replace_vars subst b)
+    | TMacro ps => TMacro (listm::map (\ (p : string * option ty) => fst p, (?= snd p ?| | Some u => Some (replace_vars subst u) | None => None)) ps)
+    | _ => t
+
+:~ ^ instantiate (level : i32) (t : ty) (subst : list (string * ty)) (s : infer_state) : ty * infer_state =
+    ?= t ?|
+    | TForall (n, c, b) =>
+        := v, s = fresh level c s
+        instantiate level b ((n, v) :: subst) s
+    | _ => replace_vars subst t, s
+
+:~ ^ unify (a : ty) (b : ty) (s : infer_state) : infer_state =
+    ?= resolve a s, resolve b s ?|
+    | (TMeta i), (TMeta j) ?& i = j => s
+    | (TMeta i), y => bind_meta i y s
+    | x, (TMeta j) => bind_meta j x s
+    | TB, TB => s
+    | (TPrim p), (TPrim q) ?& p = q => s
+    | (TSym x), (TSym y) ?& x = y => s
+    | (TVar (x, _)), (TVar (y, _)) ?& x = y => s
+    | (TNom x), (TNom y) ?& x = y => s
+    | (TApply (a1, b1)), (TApply (a2, b2)) => unify a1 a2 (unify b1 b2 s)
+    | (TMacro p1), (TMacro p2) ?& macro_parts_match p1 p2 =>
+        listm::fold (\ (s : infer_state) (uv : ty * ty) => unify (fst uv) (snd uv) s) s (macro_pairs p1 p2 [])
+    | (TFun (a1, b1)), (TFun (a2, b2)) => unify b1 b2 (unify a1 a2 s)
+    | (TPair (a1, b1)), (TPair (a2, b2)) => unify b1 b2 (unify a1 a2 s)
+    | (TRecord f1), (TRecord f2) ?&
+        (listm::length f1 : i32) = (listm::length f2 : i32)
+        && listm::fold
+            \ (b : bool) (kv : string * ty) => b && (?= field_of (fst kv) f2 ?| | Some _ => !+ | None => !-)
+            !+
+            f1
+        =>
+            listm::fold
+                \ (s : infer_state) (kv : string * ty) =>
+                    ?= field_of (fst kv) f2 ?|
+                    | Some u => unify (snd kv) u s
+                    | None => s
+                s
+                f1
+    | (TForall (n, c, b1)), (TForall (m, _, b2)) => unify b1 (replace_vars [ m, TVar (n, c) ] b2) s
+    | (TForall (_, _, _)), y =>
+        := x, s = instantiate 0i32 (resolve a s) [] s
+        unify x y s
+    | x, (TForall (_, _, _)) =>
+        := y, s = instantiate 0i32 (resolve b s) [] s
+        unify x y s
+    | x, y => report (Rule (model::TermError (x, y))) s
+
+:~ ^ refine (scrutinee : ty) (case_result : ty) (s : infer_state) : infer_state =
+    ?= resolve scrutinee s, resolve case_result s ?|
+    | (TApply (a1, b1)), (TApply (a2, b2)) => refine b1 b2 (refine a1 a2 s)
+    | (TVar (n, _)), (TVar (m, _)) ?& n = m => s
+    | (TVar (n, _)), (TMeta j) => bind_meta j (resolve scrutinee s) s
+    | (TVar (n, _)), found => { s ?| known = (n, found) :: s::known }
+    | a, b => unify a b s
+
+:~ leaving (known : list (string * ty)) (s : infer_state) : infer_state = { s ?| known = known }
+
+:~ ^ nominal_head (t : ty) (s : infer_state) : option string =
+    ?= resolve t s ?|
+    | TNom n => Some n
+    | TApply (head, _) => nominal_head head s
+    | _ => None
+
+:~ nominal_payload
+    (scope : i32) (env : ordered_map::tree string ty) (t : ty) (s : infer_state)
+    : option ty * infer_state
+    =
+    := scheme =
+        ?= nominal_head t s ?|
+        | Some n => ordered_map::find ordered_map::compare_string ("#case " ++# n) env
+        | None => None
+    ?= scheme ?|
+    | Some u =>
+        := v, s = instantiate scope u [] s
+        ?= v ?|
+        | TFun (payload, nom) => Some payload, unify nom t s
+        | _ => None, s
+    | None => None, s
+
+:~ opened_record
+    (scope : i32) (env : ordered_map::tree string ty) (t : ty) (s : infer_state)
+    : option (list (string * ty) * bool) * infer_state
+    =
+    ?= resolve t s ?|
+    | TRecord fs => Some (fs, !-), s
+    | _ =>
+        := payload, s = nominal_payload scope env t s
+        ?= payload ?|
+        | Some p =>
+            ?= resolve p s ?|
+            | TRecord fs => Some (fs, !+), s
+            | _ => None, s
+        | None => None, s
+
+:~ autogen (i : i32) : string =
+    ? i < 26i32
+    ?> "'" ++# sm'::substring i 1i32 "abcdefghijklmnopqrstuvwxyz"
+    |: "'" ++# sm'::format i
+
+:~ ^ gen_walk
+    (scope : i32) (t : ty) (acc : list (string * kind)) (s : infer_state)
+    : list (string * kind) * infer_state
+    =
+    ?= resolve t s ?|
+    | TMeta i =>
+        := m = meta_of i s
+        ? m::level >= scope
+        ?> := name = autogen s::named
+           := s = set_meta i { m ?| link = Some (TVar (name, m::kind)) } { s ?| named = s::named + 1i32 }
+           (name, m::kind) :: acc, s
+        |: acc, s
+    | TFun (a, b) =>
+        := acc, s = gen_walk scope a acc s
+        gen_walk scope b acc s
+    | TPair (a, b) =>
+        := acc, s = gen_walk scope a acc s
+        gen_walk scope b acc s
+    | TForall (_, _, b) => gen_walk scope b acc s
+    | TExists (_, b) => gen_walk scope b acc s
+    | TRecord fs =>
+        listm::fold
+            \ (st : list (string * kind) * infer_state) (kv : string * ty) =>
+                := acc, s = st
+                gen_walk scope (snd kv) acc s
+            (acc, s)
+            fs
+    | TApply (a, b) =>
+        := acc, s = gen_walk scope a acc s
+        gen_walk scope b acc s
+    | TMacro ps =>
+        listm::fold
+            \ (st : list (string * kind) * infer_state) (p : string * option ty) =>
+                := acc, s = st
+                ?= snd p ?|
+                | Some u => gen_walk scope u acc s
+                | None => acc, s
+            (acc, s)
+            ps
+    | _ => acc, s
+
+:~ wrap_foralls (vars : list (string * kind)) (body : ty) : ty =
+    listm::fold (\ (b : ty) (v : string * kind) =>
+        := n, c = v
+        TForall (n, c, b)) body vars
+
+:~ generalize (scope : i32) (explicit : list (string * kind)) (t : ty) (s : infer_state) : ty * infer_state =
+    := found, s = gen_walk scope t [] s
+    wrap_foralls (listm::rev explicit) (wrap_foralls found (zonk t s)), s
+
+:~ ^ tvar_of (n : string) (tenv : list (string * kind)) : option ty =
+    ?= tenv ?|
+    | [] => None
+    | (k, c) :: rest => ? k = n ?> Some (TVar (k, c)) |: tvar_of n rest
+
+:~ ^ texpr_spine (x : ast::raw_texpr) (args : list ast::raw_texpr) : ast::raw_texpr * list ast::raw_texpr =
+    ?= x ?|
+    | ast::RawTApply (_, a, b) => texpr_spine a (b :: args)
+    | _ => x, args
+
+:~ is_container_word (n : string) : bool =
+    any_of (\ (x : string) => x = n) [ "array"; "array_base"; "heap"; "mut"; "stack_mut"; "heap_refs"; "stack_refs" ]
+
+:~ layout_name (l : ast::layout) : string =
+    ?= l ?|
+    | ast::Heap => "heap"
+    | ast::HeapMutable => "mut"
+    | ast::StackMutable => "stack_mut"
+    | ast::HeapRefs => "heap_refs"
+    | ast::StackRefs => "stack_refs"
+
+:~ applied (head : ty) (args : list ty) : ty = listm::fold (\ (f : ty) (a : ty) => TApply (f, a)) head args
+
+:~ ^ declared_arity (k : ast::raw_kind_expr) : i32 =
+    ?= k ?|
+    | ast::RawKindFun (_, b) => 1i32 + declared_arity b
+    | _ => 0i32
+
+:~ type_variable (v : ast::type_var) : string * kind =
+    := ((_, (name, declared))), constraints = v
+    := rules = listm::fold (\ (rules : list constraint) (c : ast::named) =>
+        := _, cn = c
+        (?= constraint_named cn ?| | Some found => with_rule found rules | None => rules)) [] constraints
+    name,
+    {
+        rules = rules
+        arity =
+            ? declared_arity declared > 0i32
+            ?> declared_arity declared
+            |:
+                listm::fold
+                    \ (n : i32) (c : constraint) => ? rank c >= 12i32 && rank c <= 15i32 ?> 1i32 |: n
+                    0i32
+                    rules
+    }
+
+:~ ^ host_text (parts : list ast::raw_macro) (acc : list string) : option string =
+    ?= parts ?|
+    | [] => Some (sm'::concat_list "" (listm::rev acc))
+    | ast::RawMacroText (_, x) :: rest => host_text rest (x :: acc)
+    | _ => None
+
+:~ module_like (tenv : list (string * kind)) (t : ast::raw_texpr) : bool =
+    ?= t ?|
+    | ast::RawTVar (_, n) => (?= tvar_of n tenv ?| | Some _ => !- | None => !+)
+    | ast::RawTTerm (_, ast::RawV _) => !+
+    | _ => !-
+
+:~ ^ lower_texpr (tenv : list (string * kind)) (t : ast::raw_texpr) : option ty =
+    := both (a : ast::raw_texpr) (b : ast::raw_texpr) (k : ty -> ty -> ty) =
+        ?= lower_texpr tenv a, lower_texpr tenv b ?|
+        | (Some x), (Some y) => Some (k x y)
+        | _ => None
+    ?= t ?|
+    | ast::RawTB _ => Some TB
+    | ast::RawTWildcard _ => Some (TNom "_")
+    | ast::RawTPrim (_, p) => Some (TPrim p)
+    | ast::RawTSymbol (_, x) => Some (TSym x)
+    | ast::RawTFun (_, a, b, ast::FtVanilla) => both a b \ (x : ty) (y : ty) => TFun (x, y)
+    | ast::RawTPair (_, a, b) => both a b \ (x : ty) (y : ty) => TPair (x, y)
+    | ast::RawTRecord (_, fields) =>
+        := done, ok = listm::fold (\ (acc : list (string * ty) * bool) (fx : (i32 * string) * ast::raw_texpr) =>
+            := xs, ok = acc
+            := (_, name), te = fx
+            ?= lower_texpr tenv te ?|
+            | Some u => (name, u) :: xs, ok
+            | None => xs, !-) ([], !+) fields
+        ? ok ?> Some (TRecord (sorted_fields done)) |: None
+    | ast::RawTTerm (_, ast::RawV (_, n, _)) => Some (TNom n)
+    | ast::RawTTerm _ => Some (TSym "<term>")
+    | ast::RawTMacro (_, parts) =>
+        ?= host_text parts [] ?|
+        | Some text => Some (TNom text)
+        | None =>
+            := part (p : ast::raw_macro) : option (string * option ty) =
+                ?= p ?|
+                | ast::RawMacroText (_, x) => Some (x, None)
+                | ast::RawMacroType (_, u) => (?= lower_texpr tenv u ?| | Some v => Some ("", Some v) | None => None)
+                | ast::RawMacroTypeLit (_, u) => (?= lower_texpr tenv u ?| | Some v => Some ("", Some v) | None => None)
+                | _ => None
+            := lowered = listm::map part parts
+            ? any_of (\ (o : option (string * option ty)) => (?= o ?| | Some _ => !- | None => !+)) lowered
+            ?> None
+            |: Some (TMacro (listm'::collect (\ (o : option (string * option ty)) => (?= o ?| | Some x => [ x ] | None => [])) lowered))
+    | ast::RawTLayout (_, x, layout) =>
+        (?= lower_texpr tenv x ?| | Some u => Some (TApply (TNom (layout_name layout), u)) | None => None)
+    | ast::RawTArray (_, x) =>
+        (?= lower_texpr tenv x ?| | Some u => Some (TApply (TNom "array_base", u)) | None => None)
+    | ast::RawTForall (_, v, x) =>
+        := n, k = type_variable v
+        (?= lower_texpr ((n, k) :: tenv) x ?| | Some u => Some (TForall (n, k, u)) | None => None)
+    | ast::RawTExists (_, vs, x) =>
+        := bound = listm::map type_variable vs
+        (?= lower_texpr (listm::append (listm::rev bound) tenv) x ?| | Some u => Some (TExists (bound, u)) | None => None)
+    | ast::RawTApply _ =>
+        := head0, spine = texpr_spine t []
+        := merged =
+            listm::rev
+                (listm::fold
+                    \ (acc : list ast::raw_texpr) (y : ast::raw_texpr) =>
+                        ?= y, acc ?|
+                        | (ast::RawTSymbol (r, x)), (m :: rest) ?& module_like tenv m => ast::RawTTerm (r, ast::RawV (r, x, !-)) :: rest
+                        | _ => y :: acc
+                    []
+                    (head0 :: spine))
+        := head, args = ?= merged ?| | h :: rest => h, rest | [] => head0, spine
+        := base =
+            ?= head ?|
+            | ast::RawTTerm (_, ast::RawV (_, n, _)) => Some (TNom n)
+            | ast::RawTVar (_, n) =>
+                ?= tvar_of n tenv ?|
+                | Some v => Some v
+                | None => ? is_container_word n ?> Some (TNom n) |: None
+            | _ => None
+        := done, ok =
+            listm::fold
+                \ (acc : list ty * bool) (a : ast::raw_texpr) =>
+                    := xs, ok = acc
+                    ?= lower_texpr tenv a ?|
+                    | Some u => u :: xs, ok
+                    | None => xs, !-
+                ([], !+)
+                args
+        ?= base ?|
+        | Some b ?& ok => Some (applied b (listm::rev done))
+        | _ => None
+    | ast::RawTVar (_, n) =>
+        ?= tvar_of n tenv ?|
+        | Some x => Some x
+        | None =>
+            ?= prim_of_name n ?|
+            | Some p => Some (TPrim p)
+            | None => None
+    | _ => None
+
+:~ ^ foralls_of (e : ast::raw_expr) (acc : list (string * kind)) : list (string * kind) * ast::raw_expr =
+    ?= e ?|
+    | ast::RawForall (_, v, body) => foralls_of body (type_variable v :: acc)
+    | _ => listm::rev acc, e
+
+:~ any_part (p : ast::raw_expr -> bool) (parts : list ast::raw_macro) : bool =
+    listm::fold
+        \ (b : bool) (part : ast::raw_macro) =>
+            b || (?= part ?| | ast::RawMacroTerm (_, e, _) => p e | _ => !-)
+        !-
+        parts
+
+:~ record_with_expr (w : ast::raw_record_with) : ast::raw_expr =
+    ?= w ?|
+    | ast::RawRecordWithSymbol (_, e) => e
+    | ast::RawRecordWithSymbolModify (_, e) => e
+    | ast::RawRecordWithInjectVar (_, e) => e
+    | ast::RawRecordWithInjectVarModify (_, e) => e
+
+:~ ^ mentions (n : string) (e : ast::raw_expr) : bool =
+    := in_arms (arms : list (ast::pattern * ast::raw_expr)) =
+        listm::fold (\ (b : bool) (arm : ast::pattern * ast::raw_expr) => b || mentions n (snd arm)) !- arms
+    ?= e ?|
+    | ast::RawV (_, x, _) => x = n
+    | ast::RawApply (_, a, b) => mentions n a || mentions n b
+    | ast::RawPair (_, a, b) => mentions n a || mentions n b
+    | ast::RawSeq (_, a, b) => mentions n a || mentions n b
+    | ast::RawIfThenElse (_, a, b, c) => mentions n a || mentions n b || mentions n c
+    | ast::RawIfThen (_, a, b) => mentions n a || mentions n b
+    | ast::RawAnnot (_, a, _) => mentions n a
+    | ast::RawJoinPoint (_, _, a, _) => mentions n a
+    | ast::RawForall (_, _, a) => mentions n a
+    | ast::RawOpen (_, _, _, a) => mentions n a
+    | ast::RawFun (_, arms) => in_arms arms
+    | ast::RawMatch (_, a, arms) => mentions n a || in_arms arms
+    | ast::RawRecBlock (_, defs, a) =>
+        mentions n a || listm::fold (\ (b : bool) (d : ast::named * ast::raw_expr) => b || mentions n (snd d)) !- defs
+    | ast::RawMacro (_, parts) => any_part (mentions n) parts
+    | ast::RawOp (_, _, args) => any_of (mentions n) args
+    | ast::RawArray (_, args) => any_of (mentions n) args
+    | ast::RawExists (_, _, a) => mentions n a
+    | ast::RawRecordWith (_, bases, withs, _) =>
+        any_of (mentions n) bases || any_of (\ (w : ast::raw_record_with) => mentions n (record_with_expr w)) withs
+    | ast::RawTypecase (_, _, arms) =>
+        listm::fold (\ (b : bool) (arm : ast::raw_texpr * ast::raw_expr) => b || mentions n (snd arm)) !- arms
+    | ast::RawTypeIfThenElse (_, _, _, a, b) => mentions n a || mentions n b
+    | ast::RawTypeIfThen (_, _, _, a) => mentions n a
+    | ast::RawHeapMutableSet (_, a, path, b) => mentions n a || any_of (mentions n) path || mentions n b
+    | ast::RawReal (_, a) => mentions n a
+    | ast::RawLayoutIndex (_, a) => mentions n a
+    | ast::RawFilledForall (_, _, a) => mentions n a
+    | _ => !-
+
+:~ nominal_fields (env : ordered_map::tree string ty) : list (string * ty) =
+    ?= ordered_map::find ordered_map::compare_string "#types" env ?|
+    | Some (TRecord fs) => fs
+    | _ => []
+
+:~ known_nominals (env : ordered_map::tree string ty) : list string = listm::map fst (nominal_fields env)
+
+:~ ^ swap_known (names : list string) (t : ast::raw_texpr) : ast::raw_texpr =
+    ?= t ?|
+    | ast::RawTVar (r, n) ?& any_of (\ (x : string) => x = n) names => ast::RawTTerm (r, ast::RawV (r, n, !-))
+    | ast::RawTPair (r, a, b) => ast::RawTPair (r, swap_known names a, swap_known names b)
+    | ast::RawTFun (r, a, b, k) => ast::RawTFun (r, swap_known names a, swap_known names b, k)
+    | ast::RawTRecord (r, fields) =>
+        ast::RawTRecord (
+            r,
+            listm::map (\ (fx : (i32 * string) * ast::raw_texpr) => fst fx, swap_known names (snd fx)) fields
+        )
+    | ast::RawTApply (r, a, b) => ast::RawTApply (r, swap_known names a, swap_known names b)
+    | ast::RawTLayout (r, a, l) => ast::RawTLayout (r, swap_known names a, l)
+    | ast::RawTArray (r, a) => ast::RawTArray (r, swap_known names a)
+    | ast::RawTForall (r, v, a) =>
+        ast::RawTForall (r, v, swap_known (listm'::filter (\ (x : string) => x <> ast::type_var_name v) names) a)
+    | ast::RawTExists (r, vs, a) =>
+        := bound = listm::map ast::type_var_name vs
+        ast::RawTExists (r, vs, swap_known (listm'::filter (\ (x : string) => not (any_of (\ (y : string) => y = x) bound)) names) a)
+    | _ => t
+
+:~ ^ spine (t : ty) (args : list ty) : ty * list ty =
+    ?= t ?|
+    | TApply (f, a) => spine f (a :: args)
+    | _ => t, args
+
+:~ ^ with_arguments (t : ty) (args : list ty) (subst : list (string * ty)) : ty =
+    ?= t, args ?|
+    | (TForall (n, _, b)), (a :: rest) => with_arguments b rest ((n, a) :: subst)
+    | _ => applied (replace_vars subst t) args
+
+:~ ^ expanded (env : ordered_map::tree string ty) (t : ty) : ty =
+    ?= t ?|
+    | TNom _ => expanded_head env t []
+    | TApply _ =>
+        := head, args = spine t []
+        expanded_head env head (listm::map (expanded env) args)
+    | TFun (a, b) => TFun (expanded env a, expanded env b)
+    | TPair (a, b) => TPair (expanded env a, expanded env b)
+    | TForall (n, k, b) => TForall (n, k, expanded env b)
+    | TExists (vs, b) => TExists (vs, expanded env b)
+    | TRecord fs => TRecord (listm::map (\ (kv : string * ty) => fst kv, expanded env (snd kv)) fs)
+    | _ => t
+:& :~ expanded_head (env : ordered_map::tree string ty) (head : ty) (args : list ty) : ty =
+    ?= head ?|
+    | TNom n =>
+        ?= ordered_map::find ordered_map::compare_string ("#alias " ++# n) env ?|
+        | Some u => with_arguments u args []
+        | None => applied head args
+    | _ => applied head args
+
+:~ lower_known
+    (env : ordered_map::tree string ty) (known : list string) (tenv : list (string * kind)) (t : ast::raw_texpr)
+    : option ty
+    =
+    := free = listm'::filter (\ (x : string) => not (any_of (\ (v : string * kind) => fst v = x) tenv)) known
+    ?= lower_texpr tenv (swap_known free t) ?|
+    | Some u => Some (expanded env u)
+    | None => None
+
+:~ lower_in (env : ordered_map::tree string ty) (tenv : list (string * kind)) (t : ast::raw_texpr) : option ty =
+    lower_known env (known_nominals env) tenv t
+
+:~ ^ texpr_blocker (tenv : list (string * kind)) (t : ast::raw_texpr) : string =
+    := first (xs : list ast::raw_texpr) : string =
+        listm::fold (\ (acc : string) (x : ast::raw_texpr) => (? acc = "" ?> texpr_blocker tenv x |: acc)) "" xs
+    := own =
+        ?= t ?|
+        | ast::RawTWildcard _ => "TWildcard"
+        | ast::RawTMetaVar (_, n) => "TMetaVar " ++# n
+        | ast::RawTLit _ => "TLit"
+        | ast::RawTVar (_, n) => "TVar " ++# n
+        | ast::RawTFun (_, _, _, ast::FtVanilla) => "TFun"
+        | ast::RawTFun _ => "TFun non-vanilla"
+        | ast::RawTUnion _ => "TUnion"
+        | ast::RawTTypecase _ => "TTypecase"
+        | ast::RawTFilledNominal _ => "TFilledNominal"
+        | ast::RawTMacro _ => "TMacro"
+        | ast::RawTApply _ =>
+            := head, _ = texpr_spine t []
+            ?= head ?|
+            | ast::RawTVar (_, n) => "TApply of TVar " ++# n
+            | ast::RawTTerm _ => "TApply of TTerm"
+            | _ => "TApply of another head"
+        | _ => "another form"
+    := inner =
+        ?= t ?|
+        | ast::RawTFun (_, a, b, _) => first (a :: [ b ])
+        | ast::RawTPair (_, a, b) => first (a :: [ b ])
+        | ast::RawTArray (_, x) => texpr_blocker tenv x
+        | ast::RawTLayout (_, x, _) => texpr_blocker tenv x
+        | ast::RawTRecord (_, fields) => first (listm::map (\ (fx : (i32 * string) * ast::raw_texpr) => snd fx) fields)
+        | ast::RawTForall (_, v, x) => texpr_blocker (type_variable v :: tenv) x
+        | ast::RawTExists (_, vs, x) => texpr_blocker (listm::append (listm::rev (listm::map type_variable vs)) tenv) x
+        | ast::RawTApply _ =>
+            := _, args = texpr_spine t []
+            first args
+        | _ => ""
+    ?= lower_texpr tenv t ?|
+    | Some _ => ""
+    | None => ? inner = "" ?> own |: inner
+
+:~ blocker_in (env : ordered_map::tree string ty) (tenv : list (string * kind)) (t : ast::raw_texpr) : string =
+    := free = listm'::filter (\ (x : string) => not (any_of (\ (v : string * kind) => fst v = x) tenv)) (known_nominals env)
+    texpr_blocker tenv (swap_known free t)
+
+:~ ^ declared_pattern (env : ordered_map::tree string ty) (tenv : list (string * kind)) (p : ast::pattern) : option ty =
+    ?= p ?|
+    | ast::PatAnnot (_, _, t) => lower_in env tenv t
+    | ast::PatB _ => Some TB
+    | ast::PatDyn (_, x) => declared_pattern env tenv x
+    | _ => None
+
+:~ ^ declared (env : ordered_map::tree string ty) (tenv : list (string * kind)) (e : ast::raw_expr) : option ty =
+    ?= e ?|
+    | ast::RawFun (_, [ (p, body) ]) =>
+        ?= declared_pattern env tenv p, declared env tenv body ?|
+        | (Some a), (Some b) => Some (TFun (a, b))
+        | _ => None
+    | ast::RawAnnot (_, _, t) => lower_in env tenv t
+    | ast::RawJoinPoint (_, _, x, _) => declared env tenv x
+    | _ => None
+
+:~ is_fun (e : ast::raw_expr) : bool =
+    ?= e ?|
+    | ast::RawFun _ => !+
+    | ast::RawForall _ => !+
+    | _ => !-
+
+:~ args_typed (o : ops::op) : bool =
+    ?= o ?|
+    | ops::Printf
+    | ops::Add
+    | ops::Sub
+    | ops::Mult
+    | ops::Div
+    | ops::Mod
+    | ops::Pow
+    | ops::LT
+    | ops::LTE
+    | ops::EQ
+    | ops::NEQ
+    | ops::GT
+    | ops::GTE
+    | ops::BitwiseAnd
+    | ops::BitwiseOr
+    | ops::BitwiseXor
+    | ops::BitwiseComplement
+    | ops::ShiftLeft
+    | ops::ShiftRight
+    | ops::Neg
+    | ops::Log
+    | ops::Exp
+    | ops::Tanh
+    | ops::Sqrt
+    | ops::Sin
+    | ops::Cos
+    | ops::NanIs
+    | ops::Conv
+    | ops::StringLength
+    | ops::StringIndex
+    | ops::StringSlice
+    | ops::StaticStringConcat
+    | ops::ArrayCreate
+    | ops::ArrayIndex
+    | ops::ArrayIndexSet
+    | ops::ArrayAtomicAdd
+    | ops::GpuStageBoundary
+    | ops::GpuCarryIn
+    | ops::GpuCarryOut
+    | ops::ArrayLength
+    | ops::MonotonicDelayMs
+    | ops::Export
+    | ops::Assign => !+
+    | _ => !-
+
+:~ syntax_name (e : ast::raw_expr) : string =
+    ?= e ?|
+    | ast::RawType _ => "Type"
+    | ast::RawForall _ => "Forall"
+    | ast::RawExists _ => "Exists"
+    | ast::RawTypecase _ => "Typecase"
+    | ast::RawOpen _ => "Open"
+    | ast::RawTypeIfThenElse _ => "TypeIfThenElse"
+    | ast::RawTypeIfThen _ => "TypeIfThen"
+    | ast::RawHeapMutableSet _ => "HeapMutableSet"
+    | ast::RawMacro _ => "Macro"
+    | ast::RawLayoutIndex _ => "LayoutIndex"
+    | ast::RawMissingBody _ => "MissingBody"
+    | ast::RawFilledForall _ => "FilledForall"
+    | ast::RawMatch _ => "Match"
+    | ast::RawJoinPoint _ => "JoinPoint"
+    | ast::RawOp _ => "Op"
+    | ast::RawFun _ => "Fun"
+    | ast::RawApply _ => "Apply"
+    | ast::RawRecBlock _ => "RecBlock"
+    | ast::RawRecordWith _ => "RecordWith"
+    | ast::RawIfThenElse _ => "IfThenElse"
+    | ast::RawIfThen _ => "IfThen"
+    | ast::RawPair _ => "Pair"
+    | ast::RawSeq _ => "Seq"
+    | ast::RawArray _ => "Array"
+    | ast::RawAnnot _ => "Annot"
+    | ast::RawReal _ => "Real"
+    | _ => "other"
+
+:~ ^ root_of (e : ast::raw_expr) : string =
+    ?= e ?|
+    | ast::RawV (_, name, _) => name
+    | ast::RawApply (_, f, ast::RawSymbol _) => root_of f
+    | _ => ""
+
+:~ ^ path_of (e : ast::raw_expr) : string =
+    ?= e ?|
+    | ast::RawV (_, name, _) => name
+    | ast::RawApply (_, f, ast::RawSymbol (_, name)) => path_of f ++# "." ++# name
+    | _ => ""
+
+:~ imported_type (env : ordered_map::tree string ty) (f : ast::raw_expr) (name : string) : option ty =
+    := root = root_of f
+    ? root = "" || ordered_map::has ordered_map::compare_string root env
+    ?> None
+    |: ordered_map::find ordered_map::compare_string (path_of f ++# "." ++# name) env
+:~ ^ rigid_subst (names : list ast::named) (vs : list (string * kind)) : option (list (string * ty)) =
+    ?= names, vs ?|
+    | [], [] => Some []
+    | ((_, n) :: ns), ((v, k) :: rest) =>
+        ?= rigid_subst ns rest ?|
+        | Some tail => Some ((v, TVar (n, k)) :: tail)
+        | None => None
+    | _ => None
+
+:~ opened_existential (level : i32) (vs : list (string * kind)) (body : ty) (s : infer_state) : ty * infer_state =
+    := subst, s =
+        listm::fold
+            \ (acc : list (string * ty) * infer_state) (v : string * kind) =>
+                := xs, s = acc
+                := m, s = fresh level (snd v) s
+                (fst v, m) :: xs, s
+            ([], s)
+            vs
+    replace_vars subst body, s
+:~ ^ has_wildcard (t : ty) : bool =
+    ?= t ?|
+    | TNom n => n = "_"
+    | TFun (a, b) => has_wildcard a || has_wildcard b
+    | TPair (a, b) => has_wildcard a || has_wildcard b
+    | TApply (a, b) => has_wildcard a || has_wildcard b
+    | TRecord fs => any_of (\ (kv : string * ty) => has_wildcard (snd kv)) fs
+    | TForall (_, _, b) => has_wildcard b
+    | TExists (_, b) => has_wildcard b
+    | _ => !-
+
+:~ ^ fresh_wildcards (scope : i32) (t : ty) (s : infer_state) : ty * infer_state =
+    := two (a : ty) (b : ty) (k : ty -> ty -> ty) : ty * infer_state =
+        := x, s1 = fresh_wildcards scope a s
+        := y, s2 = fresh_wildcards scope b s1
+        k x y, s2
+    ?= t ?|
+    | TNom n ?& n = "_" => fresh scope (any_type ()) s
+    | TFun (a, b) => two a b \ (x : ty) (y : ty) => TFun (x, y)
+    | TPair (a, b) => two a b \ (x : ty) (y : ty) => TPair (x, y)
+    | TApply (a, b) => two a b \ (x : ty) (y : ty) => TApply (x, y)
+    | TRecord fs =>
+        := done, s1 =
+            listm::fold
+                \ (acc : list (string * ty) * infer_state) (kv : string * ty) =>
+                    := xs, sa = acc
+                    := u, sb = fresh_wildcards scope (snd kv) sa
+                    (fst kv, u) :: xs, sb
+                ([], s)
+                fs
+        TRecord (listm::rev done), s1
+    | _ => t, s
+
+:~ ^ infer
+    (scope : i32) (env : ordered_map::tree string ty) (tenv : list (string * kind)) (expected : ty) (e : ast::raw_expr)
+    (s : infer_state)
+    : infer_state
+    =
+    ?= e ?|
+    | ast::RawB _ => unify expected TB s
+    | ast::RawV (_, name, _) =>
+        ?= ordered_map::find ordered_map::compare_string name env ?|
+        | Some t =>
+            := t2, s = instantiate scope t [] s
+            unify expected t2 s
+        | None => report (Rule (model::UnboundVariable name)) s
+    | ast::RawLit (_, l) => unify expected (lit_type l) s
+    | ast::RawDefaultLit _ =>
+        := v, s = fresh scope (ruled [ CNumber ]) s
+        unify expected v s
+    | ast::RawSymbol (_, x) => unify expected (TSym x) s
+    | ast::RawIfThenElse (_, c, t, f) =>
+        := s = infer scope env tenv (TPrim ast::BoolT) c s
+        := s = infer scope env tenv expected t s
+        infer scope env tenv expected f s
+    | ast::RawIfThen (_, c, t) =>
+        := s = infer scope env tenv (TPrim ast::BoolT) c s
+        := s = unify expected TB s
+        infer scope env tenv TB t s
+    | ast::RawPair (_, a, b) =>
+        := q, s = fresh scope (any_type ()) s
+        := w, s = fresh scope (any_type ()) s
+        := s = unify expected (TPair (q, w)) s
+        := s = infer scope env tenv q a s
+        infer scope env tenv w b s
+    | ast::RawSeq (_, a, b) =>
+        := s = infer scope env tenv TB a s
+        infer scope env tenv expected b s
+    | ast::RawJoinPoint (_, None, x, _) => infer scope env tenv expected x s
+    | ast::RawAnnot (_, x, t) =>
+        ?= lower_in env tenv t ?|
+        | Some u0 =>
+            := u, s1 = fresh_wildcards scope u0 s
+            infer scope env tenv expected x (unify expected u s1)
+        | None => report (NotPorted ("annotation outside slice 1: " ++# blocker_in env tenv t)) s
+    | ast::RawMatch (_, bound, [ (ast::PatVar (_, name), on_succ) ]) ?& is_fun bound =>
+        := t, s = infer_inl scope env tenv bound s
+        infer scope (ordered_map::insert ordered_map::compare_string name t env) tenv expected on_succ s
+    | ast::RawMatch (_, bound, arms) ?& (listm::length arms : i32) > 1i32 =>
+        := v, s = fresh scope (any_type ()) s
+        := s = infer scope env tenv v bound s
+        listm::fold (\ (s : infer_state) (arm : ast::pattern * ast::raw_expr) =>
+            := p, body = arm
+            := known = s::known
+            := env2, s = pattern scope env tenv p v s
+            leaving known (infer scope env2 tenv expected body s)) s arms
+    | ast::RawMatch (_, bound, []) =>
+        := v, s = fresh scope (any_type ()) s
+        infer scope env tenv v bound s
+    | ast::RawMatch (_, bound, [ (p, on_succ) ]) =>
+        := v, s = fresh scope (any_type ()) s
+        := s = infer scope env tenv v bound s
+        := known = s::known
+        := env2, s = pattern scope env tenv p v s
+        leaving known (infer scope env2 tenv expected on_succ s)
+    | ast::RawFun (_, [ (p, body) ]) =>
+        := q, s = fresh scope (any_type ()) s
+        := w, s = fresh scope (any_type ()) s
+        := s = unify expected (TFun (q, w)) s
+        := known = s::known
+        := env2, s = pattern scope env tenv p q s
+        leaving known (infer scope env2 tenv w body s)    | ast::RawFun (_, arms) ?& (listm::length arms : i32) > 1i32 =>
+        := q, s = fresh scope (any_type ()) s
+        := w, s = fresh scope (any_type ()) s
+        := s = unify expected (TFun (q, w)) s
+        listm::fold (\ (s : infer_state) (arm : ast::pattern * ast::raw_expr) =>
+            := p, body = arm
+            := known = s::known
+            := env2, s = pattern scope env tenv p q s
+            leaving known (infer scope env2 tenv w body s)) s arms
+    | ast::RawRecordWith (_, [ base ], fields, []) =>
+        := b, s = fresh scope (any_type ()) s
+        := s = infer scope env tenv b base s
+        := s =
+            ?= resolve b s, resolve expected s ?|
+            | (TMeta _), (TMeta _) => s
+            | (TMeta _), _ => unify b expected s
+            | _ => s
+        := opened, s = opened_record scope env b s
+        ?= opened ?|
+        | Some (fs, is_nominal) =>
+            := fs, s, ok = listm::fold (\ (acc : list (string * ty) * infer_state * bool) (fx : ast::raw_record_with) =>
+                := fs, s, ok = acc
+                ?= fx ?|
+                | ast::RawRecordWithSymbol ((_, name), x) =>
+                    := v, s = fresh scope (any_type ()) s
+                    := s = infer scope env tenv v x s
+                    with_field name v fs, s, ok
+                | _ => fs, s, !-) (fs, s, !+) fields
+            ? ok = !-
+            ?> report (NotPorted "record update outside slice 3") s
+            |? is_nominal
+            ?> unify expected b s
+            |: unify expected (TRecord fs) s
+        | None => report (NotPorted "record update outside slice 3") s
+    | ast::RawRecordWith (_, [], fields, []) =>
+        := done, s, ok = listm::fold (\ (acc : list (string * ty) * infer_state * bool) (fx : ast::raw_record_with) =>
+            := xs, s, ok = acc
+            ?= fx ?|
+            | ast::RawRecordWithSymbol ((_, name), x) =>
+                := v, s = fresh scope (any_type ()) s
+                := s = infer scope env tenv v x s
+                (name, v) :: xs, s, ok
+            | _ => xs, s, !-) ([], s, !+) fields
+        ? ok ?> unify expected (TRecord (sorted_fields done)) s |: report (NotPorted "record form outside slice 2") s
+    | ast::RawApply (_, f, ast::RawSymbol (_, name)) ?& (?= imported_type env f name ?| | Some _ => !+ | None => !-) =>
+        ?= imported_type env f name ?|
+        | Some t =>
+            := t2, s = instantiate scope t [] s
+            unify expected t2 s
+        | None => s
+    | ast::RawApply (_, f, ast::RawSymbol (_, name)) ?&
+        (?= f ?| | ast::RawV _ => !+ | ast::RawApply _ => !+ | ast::RawRecordWith _ => !+ | _ => !-)
+        =>
+            := fv, s = fresh scope (any_type ()) s
+            := s = infer scope env tenv fv f s
+            ?= resolve fv s ?|
+            | TRecord fs =>
+                ?= field_of name fs ?|
+                | Some u => unify expected u s
+                | None => report (Rule (model::RecordIndexFailed name)) s
+            | _ =>
+                := opened, s = opened_record scope env fv s
+                ?= opened ?|
+                | Some (fs, _) =>
+                    ?= field_of name fs ?|
+                    | Some u => unify expected u s
+                    | None => report (Rule (model::RecordIndexFailed name)) s
+                | None => unify fv (TFun (TSym name, expected)) s
+    | ast::RawApply (_, f, x) =>
+        := fv, s = fresh scope (any_type ()) s
+        := s = infer scope env tenv fv f s
+        := v, s = fresh scope (any_type ()) s
+        := s = unify fv (TFun (v, expected)) s
+        infer scope env tenv v x s
+    | ast::RawRecBlock (_, defs, on_succ) =>
+        := env2, s = rec_block scope env tenv defs s
+        infer scope env2 tenv expected on_succ s
+    | ast::RawTypeIfThenElse (_, a, b, on_succ, on_fail) =>
+        := known = s::known
+        := s =
+            ?= lower_in env tenv a, lower_in env tenv b ?|
+            | (Some x), (Some y) => refine x y s
+            | _ => s
+        := s = leaving known (infer scope env tenv expected on_succ s)
+        infer scope env tenv expected on_fail s
+    | ast::RawReal _ => s
+    | ast::RawHeapMutableSet (_, cell, path, value) =>
+        := v, s = fresh scope (any_type ()) s
+        := s = infer scope env tenv (TApply (TNom "mut", v)) cell s
+        := target, s =
+            listm::fold
+                \ (acc : ty * infer_state) (step : ast::raw_expr) =>
+                    := t, s = acc
+                    ?= step, resolve t s ?|
+                    | (ast::RawSymbol (_, name)), (TRecord fs) =>
+                        ?= field_of name fs ?|
+                        | Some u => u, s
+                        | None => t, report (Rule (model::RecordIndexFailed name)) s
+                    | _ => t, report (NotPorted "mutable path outside slice 3") s
+                (v, s)
+                path
+        := s = infer scope env tenv target value s
+        unify expected TB s
+    | ast::RawArray (_, items) =>
+        := v, s = fresh scope (any_type ()) s
+        := s = unify expected (TApply (TNom "array", v)) s
+        listm::fold (\ (s : infer_state) (item : ast::raw_expr) => infer scope env tenv v item s) s items
+    | ast::RawOp (_, op, args) =>
+        ? args_typed op ?>
+            listm::fold
+                \ (s : infer_state) (arg : ast::raw_expr) =>
+                    ?= arg ?|
+                    | ast::RawType _ => s
+                    | _ =>
+                        := v, s = fresh scope (any_type ()) s
+                        infer scope env tenv v arg s
+                s
+                args
+        |: s
+    | ast::RawMacro (_, parts) =>
+        listm::fold
+            \ (s : infer_state) (part : ast::raw_macro) =>
+                ?= part ?|
+                | ast::RawMacroTerm (_, body, _) =>
+                    := v, s = fresh scope (any_type ()) s
+                    infer scope env tenv v body s
+                | _ => s
+            s
+            parts
+    | ast::RawExists (_, _, body) =>
+        ?= resolve expected s ?|
+        | TExists (vs, b) =>
+            := inner, s = opened_existential scope vs b s
+            infer scope env tenv inner body s
+        | _ => report (NotPorted "existential pack without a known existential type") s
+    | other => report (NotPorted ("syntax outside slice 1: " ++# syntax_name other)) s
+
+:& :~ pattern
+    (scope : i32) (env : ordered_map::tree string ty) (tenv : list (string * kind)) (p : ast::pattern) (t : ty)
+    (s : infer_state)
+    : ordered_map::tree string ty * infer_state
+    =
+    ?= p ?|
+    | ast::PatVar (_, n) => ordered_map::insert ordered_map::compare_string n t env, s
+    | ast::PatB _ => env, unify t TB s
+    | ast::PatE _ => env, s
+    | ast::PatDyn (_, x) => pattern scope env tenv x t s
+    | ast::PatAnnot (_, x, u) =>
+        ?= lower_in env tenv u ?|
+        | Some v0 =>
+            := v, s1 = fresh_wildcards scope v0 s
+            pattern scope env tenv x t (unify t v s1)
+        | None => env, report (NotPorted ("annotation outside slice 1: " ++# blocker_in env tenv u)) s
+    | ast::PatUnbox (_, case, sub) =>
+        := scheme =
+            ?= ordered_map::find ordered_map::compare_string ("#case " ++# case) env ?|
+            | Some u => Some u
+            | None => None
+        := found, s = ?= scheme ?| | Some u => := v, s = instantiate scope u [] s ;; Some v, s | None => None, s
+        ?= found ?|
+        | Some (TFun (payload, nom)) =>
+            := s = refine t nom s
+            pattern scope env tenv sub payload s
+        | Some nom => env, refine t nom s
+        | None =>
+            := v, s = fresh scope (any_type ()) s
+            pattern scope env tenv sub v (report (Rule (model::CasePatternNotFound case)) s)
+    | ast::PatRecordMembers (_, members) =>
+        := fields, env, s, ok = listm::fold (\ (acc : list (string * ty) * ordered_map::tree string ty * infer_state * bool) (pm : ast::pat_record_member) =>
+            := fs, env, s, ok = acc
+            ?= pm ?|
+            | ast::PatRecordMembersSymbol ((_, name), sub) =>
+                := v, s = fresh scope (any_type ()) s
+                := env, s = pattern scope env tenv sub v s
+                (name, v) :: fs, env, s, ok
+            | _ => fs, env, s, !-) ([], env, s, !+) members
+        ? ok
+        ?> env, unify t (TRecord (listm::rev fields)) s
+        |: env, report (NotPorted "record pattern outside slice 2") s
+    | ast::PatPair (_, a, b) =>
+        := q, s = fresh scope (any_type ()) s
+        := w, s = fresh scope (any_type ()) s
+        := s = unify t (TPair (q, w)) s
+        := env, s = pattern scope env tenv a q s
+        pattern scope env tenv b w s
+    | ast::PatNominal (r, (_, name), _, sub) => pattern scope env tenv (ast::PatUnbox (r, name, sub)) t s
+    | ast::PatOr (_, a, b) =>
+        := env, s = pattern scope env tenv a t s
+        pattern scope env tenv b t s
+    | ast::PatAnd (_, a, b) =>
+        := env, s = pattern scope env tenv a t s
+        pattern scope env tenv b t s
+    | ast::PatWhen (_, a, guard) =>
+        := env, s = pattern scope env tenv a t s
+        env, infer scope env tenv (TPrim ast::BoolT) guard s
+    | ast::PatValue (_, l) => env, unify t (lit_type l) s
+    | ast::PatDefaultValue _ =>
+        := v, s = fresh scope (ruled [ CNumber ]) s
+        env, unify t v s
+    | ast::PatSymbol (_, x) => env, unify t (TSym x) s
+    | ast::PatExists (_, names, sub) =>
+        ?= resolve t s ?|
+        | TExists (vs, body) =>
+            ?= rigid_subst names vs ?|
+            | Some subst => pattern scope env tenv sub (replace_vars subst body) s
+            | None =>
+                := inner, s = opened_existential scope vs body s
+                pattern scope env tenv sub inner s
+        | _ => env, report (NotPorted "existential pattern without a known existential type") s
+    | _ => env, report (NotPorted "pattern outside slice 1") s
+
+:& :~ infer_inl
+    (scope : i32) (env : ordered_map::tree string ty) (tenv : list (string * kind)) (body : ast::raw_expr)
+    (s : infer_state)
+    : ty * infer_state
+    =
+    := inner = scope + 1i32
+    := vars, body = foralls_of body []
+    := v, s = fresh inner (any_type ()) s
+    := s = infer inner env (listm::append vars tenv) v body s
+    generalize inner vars v s
+
+:& :~ rec_block (scope : i32) (env : ordered_map::tree string ty) (tenv : list (string * kind)) (defs : list (ast::named * ast::raw_expr)) (s : infer_state) : ordered_map::tree string ty * infer_state =
+    := inner = scope + 1i32
+    := metas, s = listm::fold (\ (acc : list (string * ty * list (string * kind) * ast::raw_expr) * infer_state) (d : ast::named * ast::raw_expr) =>
+        := done, s = acc
+        := (_, n), body = d
+        := vars, body = foralls_of body []
+        := v, s = fresh inner (any_type ()) s
+        (n, v, vars, body) :: done, s) ([], s) defs
+    := metas = listm::rev metas
+    := env_rec = listm::fold (\ (m : ordered_map::tree string ty) (x : string * ty * list (string * kind) * ast::raw_expr) =>
+        := n, v, vars, body = x
+        := scheme =
+            ?= vars ?|
+            | [] => v
+            | _ =>
+                ?= declared env (listm::append vars tenv) body ?|
+                | Some u ?& not (has_wildcard u) => wrap_foralls (listm::rev vars) u
+                | _ => v
+        ordered_map::insert ordered_map::compare_string n scheme m) env metas
+    := s = listm::fold (\ (s : infer_state) (x : string * ty * list (string * kind) * ast::raw_expr) =>
+        := _, v, vars, body = x
+        infer inner env_rec (listm::append vars tenv) v body s) s metas
+    listm::fold (\ (acc : ordered_map::tree string ty * infer_state) (x : string * ty * list (string * kind) * ast::raw_expr) =>
+        := m, s = acc
+        := n, v, vars, _ = x
+        := t, s = generalize inner vars v s
+        ordered_map::insert ordered_map::compare_string n t m, s) (env, s) metas
+
+:~ prelude () : ordered_map::tree string ty =
+    := t = TVar ("t", any_type ())
+    := arith = TForall ("t", any_type (), TFun (t, TFun (t, t)))
+    := cmp = TForall ("t", any_type (), TFun (t, TFun (t, TPrim ast::BoolT)))
+    := logic = TFun (TPrim ast::BoolT, TFun (TPrim ast::BoolT, TPrim ast::BoolT))
+    := signed = TVar ("t", ruled [ CNumber ])
+    := number_arith = TForall ("t", ruled [ CNumber ], TFun (signed, TFun (signed, signed)))
+    := number_names = [ "+"; "-"; "*"; "/"; "%" ]
+    := arith_names = [ "+."; "-."; "*."; "/."; "%." ]
+    := cmp_names = [ "="; "<>"; "<"; "<="; ">"; ">="; "=."; "<>."; "<."; "<=."; ">."; ">=." ]
+    := add (m : ordered_map::tree string ty) (n : string) (u : ty) =
+        ordered_map::insert ordered_map::compare_string n u m
+    := m =
+        listm::fold
+            \ (m : ordered_map::tree string ty) (n : string) => add m n arith
+            (ordered_map::empty ())
+            arith_names
+    := m = listm::fold (\ (m : ordered_map::tree string ty) (n : string) => add m n number_arith) m number_names
+    := m = listm::fold (\ (m : ordered_map::tree string ty) (n : string) => add m n cmp) m cmp_names
+    := over (name : string) (make : ty -> ty) : ty =
+        := k = container (?= constraint_named name ?| | Some c => [ c ] | None => [])
+        TForall ("ar", k, TForall ("t", any_type (), make (TApply (TVar ("ar", k), t))))
+    := i32 = TPrim ast::Int32T
+    := m = add (add (add m "&&" logic) "||" logic) "dyn" (TForall ("t", any_type (), TFun (t, t)))
+    := m = add m "~-" (TForall ("t", ruled [ CNumber ], TFun (signed, signed)))
+    := m = add m "create" (over "create" (\ (arr : ty) => TFun (i32, arr)))
+    := m = add m "set" (over "set" (\ (arr : ty) => TFun (arr, TFun (i32, TFun (t, TB)))))
+    := m = add m "index" (over "index" (\ (arr : ty) => TFun (arr, TFun (i32, t))))
+    add m "length" (over "length" (\ (arr : ty) => TFun (arr, i32)))
+
+:== tdef = { idx : i32; name : string; named : ast::named; body : ast::raw_expr; group : i32 }
+
+:~ union_cases (st : ast::top_statement) : option (string * list string * list (string * bool * ast::raw_texpr)) =
+    := cases_of (name : string) (hovars : list ast::hovar) (u : ast::raw_texpr) =
+        ?= u ?|
+        | ast::RawTUnion (_, cases, _, _) =>
+            Some (
+                name,
+                listm::map ast::hovar_name hovars,
+                listm::map
+                    \ (c : (i32 * string) * (bool * ast::raw_texpr)) =>
+                        := (_, n), (own_type, payload) = c
+                        n, own_type, payload
+                    cases
+            )
+        | _ => None
+    ?= st ?|
+    | ast::TopNominal (_, (_, name), hovars, u) => cases_of name hovars u
+    | ast::TopNominalRec (_, (_, name), hovars, u) => cases_of name hovars u
+    | _ => None
+
+:~ ^ swap_nominal (name : string) (t : ast::raw_texpr) : ast::raw_texpr =
+    ?= t ?|
+    | ast::RawTVar (r, n) ?& n = name => ast::RawTTerm (r, ast::RawV (r, n, !-))
+    | ast::RawTPair (r, a, b) => ast::RawTPair (r, swap_nominal name a, swap_nominal name b)
+    | ast::RawTFun (r, a, b, k) => ast::RawTFun (r, swap_nominal name a, swap_nominal name b, k)
+    | _ => t
+
+:~ ^ applied_head (t : ast::raw_texpr) (n : i32) : ast::raw_texpr * i32 =
+    ?= t ?|
+    | ast::RawTApply (_, f, _) => applied_head f (n + 1i32)
+    | _ => t, n
+
+:~ ^ arity_in (name : string) (t : ast::raw_texpr) : i32 =
+    := wider (a : i32) (b : i32) = ? a > b ?> a |: b
+    := within (x : ast::raw_texpr) = arity_in name x
+    ?= t ?|
+    | ast::RawTApply (_, f, x) =>
+        := here =
+            ?= applied_head t 0i32 ?|
+            | (ast::RawTVar (_, v)), count ?& v = name => count
+            | _ => 0i32
+        wider here (wider (within f) (within x))
+    | ast::RawTPair (_, a, b) => wider (within a) (within b)
+    | ast::RawTFun (_, a, b, _) => wider (within a) (within b)
+    | ast::RawTArray (_, a) => within a
+    | ast::RawTLayout (_, a, _) => within a
+    | ast::RawTForall (_, _, a) => within a
+    | ast::RawTExists (_, _, a) => within a
+    | ast::RawTRecord (_, fields) =>
+        listm::fold (\ (n : i32) (f : (i32 * string) * ast::raw_texpr) => wider n (within (snd f))) 0i32 fields
+    | ast::RawTUnion (_, cases, _, _) =>
+        listm::fold (\ (n : i32) (c : (i32 * string) * (bool * ast::raw_texpr)) => wider n (within (snd (snd c)))) 0i32 cases
+    | _ => 0i32
+
+:~ used_kind (name : string) (types : list ast::raw_texpr) : kind =
+    {
+        rules = []
+        arity = listm::fold (\ (n : i32) (t : ast::raw_texpr) => ? arity_in name t > n ?> arity_in name t |: n) 0i32 types
+    }
+
+:~ add_union
+    (env : ordered_map::tree string ty) (name : string) (params : list string)
+    (cases : list (string * bool * ast::raw_texpr))
+    : ordered_map::tree string ty * list string
+    =
+    := payloads = listm::map (\ (c : string * bool * ast::raw_texpr) => (?= c ?| | _, _, x => x)) cases
+    := kind_of (p : string) = used_kind p payloads
+    := nom =
+        ?= params ?|
+        | [] => TNom name
+        | _ => applied (TNom name) (listm::map (\ (p : string) => TVar (p, kind_of p)) params)
+    := tparams = listm::map (\ (p : string) => p, kind_of p) params
+    := close (u : ty) = listm::fold (\ (b : ty) (p : string) => TForall (p, kind_of p, b)) u (listm::rev params)
+    := env, rows = listm::fold (\ (acc : ordered_map::tree string ty * list string) (c : string * bool * ast::raw_texpr) =>
+        := env, rows = acc
+        := case, own_type, payload = c
+        := known = name :: known_nominals env
+        := lowered (vars : list (string * kind)) (x : ast::raw_texpr) : option ty = lower_known env known vars x
+        := t =
+            ?= payload ?|
+            | ast::RawTB _ => Some (close nom)
+            | p =>
+                ? own_type ?> lowered [] p
+                |: (?= lowered tparams p ?| | Some u => Some (close (TFun (u, nom))) | None => None)
+        ?= t ?|
+        | Some u =>
+            := env = ordered_map::insert ordered_map::compare_string ("#case " ++# case) u (ordered_map::insert ordered_map::compare_string case u env)
+            env, ("term." ++# case ++# "\t" ++# show u (fresh_state ())) :: rows
+        | None => env, ("error." ++# case ++# "\tunion payload outside slice 2") :: rows) (env, []) cases
+    ordered_map::insert ordered_map::compare_string "#types" (TRecord ((name, TNom name) :: nominal_fields env)) env,
+    listm::rev rows
+
+:~ nominal_of (st : ast::top_statement) : option (string * list string * ast::raw_texpr) =
+    := plain (name : string) (hovars : list ast::hovar) (u : ast::raw_texpr) =
+        ?= u ?|
+        | ast::RawTUnion _ => None
+        | _ => Some (name, listm::map ast::hovar_name hovars, u)
+    ?= st ?|
+    | ast::TopNominal (_, (_, name), hovars, u) => plain name hovars u
+    | ast::TopNominalRec (_, (_, name), hovars, u) => plain name hovars u
+    | _ => None
+
+:~ add_nominal
+    (env : ordered_map::tree string ty) (name : string) (params : list string) (payload : ast::raw_texpr)
+    : ordered_map::tree string ty * list string
+    =
+    := kind_of (p : string) = used_kind p [ payload ]
+    := nom = applied (TNom name) (listm::map (\ (p : string) => TVar (p, kind_of p)) params)
+    := tparams = listm::map (\ (p : string) => p, kind_of p) params
+    := close (u : ty) = listm::fold (\ (b : ty) (p : string) => TForall (p, kind_of p, b)) u (listm::rev params)
+    := t =
+        ?= payload ?|
+        | ast::RawTB _ => Some (close nom)
+        | p =>
+            ?= lower_known env (name :: known_nominals env) tparams p ?|
+            | Some u => Some (close (TFun (u, nom)))
+            | None => None
+    := types =
+        ordered_map::insert ordered_map::compare_string "#types" (TRecord ((name, TNom name) :: nominal_fields env))
+    ?= t ?|
+    | Some u =>
+        types (
+            ordered_map::insert ordered_map::compare_string
+                ("#case " ++# name)
+                u
+                (ordered_map::insert ordered_map::compare_string name u env)
+        ),
+        [ "term." ++# name ++# "\t" ++# show u (fresh_state ()) ]
+    | None => types env, [ "error." ++# name ++# "\tnominal payload outside slice 3" ]
+
+:~ alias_of (st : ast::top_statement) : option (string * list string * ast::raw_texpr) =
+    ?= st ?|
+    | ast::TopType (_, (_, name), hovars, u) => Some (name, listm::map ast::hovar_name hovars, u)
+    | _ => None
+
+:~ add_alias
+    (env : ordered_map::tree string ty) (name : string) (params : list string) (u : ast::raw_texpr)
+    : ordered_map::tree string ty
+    =
+    := env2 =
+        ordered_map::insert ordered_map::compare_string "#types" (TRecord ((name, TNom name) :: nominal_fields env)) env
+    := tparams = listm::map (\ (p : string) => p, any_type ()) params
+    ?= lower_in env tparams u ?|
+    | Some t =>
+        ordered_map::insert ordered_map::compare_string ("#alias " ++# name) (wrap_foralls (listm::rev tparams) t) env2
+    | None => env
+
+:~ is_type_definition (st : ast::top_statement) : bool =
+    ?= union_cases st, nominal_of st, alias_of st ?|
+    | None, None, None => (?= st ?| | ast::TopPrototype _ => !+ | ast::TopInstance _ => !+ | _ => !-)
+    | _ => !+
+
+:~ prototype_definition
+    (env : ordered_map::tree string ty) (st : ast::top_statement)
+    : option (ordered_map::tree string ty * list string)
+    =
+    ?= st ?|
+    | ast::TopPrototype (_, _, (_, name), (_, var), vars, u) =>
+        := tenv = (var, { rules = [ CPrototype (100i32, name) ]; arity = arity_in var u }) :: listm::map type_variable vars
+        ?= lower_in env tenv u ?|
+        | Some t =>
+            := scheme = wrap_foralls (listm::rev tenv) t
+            Some (
+                ordered_map::insert ordered_map::compare_string name scheme env,
+                [ "term." ++# name ++# "\t" ++# show scheme (fresh_state ()) ]
+            )
+        | None => None
+    | ast::TopInstance _ => Some (env, [])
+    | _ => None
+
+:~ is_private (name : string) : bool = sm'::starts_with (top::private_marker_text ()) name
+
+:~ public_name (name : string) : string =
+    ? is_private name ?> sm'::replace (top::private_marker_text ()) "" name |: name
+
+:~ listed
+    (name : string) ((env, rows) : ordered_map::tree string ty * list string)
+    : option (ordered_map::tree string ty * list string)
+    =
+    Some (env, ? is_private name ?> [] |: rows)
+
+:~ unwrapped_and (st : ast::top_statement) : ast::top_statement = ?= st ?| | ast::TopAnd (_, x) => x | x => x
+
+:~ defined_types
+    (env : ordered_map::tree string ty) (outer : ast::top_statement)
+    : option (ordered_map::tree string ty * list string)
+    =
+    := st = unwrapped_and outer
+    ?= union_cases st, nominal_of st, alias_of st ?|
+    | (Some (name, params, cases)), _, _ => listed name (add_union env (public_name name) params cases)
+    | _, (Some (name, params, payload)), _ => listed name (add_nominal env (public_name name) params payload)
+    | _, _, (Some (name, params, u)) => Some (add_alias env name params u, [])
+    | _ => prototype_definition env st
+
+:~ ^ names_in (e : ast::raw_expr) (acc : list string) : list string =
+    := in_arms (arms : list (ast::pattern * ast::raw_expr)) (acc : list string) =
+        listm::fold (\ (a : list string) (arm : ast::pattern * ast::raw_expr) => names_in (snd arm) a) acc arms
+    ?= e ?|
+    | ast::RawV (_, x, _) => x :: acc
+    | ast::RawApply (_, a, b) => names_in b (names_in a acc)
+    | ast::RawPair (_, a, b) => names_in b (names_in a acc)
+    | ast::RawSeq (_, a, b) => names_in b (names_in a acc)
+    | ast::RawIfThenElse (_, a, b, c) => names_in c (names_in b (names_in a acc))
+    | ast::RawIfThen (_, a, b) => names_in b (names_in a acc)
+    | ast::RawAnnot (_, a, _) => names_in a acc
+    | ast::RawJoinPoint (_, _, a, _) => names_in a acc
+    | ast::RawForall (_, _, a) => names_in a acc
+    | ast::RawOpen (_, _, _, a) => names_in a acc
+    | ast::RawFun (_, arms) => in_arms arms acc
+    | ast::RawMatch (_, a, arms) => in_arms arms (names_in a acc)
+    | ast::RawRecBlock (_, defs, a) =>
+        listm::fold (\ (x : list string) (d : ast::named * ast::raw_expr) => names_in (snd d) x) (names_in a acc) defs
+    | ast::RawMacro (_, parts) =>
+        listm::fold (\ (a : list string) (part : ast::raw_macro) => ?= part ?| | ast::RawMacroTerm (_, x, _) => names_in x a | _ => a) acc parts
+    | ast::RawOp (_, _, args) => listm::fold (\ (a : list string) (x : ast::raw_expr) => names_in x a) acc args
+    | ast::RawArray (_, args) => listm::fold (\ (a : list string) (x : ast::raw_expr) => names_in x a) acc args
+    | ast::RawExists (_, _, a) => names_in a acc
+    | ast::RawRecordWith (_, bases, withs, _) =>
+        listm::fold
+            \ (a : list string) (w : ast::raw_record_with) => names_in (record_with_expr w) a
+            (listm::fold (\ (a : list string) (x : ast::raw_expr) => names_in x a) acc bases)
+            withs
+    | ast::RawTypecase (_, _, arms) =>
+        listm::fold (\ (a : list string) (arm : ast::raw_texpr * ast::raw_expr) => names_in (snd arm) a) acc arms
+    | ast::RawTypeIfThenElse (_, _, _, a, b) => names_in b (names_in a acc)
+    | ast::RawTypeIfThen (_, _, _, a) => names_in a acc
+    | ast::RawHeapMutableSet (_, a, path, b) =>
+        names_in b (listm::fold (\ (x : list string) (p : ast::raw_expr) => names_in p x) (names_in a acc) path)
+    | ast::RawReal (_, a) => names_in a acc
+    | ast::RawLayoutIndex (_, a) => names_in a acc
+    | ast::RawFilledForall (_, _, a) => names_in a acc
+    | _ => acc
+
+:~ ^ defs_of_statements
+    (stmts : list ast::top_statement) (idx : i32) (group : i32) (acc : list tdef) (skips : list (i32 * string))
+    : list tdef * list (i32 * string)
+    =
+    := add (st : ast::top_statement) (g : i32) =
+        ?= st ?|
+        | ast::TopInl (_, _, (r, n), body, _) => Some { idx = idx; name = n; named = (r, n); body = body; group = g }
+        | ast::TopRecInl (_, _, (r, n), body, _) => Some { idx = idx; name = n; named = (r, n); body = body; group = g }
+        | _ => None
+    ?= stmts ?|
+    | [] => listm::rev acc, listm::rev skips
+    | st :: rest =>
+        := g =
+            ?= st ?|
+            | ast::TopRecInl _ => idx
+            | ast::TopAnd _ => group
+            | _ => -1i32
+        := inner = ?= st ?| | ast::TopAnd (_, x) => x | x => x
+        ?= add inner g ?|
+        | Some d => defs_of_statements rest (idx + 1i32) (? g >= 0i32 ?> g |: -1i32) (d :: acc) skips
+        | None =>
+            defs_of_statements rest
+                (idx + 1i32)
+                -1i32
+                acc
+                (
+                    ? is_type_definition inner
+                    ?> skips
+                    |: (idx, "skip\tstatement outside slice 1") :: skips
+                )
+
+:~ ^ nearest_before (xs : list i32) (idx : i32) (after : i32) : i32 =
+    ?= xs ?|
+    | [] => after
+    | x :: rest => ? x < idx ?> x |: nearest_before rest idx x
+
+:~ deps_list
+    (named : ordered_map::tree string (list i32)) (grouped : ordered_map::tree i32 (list i32)) (d : tdef)
+    : list i32
+    =
+    := by_name = listm::fold (\ (acc : list i32) (x : string) =>
+        := target =
+            ?= ordered_map::find ordered_map::compare_string x named ?|
+            | Some xs => nearest_before xs d::idx -1i32
+            | None => -1i32
+        ? target >= 0i32 && not (any_of (\ (y : i32) => y = target) acc) ?> target :: acc |: acc) [] (names_in d::body [])
+    ?= ordered_map::find ordered_map::compare_i32 d::group grouped ?|
+    | None => by_name
+    | Some members =>
+        listm::fold (\ (acc : list i32) (o : i32) =>
+            ? o <> d::idx && not (any_of (\ (y : i32) => y = o) acc) ?> o :: acc |: acc) by_name (listm::rev members)
+
+:== scc_state =
+    {
+        next : i32
+        index : ordered_map::tree i32 i32
+        low : ordered_map::tree i32 i32
+        stack : list i32
+        comp : ordered_map::tree i32 i32
+    }
+
+:~ scc_start () : scc_state =
+    {
+        next = 0i32
+        index = ordered_map::empty ()
+        low = ordered_map::empty ()
+        stack = []
+        comp = ordered_map::empty ()
+    }
+
+:~ ^ close_scc (root : i32) (s : scc_state) : scc_state =
+    ?= s::stack ?|
+    | [] => s
+    | w :: rest =>
+        := s = { s ?| stack = rest; comp = ordered_map::insert ordered_map::compare_i32 w root s::comp }
+        ? w = root ?> s |: close_scc root s
+
+:~ low_of (v : i32) (s : scc_state) : i32 =
+    ?= ordered_map::find ordered_map::compare_i32 v s::low ?|
+    | Some x => x
+    | None => v
+
+:~ lower (v : i32) (x : i32) (s : scc_state) : scc_state =
+    ? x < low_of v s ?> { s ?| low = ordered_map::insert ordered_map::compare_i32 v x s::low } |: s
+
+:~ ^ visit_scc (deps : ordered_map::tree i32 (list i32)) (v : i32) (s : scc_state) : scc_state =
+    := order = s::next
+    := s =
+        { s ?|
+            next = order + 1i32
+            index = ordered_map::insert ordered_map::compare_i32 v order s::index
+            low = ordered_map::insert ordered_map::compare_i32 v order s::low
+            stack = v :: s::stack
+        }
+    := targets =
+        ?= ordered_map::find ordered_map::compare_i32 v deps ?|
+        | Some ws => ws
+        | None => []
+    := s = listm::fold (\ (s : scc_state) (w : i32) =>
+        ?= ordered_map::find ordered_map::compare_i32 w s::index ?|
+        | None =>
+            := s = visit_scc deps w s
+            lower v (low_of w s) s
+        | Some seen => ? ordered_map::has ordered_map::compare_i32 w s::comp ?> s |: lower v seen s) s targets
+    ? low_of v s = order ?> close_scc v s |: s
+
+:== dep_graph =
+    {
+        by_idx : ordered_map::tree i32 tdef
+        deps : ordered_map::tree i32 (list i32)
+        comp : ordered_map::tree i32 i32
+        members : ordered_map::tree i32 (list tdef)
+    }
+
+:~ graph_of (defs : list tdef) : dep_graph =
+    := listed_i32 (k : i32) (m : ordered_map::tree i32 (list i32)) : list i32 =
+        ?= ordered_map::find ordered_map::compare_i32 k m ?|
+        | Some xs => xs
+        | None => []
+    := by_idx = listm::fold (\ (m : ordered_map::tree i32 tdef) (d : tdef) => ordered_map::insert ordered_map::compare_i32 d::idx d m) (ordered_map::empty ()) defs
+    := named = listm::fold (\ (m : ordered_map::tree string (list i32)) (d : tdef) =>
+        := xs =
+            ?= ordered_map::find ordered_map::compare_string d::name m ?|
+            | Some xs => xs
+            | None => []
+        ordered_map::insert ordered_map::compare_string d::name (d::idx :: xs) m) (ordered_map::empty ()) defs
+    := grouped = listm::fold (\ (m : ordered_map::tree i32 (list i32)) (d : tdef) =>
+        ? d::group < 0i32 ?> m |: ordered_map::insert ordered_map::compare_i32 d::group (d::idx :: listed_i32 d::group m) m) (ordered_map::empty ()) defs
+    := deps = listm::fold (\ (m : ordered_map::tree i32 (list i32)) (d : tdef) =>
+        ordered_map::insert ordered_map::compare_i32 d::idx (deps_list named grouped d) m) (ordered_map::empty ()) defs
+    := scc = listm::fold (\ (s : scc_state) (d : tdef) =>
+        ? ordered_map::has ordered_map::compare_i32 d::idx s::index ?> s |: visit_scc deps d::idx s) (scc_start ()) defs
+    := members = listm::fold (\ (m : ordered_map::tree i32 (list tdef)) (d : tdef) =>
+        := root =
+            ?= ordered_map::find ordered_map::compare_i32 d::idx scc::comp ?|
+            | Some r => r
+            | None => d::idx
+        := xs =
+            ?= ordered_map::find ordered_map::compare_i32 root m ?|
+            | Some xs => xs
+            | None => []
+        ordered_map::insert ordered_map::compare_i32 root (d :: xs) m) (ordered_map::empty ()) defs
+    { by_idx = by_idx; deps = deps; comp = scc::comp; members = members }
+
+:~ deps_at (g : dep_graph) (i : i32) : list i32 =
+    ?= ordered_map::find ordered_map::compare_i32 i g::deps ?|
+    | Some ws => ws
+    | None => []
+
+:~ component_of (g : dep_graph) (d : tdef) : list tdef =
+    ?= ordered_map::find ordered_map::compare_i32 d::idx g::comp ?|
+    | None => [ d ]
+    | Some root =>
+        ?= ordered_map::find ordered_map::compare_i32 root g::members ?|
+        | Some ds => ds
+        | None => [ d ]
+:~ group_rows
+    (env : ordered_map::tree string ty) (defs : list (ast::named * ast::raw_expr))
+    : ordered_map::tree string ty * list string
+    =
+    := m, s = rec_block 0i32 env [] defs (fresh_state ())
+    := names = listm::map (\ (d : ast::named * ast::raw_expr) => := (_, n), _ = d ;; n) defs
+    ?= s::errors ?|
+    | [] =>
+        m, listm::map (\ (n : string) =>
+            ?= ordered_map::find ordered_map::compare_string n m ?|
+            | Some t => "term." ++# n ++# "\t" ++# show t s
+            | None => "error." ++# n ++# "\tmissing from its group") names
+    | errs =>
+        env,
+        listm::map
+            \ (n : string) =>
+                "error." ++# n ++# "\t" ++# sm'::concat_list "; " (listm::rev (listm::map (finding_text s) errs))
+            names
+
+:== type_binding = { at : i32; name : string; value : ty; payload : option ty }
+
+:== top_state = { env : ordered_map::tree string ty; done : ordered_map::tree i32 bool; rows : list (i32 * string); shadows : list type_binding }
+
+:~ scoped_env (shadows : list type_binding) (i : i32) (env : ordered_map::tree string ty) : ordered_map::tree string ty =
+    listm::fold
+        \ (e : ordered_map::tree string ty) (b : type_binding) =>
+            ? b::at * 1000i32 < i
+            ?>
+                := e = ordered_map::insert ordered_map::compare_string b::name b::value e
+                ?= b::payload ?|
+                | Some c => ordered_map::insert ordered_map::compare_string ("#case " ++# b::name) c e
+                | None => e
+            |: e
+        env
+        shadows
+
+:~ ^ process (g : dep_graph) (i : i32) (st : top_state) : top_state =
+    ? ordered_map::has ordered_map::compare_i32 i st::done
+    ?> st
+    |:
+        ?= ordered_map::find ordered_map::compare_i32 i g::by_idx ?|
+        | None => st
+        | Some d =>
+            := comp = component_of g d
+            := members = listm::map (\ (o : tdef) => o::idx) comp
+            := st = { st ?| done = listm::fold (\ (m : ordered_map::tree i32 bool) (j : i32) => ordered_map::insert ordered_map::compare_i32 j !+ m) st::done members }
+            := st = listm::fold (\ (s : top_state) (o : tdef) =>
+                listm::fold (\ (s2 : top_state) (j : i32) => ? any_of (\ (y : i32) => y = j) members ?> s2 |: process g j s2) s (deps_at g o::idx)) st comp
+            := recursive = listm::length comp > 1i32 || any_of (\ (y : i32) => y = i) (deps_at g i)
+            ? recursive ?>
+                := env2, rows = group_rows (scoped_env st::shadows i st::env) (listm::map (\ (o : tdef) => o::named, o::body) comp)
+                { st ?| env = env2; rows = listm::append (pair_up members rows []) st::rows }
+            |:
+                := t, s = infer_inl 0i32 (scoped_env st::shadows i st::env) [] d::body (fresh_state ())
+                ?= s::errors ?|
+                | [] =>
+                    { st ?|
+                        env = ordered_map::insert ordered_map::compare_string d::name (zonk t s) st::env
+                        rows = (i, "term." ++# d::name ++# "\t" ++# show t s) :: st::rows
+                    }
+                | errs =>
+                    { st ?|
+                        rows =
+                            (i, "error." ++# d::name ++# "\t" ++# sm'::concat_list "; " (listm::rev (
+                                listm::map (finding_text s) errs)))
+                            :: st::rows
+                    }
+
+:~ rows_in_order (rows : list (i32 * string)) : list string =
+    := by_idx = listm::fold (\ (m : ordered_map::tree i32 (list string)) (r : i32 * string) =>
+        := xs =
+            ?= ordered_map::find ordered_map::compare_i32 (fst r) m ?|
+            | Some xs => xs
+            | None => []
+        ordered_map::insert ordered_map::compare_i32 (fst r) (snd r :: xs) m) (ordered_map::empty ()) rows
+    listm::rev (ordered_map::fold (\ (acc : list string) (_ : i32) (xs : list string) =>
+        listm::fold (\ (a : list string) (x : string) => x :: a) acc (listm::rev xs)) [] by_idx)
+:~ last_by_name (defs : list tdef) : ordered_map::tree string i32 =
+    listm::fold
+        \ (m : ordered_map::tree string i32) (d : tdef) =>
+            ?= ordered_map::find ordered_map::compare_string d::name m ?|
+            | Some k ?& k > d::idx => m
+            | _ => ordered_map::insert ordered_map::compare_string d::name d::idx m
+        (ordered_map::empty ())
+        defs
+
+:~ is_last_of_its_name
+    (by_idx : ordered_map::tree i32 tdef) (last : ordered_map::tree string i32) ((i, _) : i32 * string)
+    : bool
+    =
+    ?= ordered_map::find ordered_map::compare_i32 i by_idx ?|
+    | Some d =>
+        ?= ordered_map::find ordered_map::compare_string d::name last ?|
+        | Some k => k = i
+        | None => !+
+    | None => !+
+
+:~ type_name_of (st : ast::top_statement) : option string =
+    ?= union_cases st, nominal_of st ?|
+    | (Some (name, _, _)), _ => Some (public_name name)
+    | _, (Some (name, _, _)) => Some (public_name name)
+    | _ => None
+
+:~ ^ following_and_names (rest : list ast::top_statement) (acc : list string) : list string =
+    ?= rest ?|
+    | (ast::TopAnd (_, x)) :: more =>
+        ?= type_name_of x ?|
+        | Some n => following_and_names more (n :: acc)
+        | None => acc
+    | _ => acc
+
+:~ ^ and_lookaheads (stmts : list ast::top_statement) (idx : i32) (acc : list (i32 * list string)) : list (i32 * list string) =
+    ?= stmts ?|
+    | [] => acc
+    | _ :: rest =>
+        ?= following_and_names rest [] ?|
+        | [] => and_lookaheads rest (idx + 1i32) acc
+        | names => and_lookaheads rest (idx + 1i32) ((idx, names) :: acc)
+
+:~ predeclared (looks : list (i32 * list string)) (idx : i32) (env : ordered_map::tree string ty) : ordered_map::tree string ty =
+    := names = listm::fold (\ (acc : list string) (l : i32 * list string) => ? fst l = idx ?> snd l |: acc) [] looks
+    := known = known_nominals env
+    := fresh = listm'::filter (\ (n : string) => not (any_of (\ (k : string) => k = n) known)) names
+    ?= fresh ?|
+    | [] => env
+    | _ =>
+        ordered_map::insert ordered_map::compare_string "#types"
+            (TRecord (listm::append (listm::map (\ (n : string) => n, TNom n) fresh) (nominal_fields env)))
+            env
+
+:~ with_open (env : ordered_map::tree string ty) (st : ast::top_statement) : ordered_map::tree string ty =
+    ?= st ?|
+    | ast::TopOpen (_, (_, n), xs) =>
+        := prefix = sm'::concat_list "." (n :: listm::map (\ (x : ast::named) => snd x) xs) ++# "."
+        := cut = sm'::length prefix
+        ordered_map::fold
+            \ (m : ordered_map::tree string ty) (k : string) (v : ty) =>
+                ? sm'::starts_with prefix k
+                ?> ordered_map::insert ordered_map::compare_string (sm'::substring cut (sm'::length k - cut) k) v m
+                |: m
+            env
+            env
+    | _ => env
+
+:~ bound_names (outer : ast::top_statement) : list string =
+    := st = unwrapped_and outer
+    ?= union_cases st, nominal_of st ?|
+    | (Some (_, _, cases)), _ => listm::map (\ (c : string * bool * ast::raw_texpr) => (?= c ?| | n, _, _ => n)) cases
+    | _, (Some (name, _, _)) => [ public_name name ]
+    | _ => []
+
+:~ bindings_at (env : ordered_map::tree string ty) (idx : i32) (st : ast::top_statement) : list type_binding =
+    listm'::collect
+        \ (n : string) =>
+            ?= ordered_map::find ordered_map::compare_string n env ?|
+            | Some v => [ { at = idx; name = n; value = v; payload = ordered_map::find ordered_map::compare_string ("#case " ++# n) env } ]
+            | None => []
+        (bound_names st)
+
+:~ shadowed (bs : list type_binding) (defs : list tdef) : list type_binding =
+    := count (n : string) = listm::fold (\ (k : i32) (b : type_binding) => ? b::name = n ?> k + 1i32 |: k) 0i32 bs
+    listm'::filter (\ (b : type_binding) => count b::name > 1i32 && not (any_of (\ (d : tdef) => d::name = b::name) defs)) bs
+
+:~ top_rows (env : ordered_map::tree string ty) (stmts : list ast::top_statement) (acc : list string) : list string =
+    := defs, skips = defs_of_statements stmts 0i32 -1i32 [] []
+    := looks = and_lookaheads stmts 0i32 []
+    := env, union_rows, bindings, _ = listm::fold (\ (acc : ordered_map::tree string ty * list (i32 * string) * list type_binding * i32) (st : ast::top_statement) =>
+        := env, rows, bindings, idx = acc
+        := env = with_open (predeclared looks idx env) st
+        ?= defined_types env st ?|
+        | Some (env, rs) =>
+            := numbered, _ = listm::fold (\ (a : list (i32 * string) * i32) (row : string) => := xs, k = a ;; (idx * 1000i32 + k, row) :: xs, k + 1i32) ([], 0i32) rs
+            env, listm::append numbered rows, listm::append (listm::rev (bindings_at env idx st)) bindings, idx + 1i32
+        | None => env, rows, bindings, idx + 1i32) (env, [], [], 0i32) stmts
+    := defs = listm::map (\ (d : tdef) => { d ?| idx = d::idx * 1000i32 }) defs
+    := skips = listm::map (\ (x : i32 * string) => fst x * 1000i32, snd x) skips
+    := graph = graph_of defs
+    := st = listm::fold (\ (s : top_state) (d : tdef) => process graph d::idx s) { env = env; done = ordered_map::empty (); rows = union_rows; shadows = shadowed (listm::rev bindings) defs } defs
+    := visible = listm'::filter (is_last_of_its_name graph::by_idx (last_by_name defs)) st::rows
+    listm::append acc (rows_in_order (listm::append visible skips))
+
+:~ is_blank_block (b : blocks::block) : bool =
+    listm::fold
+        \ (blank : bool) (row : blocks::line_rows) => blank && (?= shape::code_tokens row ?| | [] => !+ | _ => !-)
+        !+
+        b::lines
+
+:~ statement_of (b : blocks::block) : list ast::top_statement =
+    ?= cursor::layout_errors b::lines ?|
+    | [] ?& not (is_blank_block b) =>
+        ?= top::top_statement (terms::top_env ()) (cursor::of_lines 0 b::lines) ?|
+        | cursor::Took (st, next) => (?= next::rest ?| | [] => [ st ] | _ => [])
+        | cursor::Failed _ => []
+    | _ => []
+
+:~ statements_of (lines : list string) : list ast::top_statement =
+    listm'::collect statement_of (blocks::block_all (blocks::file_lines (sm'::concat_list "\n" lines)))
+
+:~ rows_of_lines (lines : list string) : list string = top_rows (prelude ()) (statements_of lines) []
+
+:~ rows_of_lines_in (env : ordered_map::tree string ty) (lines : list string) : list string = top_rows env (statements_of lines) []
+
+:~ aliases_in (env : ordered_map::tree string ty) (lines : list string) : ordered_map::tree string ty =
+    := nominals = listm::map fst (nominal_fields env)
+    listm::fold
+        \ (e : ordered_map::tree string ty) (st : ast::top_statement) =>
+            ?= alias_of st ?|
+            | Some (name, params, u) => (? any_of (\ (x : string) => x = name) nominals ?> e |: add_alias e name params u)
+            | None => e
+        env
+        (statements_of lines)
+///> rust
+:# a_unit_function_with_a_return_annotation_prints_like_the_oracle =
+    rows_of_lines [ ":= main () : i32 = 1i32" ]
+    |> _assert_eq [ "term.main\t() -> i32" ]
+
+///> rust
+:# unannotated_parameters_generalize_in_order_of_appearance =
+    rows_of_lines [ ":= id x = x"; ":= pair a b = a, b" ]
+    |> _assert_eq [ "term.id\tforall 'a. 'a -> 'a"; "term.pair\tforall 'a 'b. 'a -> 'b -> 'a * 'b" ]
+
+///> rust
+:# an_unsuffixed_literal_carries_the_number_constraint_into_the_scheme =
+    rows_of_lines [ ":= inc x = x + 1" ]
+    |> _assert_eq [ "term.inc\tforall 'a {number}. 'a -> 'a" ]
+
+///> rust
+:# a_local_inline_function_is_used_at_two_types =
+    rows_of_lines [ ":= two () = := id x = x in id 1i32, id !+" ]
+    |> _assert_eq [ "term.two\t() -> i32 * bool" ]
+
+///> rust
+:# earlier_definitions_are_instantiated_fresh_at_each_use =
+    rows_of_lines [ ":= id x = x"; ":= use () = id 2i32, id \"s\"" ]
+    |> _assert_eq [ "term.id\tforall 'a. 'a -> 'a"; "term.use\t() -> i32 * string" ]
+
+///> rust
+:# a_forall_type_meets_its_instance_and_its_renaming =
+    := t = TVar ("t", any_type ())
+    := u = TVar ("u", any_type ())
+    := poly = TForall ("t", any_type (), TFun (t, t))
+    := s = unify poly (TFun (TPrim ast::Int32T, TPrim ast::Int32T)) (fresh_state ())
+    := s = unify (TFun (TB, TB)) poly s
+    := s = unify poly (TForall ("u", any_type (), TFun (u, u))) s
+    (listm::length s::errors : i32) |> _assert_eq 0i32
+
+///> rust
+:# a_mismatch_and_a_self_application_are_refused_by_name =
+    rows_of_lines [ ":= bad () = if 1i32 then 2i32 else 3i32"; ":= w x = x x"; ":= s () = !+ + 1" ]
+    |> _assert_eq [
+        "error.bad\tETY-TermError: bool vs i32"
+        "error.w\tETY-RecursiveMetavarsNotAllowed: 'a -> 'b"
+        "error.s\tETY-ConstraintError: bool is not number"
+    ]
+
+///> rust
+:# function_types_associate_to_the_right_and_pairs_bind_tighter =
+    := s = fresh_state ()
+    (
+        show (TFun (TFun (TPrim ast::Int32T, TB), TPair (TPair (TB, TB), TPrim ast::BoolT))) s,
+        show (TPair (TB, TFun (TB, TB))) s
+    )
+    |> _assert_eq ("(i32 -> ()) -> (() * ()) * bool", "() * (() -> ())")
+
+///> rust
+:# a_recursive_definition_is_monomorphic_inside_and_generalized_after =
+    rows_of_lines [
+        ":= ^ count n = if n <= 0i32 then 0i32 else count (n - 1i32)"
+        ":= len x = len2 x"
+        ":= main () : i32 = count 3i32"
+    ]
+    |> _assert_eq [ "term.count\ti32 -> i32"; "error.len\tETY-UnboundVariable: len2"; "term.main\t() -> i32" ]
+
+///> rust
+:# a_self_reference_without_the_marker_is_recursive_unless_the_name_is_already_bound =
+    rows_of_lines [
+        ":= down n = if n = 0i32 then 0i32 else down (n - 1i32)"
+        ":= step n = n + 1i32"
+        ":= step n = step (step n)"
+    ]
+    |> _assert_eq [ "term.down\ti32 -> i32"; "term.step\ti32 -> i32" ]
+
+///> rust
+:# a_mutual_group_shares_one_scope_and_generalizes_each_member =
+    rows_of_lines [
+        ":~ ^ is_even (n : i32) : bool = if n = 0i32 then !+ else is_odd (n - 1i32)"
+        ":& :~ is_odd (n : i32) : bool = if n = 0i32 then !- else is_even (n - 1i32)"
+    ]
+    |> _assert_eq [ "term.is_even\ti32 -> bool"; "term.is_odd\ti32 -> bool" ]
+
+///> rust
+:# a_record_literal_prints_its_fields_in_key_order_and_projects_by_name =
+    rows_of_lines [
+        ":= mk (x : i32) = { b = x; a = !+ }"
+        ":= get (r : {a : bool; b : i32}) = r .b"
+        ":= both () = get (mk 1i32)"
+        ":= bad () = (mk 1i32) .c"
+    ]
+    |> _assert_eq [
+        "term.mk\ti32 -> {b : i32; a : bool}"
+        "term.get\t{a : bool; b : i32} -> i32"
+        "term.both\t() -> i32"
+        "error.bad\tETY-RecordIndexFailed: c"
+    ]
+
+///> rust
+:# a_union_gives_its_cases_as_constructors_and_patterns_unbox_them =
+    rows_of_lines [
+        ":| slot ="
+        "    | Some : i32"
+        "    | None"
+        ""
+        ":= pick (x : i32) = ? x > 0i32 ?> Some x |: None"
+        ":= read (s : slot) = ?= s ?| | Some n => n | None => 0i32"
+        ":= bad (s : slot) = ?= s ?| | Other n => n | None => 0i32"
+    ]
+    |> _assert_eq [
+        "term.Some\ti32 -> slot"
+        "term.None\t(slot : *)"
+        "term.pick\ti32 -> slot"
+        "term.read\tslot -> i32"
+        "error.bad\tETY-CasePatternNotFound: Other"
+    ]
+
+///> rust
+:# a_generic_union_generalizes_its_constructors_over_the_declared_names =
+    rows_of_lines [
+        ":| box t ="
+        "    | Full : t"
+        "    | Empty"
+        ""
+        ":= wrap (x : i32) = Full x"
+        ":= unbox_or_zero (b : box i32) = ?= b ?| | Full n => n | Empty => 0i32"
+    ]
+    |> _assert_eq [
+        "term.Full\tforall t. t -> box t"
+        "term.Empty\tforall t. box t"
+        "term.wrap\ti32 -> box i32"
+        "term.unbox_or_zero\tbox i32 -> i32"
+    ]
+
+///> rust
+:# a_parameter_applied_to_arguments_gets_its_kind_from_that_use =
+    rows_of_lines [
+        ":| chain step from to ="
+        "    | Step : step from to"
+        ""
+        ":| holder f ="
+        "    | Hold : f i32"
+    ]
+    |> _assert_eq [
+        "term.Step\tforall (step : * -> * -> *) from to. step from to -> chain step from to"
+        "term.Hold\tforall (f : * -> *). f i32 -> holder f"
+    ]
+
+///> rust
+:# a_record_update_keeps_the_other_fields_and_an_alias_is_its_record =
+    rows_of_lines [
+        ":== point = { x : i32; y : i32 }"
+        ""
+        ":= moved (r : point) : point = { r ?| x = 3i32 }"
+        ":= retyped (r : point) = { r ?| x = \"a\" }"
+    ]
+    |> _assert_eq [
+        "term.moved\t{x : i32; y : i32} -> {x : i32; y : i32}"
+        "term.retyped\t{x : i32; y : i32} -> {x : string; y : i32}"
+    ]
+
+///> rust
+:# a_fully_declared_recursive_function_is_used_at_other_types_inside_itself =
+    rows_of_lines [
+        ":~ ^ depth \\* t. (n : i32) (x : t) : i32 = ? n > 0i32 ?> depth (n - 1i32) (x, x) |: n"
+    ]
+    |> _assert_eq [ "term.depth\tforall t. i32 -> t -> i32" ]
+
+///> rust
+:# a_case_pattern_teaches_its_branch_the_type_index =
+    rows_of_lines [
+        ":! on = ()"
+        ":! off = ()"
+        ""
+        ":| state s ="
+        "    | On :: i32 -> state on"
+        "    | Off :: state off"
+        ""
+        ":= level \\* s. (x : state s) : i32 ="
+        "    ?= x ?|"
+        "    | On n => n"
+        "    | Off => 0i32"
+    ]
+    |> _assert_eq [
+        "term.on\t(on : *)"
+        "term.off\t(off : *)"
+        "term.On\ti32 -> state on"
+        "term.Off\tstate off"
+        "term.level\tforall s. state s -> i32"
+    ]
+
+///> rust
+:# a_forall_variable_shadows_a_type_of_the_same_name =
+    rows_of_lines [
+        ":| result t ="
+        "    | Done : t"
+        ""
+        ":! ready = ()"
+        ""
+        ":| request effect result ="
+        "    | Ask :: string -> request ready string"
+        ""
+        ":= run \\* result. (r : request ready result) : result ="
+        "    ?= r ?|"
+        "    | Ask _ => \"done\""
+    ]
+    |> _assert_eq [
+        "term.Done\tforall t. t -> result t"
+        "term.ready\t(ready : *)"
+        "term.Ask\tstring -> request ready string"
+        "term.run\tforall result. request ready result -> result"
+    ]
+
+///> rust
+:# a_prototype_constrains_the_functions_that_use_it =
+    rows_of_lines [
+        ":? weight r : r -> i32"
+        ":! box = i32"
+        ":+ weight box = \\ (box n) => n"
+        ":= heavier \\* r {weight}. (x : r) : i32 = weight x +. 1i32"
+    ]
+    |> _assert_eq [
+        "term.weight\tforall r {weight}. r -> i32"
+        "term.box\ti32 -> box"
+        "term.heavier\tforall r {weight}. r -> i32"
+    ]
+
+///> rust
+:# an_alias_with_a_parameter_expands_where_it_is_applied =
+    rows_of_lines [ ":== pair_of t = { left : t; right : t }"; ":= left_of (p : pair_of i32) : i32 = p::left" ]
+    |> _assert_eq [ "term.left_of\t{left : i32; right : i32} -> i32" ]
+
+///> rust
+:# a_later_definition_hides_the_earlier_one_with_its_name =
+    rows_of_lines [ ":= step (n : i32) : i32 = n + 1"; ""; ":= step (n : i32) : i32 = step (step n)" ]
+    |> _assert_eq [ "term.step\ti32 -> i32" ]
+
+///> rust
+:# a_definition_inside_a_triple_quoted_string_is_text =
+    := quote = "\"\"\""
+    rows_of_lines [ ":= banner () = " ++# quote ++# "top"; ":= fake () = 1i32"; "end" ++# quote ]
+    |> _assert_eq [ "term.banner\t() -> string" ]

@@ -15,7 +15,7 @@ if (-not $env:SPIRAL_COMPILER_PACKAGE_DIR) { $env:SPIRAL_COMPILER_PACKAGE_DIR = 
 $env:SPIRAL_LIB_ROOT = "$repo/lib"
 $work = "$Out/spi"
 if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }
-Copy-Item -LiteralPath (Join-Path $BundleRoot 'spi') $work -Recurse
+Copy-SpiralCompilerPackage $work
 
 $skip = '/node_modules/|/\.git/|/bin/|/obj/|/target/'
 $manifests = @(Get-ChildItem $repo -Recurse -File -Include 'spiral.toml', 'package.spiproj' -ErrorAction Ignore |
@@ -65,8 +65,7 @@ $driver = @'
         0i32
     | _ => 2i32
 '@
-$project = [IO.File]::ReadAllText("$work/package.spiproj").Replace("`r`n", "`n") -replace '(?m)^packageDir:.*$', "packageDir: $repo/lib"
-[IO.File]::WriteAllText("$work/package.spiproj", $project.TrimEnd() + "`n    package_driver`n")
+Set-SpiralWorkManifest $work "$repo/lib" 'package_driver'
 [IO.File]::WriteAllText("$work/package_driver.spi", $driver.Replace("`r`n", "`n"))
 function Build-Driver([string] $tag) {
     Push-Location $work

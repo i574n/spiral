@@ -508,12 +508,12 @@
     ?> erlang_term::cast (erlang_term::element_at 2i32 r)
     |: erlang_term::cast (erlang_term::apply "erlang" "error" [ erlang_term::element_at 2i32 r ])
 
-:= flag_probe_key (suffix : string) : string = "spiral_flag_probe_" ^^ suffix
+:= flag_trial_key (suffix : string) : string = "spiral_flag_trial_" ^^ suffix
 
 ///> gleam
 :# a_persistent_flag_starts_unset_then_reads_set =
     := key =
-        flag_probe_key (
+        flag_trial_key (
             erlang_term::inspect (
                 erlang_term::apply "erlang" "unique_integer" [ erlang_term::list_term [ erlang_term::atom "positive" ] ]
             )
@@ -524,7 +524,7 @@
 
 ///> gleam -d exception=">= 2.0.0 and < 3.0.0"
 :# a_global_lock_runs_its_work_and_returns_the_result =
-    global_locked "spiral_lock_probe" (\ () => 41i32 + 1i32) |> _assert_eq 42i32
+    global_locked "spiral_lock_trial" (\ () => 41i32 + 1i32) |> _assert_eq 42i32
 
 := lock_free_elsewhere (key : string) : bool =
     := reply = new_subject ()
@@ -540,8 +540,8 @@
 
 ///> gleam -d exception=">= 2.0.0 and < 3.0.0"
 :# a_held_lock_blocks_other_processes_and_a_raising_holder_still_releases_it =
-    := held = global_locked "spiral_lock_raise_probe" (\ () => lock_free_elsewhere "spiral_lock_raise_probe")
+    := held = global_locked "spiral_lock_raise_trial" (\ () => lock_free_elsewhere "spiral_lock_raise_trial")
     := failed = erlang_term::try_term \ () =>
-        erlang_term::of (global_locked "spiral_lock_raise_probe" (\ () => failwith "boom" : i32))
-    (held, erlang_term::has_tag "error" failed, lock_free_elsewhere "spiral_lock_raise_probe")
+        erlang_term::of (global_locked "spiral_lock_raise_trial" (\ () => failwith "boom" : i32))
+    (held, erlang_term::has_tag "error" failed, lock_free_elsewhere "spiral_lock_raise_trial")
     |> _assert_eq (!-, !+, !+)

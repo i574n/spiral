@@ -577,3 +577,185 @@
 := main () =
     $'let hash_text x = !hash_text x' : ()
     $'let hash_to_port x = !hash_to_port x' : ()
+
+:= sha256_round_constants () : array u64 =
+    := k : array u64 = create 64
+    set k 0 1116352408
+    set k 1 1899447441
+    set k 2 3049323471
+    set k 3 3921009573
+    set k 4 961987163
+    set k 5 1508970993
+    set k 6 2453635748
+    set k 7 2870763221
+    set k 8 3624381080
+    set k 9 310598401
+    set k 10 607225278
+    set k 11 1426881987
+    set k 12 1925078388
+    set k 13 2162078206
+    set k 14 2614888103
+    set k 15 3248222580
+    set k 16 3835390401
+    set k 17 4022224774
+    set k 18 264347078
+    set k 19 604807628
+    set k 20 770255983
+    set k 21 1249150122
+    set k 22 1555081692
+    set k 23 1996064986
+    set k 24 2554220882
+    set k 25 2821834349
+    set k 26 2952996808
+    set k 27 3210313671
+    set k 28 3336571891
+    set k 29 3584528711
+    set k 30 113926993
+    set k 31 338241895
+    set k 32 666307205
+    set k 33 773529912
+    set k 34 1294757372
+    set k 35 1396182291
+    set k 36 1695183700
+    set k 37 1986661051
+    set k 38 2177026350
+    set k 39 2456956037
+    set k 40 2730485921
+    set k 41 2820302411
+    set k 42 3259730800
+    set k 43 3345764771
+    set k 44 3516065817
+    set k 45 3600352804
+    set k 46 4094571909
+    set k 47 275423344
+    set k 48 430227734
+    set k 49 506948616
+    set k 50 659060556
+    set k 51 883997877
+    set k 52 958139571
+    set k 53 1322822218
+    set k 54 1537002063
+    set k 55 1747873779
+    set k 56 1955562222
+    set k 57 2024104815
+    set k 58 2227730452
+    set k 59 2361852424
+    set k 60 2428436474
+    set k 61 2756734187
+    set k 62 3204031479
+    set k 63 3329325298
+    k
+
+:= sha256_initial_state () : array u64 =
+    := h : array u64 = create 8
+    set h 0 1779033703
+    set h 1 3144134277
+    set h 2 1013904242
+    set h 3 2773480762
+    set h 4 1359893119
+    set h 5 2600822924
+    set h 6 528734635
+    set h 7 1541459225
+    h
+
+:= sha256_add32 (a : u64) (b : u64) : u64 = (a + b) &&& 4294967295
+
+:= sha256_rotr32 (x : u64) (n : i32) : u64 = ((x >>> n) ||| (x <<< (32 - n))) &&& 4294967295
+
+:= sha256_length_byte (n : i32) (total : i32) (i : i32) : u64 =
+    := bits = (convert::convert n : u64) * 8
+    (bits >>> (8 * (total - 1 - i))) &&& 255
+
+:= sha256_pad_byte (n : i32) (total : i32) (i : i32) : u64 =
+    ? i = n ?> 128 |: ? i >= total - 8 ?> sha256_length_byte n total i |: 0
+
+:= sha256_byte_at (s : string) (n : i32) (total : i32) (i : i32) : u64 =
+    ? i < n ?> (convert::convert (sm::index s i) : u64) &&& 255 |: sha256_pad_byte n total i
+
+:~ ^ sha256_load (s : string) (n : i32) (total : i32) (base : i32) (w : array u64) (t : i32) : () =
+    ? t < 16 ?>
+        := b = base + 4 * t
+        := hi = (sha256_byte_at s n total b <<< 24) ||| (sha256_byte_at s n total (b + 1) <<< 16)
+        := lo = (sha256_byte_at s n total (b + 2) <<< 8) ||| sha256_byte_at s n total (b + 3)
+        set w t (hi ||| lo)
+        sha256_load s n total base w (t + 1)
+
+:~ ^ sha256_schedule (w : array u64) (t : i32) : () =
+    ? t < 64 ?>
+        := x = index w (t - 15)
+        := y = index w (t - 2)
+        := s0 = sha256_rotr32 x 7 ^^^ sha256_rotr32 x 18 ^^^ (x >>> 3)
+        := s1 = sha256_rotr32 y 17 ^^^ sha256_rotr32 y 19 ^^^ (y >>> 10)
+        set w t (sha256_add32 (sha256_add32 (index w (t - 16)) s0) (sha256_add32 (index w (t - 7)) s1))
+        sha256_schedule w (t + 1)
+
+:~ ^ sha256_rounds (k : array u64) (w : array u64) (v : array u64) (t : i32) : () =
+    ? t < 64 ?>
+        := a = index v 0
+        := b = index v 1
+        := c = index v 2
+        := d = index v 3
+        := e = index v 4
+        := f = index v 5
+        := g = index v 6
+        := h = index v 7
+        := s1 = sha256_rotr32 e 6 ^^^ sha256_rotr32 e 11 ^^^ sha256_rotr32 e 25
+        := ch = (e &&& f) ^^^ ((e ^^^ 4294967295) &&& g)
+        := t1 = sha256_add32 (sha256_add32 (sha256_add32 h s1) (sha256_add32 ch (index k t))) (index w t)
+        := s0 = sha256_rotr32 a 2 ^^^ sha256_rotr32 a 13 ^^^ sha256_rotr32 a 22
+        := maj = (a &&& b) ^^^ (a &&& c) ^^^ (b &&& c)
+        set v 7 g
+        set v 6 f
+        set v 5 e
+        set v 4 (sha256_add32 d t1)
+        set v 3 c
+        set v 2 b
+        set v 1 a
+        set v 0 (sha256_add32 t1 (sha256_add32 s0 maj))
+        sha256_rounds k w v (t + 1)
+
+:~ ^ sha256_copy8 (from : array u64) (into : array u64) (i : i32) : () =
+    ? i < 8 ?>
+        set into i (index from i)
+        sha256_copy8 from into (i + 1)
+
+:~ ^ sha256_fold8 (h : array u64) (v : array u64) (i : i32) : () =
+    ? i < 8 ?>
+        set h i (sha256_add32 (index h i) (index v i))
+        sha256_fold8 h v (i + 1)
+
+:~ ^ sha256_blocks (s : string) (n : i32) (total : i32) (k : array u64) (h : array u64) (base : i32) : () =
+    ? base < total ?>
+        := w : array u64 = create 64
+        sha256_load s n total base w 0
+        sha256_schedule w 16
+        := v : array u64 = create 8
+        sha256_copy8 h v 0
+        sha256_rounds k w v 0
+        sha256_fold8 h v 0
+        sha256_blocks s n total k h (base + 64)
+
+:= sha256_nibble (x : u64) (i : i32) : string =
+    := d = (x >>> (4 * (7 - i))) &&& 15
+    sm'::format (sm::index "0123456789abcdef" (convert::convert d : i32))
+
+:~ ^ sha256_hex_word (x : u64) (i : i32) (acc : string) : string =
+    ? i = 8 ?> acc |: sha256_hex_word x (i + 1) (acc ++# sha256_nibble x i)
+
+:~ ^ sha256_hex_state (h : array u64) (i : i32) (acc : string) : string =
+    ? i = 8 ?> acc |: sha256_hex_state h (i + 1) (acc ++# sha256_hex_word (index h i) 0 "")
+
+:= sha256_hex_spiral (input : string) : string =
+    := n = sm::length input
+    := total = ((n + 9 + 63) / 64) * 64
+    := h = sha256_initial_state ()
+    sha256_blocks input n total (sha256_round_constants ()) h 0
+    sha256_hex_state h 0 ""
+
+///> rust
+:# sha256_hex_spiral_matches_the_fips_digests =
+    := abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    := two_blocks = "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
+    := two_blocks_input = "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"
+    := got = sha256_hex_spiral "", sha256_hex_spiral "\n", sha256_hex_spiral "abc", sha256_hex_spiral two_blocks_input
+    got |> _assert_eq (sha256_of_empty (), sha256_of_newline (), abc, two_blocks)

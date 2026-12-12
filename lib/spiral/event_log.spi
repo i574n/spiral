@@ -575,6 +575,8 @@
 
 := writer_child_killed (child : writer_child) : () =
     $'{ let mut held = !child; held.kill().ok(); held.wait().ok(); }' : ()
+:= writer_child_exit_code (child : writer_child) : i32 =
+    $'{ let mut held = !child; held.wait().map(|s| s.code().unwrap_or(-1)).unwrap_or(-1) }' : i32
 
 := hold_log_in_child (path : string) : () =
     := outcome : result () string =
@@ -636,6 +638,35 @@
             file_system::file_delete (path ++# ".lock")
             file_system::file_delete (path ++# ".held")
 
+///> rust -d sha2
+:# a_third_writer_waits_while_another_holds_the_log =
+    := writer_path = env::get_environment_variable "SPIRAL_EVENT_LOG_WRITER"
+    ? writer_path <> ""
+    ?> hold_log_in_child writer_path
+    |:
+        := path = durable_file::trial_path "spiral-event-log-three.txt"
+        trial_start path |> ignore
+        file_system::file_delete (path ++# ".held")
+        := first = writer_child_started (env::current_executable ()) path
+        ? appeared (path ++# ".held") 300i32 = !- ?> failwith "the first child takes the log"
+        := second = writer_child_started (env::current_executable ()) path
+        ? writer_child_exit_code second = 0i32 ?> failwith "a second child is refused while the first holds the log"
+        := parent_refused = ?= exclusive_head path ?| Ok _ => !- | Error _ => !+
+        ? parent_refused = !- ?> failwith "the parent is refused while the first child holds the log"
+        writer_child_killed first
+        file_system::file_delete (path ++# ".held")
+        := third = writer_child_started (env::current_executable ()) path
+        ? appeared (path ++# ".held") 300i32 = !- ?> failwith "a third child takes the log once the first is gone"
+        := parent_refused_again = ?= exclusive_head path ?| Ok _ => !- | Error _ => !+
+        ? parent_refused_again = !- ?> failwith "the parent is refused while the third child holds the log"
+        writer_child_killed third
+        ?= head_when_free path 50i32 ?|
+        | Error message => failwith message
+        | Ok head =>
+            ? head <> 1i64 ?> failwith "after both killed writers the log opens with its one finished event"
+            file_system::file_delete path
+            file_system::file_delete (path ++# ".lock")
+            file_system::file_delete (path ++# ".held")
 := group_trial (path : string) (log : event_log string) (ids : list string) : option (event_log string) =
     := commands = listm::map (\ (id : string) => command_id id, payload_hash ("h-" ++# id), "authorized") ids
     ?= append_group_durably (\ (e : string) => e) path (head_of log) commands log ?|

@@ -37,7 +37,8 @@
 
 := erase \* k. (v : view k) : dview k = dview (erase_node v)
 
-:= dyn_children \* c. (xs : list (dview c)) : view c = Erased (FragmentNode (listm::map (\ ((dview n) : dview c) => n) xs))
+:= dyn_children \* c. (xs : list (dview c)) : view c =
+    Erased (FragmentNode (listm::map (\ ((dview n) : dview c) => n) xs))
 
 := ^ size (n : node) : i32 =
     ?= n ?|

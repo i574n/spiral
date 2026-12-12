@@ -13,7 +13,7 @@ New-Item -ItemType Directory -Force $out | Out-Null
 $results = [ordered]@{}
 foreach ($arm in $arms.GetEnumerator()) {
     if ($arm.Key -eq 'installed' -and $InstalledRun) {
-        $rows = @{}; Import-Csv -Delimiter "`t" (Join-Path $InstalledRun 'results.tsv') | ForEach-Object { $rows["$($_.id)|$($_.backend)"] = $_ }
+        $rows = @{}; . (Join-Path $PSScriptRoot 'results-path.ps1'); Import-RunResults $InstalledRun | ForEach-Object { $rows["$($_.id)|$($_.backend)"] = $_ }
         $results[$arm.Key] = $rows
         "installed: reused $InstalledRun, $($rows.Count) rows, timeouts $(@($rows.Values | Where-Object compile -eq 'timeout').Count)"
         continue
@@ -22,7 +22,7 @@ foreach ($arm in $arms.GetEnumerator()) {
     $started = Get-Date
     pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\scripts\test.ps1') -Mode single-flight -Suite all @(if ($ReuseCompile) { '-ReuseCompile' }) 2>&1 | Select-String -Pattern '^(== compiled|results:)' | ForEach-Object { "$($arm.Key): $($_.Line)" }
     $run = (Get-ChildItem (Join-Path $env:LOCALAPPDATA 'spiral-bin\runs') -Directory -Filter 'single-flight-*' | Where-Object LastWriteTime -gt $started | Sort-Object Name | Select-Object -Last 1).FullName
-    $rows = @{}; Import-Csv -Delimiter "`t" (Join-Path $run 'results.tsv') | ForEach-Object { $rows["$($_.id)|$($_.backend)"] = $_ }
+    $rows = @{}; . (Join-Path $PSScriptRoot 'results-path.ps1'); Import-RunResults $run | ForEach-Object { $rows["$($_.id)|$($_.backend)"] = $_ }
     $results[$arm.Key] = $rows
     "$($arm.Key): $($rows.Count) rows in $run, timeouts $(@($rows.Values | Where-Object compile -eq 'timeout').Count)"
 }

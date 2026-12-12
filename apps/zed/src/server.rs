@@ -171,12 +171,28 @@ fn host_path(path: &str, os: zed::Os) -> PathBuf {
     }
 }
 
+#[cfg(test)]
+#[test]
+fn unix_paths_preserve_literal_backslashes() {
+    for os in [zed::Os::Linux, zed::Os::Mac] {
+        assert_eq!(host_path(r"/home/a\b/spiral", os).to_str(), Some(r"/home/a\b/spiral"));
+    }
+}
+
 fn binary_names(os: zed::Os) -> (&'static str, &'static str) {
     if os == zed::Os::Windows {
         ("spiral-zed.exe", "dotnet.exe")
     } else {
         ("spiral-zed", "dotnet")
     }
+}
+
+#[cfg(test)]
+#[test]
+fn binary_names_follow_host_os() {
+    assert_eq!(binary_names(zed::Os::Windows), ("spiral-zed.exe", "dotnet.exe"));
+    assert_eq!(binary_names(zed::Os::Linux), ("spiral-zed", "dotnet"));
+    assert_eq!(binary_names(zed::Os::Mac), ("spiral-zed", "dotnet"));
 }
 
 fn helper_path(worktree: &Worktree) -> Option<PathBuf> {
@@ -204,10 +220,86 @@ fn helper_candidates(root: &str, os: zed::Os) -> Vec<PathBuf> {
     candidates
 }
 
+#[cfg(test)]
+fn candidate_strings(root: &str, os: zed::Os) -> Vec<String> {
+    helper_candidates(root, os)
+        .iter()
+        .map(|path| path.to_string_lossy().replace('\\', "/"))
+        .collect()
+}
+
+#[cfg(test)]
+#[test]
+fn windows_paths_are_normalized_before_wasi_path_operations() {
+    let path = host_path(r"C:\home\git\rig", zed::Os::Windows);
+    // Assert the string itself, not Path equality (Windows accepts both separators).
+    assert_eq!(path.to_str(), Some("C:/home/git/rig"));
+    assert_eq!(path.parent().unwrap().to_str(), Some("C:/home/git"));
+    assert_eq!(
+        candidate_strings(r"C:\home\git\rig", zed::Os::Windows),
+        candidate_strings("C:/home/git/rig", zed::Os::Windows),
+    );
+}
+
+#[cfg(test)]
+#[test]
+fn windows_helper_candidates_include_sibling_spiral_checkout() {
+    assert_eq!(
+        candidate_strings(r"C:\home\git\rig", zed::Os::Windows),
+        vec![
+            "C:/home/git/rig/apps/zed/dist/spiral-zed.exe",
+            "C:/home/git/rig/spiral/apps/zed/dist/spiral-zed.exe",
+            "C:/home/git/rig/apps/zed/target/release/spiral-zed.exe",
+            "C:/home/git/rig/spiral/apps/zed/target/release/spiral-zed.exe",
+            "C:/home/git/spiral/apps/zed/dist/spiral-zed.exe",
+            "C:/home/git/apps/zed/dist/spiral-zed.exe",
+        ],
+    );
+}
+
+#[cfg(test)]
+#[test]
+fn helper_candidates_support_checkout_and_parent_worktrees() {
+    for os in [zed::Os::Windows, zed::Os::Linux, zed::Os::Mac] {
+        let (name, _) = binary_names(os);
+        let expected = format!("/home/git/spiral/apps/zed/dist/{name}");
+        assert_eq!(candidate_strings("/home/git/spiral", os)[0], expected);
+        assert_eq!(candidate_strings("/home/git", os)[1], expected);
+        assert_eq!(candidate_strings("/home/git/spiral/apps", os)[5], expected);
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn windows_unc_candidates_keep_the_share_prefix() {
+    let root = r"\\server\share\git\rig";
+    assert_eq!(
+        host_path(root, zed::Os::Windows).to_str(),
+        Some("//server/share/git/rig"),
+    );
+    assert_eq!(
+        candidate_strings(root, zed::Os::Windows)[4],
+        "//server/share/git/spiral/apps/zed/dist/spiral-zed.exe",
+    );
+}
+
 fn is_dll(path: &Path) -> bool {
     path.extension()
         .and_then(|ext| ext.to_str())
         .is_some_and(|ext| ext.eq_ignore_ascii_case("dll"))
+}
+
+#[cfg(test)]
+#[test]
+fn windows_dotnet_parent_and_dll_extension_work_without_host_fs() {
+    let dotnet = host_path(r"C:\Users\A B\spiral-bin\toolchains\dotnet\dotnet.exe", zed::Os::Windows);
+    assert_eq!(
+        dotnet.parent().unwrap().to_str(),
+        Some("C:/Users/A B/spiral-bin/toolchains/dotnet"),
+    );
+    assert!(is_dll(&host_path(r"C:\compiler\SpiralCompiler.DLL", zed::Os::Windows)));
+    assert!(!is_dll(&host_path(r"C:\compiler.dll\spiral-zed.exe", zed::Os::Windows)));
+    assert_eq!(host_path("dotnet", zed::Os::Linux).parent(), Some(Path::new("")));
 }
 
 fn spiral_cache_dir(worktree: &Worktree) -> Option<PathBuf> {
@@ -279,94 +371,5 @@ fn clone_command(command: &Command) -> Command {
         command: command.command.clone(),
         args: command.args.clone(),
         env: command.env.clone(),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn candidate_strings(root: &str, os: zed::Os) -> Vec<String> {
-        helper_candidates(root, os)
-            .iter()
-            .map(|path| path.to_string_lossy().replace('\\', "/"))
-            .collect()
-    }
-
-    #[test]
-    fn binary_names_follow_host_os() {
-        assert_eq!(binary_names(zed::Os::Windows), ("spiral-zed.exe", "dotnet.exe"));
-        assert_eq!(binary_names(zed::Os::Linux), ("spiral-zed", "dotnet"));
-        assert_eq!(binary_names(zed::Os::Mac), ("spiral-zed", "dotnet"));
-    }
-
-    #[test]
-    fn windows_paths_are_normalized_before_wasi_path_operations() {
-        let path = host_path(r"C:\home\git\rig", zed::Os::Windows);
-        // Assert the string itself, not Path equality (Windows accepts both separators).
-        assert_eq!(path.to_str(), Some("C:/home/git/rig"));
-        assert_eq!(path.parent().unwrap().to_str(), Some("C:/home/git"));
-        assert_eq!(
-            candidate_strings(r"C:\home\git\rig", zed::Os::Windows),
-            candidate_strings("C:/home/git/rig", zed::Os::Windows),
-        );
-    }
-
-    #[test]
-    fn windows_helper_candidates_include_sibling_spiral_checkout() {
-        assert_eq!(
-            candidate_strings(r"C:\home\git\rig", zed::Os::Windows),
-            vec![
-                "C:/home/git/rig/apps/zed/dist/spiral-zed.exe",
-                "C:/home/git/rig/spiral/apps/zed/dist/spiral-zed.exe",
-                "C:/home/git/rig/apps/zed/target/release/spiral-zed.exe",
-                "C:/home/git/rig/spiral/apps/zed/target/release/spiral-zed.exe",
-                "C:/home/git/spiral/apps/zed/dist/spiral-zed.exe",
-                "C:/home/git/apps/zed/dist/spiral-zed.exe",
-            ],
-        );
-    }
-
-    #[test]
-    fn helper_candidates_support_checkout_and_parent_worktrees() {
-        for os in [zed::Os::Windows, zed::Os::Linux, zed::Os::Mac] {
-            let (name, _) = binary_names(os);
-            let expected = format!("/home/git/spiral/apps/zed/dist/{name}");
-            assert_eq!(candidate_strings("/home/git/spiral", os)[0], expected);
-            assert_eq!(candidate_strings("/home/git", os)[1], expected);
-            assert_eq!(candidate_strings("/home/git/spiral/apps", os)[5], expected);
-        }
-    }
-
-    #[test]
-    fn windows_unc_candidates_keep_the_share_prefix() {
-        let root = r"\\server\share\git\rig";
-        assert_eq!(
-            host_path(root, zed::Os::Windows).to_str(),
-            Some("//server/share/git/rig"),
-        );
-        assert_eq!(
-            candidate_strings(root, zed::Os::Windows)[4],
-            "//server/share/git/spiral/apps/zed/dist/spiral-zed.exe",
-        );
-    }
-
-    #[test]
-    fn windows_dotnet_parent_and_dll_extension_work_without_host_fs() {
-        let dotnet = host_path(r"C:\Users\A B\spiral-bin\toolchains\dotnet\dotnet.exe", zed::Os::Windows);
-        assert_eq!(
-            dotnet.parent().unwrap().to_str(),
-            Some("C:/Users/A B/spiral-bin/toolchains/dotnet"),
-        );
-        assert!(is_dll(&host_path(r"C:\compiler\SpiralCompiler.DLL", zed::Os::Windows)));
-        assert!(!is_dll(&host_path(r"C:\compiler.dll\spiral-zed.exe", zed::Os::Windows)));
-        assert_eq!(host_path("dotnet", zed::Os::Linux).parent(), Some(Path::new("")));
-    }
-
-    #[test]
-    fn unix_paths_preserve_literal_backslashes() {
-        for os in [zed::Os::Linux, zed::Os::Mac] {
-            assert_eq!(host_path(r"/home/a\b/spiral", os).to_str(), Some(r"/home/a\b/spiral"));
-        }
     }
 }

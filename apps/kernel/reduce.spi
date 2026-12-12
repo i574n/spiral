@@ -345,26 +345,92 @@
         ?> Some (BigNat "18446744073709551616")
         |: Some (NatLit (k + 1u64))
     | _ => None
+:~ ^ peeled (t : term) (args : list term) (room : i32) (taken : list term) : term * list term * list term =
+    ?= t, args ?|
+    | Lam (_, _, _, body), (a :: rest) ?& room > 0i32 => peeled body rest (room - 1i32) (a :: taken)
+    | _ => t, taken, args
+
+:~ ^ repeated (s : step) (k : i32) (trace : list step) : list step =
+    ? k <= 0i32 ?> trace |: repeated s (k - 1i32) (s :: trace)
+
+:~ ^ let_values (t : term) (room : i32) (done : list term) : term * list term =
+    ?= t ?|
+    | Let (_, _, v, body) ?& room > 0i32 => let_values body (room - 1i32) (instantiate_many v done :: done)
+    | _ => t, done
+
+:| ^ clo =
+    | Clo : term * list clo
+
+:| run_end =
+    | Stopped : term * i32 * list step
+    | Starved : term * list step
+
+:~ ^ clo_at (env : list clo) (i : i32) : option clo =
+    ?= env ?|
+    | c :: rest => ? i = 0i32 ?> Some c |: clo_at rest (i - 1i32)
+    | [] => None
+
+:~ ^ read_window (t : term) (depth : i32) (env : list clo) (k : i32) : term =
+    ?= t ?|
+    | BVar i =>
+        ? i < depth
+        ?> t
+        |? i < depth + k
+        ?> ?= clo_at env (i - depth) ?| | Some c => lift (read_back c) depth | None => t
+        |: BVar (i - k)
+    | App (f, a) => App (read_window f depth env k, read_window a depth env k)
+    | Lam (n, b, ty, body) => Lam (n, b, read_window ty depth env k, read_window body (depth + 1i32) env k)
+    | Pi (n, b, ty, body) => Pi (n, b, read_window ty depth env k, read_window body (depth + 1i32) env k)
+    | Let (n, ty, v, body) =>
+        := ty2 = read_window ty depth env k
+        Let (n, ty2, read_window v depth env k, read_window body (depth + 1i32) env k)
+    | Proj (s, i, x) => Proj (s, i, read_window x depth env k)
+    | _ => t
+:& :~ read_back (c : clo) : term =
+    ?= c ?|
+    | Clo (t, env) =>
+        := k : i32 = listm::length env
+        ? k = 0i32 ?> t |: read_window t 0i32 env k
+
+:~ ^ apply_back (head : term) (stack : list clo) : term = apply_all head (listm::map read_back stack)
+
+:~ ^ run (t : term) (env : list clo) (stack : list clo) (fuel : i32) (trace : list step) : run_end =
+    ?= t ?|
+    | BVar i =>
+        ?= clo_at env i ?|
+        | Some (Clo (t2, env2)) => run t2 env2 stack fuel trace
+        | None => Stopped (apply_back (BVar (i - listm::length env)) stack, fuel, trace)
+    | App (f, a) => run f env (Clo (a, env) :: stack) fuel trace
+    | Lam (_, _, _, body) =>
+        ?= stack ?|
+        | arg :: rest =>
+            ? fuel <= 0i32
+            ?> Starved (apply_back (read_back (Clo (t, env))) stack, trace)
+            |: run body (arg :: env) rest (fuel - 1i32) (Beta :: trace)
+        | [] => Stopped (read_back (Clo (t, env)), fuel, trace)
+    | Let (_, _, v, body) =>
+        ? fuel <= 0i32
+        ?> Starved (apply_back (read_back (Clo (t, env))) stack, trace)
+        |: run body (Clo (v, env) :: env) stack (fuel - 1i32) (Zeta :: trace)
+    | _ => Stopped (apply_back (read_back (Clo (t, env))) stack, fuel, trace)
 :~ ^ whnf_with (env : list decl) (t : term) (fuel : i32) (trace : list step) : whnf_result =
     := head, args = spine t []
     ?= head ?|
-    | Lam (_, _, _, body) =>
+    | Lam (_, _, _, _) =>
         ?= args ?|
-        | a :: rest =>
-            ? fuel <= 0i32
-            ?> OutOfFuel (t, listm::rev trace)
-            |: whnf_with env (apply_all (instantiate body a) rest) (fuel - 1i32) (Beta :: trace)
+        | _ :: _ => machine env t fuel trace
         | [] => Whnf (t, listm::rev trace)
-    | Let (_, _, v, body) =>
-        ? fuel <= 0i32
-        ?> OutOfFuel (t, listm::rev trace)
-        |: whnf_with env (apply_all (instantiate body v) args) (fuel - 1i32) (Zeta :: trace)
+    | Let (_, _, _, _) => machine env t fuel trace
     | Const ((name n), us) =>
         ?= quot_kind_of env n ?|
         | Some k => quot_step env t n k args fuel trace
         | None => constant_step env t n us args fuel trace
     | Proj (s, i, x) => proj_step env t s i x args fuel trace
     | _ => Whnf (t, listm::rev trace)
+:& :~ machine (env : list decl) (t : term) (fuel : i32) (trace : list step) : whnf_result =
+    ?= run t [] [] fuel trace ?|
+    | Starved (u, steps) => OutOfFuel (u, listm::rev steps)
+    | Stopped (u, left, steps) => whnf_with env u left steps
 :& :~ proj_step
     (env : list decl) (t : term) (s : name) (i : i32) (x : term) (args : list term) (fuel : i32) (trace : list step)
     : whnf_result
@@ -588,3 +654,55 @@
         Some (BigNat "1267650600228229401496703205376"), Some (NatLit 1024u64), Some (NatLit 9223372036854775808u64),
         Some (NatLit 1u64), Some (NatLit 1u64), Some (NatLit 0u64), Some (NatLit 0u64), None
     )
+
+///> rust
+:# a_ladder_of_three_lambdas_peels_at_once_with_one_beta_each_and_stops_where_the_fuel_ends =
+    := ty = Sort Zero
+    := inner = Lam (name "z", Default, ty, App (BVar 0i32, BVar 2i32))
+    := ladder = Lam (name "x", Default, ty, Lam (name "y", Default, ty, inner))
+    := applied = apply_all ladder [ FVar (name "a"); FVar (name "b"); FVar (name "c") ]
+    := full = whnf [] applied 10i32
+    := short = whnf [] applied 2i32
+    := rest = Lam (name "z", Default, ty, App (BVar 0i32, FVar (name "a")))
+    := want_full = Whnf (App (FVar (name "c"), FVar (name "a")), [ Beta; Beta; Beta ])
+    := want_short = OutOfFuel (App (rest, FVar (name "c")), [ Beta; Beta ])
+    (full, short) |> _assert_eq (want_full, want_short)
+
+///> rust
+:# a_let_ladder_whose_values_use_earlier_lets_unfolds_at_once_like_one_let_at_a_time =
+    := ty = Sort Zero
+    := f = FVar (name "f")
+    := body = App (App (BVar 0i32, BVar 1i32), BVar 2i32)
+    := third = Let (name "r", ty, App (f, BVar 0i32), body)
+    := ladder = Let (name "p", ty, FVar (name "a"), Let (name "q", ty, App (f, BVar 0i32), third))
+    := fa = App (f, FVar (name "a"))
+    := want = Whnf (App (App (App (f, fa), fa), FVar (name "a")), [ Zeta; Zeta; Zeta ])
+    := left_body = App (App (BVar 0i32, BVar 1i32), FVar (name "a"))
+    := left = Let (name "q", ty, fa, Let (name "r", ty, App (f, BVar 0i32), left_body))
+    (whnf [] ladder 10i32, whnf [] ladder 1i32) |> _assert_eq (want, OutOfFuel (left, [ Zeta ]))
+
+:~ ^ let_ladder_of (n : i32) (ty : term) (acc : term) : term =
+    ? n <= 0i32 ?> acc |: let_ladder_of (n - 1i32) ty (Let (name "x", ty, FVar (name "a"), acc))
+
+:~ ^ doubled (n : i32) (acc : term) : term = ? n <= 0i32 ?> acc |: doubled (n - 1i32) (App (acc, acc))
+
+:~ ^ result_and_steps (r : whnf_result) : term * i32 =
+    ?= r ?|
+    | Whnf (u, steps) =>
+        := n : i32 = listm::length steps
+        u, n
+    | OutOfFuel (u, steps) =>
+        := n : i32 = listm::length steps
+        u, 0i32 - n
+
+///> rust
+:# a_long_let_ladder_unfolds_in_linear_work_through_the_environment =
+    := ladder = let_ladder_of 3000i32 (Sort Zero) (BVar 0i32)
+    result_and_steps (whnf [] ladder 100000i32) |> _assert_eq (FVar (name "a"), 3000i32)
+
+///> rust
+:# an_argument_the_body_never_reads_is_never_read_back =
+    := ty = Sort Zero
+    := heavy = doubled 22i32 (FVar (name "h"))
+    := konst = Lam (name "x", Default, ty, Lam (name "y", Default, ty, BVar 1i32))
+    whnf [] (apply_all konst [ FVar (name "a"); heavy ]) 10i32 |> _assert_eq (Whnf (FVar (name "a"), [ Beta; Beta ]))

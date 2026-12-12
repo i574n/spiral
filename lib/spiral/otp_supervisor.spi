@@ -148,7 +148,7 @@
     otp_supervisor_imports ()
     $'case !outcome { Ok(started) -> started.pid Error(_) -> panic }' : erlang_process::pid
 
-:= intensity_probe (address : restart_name) (reply : erlang_process::subject erlang_process::pid) : () =
+:= intensity_trial (address : restart_name) (reply : erlang_process::subject erlang_process::pid) : () =
     := outcome =
         new OneForOne
         |> restart_tolerance 1i32 5i32
@@ -164,7 +164,7 @@
 
 := intensity_outcome (address : restart_name) : bool * bool =
     := reply : erlang_process::subject erlang_process::pid = erlang_process::new_subject ()
-    erlang_process::spawn_unlinked (\ () => intensity_probe address reply) |> ignore
+    erlang_process::spawn_unlinked (\ () => intensity_trial address reply) |> ignore
     := watched = erlang_process::receive_forever reply
     := after_one = crash_and_check address watched
     after_one, crash_and_check address watched

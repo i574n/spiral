@@ -1,0 +1,110 @@
+///- --package .
+:# dedup_corpus static =
+    :< testing
+
+:< sm'_operators
+
+:== corpus_file = { file : string; sha256 : string }
+
+:~ corpus_v1 () : list corpus_file =
+    [
+        { file = "spi/accept.spi"; sha256 = "41058456a2f79c8efbe788bb8facc5c776e0e03e1db48342e4217f20c0d1de6a" }
+        { file = "spi/accept_mark.spi"; sha256 = "968f6ea80ff706153512d44ad9d013ac4e55d81e2f3db9776e5b7dde7651a9ed" }
+        { file = "spi/builder_calls.spi"; sha256 = "4da26d664ebf026cfafcc63b7b4342108cec18830143a942c8199be6133e9c3b" }
+        { file = "spi/builder_output.spi"; sha256 = "b64428dde274aef6e969e4cba2ab26435895cfeabe5df7f669e9924e40d53fd9" }
+        { file = "spi/builders.spi"; sha256 = "557ed8ed99d69aee244ede6ff1e726050eec73dbe5d37fe8b58b3417fef9c65d" }
+        { file = "spi/canonical.spi"; sha256 = "adf5cadb8c2664c74a8c76ca62bb46b5c7c793f1a7deffc96f9e0dd0e208a029" }
+        { file = "spi/cell.spi"; sha256 = "b3ef1e6cbd14456f537f51f30ce5dfb283f03771e1c653dca635474c9a8d1ac5" }
+        { file = "spi/cell_budget.spi"; sha256 = "cc07ff64032775b1ead5e6f4633010a161440ceef46efa8a3c9c366bf48c1d6c" }
+        {
+            file = "spi/cell_budget_ruled.spi"
+            sha256 = "2fb3ee85357fb4643acb8fa4849b7879fe23a38310e387706ddf21d2e5bc6ff7"
+        }
+        { file = "spi/cell_collect.spi"; sha256 = "7880eb415b517dfc4129435995607fca6ad58d6dc315febfa332f226e7ede29b" }
+        { file = "spi/cell_display.spi"; sha256 = "8f664fa368bc68880343f297db7248774ca3a642997f956e12919ec001c94f97" }
+        { file = "spi/cell_result.spi"; sha256 = "3381bcf6093145b9b058904d192a3c1e3f287365e7ba9d25cf65e8d828597fca" }
+        { file = "spi/cells_boot.spi"; sha256 = "c71467d9348fa46fe145b527e7c207003446d943dd4c75246a9397c2bcd6017a" }
+        { file = "spi/cli_text.spi"; sha256 = "19898234b0c582bc8ca4c9dc42f87904122f5078bf834408a54a16ec6a719bfd" }
+        { file = "spi/client.spi"; sha256 = "d82a5662872182495c7240b061cc38ec7ce5ca7c3f9646f5e9faa278a896cb40" }
+        {
+            file = "spi/compile_outcome.spi"
+            sha256 = "74ccce074478992d62fc0c1e9e283d401344e9bc3f438b3e9cc81628246be0bc"
+        }
+        { file = "spi/compile_plan.spi"; sha256 = "e7819349276eace53c6178da1e3c0525200d3b9ff3e62d981da9d6c1a0d7009f" }
+        { file = "spi/daemon.spi"; sha256 = "699ec1a5f7c9c413718f734774de199360303a970e99331972fc0663330b4a45" }
+        { file = "spi/daemon_host.spi"; sha256 = "d6f51e78a1b1c6d526fdab9d649661d6fb974f3d3ac416a63f4f5d36483a328e" }
+        { file = "spi/daemon_pool.spi"; sha256 = "c57aeceb807eb456439ae63e1858dcaa246238191aedc777700cf6b3046a7961" }
+        { file = "spi/directives.spi"; sha256 = "863bc6da066f84a1217bad57896d931b4442ef495ffba062529cced3e185fdf5" }
+        { file = "spi/display_value.spi"; sha256 = "a3942c2cd959707abd1c0a2bc4ec664e0534d0c355f9ff6d2cdf74b4a344974a" }
+        {
+            file = "spi/document.spi"
+            sha256 = "f72ec8feb42b5d520bc88d26f1e339ef14a954c1de6c4be80a822ce15e2098b0"
+        }
+        { file = "spi/error_terms.spi"; sha256 = "990b44c8c5fd329a6a7372f3f99ea79ccde9457960e13d6272e2c82251aa94c1" }
+        { file = "spi/file_lock.spi"; sha256 = "e94cbfb4d8e2d2e39f8f1479dda8dd4159c16adc06a56658decd49f6fbb03ede" }
+        { file = "spi/fs_probe.spi"; sha256 = "bd872997868fa8d18a798f29dbbc75637a06e0d5f57591567055ab73280e893c" }
+        { file = "spi/fsi_text.spi"; sha256 = "768cd907bcac3a995e433c4cc690466689c7bb5823019852a8dd9564d09941d1" }
+        { file = "spi/gleam_project.spi"; sha256 = "ec701fd85067eed0832ea7cbf86fcb79e9453cad329e1984c87be70c282553aa" }
+        { file = "spi/host_text.spi"; sha256 = "153c78307406c20ffac29d8dc9749eea0592566edfd2ffe3e9f3e0b7ecd031d9" }
+        { file = "spi/html.spi"; sha256 = "0a0aeed20d012c1294d9c64a14e5d5673355428d02863aa1f4ce9e54e8c6ce1a" }
+        { file = "spi/html_markdown.spi"; sha256 = "1ca8fedb915c3dd5ffebf0bf96ddb9ebd965f6902e992ef793a215f2656dc7c8" }
+        { file = "spi/html_page.spi"; sha256 = "cc204f7bcd2af9b66b55be7b0828d775a843ca353fd43119376a6848fb89c42f" }
+        { file = "spi/ipynb.spi"; sha256 = "1022efe0badbfe453d14635c7bbe0246a823d37b50cab1b9bb7a406f74ff002b" }
+        { file = "spi/json_value.spi"; sha256 = "ad77ba6c53c3f0a57ad17b5002ed5083ee1f81b38a61b8e7d29507400cd32640" }
+        { file = "spi/lisp.spi"; sha256 = "7c51266726adeb06ad002e7006c644e2af7095eb62d0cb6acf333c53652ca61d" }
+        { file = "spi/livemd.spi"; sha256 = "cb150f4d541b7f8fb841c3eb5f75bbd4a02bd5ad4339ccd2da8bfa4240ca04d1" }
+        { file = "spi/main.spi"; sha256 = "357cd6ae159044bc4c307f7cad0f758b4269db12f26b1f3f76010f5c2d0672af" }
+        { file = "spi/main_shape.spi"; sha256 = "50190a2258027357bfb47627aaef0ea8c371ae6cd87bfdf7a886c210219c74d2" }
+        { file = "spi/main_text.spi"; sha256 = "fd82153835467f4ad4e06e7bae9450e42f9a5b289ac60d635605a9f2508131e5" }
+        { file = "spi/manifest.spi"; sha256 = "b9ae352fd994170585cf9bc283d9a2496b94bcda58e285279e4028d338d9720d" }
+        { file = "spi/memo.spi"; sha256 = "caedae400795925fc35fe93e87a39b7d46c082bbfa47b8b1426b426c27a40757" }
+        { file = "spi/memo_bounds.spi"; sha256 = "ddfa9536b448282842e6b54cdb03fa12e842a79ac590b0360e986745248044a0" }
+        { file = "spi/memo_context.spi"; sha256 = "e6f31aaf31cf8831df4f4e6203ba292a0edbe2e05de81e932c7c9e307f9f847a" }
+        { file = "spi/memo_key.spi"; sha256 = "d68d9b184b845007b11705f3a4c6b4c64c52e18cf037049f02ba77e203b54e7f" }
+        { file = "spi/memo_store.spi"; sha256 = "c53eafd466453e469673dde9f706d27d1af5a129624b21fc589d8b6db2dc63ec" }
+        { file = "spi/memory_guard.spi"; sha256 = "d8ef2dea7d9011b275d259d9f04913ed1fa57ab7cad2db3deab05a24c6f38131" }
+        { file = "spi/missing_notes.spi"; sha256 = "78c6ae2492f064eeaee26efd162fb5897e4a206aa3fcff73cebdd3a54f25715b" }
+        { file = "spi/mount_place.spi"; sha256 = "c0d00d196251bd5d82f00faa337b97920dbb51e5f23f0d21829d42265676d467" }
+        { file = "spi/mount_plan.spi"; sha256 = "59e4ff35c10b2e46febafcb44309903896ae479f58d60d31fbcec63493d51550" }
+        { file = "spi/mount_stats.spi"; sha256 = "61485ec31ee057d7c2e164d1760a6be015820d2f9bf888d29062685788b26ae8" }
+        { file = "spi/mount_text.spi"; sha256 = "a1a6737a4d9d00808683af1ea4f63234f3d6d6dbfa2a4e93d984690fe68bd973" }
+        { file = "spi/notebook.spi"; sha256 = "81a987a49ead375788064f2eea74bafc4561120f7ec8b6f9e7a05c9814056d1b" }
+        { file = "spi/package_reach.spi"; sha256 = "9b37fea790de4bb8e99e6ff24f35b32a7537a1634d4f50099bda1783f1f833fc" }
+        { file = "spi/package_write.spi"; sha256 = "fcbb00eb4baa3e25755cfe1806acd8d4de8097a298e6b7331358610082bdeff8" }
+        { file = "spi/phase_clock.spi"; sha256 = "73ab5778b11bb57ae4c64e3464152bdb4d8438b514e6a472db13fc2affc42ef1" }
+        { file = "spi/prepared.spi"; sha256 = "739505148caf8acfa5d8ecc997c43e81532f2795e4fa097f76ca9306965f1313" }
+        { file = "spi/report_row.spi"; sha256 = "1c8c0900ce430645044bdfe795fc03ccafb14944247dfb22f8dc2212f94268a4" }
+        { file = "spi/report_tail.spi"; sha256 = "de29e82a8b3f6251001e91950df00c15bf3292678866d9f2b2876620d44f9fa6" }
+        { file = "spi/run_result.spi"; sha256 = "6aec502825b596d136e68caa5bd3e7fccf1ab560145adaf404870a4831265f13" }
+        { file = "spi/runner_edges.spi"; sha256 = "0e31b363c81a6c87c8559a38f5611fb429d22751acee1a8fb0209950e81bfa78" }
+        { file = "spi/runner_loop.spi"; sha256 = "6c4b5de2cf74fbe3bf8e5c38b673ae01a925f36d162e30ce89532f8c5428a60e" }
+        { file = "spi/shown_text.spi"; sha256 = "2efe92e7e4a9ef9de5a7487440585e3b96378131eafb16041dda89ce74d8f204" }
+        { file = "spi/slot_table.spi"; sha256 = "82f709942bce1fdd6e3c8647e6914b3800036812e39485e02a7e4d6194dc1b20" }
+        { file = "spi/source_blocks.spi"; sha256 = "baaae786ad21e7f1a5f5582a50a1312613e633611a823a58cdf72bd606675a68" }
+        { file = "spi/source_map.spi"; sha256 = "21411b24c601d8d431fd1dd0aa5b195d1f5a1eed0a3443820372b3aee94f3193" }
+        { file = "spi/source_stamp.spi"; sha256 = "b2803b809c1006bfcbbd8a722ab2a0b29a14955dcf9498e47859e4801184ae8e" }
+        { file = "spi/tables.spi"; sha256 = "6f95aee24b6bb26a05b50f3190c3653d9471c68234aae849239fe8fd0ec0bdc2" }
+        { file = "spi/target_agree.spi"; sha256 = "f01df9fe3aff56dfa93a2a50cfbef4fff02d515a66746e653199320293b65523" }
+        { file = "spi/target_record.spi"; sha256 = "5a31e436de38851f853858ba7bbc408ff3e5d61f407f229958d014d532a50f6e" }
+        { file = "spi/targets.spi"; sha256 = "6f3e9f86bd1b2c01d5fde7ad952bd7921891f31f75c7ce0b808100005050df47" }
+        { file = "spi/temp_sweep.spi"; sha256 = "e97b485685e52efcc57154e17ee9440d0e72412cb431f6938064d4a6822e6b26" }
+        { file = "spi/text.spi"; sha256 = "c207e57ced4a654858a4681ac5cabf6e7a4fb750ad663cf33ae1230a43aa5102" }
+        { file = "spi/tool_env.spi"; sha256 = "166fdc1f27a9a167d8f2e9575674e3d1aa387195600752c77c50ef88be0fb698" }
+        { file = "spi/tool_lookup.spi"; sha256 = "b9a176e2db68ec23f1182d45606f2452bf263c17b8a1333990689c889986131f" }
+        { file = "spi/toolchain.spi"; sha256 = "779df429369f5abde32d0632c06b0af4f9f9bb7cb89302a65663aac1e41f36ef" }
+        { file = "spi/type_trial.spi"; sha256 = "e546eefe4a8ff13fefda6636f767ef2e05306b954ecd7d10ebd09a005ea1e666" }
+        { file = "spi/verdict_text.spi"; sha256 = "b98bf836e39340749663bea48713efef36d500401cfadd6e73ec93b4a4c25627" }
+        { file = "spi/verdicts.spi"; sha256 = "38780e9f8febcef72baa77baa715512dc00c31359d94a7131cd14fdffa84d2f4" }
+        { file = "spi/watch_probe.spi"; sha256 = "4796a8de0ef53ea8d6fac4d5674b0d5e0595835bbe2300efed62f0f7367f7799" }
+    ]
+
+///> rust
+///> fsharp
+///> gleam
+:# corpus_v1_lists_every_frozen_file_once_with_a_full_sha256 =
+    := c = corpus_v1 ()
+    (
+        listm::length c : i32,
+        listm'::filter (\ (x : corpus_file) => (sm'::length x::sha256 : i32) <> 64) c |> listm::length : i32
+    )
+    |> _assert_eq (79, 0)

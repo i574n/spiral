@@ -36,7 +36,7 @@ function New-FamilyPrograms([string] $BundleRoot, [string] $Target) {
         $dir = Join-Path $Target $f.BaseName
         New-Item -ItemType Directory -Force $dir | Out-Null
         [IO.File]::WriteAllText((Join-Path $dir 'main.spi'), $program.Text)
-        [IO.File]::WriteAllText((Join-Path $dir 'package.spiproj'), "packageDir: $repo/lib`npackages:`n    |core-`n    spiral-`nmodules:`n    main`n")
+        [IO.File]::WriteAllText((Join-Path $dir 'spiral.toml'), "packageDir = '$repo/lib'`npackages = ['|core-', 'spiral-']`n")
         [pscustomobject]@{ Directory = $dir; Cases = $program.Cases }
     }
 }

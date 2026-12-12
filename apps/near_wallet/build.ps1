@@ -18,12 +18,12 @@ Write-Output "spiral/apps/near_wallet/build.ps1 / ScriptDir: $ScriptDir / Resolv
 $projectName = "near_wallet"
 
 if (!$SkipPreBuild -and !$SkipNotebook) {
-    $livebook = @('', 'spi/' | ForEach-Object { Join-Path ($env:SPIRAL_CELLS_ROOT ? $env:SPIRAL_CELLS_ROOT : (Join-Path $ResolvedScriptDir "../cells")) "${_}run_notebook.ps1" } | Where-Object { Test-Path $_ } | Select-Object -First 1 -OutVariable cellsRunner)[0]
-    { pwsh -NoProfile -File $livebook --path "$ResolvedScriptDir/src/$projectName.spi" --output-path "$ResolvedScriptDir/src/$projectName.spi.ipynb" } | Invoke-Block -Retries 3
+    $livebook = @('', 'spi/' | ForEach-Object { Join-Path ($env:SPIRAL_CELLS_ROOT ? $env:SPIRAL_CELLS_ROOT : (Join-Path $ResolvedScriptDir "../cells")) "${_}run_grimoire.ps1" } | Where-Object { Test-Path $_ } | Select-Object -First 1 -OutVariable cellsRunner)[0]
+    { pwsh -NoProfile -File $livebook --path "$ResolvedScriptDir/$projectName.spi" --output-path "$ResolvedScriptDir/$projectName.spi.ipynb" } | Invoke-Block -Retries 3
 }
 
 if (!$SkipGleam) {
-    if (!(BuildSpiral "src/$projectName.spi" "src/$projectName.gleam" "apps/near_wallet" -Backend "Gleam")) {
+    if (!(BuildSpiral "$projectName.spi" "$projectName.gleam" "apps/near_wallet" -Backend "Gleam")) {
         throw "GLEAM-FAILED apps/near_wallet / compile"
     }
 }
@@ -36,6 +36,8 @@ $targetDir = GetTargetDir $projectName
 
 Remove-Item ./dist -Recurse -Force -ErrorAction Ignore
 
+New-Item -ItemType Directory -Force src | Out-Null
+Copy-Item "$projectName.gleam" src/ -Force
 { gleam build } | Invoke-Block
 
 $path = "build/dev/javascript/near_wallet/near_wallet.mjs"

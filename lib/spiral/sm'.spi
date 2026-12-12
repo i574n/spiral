@@ -2871,3 +2871,18 @@
 :# quoted_fields_reads_the_fields_of_a_state_row =
     quoted_fields "inl wait_of_a () = Waits (\"A\", \"train\", \"TRAIN44\")" |> _assert_eq [ "A"; "train"; "TRAIN44" ]
     (quoted_fields "no quotes here", quoted_fields "\"\"") |> _assert_eq ([], [ "" ])
+
+:= three_digits (x : i64) : string =
+    ? x < 10i64 ?> "00" ++# obj_to_string x |? x < 100i64 ?> "0" ++# obj_to_string x |: obj_to_string x
+
+:= grouped_digits (n : i64) : string =
+    :~ ^ grouped (x : i64) : string =
+        ? x < 1000i64 ?> obj_to_string x |: grouped (x / 1000i64) ++# "," ++# three_digits (x % 1000i64)
+    ? n < 0i64 ?> "-" ++# grouped (0i64 - n) |: grouped n
+
+///> rust
+///> gleam
+:# grouped_digits_puts_a_comma_every_three_digits =
+    (grouped_digits 0i64, grouped_digits 999i64, grouped_digits 1000i64, grouped_digits 12345i64)
+    |> _assert_eq ("0", "999", "1,000", "12,345")
+    (grouped_digits 1000007i64, grouped_digits -2500i64) |> _assert_eq ("1,000,007", "-2,500")

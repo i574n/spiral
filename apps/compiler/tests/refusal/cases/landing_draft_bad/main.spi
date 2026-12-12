@@ -1,0 +1,5 @@
+:= main () : i32 =
+    := spent = landing::ledger ()
+    := ~bytes = "release contents"
+    := done = landing::land spent (landing::draft_of bytes) bytes
+    0

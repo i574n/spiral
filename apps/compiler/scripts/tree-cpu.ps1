@@ -1,3 +1,5 @@
+$procFast = Join-Path $PSScriptRoot 'proc-fast.ps1'
+if (Test-Path -LiteralPath $procFast) { . $procFast } else { function Get-FastWin32Process { param([string] $Filter = '', [int] $OperationTimeoutSec = 0) if ($Filter) { Get-CimInstance -ClassName Win32_Process -Filter $Filter } else { Get-CimInstance -ClassName Win32_Process } }; function Get-FastCpuLoad { [int]((Get-CimInstance -ClassName Win32_Processor | Measure-Object LoadPercentage -Average).Average) } }
 if (-not ('TreeCpu' -as [type])) {
     Add-Type @'
 using System;
@@ -38,7 +40,7 @@ function Measure-TreeCpu([string] $Exe, [string[]] $ArgList, [hashtable] $Enviro
     $stdout = $process.StandardOutput.ReadToEndAsync()
     $stderr = $process.StandardError.ReadToEndAsync()
     $loads = [Collections.Generic.List[int]]::new()
-    while (-not $process.WaitForExit(10000)) { $loads.Add([int](Get-CimInstance Win32_Processor | Measure-Object LoadPercentage -Average).Average) }
+    while (-not $process.WaitForExit(10000)) { $loads.Add((Get-FastCpuLoad)) }
     $process.WaitForExit()
     $clock.Stop()
     $cpu = [TreeCpu]::Query($job)

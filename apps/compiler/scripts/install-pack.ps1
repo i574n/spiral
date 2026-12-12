@@ -17,6 +17,8 @@ param(
     [string] $Smoke = (Join-Path $PSScriptRoot '../../../lib/spiral/process.spi'),
     [switch] $Apply
 )
+$procFast = Join-Path $PSScriptRoot 'proc-fast.ps1'
+if (Test-Path -LiteralPath $procFast) { . $procFast } else { function Get-FastWin32Process { param([string] $Filter = '', [int] $OperationTimeoutSec = 0) if ($Filter) { Get-CimInstance -ClassName Win32_Process -Filter $Filter } else { Get-CimInstance -ClassName Win32_Process } }; function Get-FastCpuLoad { [int]((Get-CimInstance -ClassName Win32_Processor | Measure-Object LoadPercentage -Average).Average) } }
 $ErrorActionPreference = 'Stop'
 $CoreAppliers = @($CoreAppliers | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
 $HostAppliers = @($HostAppliers | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
@@ -221,7 +223,7 @@ if ($FromDir) {
     "from dir: $fetched, built from the reviewed candidate core $built"
 }
 $installed = Join-Path $cacheRoot 'spiral-bin/bin'
-$processes =if ($IsWindows) { @(Get-CimInstance Win32_Process) } else { @(Get-Process | ForEach-Object { [pscustomobject]@{ ProcessId = $_.Id; ParentProcessId = $(if ($_.Parent) { $_.Parent.Id } else { 0 }); Name = $_.ProcessName; CommandLine = $_.CommandLine; CreationDate = $_.StartTime } }) }
+$processes =if ($IsWindows) { @(Get-FastWin32Process) } else { @(Get-Process | ForEach-Object { [pscustomobject]@{ ProcessId = $_.Id; ParentProcessId = $(if ($_.Parent) { $_.Parent.Id } else { 0 }); Name = $_.ProcessName; CommandLine = $_.CommandLine; CreationDate = $_.StartTime } }) }
 $installedPattern = [regex]::Escape(($installed -replace '\\', '/'))
 $users = @($processes | Where-Object { $_.CommandLine -and ($_.CommandLine -replace '\\', '/') -match $installedPattern -and $_.ProcessId -ne $PID })
 $candidateDaemons = @($processes | Where-Object { $_.Name -in 'erl.exe', 'beam.smp', 'erl' } | Where-Object { ($_.CommandLine -match 'spiral\.notebook' -and $_.CommandLine -notmatch '--gate\b') -or $_.CommandLine -match 'CompilerDaemon' })

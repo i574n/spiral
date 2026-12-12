@@ -20,5 +20,6 @@
 := empty_log () : comp_log = { refunds = []; releases = []; cancels = [] }
 
 := main () : i32 =
-    := log = record (record (record (empty_log ()) (refund_key ()) 12.5f64) (release_key ()) 7i32) (cancel_key ()) "order-1"
+    := log =
+        record (record (record (empty_log ()) (refund_key ()) 12.5f64) (release_key ()) 7i32) (cancel_key ()) "order-1"
     listm::length (pending log (release_key ())) + listm::length (pending log (cancel_key ()))

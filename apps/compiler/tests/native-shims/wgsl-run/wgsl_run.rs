@@ -117,9 +117,29 @@ fn wait_for<T>(device: &wgpu::Device, lost: &AtomicBool, receiver: &std::sync::m
     }
 }
 
+fn dx12_first() -> bool {
+    cfg!(windows) && std::env::var_os("WGPU_BACKEND").is_none()
+}
+
+async fn pick_adapter(instance: &wgpu::Instance) -> Option<wgpu::Adapter> {
+    match wgpu::util::initialize_adapter_from_env(instance, None).await {
+        Ok(adapter) => Some(adapter),
+        Err(_) => request_adapter(instance).await,
+    }
+}
+
 async fn execute(source: &str, lanes: u32, chunk: u32) -> Result<Vec<i32>, Fail> {
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-    let adapter = match wgpu::util::initialize_adapter_from_env(&instance, None).await { Ok(adapter) => adapter, Err(_) => request_adapter(&instance).await.ok_or(Fail::NoAdapter)? };
+    let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle_from_env();
+    if dx12_first() {
+        descriptor.backends = wgpu::Backends::DX12;
+    }
+    let mut instance = wgpu::Instance::new(descriptor);
+    let mut adapter = pick_adapter(&instance).await;
+    if adapter.is_none() && dx12_first() {
+        instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+        adapter = pick_adapter(&instance).await;
+    }
+    let adapter = adapter.ok_or(Fail::NoAdapter)?;
     let timing = std::env::var_os("SPIRAL_WGSL_TIMING").is_some();
     let timing_log = std::env::var_os("SPIRAL_WGSL_TIMING_LOG");
     let info = adapter.get_info();

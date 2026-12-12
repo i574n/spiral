@@ -140,7 +140,7 @@ What the numbers say, and what they do not:
   `runtime_smoke`, `runtime_native`, `runtime_bench` and eight `bench_*` timing programs (one engine and one workload
   each); `inventory_indexed_model` is a module package without a `main`.
 - 31 `negative_*` sub-packages: programs the type checker must reject, one per forgery or misuse.
-- 8 `compiler_probe_*` sub-packages: compiler boundaries (GADT runtime ranks, existential helpers, recursive indexed
+- 8 `compiler_trial_*` sub-packages: compiler boundaries (GADT runtime ranks, existential helpers, recursive indexed
   definitions) kept as regression fixtures.
 - `bench.ps1` and `regex_crate_bench.rs`: the timing scripts below.
 
@@ -155,7 +155,7 @@ after the interned engine got its nominals, which changed only `runtime_bench`'s
 - All 31 `negative_*` sub-packages are rejected: 30 with the same error as before (two of them for the wrong reason,
   Open), and `negative_exact_rows_not_soundness_witness` now with its intended one (exact rows are not a soundness
   witness; before: `Unbound variable`, because its helper failed to parse).
-- 7 of the 8 `compiler_probe_*` sub-packages compile; `compiler_probe_gadt_uninhabited_payload_runtime` still stops at a
+- 7 of the 8 `compiler_trial_*` sub-packages compile; `compiler_trial_gadt_uninhabited_payload_runtime` still stops at a
   compile-time pattern miss on a GADT branch whose payload is uninhabited (FOR-D).
 - Native tier: `runtime_native`, `runtime_bench`, `indexed_dfa_state_cardinality` and `inventory_closed_dfa_runtime`
   built and run on C, Rust and Pascal, all exit 0; Rust and Pascal agree with C (12 runs, DISAGREE 0).
@@ -196,7 +196,7 @@ pwsh samples/mega_brzozowski_derivatives/bench.ps1 -Repeat 11 -RegexCrate
 
 - **A run-time GADT index** (a `finite_symbol_index n` that is a run-time value, e.g. the state of a `let rec` loop over
   the closed DFA) stops partial evaluation with a pattern miss on the uninhabited `finite_symbol_index
-  finite_length_zero` case (FOR-D, `compiler_probe_gadt_uninhabited_payload_runtime`). The compiled cores run on an
+  finite_length_zero` case (FOR-D, `compiler_trial_gadt_uninhabited_payload_runtime`). The compiled cores run on an
   `i32` state instead; the typed indices exist only during compilation.
 - **Compiler workarounds in the sample** (each a FOR-D with a repro under `samples/`): binding annotations instead of
   explicit type application (``f `T ()`` does not parse) and one-line `match` scrutinees

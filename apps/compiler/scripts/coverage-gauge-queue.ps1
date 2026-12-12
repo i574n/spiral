@@ -16,7 +16,8 @@ foreach ($backend in $Backends -split ',') {
     $output = pwsh -NoProfile -Command "& '$scripts/test.ps1' -Mode single-flight -Suite all -Native -Parallel 2 -ReuseNative -ReuseCompile -Gauge $backend" 2>&1
     $run = ($output | Select-String -Pattern 'run dir (\S+)' | Select-Object -First 1).Matches[0].Groups[1].Value
     if (-not $run) { "  no run dir"; continue }
-    $rows = Import-Csv (Join-Path $run 'results.tsv') -Delimiter "`t"
+    . (Join-Path $PSScriptRoot 'results-path.ps1')
+    $rows = Import-RunResults $run
     $listed = @($matrix.$backend)
     $gauged = @($rows | Where-Object { $_.backend -eq $backend -and $_.id -notin $listed })
     $agree = @($gauged | Where-Object oracle -eq 'agree' | ForEach-Object id | Sort-Object -Unique)

@@ -25,7 +25,7 @@ New-Item -ItemType Directory -Force $OutDir, $ReproDir | Out-Null
 $identity = Get-Content (Join-Path $bin 'build-identity.json') -Raw | ConvertFrom-Json
 "stage-fuzz-tokens ($Module, oracle $Oracle): compiler sourceSha16 $($identity.sourceSha16); sizes $($Sizes -join ','); $RoundSeeds programs per round; target $Programs; until $($Until.ToString('yyyy-MM-dd HH:mm'))"
 
-$spi = Join-Path $BundleRoot 'spi'
+$spi = $BundleRoot
 $proj = Join-Path $spi 'package.spiproj'
 $projText = [IO.File]::ReadAllText($proj)
 $drivers = @{

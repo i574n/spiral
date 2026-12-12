@@ -140,7 +140,7 @@ if ($Promote) {
     if (Test-Path $dest) { "fuzz-reduce: samples/$name already holds this signature; not promoted again"; exit 0 }
     New-Item -ItemType Directory -Force $dest | Out-Null
     [IO.File]::WriteAllText((Join-Path $dest 'main.spi'), $text)
-    [IO.File]::WriteAllText((Join-Path $dest 'package.spiproj'), "packageDir: ../../../../lib`npackages:`n    |core-`n    spiral-`nmodules:`n    main`n")
+    [IO.File]::WriteAllText((Join-Path $dest 'spiral.toml'), (ConvertTo-SpiralToml ([pscustomobject]@{ PackageDir = '../../../../lib'; Packages = @('|core-', 'spiral-'); Modules = @('main') })))
     [IO.File]::WriteAllText((Join-Path $dest 'signature.txt'), "$want`n$sigHash`nexpected ($Oracle): $oracleRow`nfrom $Repro`n")
     "fuzz-reduce: promoted to samples/$name; matrix rows to add: 'samples/$name' in the $Backend list (and $Oracle if it is not C); until the cause is fixed the $Backend row is a DISAGREE by design"
 }

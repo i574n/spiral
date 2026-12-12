@@ -1,0 +1,35 @@
+:< sm'_operators
+
+:! !! draft = string
+
+:! !! proven = { hash : string; job : string }
+
+:! !! landed = { hash : string; job : string }
+
+:| verdict =
+    | Green
+    | Red
+
+:= digest (bytes : string) : string = crypto::sha256_hex_spiral bytes
+
+:= draft_of (bytes : string) : draft = draft (digest bytes)
+
+:= draft_hash ((draft h) : draft) : string = h
+
+:= prove ((draft h) : draft) (job : string) (v : verdict) : proven =
+    ?= v ?|
+    | Green => proven { hash = h; job = job }
+    | Red => failwith ("prove: job " ++# job ++# " is not GREEN for " ++# h)
+
+:= ledger () : .hashset = compile_time::hashsetm::create ()
+
+:= accept (hash : string) (job : string) (bytes : string) : landed =
+    := got = digest bytes
+    := why = "land: hash mismatch: proven " ++# hash ++# ", bytes " ++# got
+    ? got = hash ?> landed { hash = got; job = job } |: failwith why
+
+:= land (spent : .hashset) ((proven p) & proof : proven) (bytes : string) : landed =
+    := fresh = compile_time::hashsetm::add spent proof
+    ? fresh ?> accept p::hash p::job bytes |: error_type "land: a Proven lands once; this one was already used"
+
+:= landed_hash ((landed l) : landed) : string = l::hash

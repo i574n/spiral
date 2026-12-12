@@ -1,8 +1,8 @@
 param([Parameter(Mandatory)][string] $Left, [Parameter(Mandatory)][string] $Right, [string[]] $Fields = @('compile', 'residual', 'native', 'exit', 'stdout', 'oracle'), [int] $Show = 12)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'results-path.ps1')
-$l = Import-Csv (Resolve-Results $Left) -Delimiter "`t"
-$r = Import-Csv (Resolve-Results $Right) -Delimiter "`t"
+$l = Import-RunResultsFile (Resolve-Results $Left)
+$r = Import-RunResultsFile (Resolve-Results $Right)
 $byKey = @{}; foreach ($row in $l) { $byKey["$($row.id)|$($row.backend)"] = $row }
 $seen = @{}
 $cells = foreach ($row in $r) {

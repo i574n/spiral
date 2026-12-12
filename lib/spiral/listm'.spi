@@ -26,11 +26,22 @@
     listm::init count \ _ => x
 
 := map4 f l1 l2 l3 l4 =
-    := ^ 루프 l1 l2 l3 l4 acc =
+    := ^ body f = \ l1 l2 l3 l4 acc =>
         ?= l1, l2, l3, l4 ?|
         | (x1 :: xs1), (x2 :: xs2), (x3 :: xs3), (x4 :: xs4) =>
             루프 xs1 xs2 xs3 xs4 (f x1 x2 x3 x4 :: acc)
         | _ => listm::rev acc
+    :& := 루프 l1 l2 l3 l4 acc =
+        ? (var_is l1 || var_is l2 || var_is l3 || var_is l4) |> not
+        ?> body f l1 l2 l3 l4 acc
+        |:
+            := f = ~~ f
+            := l1 = dyn l1
+            := l2 = dyn l2
+            := l3 = dyn l3
+            := l4 = dyn l4
+            := acc = dyn acc
+            ~~ body f l1 l2 l3 l4 acc
     루프 l1 l2 l3 l4 []
 
 := map4_ f l1 l2 l3 l4 =
@@ -46,6 +57,19 @@
     := xs = [ 1i32; 2; 3 ] |> dyn
     map4_ (\ a b c d => a + b + c + d) xs xs xs xs
     |> _assert_eq [ 4i32; 8; 12 ]
+
+///> rust
+///> gleam
+:# map4_walks_runtime_lists_at_run_time =
+    := ~xs = [ 1i32; 2; 3 ]
+    map4 (\ a b c d => a * 1000i32 + b * 100i32 + c * 10i32 + d) xs xs [ 1i32; 1 ] xs
+    |> _assert_eq [ 1111i32; 2212 ]
+
+///> rust
+///> gleam
+:# map4_folds_static_lists =
+    map4 (\ a b c d => a + b + c + d) [ 1i32; 2 ] [ 10i32; 20 ] [ 100i32; 200 ] [ 1000i32; 2000 ]
+    |> _assert_eq [ 1111i32; 2222 ]
 
 := init_series start end inc =
     := total : f64 = conv ((end - start) / inc) + 1
@@ -133,10 +157,23 @@
         |> _assert_eq 45
 
 := try_index_of \* b c {number}. (item : b) (list : list b) : option c =
-    := ^ 루프 \* a {number}. (i : a) : list b -> option a = \|
+    := ^ body (i : c) = \|
         | [] => None
         | x :: xs => ? x = item ?> Some i |: 루프 (i + 1) xs
+    :& := 루프 i list =
+        ? var_is list |> not
+        ?> body i list
+        |:
+            := i = dyn i
+            := list = dyn list
+            ~~ body i list
     루프 0 list
+
+///> rust
+///> gleam
+:# try_index_of_searches_a_runtime_list_at_run_time =
+    := ~l = [ 3i32; 8; 5; 10 ]
+    ((try_index_of 5i32 l : option i32), (try_index_of 40i32 l : option i32)) |> _assert_eq (Some 2i32, None)
 
 := index_of item =
     try_index_of item >> optionm::value
@@ -186,12 +223,19 @@
     |> _assert_eq (None : option i32)
 
 := try_find fn list =
-    := ^ 루프 = \|
+    := ^ body fn = \|
         | [] => None
         | x :: xs =>
             ? fn x
             ?> Some x
             |: 루프 xs
+    :& := 루프 list =
+        ? var_is list |> not
+        ?> body fn list
+        |:
+            := fn = ~~ fn
+            := list = dyn list
+            ~~ body fn list
     루프 list
 
 ///> zig
@@ -209,21 +253,7 @@
             |: 루프 xs
     루프 list
 
-:= try_find' fn list =
-    := ^ body fn = \|
-        | [] => None
-        | x :: xs =>
-            ? fn x
-            ?> Some x
-            |: 루프 xs
-    :& := 루프 list =
-        ? var_is list |> not
-        ?> body fn list
-        |:
-            := fn = ~~ fn
-            := list = dyn list
-            ~~ body fn list
-    루프 list
+:= try_find' fn list = try_find fn list
 
 ///> rust
 ///> gleam
@@ -267,11 +297,20 @@
         ? fn x ?> x :: acc |: acc
 
 := zip_with fn xs ys =
-    := ^ 루프 acc xs ys =
+    := ^ body fn = \ acc xs ys =>
         ?= xs, ys ?|
         | (x :: xs), (y :: ys) =>
             루프 (fn x y :: acc) xs ys
         | _ => listm::rev acc
+    :& := 루프 acc xs ys =
+        ? (var_is xs || var_is ys) |> not
+        ?> body fn acc xs ys
+        |:
+            := fn = ~~ fn
+            := acc = dyn acc
+            := xs = dyn xs
+            := ys = dyn ys
+            ~~ body fn acc xs ys
     루프 [] xs ys
 
 ///> zig
@@ -279,6 +318,12 @@
     ([ 1i32; 2; 3 ], [ 4; 5; 6 ])
     ||> zip_with (+)
     |> _assert_eq [ 5; 7; 9 ]
+
+///> rust
+///> gleam
+:# zip_with_combines_runtime_lists_at_run_time =
+    := ~xs = [ 1i32; 2; 3 ]
+    (zip_with (+) xs [ 10i32; 20 ], zip_with (+) [ 100i32 ] xs) |> _assert_eq ([ 11i32; 22 ], [ 101i32 ])
 
 := zip_with_ fn xs ys =
     :~ ^ 루프 acc xs ys =

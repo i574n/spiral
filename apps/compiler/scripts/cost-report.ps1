@@ -6,6 +6,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'env.ps1')
+. (Join-Path $PSScriptRoot 'results-path.ps1')
 
 function Get-Median([double[]] $values) {
     if (-not $values.Count) { return 0 }
@@ -56,13 +57,14 @@ if ($Notebooks) {
 }
 
 $runRoot = Join-Path (Get-SpiralCacheDir) 'runs'
-$recent = @(Get-ChildItem $runRoot -Directory | Where-Object { Test-Path (Join-Path $_.FullName 'results.tsv') } | Sort-Object LastWriteTime -Descending | Select-Object -First $Runs)
+$recent = @(Get-ChildItem $runRoot -Directory | Where-Object { $tsv = Join-Path $_.FullName 'results.tsv'; (Test-Path (Join-Path $_.FullName 'results.spi')) -or ((Test-Path $tsv) -and ((Get-Content $tsv -TotalCount 1) -match "^id`tbackend`tsuite`tcompile`t")) } | Sort-Object LastWriteTime -Descending | Select-Object -First $Runs)
 "== last $($recent.Count) matrix runs ($runRoot)"
 $recent | ForEach-Object {
-    $results = Join-Path $_.FullName 'results.tsv'
+    $typed = Join-Path $_.FullName 'results.spi'
+    $results = if (Test-Path $typed) { $typed } else { Join-Path $_.FullName 'results.tsv' }
     $first = Get-ChildItem $_.FullName -Filter 'worker*.jobs.tsv' | Sort-Object CreationTime | Select-Object -First 1
     $start = if ($first) { $first.CreationTime } else { $_.CreationTime }
-    $data = @(Import-Csv $results -Delimiter "`t")
+    $data = @(Import-RunResults $_.FullName)
     [pscustomobject]@{
         run = $_.Name; rows = $data.Count
         wall_min = [Math]::Round(((Get-Item $results).LastWriteTime - $start).TotalMinutes, 1)
@@ -74,9 +76,9 @@ $recent | ForEach-Object {
     }
 } | Format-Table -AutoSize | Out-String -Width 200
 
-$full = $recent | Where-Object { @(Import-Csv (Join-Path $_.FullName 'results.tsv') -Delimiter "`t").Count -ge 5000 } | Select-Object -First 1
+$full = $recent | Where-Object { @(Import-RunResults $_.FullName).Count -ge 5000 } | Select-Object -First 1
 if ($full) {
-    $data = @(Import-Csv (Join-Path $full.FullName 'results.tsv') -Delimiter "`t")
+    $data = @(Import-RunResults $full.FullName)
     "== cost by backend in $($full.Name) (summed row time; workers run in parallel)"
     $data | Group-Object backend | ForEach-Object {
         $c = @($_.Group | ForEach-Object { [double]('0' + $_.compile_ms) }); $n = @($_.Group | ForEach-Object { [double]('0' + $_.native_ms) })
@@ -87,11 +89,11 @@ if ($full) {
             agree = @($_.Group | Where-Object oracle -eq 'agree').Count
         }
     } | Sort-Object native_min -Descending | Format-Table -AutoSize | Out-String -Width 200
-    $history = @($recent | Where-Object { @(Import-Csv (Join-Path $_.FullName 'results.tsv') -Delimiter "`t").Count -ge 5000 } | Select-Object -First 5)
+    $history = @($recent | Where-Object { @(Import-RunResults $_.FullName).Count -ge 5000 } | Select-Object -First 5)
     if ($history.Count -ge 2) {
         $seen = @{}
         foreach ($run in $history) {
-            foreach ($r in Import-Csv (Join-Path $run.FullName 'results.tsv') -Delimiter "`t") {
+            foreach ($r in Import-RunResults $run.FullName) {
                 $key = "$($r.id)|$($r.backend)"
                 $state = "$($r.compile)|$($r.residual)|$($r.native)|$($r.exit)|$($r.stdout)"
                 if (-not $seen.ContainsKey($key)) { $seen[$key] = [Collections.Generic.HashSet[string]]::new() }

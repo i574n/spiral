@@ -8,6 +8,9 @@ param(
 Set-Location $ScriptDir
 $ErrorActionPreference = "Stop"
 
+pwsh -NoProfile -File (Join-Path $ScriptDir 'ps1-lint.ps1') -Root (Split-Path $ScriptDir) -Baseline (Join-Path $ScriptDir 'ps1-lint-baseline.ps1') -Mode Check
+if ($LASTEXITCODE) { throw "workflow.ps1 / ps1-lint: a rule count rose above scripts/ps1-lint-baseline.ps1 (exit $LASTEXITCODE)" }
+
 
 pwsh init.ps1
 
@@ -156,7 +159,7 @@ if ($Compiler) {
         pwsh ../apps/compiler/scripts/test.ps1 -Mode single-flight -Suite $Suite -Native -Parallel 4 @($Accept ? @('-Accept') : @()) *> $log
         $code = $LASTEXITCODE
         Get-Content $log -Tail 25 | Out-Host
-        $found = Select-String -Path $log -Pattern 'results: (.*results\.tsv)' | Select-Object -Last 1
+        $found = Select-String -Path $log -Pattern 'results: (.*results\.(spi|tsv))' | Select-Object -Last 1
         $path = $found ? $found.Matches[0].Groups[1].Value : $null
         [pscustomobject]@{ Code = $code; Results = $path }
     }
@@ -175,12 +178,13 @@ if ($Compiler) {
     else { 'ctl: no cached last-green compiler, so this run only records the trt arm' }
     $trt = & $suiteResults $trtCache (Join-Path $work 'suite-trt.log') -Accept
     $env:SPIRAL_BIN_CACHE_DIR = $trtCache
-    if (-not $trt.Results -or -not (Test-Path $trt.Results)) { throw "the trt suite wrote no results.tsv (exit $($trt.Code))" }
+    if (-not $trt.Results -or -not (Test-Path $trt.Results)) { throw "the trt suite wrote no results file (exit $($trt.Code))" }
+    . (Join-Path $PSScriptRoot '../apps/compiler/scripts/results-path.ps1')
     $changed = @()
     if ($ctl -and $ctl.Results -and (Test-Path $ctl.Results)) {
         $before = @{}
-        foreach ($row in Import-Csv $ctl.Results -Delimiter "`t") { $before["$($row.id)|$($row.backend)"] = $row }
-        foreach ($row in Import-Csv $trt.Results -Delimiter "`t") {
+        foreach ($row in Import-RunResultsFile $ctl.Results) { $before["$($row.id)|$($row.backend)"] = $row }
+        foreach ($row in Import-RunResultsFile $trt.Results) {
             $old = $before["$($row.id)|$($row.backend)"]
             if (-not $old) { continue }
             $fields = @('compile', 'native', 'exit', 'stdout') | Where-Object { $old.$_ -ne $row.$_ }
@@ -191,7 +195,7 @@ if ($Compiler) {
         $changed | Set-Content (Join-Path $trtCache 'ab-changed.txt')
     }
     elseif (-not $ctl -and $trt.Code -ne 0) { "ctl: no last-green compiler yet, so this run (suite exit $($trt.Code)) becomes the reference; later runs check the rows that change against it" }
-    elseif ($ctl) { throw "the ctl suite wrote no results.tsv (exit $($ctl.Code))" }
+    elseif ($ctl) { throw "the ctl suite wrote no results file (exit $($ctl.Code))" }
     if ($changed) { throw "$($changed.Count) row(s) changed between the last green compiler and this one; see ab-changed.txt" }
     if ($ctlDir) {
         if (Test-Path $ctlDir) { Remove-Item -Recurse -Force $ctlDir }

@@ -1,6 +1,6 @@
 param([string] $Install = '')
 $ErrorActionPreference = 'Stop'
-$spi = (Resolve-Path (Join-Path $PSScriptRoot '../../spi')).Path
+$spi = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $cache = $env:LOCALAPPDATA ?? $env:XDG_CACHE_HOME ?? (Join-Path $HOME '.cache')
 $folder = Join-Path $cache 'spiral-bin/tools/spiral-format'
 $exe = Join-Path $folder "spiral-format$(if ($IsWindows) { '.exe' })"

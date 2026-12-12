@@ -5,7 +5,8 @@ param(
 )
 $Backends = @($Backends | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 $runDir = if (Test-Path -LiteralPath $Run) { $Run } else { Join-Path "$env:LOCALAPPDATA\spiral-bin\runs" $Run }
-$rows = Import-Csv (Join-Path $runDir 'results.tsv') -Delimiter "`t"
+. (Join-Path $PSScriptRoot 'results-path.ps1')
+$rows = Import-RunResults $runDir
 $cIds = @($rows | Where-Object backend -eq 'C' | ForEach-Object id | Sort-Object -Unique)
 $features = @{}
 foreach ($id in $cIds) {

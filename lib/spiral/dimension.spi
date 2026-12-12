@@ -37,8 +37,8 @@
     em, ek, es, ea
 
 := vec_exponents \* m k s a. (_ : dvec m k s a) : exponent_row =
-    := probe : dimension m k s a = of_value 0.0
-    exponents probe
+    := gauge : dimension m k s a = of_value 0.0
+    exponents gauge
 
 := summed_exponents ((am, ak, sa, aa) : exponent_row) ((bm, bk, sb, ab) : exponent_row) : exponent_row =
     am + bm, ak + bk, sa + sb, aa + ab

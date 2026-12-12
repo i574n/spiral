@@ -2,7 +2,7 @@
 
 Layout: `spiral_compiler.fs` is the core; `dotnet/` holds the .NET projects (`host`, `core`, `lib`, `runtime-compat`);
 `scripts/` the build and test tooling; `tests/` the matrix and fixtures; `samples/` the sample folders until
-SAMPLES-OUT-OF-TMP retires them; `hopacsota/` the parallel-core plan; `spi/` the self-hosted compiler in Spiral.
+SAMPLES-OUT-OF-TMP retires them; `hopacsota/` the parallel-core plan; the `.spi` modules beside the core (listed in `package.spiproj`) the self-hosted compiler in Spiral.
 This directory is the bundle root (`$BundleRoot`, `SPIRAL_WORKSPACE_ROOT`); matrix rows are keyed by paths relative to it.
 
 Rules for humans and LLM sessions (browser sandbox or local Windows) that change the compiler.
@@ -241,7 +241,7 @@ compiles: without recycling RSS grows 0.895 MB per compile to a 1522 MB peak; wi
 (heap 0.003), peaks at 928 MB with 5 restarts, and costs 1.2% of compile time.
 
 `scripts/fuzz.ps1` is the differential fuzz runner (COMPILER-DIFF-FUZZ-M2). It compiles the seed driver once (the
-`fuzz_sweep` module of `spi/`, reading its seed range from `FUZZ_*` environment variables), then per round writes
+`fuzz_sweep` module of the self-hosted package, reading its seed range from `FUZZ_*` environment variables), then per round writes
 `-RoundSeeds` generated programs of one size (cycling `-Sizes`), compiles every seed on every `-Backends` entry through
 `-Workers` warm `--batch` processes with `SPIRAL_BATCH_RECYCLE_RSS_MB=-RecycleMb` (a recycled worker reruns its
 remaining jobs), builds and runs each output with the matrix's own tools (`Get-SpiralNativeTools`), and compares
@@ -782,7 +782,7 @@ The OpenQASM 3 backend (`codegenOpenQasm`, `--backend OpenQasm` / `.qasm`, 2026-
 `OPENQASM 3.0;`, one `def` per join point, and `output int[32] spiral_io` assigned from main (or `0` when main is unit).
 The program prints nothing. The native tier runs `qasm-run`
 (`SPIRAL_QASM_RUN` or the cache `toolchains/qasm-run` binary), the Spiral simulator in
-`tests/native-shims/openqasm-run/spi` compiled with `--backend Rust` from `qasm_main.spi` and built with `rustc -O`;
+`tests/native-shims/openqasm-run` compiled with `--backend Rust` from `qasm_main.spi` and built with `rustc -O`;
 without it the rows are `no-toolchain`. That simulator wraps `int[32]` and `uint[32]`, divides and takes remainder
 toward zero, shifts signed values arithmetically and unsigned values logically (the count keeps its low 5 bits), rounds
 `float[32]` after every operation, and exits with `spiral_io`. Stderr containing `qasm error:` is a build failure. A

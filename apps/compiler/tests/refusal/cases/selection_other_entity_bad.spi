@@ -43,7 +43,11 @@
     | Pick2 (fa, fb) => listm.map (\ (u : user_raw) => (cell_of fa u, cell_of fb u)) rows
 
 := main () : i32 =
-    := rows = [ { raw_name = "ana"; raw_age = 31i32; raw_email = "a@x" }; { raw_name = "bo"; raw_age = 11i32; raw_email = "b@x" } ]
+    := rows =
+        [
+            { raw_name = "ana"; raw_age = 31i32; raw_email = "a@x" }
+            { raw_name = "bo"; raw_age = 11i32; raw_email = "b@x" }
+        ]
     := picked = run_users (Pick2 (Name, Total)) rows
     ?= picked ?|
     | row :: _ =>

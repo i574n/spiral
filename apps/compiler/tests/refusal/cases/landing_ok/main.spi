@@ -1,0 +1,12 @@
+:= main () : i32 =
+    := spent = landing::ledger ()
+    := ~bytes = "release contents"
+    := proof = landing::prove (landing::draft_of bytes) "job-1" landing::Green
+    := done = landing::land spent proof bytes
+    := ~other = "hotfix contents"
+    := again = landing::land spent (landing::prove (landing::draft_of other) "job-2" landing::Green) other
+    ?
+        landing::landed_hash done = landing::draft_hash (landing::draft_of bytes)
+        && landing::landed_hash again <> landing::landed_hash done
+    ?> 0
+    |: 1

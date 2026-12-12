@@ -4,6 +4,7 @@ param(
     [string]$ListPath
 )
 . $PSScriptRoot/env.ps1
+. $PSScriptRoot/results-path.ps1
 
 function Get-SpiralSampleFamily([string]$Id) {
     $name = ($Id -replace '^samples/', '').Split('/')[0]
@@ -17,7 +18,7 @@ function Get-SpiralRunHistoryDirs([string]$Mode) {
     if (-not (Test-Path $runsRoot)) { return @() }
     @(Get-ChildItem $runsRoot -Directory | Where-Object {
             $name = $_.Name
-            ($prefixes | Where-Object { $name.StartsWith($_) }) -and (Test-Path (Join-Path $_.FullName 'results.tsv')) } |
+            ($prefixes | Where-Object { $name.StartsWith($_) }) -and (Get-SpiralRunResultsFile $_) } |
         Sort-Object { $_.Name -replace '^.*-(\d{8}-\d{6})$', '$1' })
 }
 
@@ -36,8 +37,13 @@ class SpiralRowHistory {
 
 function Get-SpiralColumnIndex([string[]]$Header, [string]$Name) { [Array]::IndexOf($Header, $Name) }
 
+function Get-SpiralRunResultsFile($run) {
+    foreach ($name in 'results.spi', 'results.tsv') { $p = Join-Path $run.FullName $name; if (Test-Path -LiteralPath $p) { return $p } }
+    $null
+}
+
 function Get-SpiralRunStamp($run) {
-    $results = Get-Item -LiteralPath (Join-Path $run.FullName 'results.tsv')
+    $results = Get-Item -LiteralPath (Get-SpiralRunResultsFile $run)
     "$($run.Name)|$($results.Length)|$($results.LastWriteTimeUtc.Ticks)|$(Test-Path (Join-Path $run.FullName 'fast-tier.tsv'))"
 }
 
@@ -75,9 +81,18 @@ function Get-SpiralRowHistory([string]$Mode, [double]$MaxTimeoutShare, [int]$Rec
         } catch { $rows.Clear(); $minedRuns = 0; $timeoutHeavyRuns = 0; $largestRun = 0; $reference = $null; $resumeAt = 0 }
     }
     foreach ($run in @($runDirs | Select-Object -Skip $resumeAt)) {
-        $lines = [IO.File]::ReadAllLines((Join-Path $run.FullName 'results.tsv'))
-        if ($lines.Count -lt 2) { continue }
-        $header = $lines[0].Split("`t")
+        $resultsFile = Get-SpiralRunResultsFile $run
+        if ($resultsFile.EndsWith('.spi')) {
+            $header = [string[]]$script:ResultColumns
+            $cells = Read-SpiralResultCells $resultsFile
+        }
+        else {
+            $lines = [IO.File]::ReadAllLines($resultsFile)
+            if ($lines.Count -lt 2) { continue }
+            $header = $lines[0].Split("`t")
+            $cells = [Collections.Generic.List[string[]]]::new($lines.Count)
+            for ($l = 1; $l -lt $lines.Count; $l++) { $cells.Add($lines[$l].Split("`t")) }
+        }
         $idAt = Get-SpiralColumnIndex $header 'id'
         $backendAt = Get-SpiralColumnIndex $header 'backend'
         $compileAt = Get-SpiralColumnIndex $header 'compile'
@@ -91,8 +106,7 @@ function Get-SpiralRowHistory([string]$Mode, [double]$MaxTimeoutShare, [int]$Rec
         $width = (@($idAt, $backendAt, $compileAt, $residualAt, $nativeAt, $exitAt, $oracleAt, $compileMsAt, $nativeMsAt) | Measure-Object -Maximum).Maximum
         $parsed = [Collections.Generic.List[string[]]]::new()
         $timeouts = 0
-        for ($l = 1; $l -lt $lines.Count; $l++) {
-            $f = $lines[$l].Split("`t")
+        foreach ($f in $cells) {
             if ($f.Count -le $width) { continue }
             $parsed.Add($f)
             if ($f[$compileAt] -eq 'timeout') { $timeouts++ }
@@ -152,15 +166,15 @@ function Get-SpiralMedian([Collections.Generic.List[double]]$Values) {
     if ($sorted.Count % 2) { $sorted[$middle] } else { ($sorted[$middle - 1] + $sorted[$middle]) / 2 }
 }
 
-function Get-SpiralFastTier([string]$Mode = 'single-flight', [hashtable]$Policy) {
-    $budget = [double]$Policy.BudgetSeconds
-    $history = Get-SpiralRowHistory $Mode ([double]$Policy.MaxTimeoutShare) ([int]$Policy.RecentCostRuns)
+function Get-SpiralFastTier([string]$Mode = 'single-flight', [hashtable]$Rules) {
+    $budget = [double]$Rules.BudgetSeconds
+    $history = Get-SpiralRowHistory $Mode ([double]$Rules.MaxTimeoutShare) ([int]$Rules.RecentCostRuns)
     if (-not $history.Reference) { throw "no $Mode run history under $(Join-Path (Get-SpiralCacheDir) 'runs'): run a full suite first" }
     $reference = $history.Reference
     $current = foreach ($key in ($reference.Keys | Sort-Object -Unique)) {
         $row = $history.Rows[$key]
         [pscustomobject]@{ Key = $key; Id = $row.Id; Backend = $row.Backend; Family = Get-SpiralSampleFamily $row.Id; Runs = $row.Runs
-            Changes = $row.Changes; FlipHistory = $row.FlipHistory; Signal = $row.Changes + 2 * $row.Flips; Cost = Get-SpiralMedian $row.Costs; Young = $row.Runs -lt [int]$Policy.MatureRuns }
+            Changes = $row.Changes; FlipHistory = $row.FlipHistory; Signal = $row.Changes + 2 * $row.Flips; Cost = Get-SpiralMedian $row.Costs; Young = $row.Runs -lt [int]$Rules.MatureRuns }
     }
     $current = @($current)
     $byKey = @{}
@@ -229,9 +243,9 @@ function Format-SpiralFastTier($Tier) {
     ($Tier.CostSeconds / [Math]::Max($Tier.AllCostSeconds, 1)), $Tier.Signal, $Tier.AllSignal, ($Tier.Signal / [Math]::Max($Tier.AllSignal, 1)), $Tier.Young, $Tier.FlipHistoriesCovered, $Tier.FlipHistories
 }
 
-$policy = (Import-PowerShellDataFile (Join-Path $BundleRoot 'tests/matrix.psd1') -SkipLimitCheck).Fast
-if ($BudgetSeconds -gt 0) { $policy = $policy.Clone(); $policy.BudgetSeconds = $BudgetSeconds }
-$tier = Get-SpiralFastTier $Mode $policy
+$rules = (Import-PowerShellDataFile (Join-Path $BundleRoot 'tests/matrix.psd1') -SkipLimitCheck).Fast
+if ($BudgetSeconds -gt 0) { $rules = $rules.Clone(); $rules.BudgetSeconds = $BudgetSeconds }
+$tier = Get-SpiralFastTier $Mode $rules
 Format-SpiralFastTier $tier
 if ($ListPath) {
     $tierOf = { param($row) if ($tier.Keys.Contains($row.Key)) { 'fast' } else { 'rest' } }

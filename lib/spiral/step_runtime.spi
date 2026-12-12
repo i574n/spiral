@@ -10,7 +10,7 @@
 
 :== actor s m = { init : () -> s; handle : s -> m -> step s }
 
-:| restart_policy =
+:| restart_strategy =
     | RestartAlways
     | RestartOnCrash
     | RestartNever
@@ -26,29 +26,29 @@
         draining : mut bool
         handle : s -> m -> step s
         init : () -> s
-        policy : restart_policy
+        strategy : restart_strategy
         budget : mut i32
         gave_up : mut bool
     }
 
 :== reply_cell t = mut (option t)
 
-:= supervise \* s m. (policy : restart_policy) (intensity : i32) (spec : actor s m) : step_handle s m =
+:= supervise \* s m. (strategy : restart_strategy) (intensity : i32) (spec : actor s m) : step_handle s m =
     {
         state = mut (Some (spec::init ()))
         mailbox = mut []
         draining = mut !-
         handle = spec::handle
         init = spec::init
-        policy = policy
+        strategy = strategy
         budget = mut intensity
         gave_up = mut !-
     }
 
 := spawn \* s m. (spec : actor s m) : step_handle s m = supervise RestartNever 0i32 spec
 
-:= restarts (policy : restart_policy) (reason : exit_reason) : bool =
-    ?= policy ?|
+:= restarts (strategy : restart_strategy) (reason : exit_reason) : bool =
+    ?= strategy ?|
     | RestartAlways => !+
     | RestartOnCrash => ?= reason ?| Abnormal _ => !+ | Normal => !-
     | RestartNever => !-
@@ -57,7 +57,7 @@
     := state = target::state
     := budget = target::budget
     := gave_up = target::gave_up
-    ? restarts target::policy reason |> not
+    ? restarts target::strategy reason |> not
     ?> state <- None
     |? *budget > 0i32 ?>
         budget <- *budget - 1i32

@@ -275,6 +275,36 @@ where
     T::Value::from_dyn(eval_dyn(raw))
 }
 
+#[cfg(test)]
+#[test]
+fn a_gadt_expression_evaluates_to_its_typed_value() {
+    let one = GadtExpr::lit_int(1);
+    let two = GadtExpr::lit_int(2);
+    let three = GadtExpr::add(one, two);
+    assert_eq!(three.eval(), 3);
+
+    let six = GadtExpr::mul(three, GadtExpr::lit_int(2));
+    assert_eq!(six.eval(), 6);
+
+    let is_six = GadtExpr::equals(six, GadtExpr::lit_int(6));
+    assert!(is_six.eval());
+
+    let result_str = GadtExpr::if_then_else(
+        is_six,
+        GadtExpr::lit_string("equals six"),
+        GadtExpr::lit_string("not six"),
+    );
+    assert_eq!(result_str.eval(), "equals six");
+
+    let other = GadtExpr::if_then_else(
+        GadtExpr::lit_bool(false),
+        GadtExpr::lit_string("taken"),
+        GadtExpr::lit_string("else"),
+    );
+    assert_eq!(other.eval(), "else");
+    assert_eq!(GadtExpr::lit_float(1.5).eval(), 1.5);
+}
+
 
 pub trait TokenKindTag: 'static + Send + Sync {
     fn kind_name() -> &'static str;
@@ -443,6 +473,17 @@ impl ProtocolClient<SessionActive> {
     }
 }
 
+#[cfg(test)]
+#[test]
+fn a_protocol_client_connects_starts_a_session_and_disconnects() {
+    let client = ProtocolClient::new("http://localhost:8000");
+    let connected = client.connect();
+    let session = connected.start_session("session_123");
+    assert_eq!(session.session_id.as_deref(), Some("session_123"));
+    let idle = session.disconnect();
+    assert_eq!(idle.session_id, None);
+}
+
 
 pub trait AnyTokenView: Send + Sync {
     fn kind(&self) -> &'static str;
@@ -506,6 +547,26 @@ impl ExistentialToken {
     pub fn column(&self) -> u32 {
         self.inner.column()
     }
+}
+
+#[cfg(test)]
+#[test]
+fn a_token_keeps_its_kind_through_the_existential_pack() {
+    let kw: GadtToken<KeywordTag> = GadtToken::new("inl", 1, 1);
+    assert_eq!(kw.kind(), "keyword");
+    assert_eq!(kw.zed_capture(), "keyword");
+
+    let op: GadtToken<OperatorTag> = GadtToken::new("->", 1, 5);
+    assert_eq!(op.kind(), "operator");
+
+    let stream: Vec<ExistentialToken> =
+        vec![ExistentialToken::pack(kw), ExistentialToken::pack(op)];
+
+    assert_eq!(stream.len(), 2);
+    assert_eq!(stream[0].text(), "inl");
+    assert_eq!(stream[0].kind(), "keyword");
+    assert_eq!(stream[1].text(), "->");
+    assert_eq!(stream[1].kind(), "operator");
 }
 
 
@@ -592,6 +653,24 @@ impl Functor for OptionFamily {
     }
 }
 
+#[cfg(test)]
+#[test]
+fn vec_and_option_families_map_zip_and_flat_map() {
+    let numbers = vec![1, 2, 3, 4];
+    let doubled = VecFamily::fmap(numbers, |x| x * 2);
+    assert_eq!(doubled, vec![2, 4, 6, 8]);
+
+    let zipped = VecFamily::zip_with(doubled.clone(), vec![1, 1, 1, 1], |a, b| a + b);
+    assert_eq!(zipped, vec![3, 5, 7, 9]);
+
+    let flat = VecFamily::flat_map(vec![1, 2], |x| vec![x, x * 10]);
+    assert_eq!(flat, vec![1, 10, 2, 20]);
+
+    let opt = Some(42);
+    let mapped_opt = OptionFamily::fmap(opt, |x| x.to_string());
+    assert_eq!(mapped_opt, Some("42".to_string()));
+}
+
 impl Applicative for OptionFamily {
     fn pure<A>(val: A) -> Option<A> {
         Some(val)
@@ -611,86 +690,5 @@ impl Monad for OptionFamily {
         Func: FnMut(A) -> Option<B>,
     {
         fa.and_then(f)
-    }
-}
-
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_gadt_evaluation() {
-        let one = GadtExpr::lit_int(1);
-        let two = GadtExpr::lit_int(2);
-        let three = GadtExpr::add(one, two);
-        assert_eq!(three.eval(), 3);
-
-        let six = GadtExpr::mul(three, GadtExpr::lit_int(2));
-        assert_eq!(six.eval(), 6);
-
-        let is_six = GadtExpr::equals(six, GadtExpr::lit_int(6));
-        assert!(is_six.eval());
-
-        let result_str = GadtExpr::if_then_else(
-            is_six,
-            GadtExpr::lit_string("equals six"),
-            GadtExpr::lit_string("not six"),
-        );
-        assert_eq!(result_str.eval(), "equals six");
-
-        let other = GadtExpr::if_then_else(
-            GadtExpr::lit_bool(false),
-            GadtExpr::lit_string("taken"),
-            GadtExpr::lit_string("else"),
-        );
-        assert_eq!(other.eval(), "else");
-        assert_eq!(GadtExpr::lit_float(1.5).eval(), 1.5);
-    }
-
-    #[test]
-    fn test_token_gadt_and_existential() {
-        let kw: GadtToken<KeywordTag> = GadtToken::new("inl", 1, 1);
-        assert_eq!(kw.kind(), "keyword");
-        assert_eq!(kw.zed_capture(), "keyword");
-
-        let op: GadtToken<OperatorTag> = GadtToken::new("->", 1, 5);
-        assert_eq!(op.kind(), "operator");
-
-        let stream: Vec<ExistentialToken> =
-            vec![ExistentialToken::pack(kw), ExistentialToken::pack(op)];
-
-        assert_eq!(stream.len(), 2);
-        assert_eq!(stream[0].text(), "inl");
-        assert_eq!(stream[0].kind(), "keyword");
-        assert_eq!(stream[1].text(), "->");
-        assert_eq!(stream[1].kind(), "operator");
-    }
-
-    #[test]
-    fn test_protocol_state_machine() {
-        let client = ProtocolClient::new("http://localhost:8000");
-        let connected = client.connect();
-        let session = connected.start_session("session_123");
-        assert_eq!(session.session_id.as_deref(), Some("session_123"));
-        let idle = session.disconnect();
-        assert_eq!(idle.session_id, None);
-    }
-
-    #[test]
-    fn test_hkt_functor_and_monad() {
-        let numbers = vec![1, 2, 3, 4];
-        let doubled = VecFamily::fmap(numbers, |x| x * 2);
-        assert_eq!(doubled, vec![2, 4, 6, 8]);
-
-        let zipped = VecFamily::zip_with(doubled.clone(), vec![1, 1, 1, 1], |a, b| a + b);
-        assert_eq!(zipped, vec![3, 5, 7, 9]);
-
-        let flat = VecFamily::flat_map(vec![1, 2], |x| vec![x, x * 10]);
-        assert_eq!(flat, vec![1, 10, 2, 20]);
-
-        let opt = Some(42);
-        let mapped_opt = OptionFamily::fmap(opt, |x| x.to_string());
-        assert_eq!(mapped_opt, Some("42".to_string()));
     }
 }

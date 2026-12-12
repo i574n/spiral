@@ -2,6 +2,18 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 3.0
 
 $script:BundleRoot = Split-Path $PSScriptRoot -Parent
+function Copy-SpiralCompilerPackage([string] $Dest, [string] $From = $script:BundleRoot) {
+    $proj = Join-Path $From 'package.spiproj'
+    $modules = [Collections.Generic.List[string]]::new(); $inModules = $false
+    foreach ($line in [IO.File]::ReadAllLines($proj)) {
+        if ($line -match '^modules:\s*$') { $inModules = $true; continue }
+        if ($inModules) { if ($line -match '^\s+(\S+)\s*$') { $modules.Add($Matches[1]) } else { $inModules = $false } }
+    }
+    if (-not $modules.Count) { throw "Copy-SpiralCompilerPackage: no modules listed in $proj" }
+    New-Item -ItemType Directory -Force $Dest | Out-Null
+    Copy-Item -LiteralPath $proj $Dest
+    foreach ($m in $modules) { Get-ChildItem -LiteralPath $From -File -Filter "$m.*" | Copy-Item -Destination $Dest }
+}
 
 function Get-SpiralCacheDir {
     $dir =
@@ -189,6 +201,37 @@ function Get-SpiralManifestText([string]$Dir) {
     $text = & (Resolve-SpiralDotnet) (Get-SpiralCompilerDll 'single-flight') --resolve-manifest $Dir 2>$null | Out-String
     if ($LASTEXITCODE) { throw "--resolve-manifest failed for $Dir" }
     $text
+}
+
+function ConvertFrom-SpiralManifest([string]$Text) {
+    $lines = $Text.Replace("`r`n", "`n") -split "`n"
+    $dir = ''; $packages = [Collections.Generic.List[string]]::new(); $modules = [Collections.Generic.List[string]]::new(); $section = ''
+    foreach ($line in $lines) {
+        if ($line -match '^packageDir:\s*(.*)$') { $dir = $Matches[1].Trim(); $section = ''; continue }
+        if ($line -match '^(packages|modules):\s*$') { $section = $Matches[1]; continue }
+        if ($line -match '^\S') { $section = ''; continue }
+        if ($section -and $line.Trim()) {
+            if ($section -eq 'packages') { $packages.Add($line.Trim()) } else { $modules.Add($(if ($line.StartsWith('    ')) { $line.Substring(4).TrimEnd() } else { $line.Trim() })) }
+        }
+    }
+    [pscustomobject]@{ PackageDir = $dir; Packages = @($packages); Modules = @($modules) }
+}
+
+function ConvertTo-SpiralToml([pscustomobject]$Manifest) {
+    $out = [Collections.Generic.List[string]]::new()
+    if ($Manifest.PackageDir) { $out.Add("packageDir = '$($Manifest.PackageDir)'") }
+    if (@($Manifest.Packages).Count) { $out.Add('packages = [' + ((@($Manifest.Packages) | ForEach-Object { "'$_'" }) -join ', ') + ']') }
+    if (@($Manifest.Modules).Count) { $out.Add("modules = '''"); foreach ($m in $Manifest.Modules) { $out.Add($m) }; $out.Add("'''") }
+    ($out -join "`n") + "`n"
+}
+
+function Set-SpiralWorkManifest([string]$Dir, [string]$PackageDir, [string[]]$Append = @()) {
+    $manifest = ConvertFrom-SpiralManifest (Get-SpiralManifestText $Dir)
+    $manifest.PackageDir = $PackageDir
+    $manifest.Modules = @($manifest.Modules) + @($Append | Where-Object { $_ })
+    $old = Join-Path $Dir 'package.spiproj'
+    if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old }
+    [IO.File]::WriteAllText((Join-Path $Dir 'spiral.toml'), (ConvertTo-SpiralToml $manifest))
 }
 
 function Get-FileSha256([string]$Path) {

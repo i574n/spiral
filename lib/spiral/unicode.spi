@@ -235,6 +235,25 @@
     |> listm::map is_alphanumeric
     |> _assert_eq [ !+; !+; !+; !+ ]
 
+:= rust_scalar_is_word_character (c : rust_scalar) : bool =
+    $'{ use unicode_general_category::GeneralCategory as G; let g = unicode_general_category::get_general_category(!c); \
+        g == G::UppercaseLetter || g == G::LowercaseLetter || g == G::TitlecaseLetter || g == G::ModifierLetter \
+        || g == G::OtherLetter || g == G::LetterNumber || g == G::OtherNumber }' : bool
+
+:= rust_is_word_character (c : i32) : bool =
+    (conv c : u32) |> rust_char_of_u32 |> optionm'::map rust_scalar_is_word_character |> optionm'::default_value' !-
+
+:= is_word_character (c : i32) : bool =
+    run_target \|
+        | Rust => \ () => rust_is_word_character c
+        | _ => \ () => no_arm "unicode.is_word_character"
+
+///> rust -d unicode-general-category
+:# a_word_character_is_a_letter_or_a_non_decimal_number =
+    [ 97i32; 1488i32; 8555i32; 189i32; 55i32; 45i32; 8203i32; 55296i32 ]
+    |> listm::map is_word_character
+    |> _assert_eq [ !+; !+; !+; !+; !-; !-; !-; !- ]
+
 := nfc (s : string) : string =
     backend_switch {
         Gleam = \ () =>
