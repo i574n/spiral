@@ -1,9 +1,2 @@
 packageDir = '../../lib'
 packages = ['|core-', 'spiral-']
-modules = '''
-oracle
-transformer
-graph
-train_grad
-train_run
-'''

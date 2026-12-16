@@ -8,7 +8,16 @@
     | LInt : i32
     | LBool : bool
     | LStr : string
+    | LWide : i64 * string
+    | LF64 : f64
+    | LF32 : f32
+    | LChar : i32
+    | LSym : string
     | LUnit
+
+:| macro_result =
+    | MacroUnit
+    | MacroValue
 
 :| ^ expr =
     | ELit : lit
@@ -20,6 +29,11 @@
     | ELt : expr * expr
     | ELte : expr * expr
     | EEq : expr * expr
+    | EGt : expr * expr
+    | EGte : expr * expr
+    | ENeq : expr * expr
+    | EDiv : expr * expr
+    | EMod : expr * expr
     | ENot : expr
     | EIf : expr * expr * expr
     | ELet : string * expr * expr
@@ -29,6 +43,7 @@
     | ELam : string * expr
     | EApp : expr * expr
     | EJoin : string * list expr
+    | EJoinExpr : string * list string * expr
     | EBox : string * expr
     | EMatch : expr * list (string * string * expr)
     | ERecord : list (string * expr)
@@ -36,12 +51,15 @@
     | EArray : list expr
     | EIndex : expr * expr
     | ELength : expr
+    | ECreate : string * expr
+    | ESet : expr * expr * expr
     | ESeq : expr * expr
     | EIntSwitch : expr * list expr * expr
     | EMutNew : list (string * expr)
     | EMutGet : expr * string
     | EMutSet : expr * string * expr
     | EDyn : expr
+    | EMacro : macro_result * list expr
 
 :| ^ value =
     | Static : lit
@@ -60,6 +78,11 @@
     | PLte
     | PEq
     | PConcat
+    | PGt
+    | PGte
+    | PNeq
+    | PDiv
+    | PMod
 
 :| op =
     | OPrim : prim * value * value
@@ -71,9 +94,13 @@
     | OLayoutGet : value * string
     | OLayoutSet : value * string * value
     | ODyn : value
+    | OCreate : value
+    | OSet : value * value * value
+    | OMacro : list value
 
 :| ^ bind =
     | BLet : i32 * op
+    | BUnit : op
     | BIf : i32 * value * list bind * value * list bind * value
     | BMatch : i32 * value * list (string * i32 * list bind * value)
     | BSwitch : i32 * value * list (list bind * value) * list bind * value
@@ -98,9 +125,11 @@
         if_limit : i32
         join_depth : i32
         join_limit : i32
+        tys : ordered_map::tree i32 string
+        unions : ordered_map::tree string string
     }
 
-:== defs = { table : ordered_map::tree string (list string * expr) }
+:== defs = { table : ordered_map::tree string (list string * expr); unions : ordered_map::tree string string }
 
 :~ fresh_state (first_var : i32) : peval_state =
     {
@@ -115,6 +144,8 @@
         if_limit = 1000i32
         join_depth = 0i32
         join_limit = 256i32
+        tys = ordered_map::empty ()
+        unions = ordered_map::empty ()
     }
 
 :~ fail_s (f : fault) (s : peval_state) : peval_state =
@@ -140,6 +171,11 @@
     | Static (LInt n) => "i" ++# sm'::format n
     | Static (LBool b) => ? b ?> "t" |: "f"
     | Static (LStr x) => "s" ++# sm'::format (sm'::length x : i32) ++# ":" ++# x
+    | Static (LWide (x, t)) => "w" ++# t ++# sm'::format x
+    | Static (LF64 x) => "d" ++# sm'::format x
+    | Static (LF32 x) => "e" ++# sm'::format x
+    | Static (LChar x) => "c" ++# sm'::format x
+    | Static (LSym x) => "y" ++# x
     | Static LUnit => "u"
     | Dyn i => "v" ++# sm'::format i
     | VPair (a, b) => "(" ++# cse_key a ++# "," ++# cse_key b ++# ")"
@@ -157,6 +193,11 @@
             | PLte => "<="
             | PEq => "="
             | PConcat => "++"
+            | PGt => ">"
+            | PGte => ">="
+            | PNeq => "<>"
+            | PDiv => "/"
+            | PMod => "%"
             ++# cse_key a
             ++# "|"
             ++# cse_key b
@@ -165,6 +206,58 @@
     | OLength a => Some ("#" ++# cse_key a)
     | _ => None
 
+:~ lit_ty (l : lit) : string =
+    ?= l ?|
+    | LInt _ => "i32"
+    | LBool _ => "bool"
+    | LStr _ => "string"
+    | LWide (_, t) => t
+    | LF64 _ => "f64"
+    | LF32 _ => "f32"
+    | LChar _ => "char"
+    | LSym _ => "?"
+    | LUnit => "()"
+
+:~ ^ value_ty_in (tys : ordered_map::tree i32 string) (v : value) : string =
+    ?= v ?|
+    | Static l => lit_ty l
+    | Dyn i => (?= ordered_map::find ordered_map::compare_i32 i tys ?| | Some t => t | None => "?")
+    | VPair (a, b) => value_ty_in tys a ++# " * " ++# value_ty_in tys b
+    | VArray (x :: _) => "array_base " ++# value_ty_in tys x
+    | _ => "?"
+
+:~ value_ty (v : value) (s : peval_state) : string =
+    ?= v ?|
+    | VUnion (c, _) => (?= ordered_map::find ordered_map::compare_string c s::unions ?| | Some t => t | None => "?")
+    | _ => value_ty_in s::tys v
+
+:~ elem_ty (t : string) : string =
+    := head = "array_base "
+    := cut : i32 = sm'::length head
+    ? sm'::starts_with head t ?> sm'::substring cut ((sm'::length t : i32) - cut) t |: "?"
+
+:~ op_ty (o : op) (s : peval_state) : string =
+    ?= o ?|
+    | OPrim (PLt, _, _) => "bool"
+    | OPrim (PLte, _, _) => "bool"
+    | OPrim (PEq, _, _) => "bool"
+    | OPrim (PGt, _, _) => "bool"
+    | OPrim (PGte, _, _) => "bool"
+    | OPrim (PNeq, _, _) => "bool"
+    | OPrim (PConcat, _, _) => "string"
+    | OPrim (_, a, _) => value_ty a s
+    | ONot _ => "bool"
+    | ODyn v => value_ty v s
+    | OIndex (a, _) => elem_ty (value_ty a s)
+    | OLength _ => "i32"
+    | OCall (tag, _) =>
+        ?=
+            listm::fold (\ (acc : option value) (j : join_def) => ? j::tag = tag ?> Some j::result |: acc) None s::joins
+        ?|
+        | Some r => value_ty r s
+        | None => "?"
+    | _ => "?"
+
 :~ emit (o : op) (s : peval_state) : value * peval_state =
     := key = op_key o
     := hit = ?= key ?| Some k => ordered_map::find ordered_map::compare_string k s::cse | None => None
@@ -172,7 +265,13 @@
     | Some i => Dyn i, s
     | None =>
         := cse = ?= key ?| Some k => ordered_map::insert ordered_map::compare_string k s::next s::cse | None => s::cse
-        Dyn s::next, { s ?| next = s::next + 1i32; binds = BLet (s::next, o) :: s::binds; cse = cse }
+        Dyn s::next,
+        { s ?|
+            next = s::next + 1i32
+            binds = BLet (s::next, o) :: s::binds
+            cse = cse
+            tys = ordered_map::insert ordered_map::compare_i32 s::next (op_ty o s) s::tys
+        }
 
 :~ fold_prim (p : prim) (a : value) (b : value) (s : peval_state) : value * peval_state =
     ?= p, a, b ?|
@@ -183,6 +282,26 @@
     | PLte, (Static (LInt x)), (Static (LInt y)) => Static (LBool (x <= y)), s
     | PEq, (Static (LInt x)), (Static (LInt y)) => Static (LBool (x = y)), s
     | PEq, (Static (LBool x)), (Static (LBool y)) => Static (LBool (x = y)), s
+    | PEq, (Static (LSym x)), (Static (LSym y)) => Static (LBool (x = y)), s
+    | PAdd, (Static (LWide (x, t))), (Static (LWide (y, u))) ?& t = u => Static (LWide (x + y, t)), s
+    | PSub, (Static (LWide (x, t))), (Static (LWide (y, u))) ?& t = u => Static (LWide (x - y, t)), s
+    | PMul, (Static (LWide (x, t))), (Static (LWide (y, u))) ?& t = u => Static (LWide (x * y, t)), s
+    | PLt, (Static (LWide (x, t))), (Static (LWide (y, u))) ?& t = u => Static (LBool (x < y)), s
+    | PLte, (Static (LWide (x, t))), (Static (LWide (y, u))) ?& t = u => Static (LBool (x <= y)), s
+    | PEq, (Static (LWide (x, t))), (Static (LWide (y, u))) ?& t = u => Static (LBool (x = y)), s
+    | PAdd, (Static (LF64 x)), (Static (LF64 y)) => Static (LF64 (x + y)), s
+    | PSub, (Static (LF64 x)), (Static (LF64 y)) => Static (LF64 (x - y)), s
+    | PMul, (Static (LF64 x)), (Static (LF64 y)) => Static (LF64 (x * y)), s
+    | PLt, (Static (LF64 x)), (Static (LF64 y)) => Static (LBool (x < y)), s
+    | PLte, (Static (LF64 x)), (Static (LF64 y)) => Static (LBool (x <= y)), s
+    | PEq, (Static (LF64 x)), (Static (LF64 y)) => Static (LBool (x = y)), s
+    | PAdd, (Static (LF32 x)), (Static (LF32 y)) => Static (LF32 (x + y)), s
+    | PSub, (Static (LF32 x)), (Static (LF32 y)) => Static (LF32 (x - y)), s
+    | PMul, (Static (LF32 x)), (Static (LF32 y)) => Static (LF32 (x * y)), s
+    | PLt, (Static (LF32 x)), (Static (LF32 y)) => Static (LBool (x < y)), s
+    | PLte, (Static (LF32 x)), (Static (LF32 y)) => Static (LBool (x <= y)), s
+    | PEq, (Static (LF32 x)), (Static (LF32 y)) => Static (LBool (x = y)), s
+    | PEq, (Static (LChar x)), (Static (LChar y)) => Static (LBool (x = y)), s
     | PConcat, (Static (LStr x)), (Static (LStr y)) => Static (LStr (x ++# y)), s
     | PConcat, (Static (LStr z)), _ ?& z = "" => b, s
     | PConcat, _, (Static (LStr z)) ?& z = "" => a, s
@@ -197,7 +316,15 @@
     | PLte, (Dyn x), (Dyn y) ?& x = y => Static (LBool !+), s
     | PEq, (Dyn x), (Dyn y) ?& x = y => Static (LBool !+), s
     | PSub, (Dyn x), (Dyn y) ?& x = y => Static (LInt 0i32), s
-    | _ => emit (OPrim (p, a, b)) s
+    | PGt, (Static (LInt x)), (Static (LInt y)) => Static (LBool (x > y)), s
+    | PGte, (Static (LInt x)), (Static (LInt y)) => Static (LBool (x >= y)), s
+    | PNeq, (Static (LInt x)), (Static (LInt y)) => Static (LBool (x <> y)), s
+    | PNeq, (Static (LBool x)), (Static (LBool y)) => Static (LBool (x <> y)), s
+    | PDiv, (Static (LInt x)), (Static (LInt y)) ?& y <> 0i32 => Static (LInt (x / y)), s
+    | PMod, (Static (LInt x)), (Static (LInt y)) ?& y <> 0i32 => Static (LInt (x % y)), s
+    | PGt, (Dyn x), (Dyn y) ?& x = y => Static (LBool !-), s
+    | PGte, (Dyn x), (Dyn y) ?& x = y => Static (LBool !+), s
+    | PNeq, (Dyn x), (Dyn y) ?& x = y => Static (LBool !-), s | _ => emit (OPrim (p, a, b)) s
 
 :~ fold_not (a : value) (s : peval_state) : value * peval_state =
     ?= a ?|
@@ -209,6 +336,11 @@
     | Static (LInt n) => "i" ++# sm'::format n
     | Static (LBool b) => ? b ?> "t" |: "f"
     | Static (LStr x) => "s" ++# sm'::format (sm'::length x : i32) ++# ":" ++# x
+    | Static (LWide (x, t)) => "w" ++# t ++# sm'::format x
+    | Static (LF64 x) => "d" ++# sm'::format x
+    | Static (LF32 x) => "e" ++# sm'::format x
+    | Static (LChar x) => "c" ++# sm'::format x
+    | Static (LSym x) => "y" ++# x
     | Static LUnit => "u"
     | Dyn _ => "_"
     | VPair (a, b) => "(" ++# shape_key a ++# "," ++# shape_key b ++# ")"
@@ -240,7 +372,10 @@
 
 :~ ^ as_params (v : value) (s : peval_state) : value * list i32 * peval_state =
     ?= v ?|
-    | Dyn _ => Dyn s::next, [ s::next ], { s ?| next = s::next + 1i32 }
+    | Dyn _ =>
+        Dyn s::next,
+        [ s::next ],
+        { s ?| next = s::next + 1i32; tys = ordered_map::insert ordered_map::compare_i32 s::next (value_ty v s) s::tys }
     | VPair (a, b) =>
         := pa, ia, s = as_params a s
         := pb, ib, s = as_params b s
@@ -290,6 +425,37 @@
     | [] => None
     | x :: rest => ? n = 0i32 ?> Some x |: nth_expr rest (n - 1i32)
 
+:~ box_union (v : value) (s : peval_state) : value * peval_state =
+    ?= v ?|
+    | VUnion _ => emit (ODyn v) s
+    | _ => v, s
+
+:~ join_result (tag : i32) (s : peval_state) : option value =
+    listm::fold (\ (acc : option value) (j : join_def) => ? j::tag = tag ?> Some j::result |: acc) None s::joins
+
+:~ leaf_rank (v : value) : i32 =
+    listm::fold
+        \ (m : i32) (x : value) =>
+            ?= x ?|
+            | Dyn i => ? i < m ?> i |: m
+            | _ => m
+        2147483647i32
+        (dyn_leaves v [])
+
+:~ ^ insert_ranked (x : string * value) (xs : list (string * value)) : list (string * value) =
+    ?= xs ?|
+    | [] => [ x ]
+    | y :: rest => ? leaf_rank (snd x) <= leaf_rank (snd y) ?> x :: xs |: y :: insert_ranked x rest
+
+:~ ranked (xs : list (string * value)) : list (string * value) =
+    listm::fold (\ (acc : list (string * value)) (x : string * value) => insert_ranked x acc) [] xs
+:~ closures_of (env : ordered_map::tree string value) : ordered_map::tree string value =
+    ordered_map::fold
+        \ (m : ordered_map::tree string value) (k : string) (v : value) =>
+            ? has_closure v ?> ordered_map::insert ordered_map::compare_string k v m |: m
+        (ordered_map::empty ())
+        env
+
 :~ ^ eval (d : defs) (env : ordered_map::tree string value) (e : expr) (s : peval_state) : value * peval_state =
     ? has_fault s ?> Static LUnit, s |: eval_step d env e s
 
@@ -311,6 +477,11 @@
     | ELt (x, y) => prim2 PLt x y s
     | ELte (x, y) => prim2 PLte x y s
     | EEq (x, y) => prim2 PEq x y s
+    | EGt (x, y) => prim2 PGt x y s
+    | EGte (x, y) => prim2 PGte x y s
+    | ENeq (x, y) => prim2 PNeq x y s
+    | EDiv (x, y) => prim2 PDiv x y s
+    | EMod (x, y) => prim2 PMod x y s
     | ENot x =>
         := a, s = eval d env x s
         fold_not a s
@@ -383,14 +554,18 @@
             ?= arm_of c arms ?|
             | Some (bindname, body) =>
                 eval d (ordered_map::insert ordered_map::compare_string bindname payload env) body s
-            | None => fail (Stuck ("peval_core: no arm for case " ++# c)) s
+            | None =>
+                ?= arm_of "_" arms ?|
+                | Some (bindname, body) =>
+                    eval d (ordered_map::insert ordered_map::compare_string bindname v env) body s
+                | None => fail (Stuck ("peval_core: no arm for case " ++# c)) s
         | Dyn _ =>
             := outer = s::binds
             := done, s = listm::fold (\ (acc : list (string * i32 * list bind * value) * peval_state) (arm : string * string * expr) =>
                 := done, s = acc
                 := c, bindname, body = arm
                 := p = s::next
-                := r, s = eval d (ordered_map::insert ordered_map::compare_string bindname (Dyn p) env) body { s ?| next = p + 1i32; binds = []; cse = ordered_map::empty () }
+                := r, s = eval d (ordered_map::insert ordered_map::compare_string bindname (? c = "_" ?> v |: Dyn p) env) body { s ?| next = p + 1i32; binds = []; cse = ordered_map::empty () }
                 (c, p, listm::rev s::binds, r) :: done, s) ([], s) arms
             := out = s::next
             Dyn out,
@@ -416,6 +591,19 @@
         ?= av ?|
         | VArray xs => Static (LInt (listm::fold (\ (n : i32) (_ : value) => n + 1i32) 0i32 xs)), s
         | _ => emit (OLength av) s
+    | ECreate (elem, n) =>
+        := nv, s = eval d env n s
+        := v, s = emit (OCreate nv) s
+        ?= v ?|
+        | Dyn i ?& elem <> "?" =>
+            v, { s ?| tys = ordered_map::insert ordered_map::compare_i32 i ("array_base " ++# elem) s::tys }
+        | _ => v, s
+    | ESet (a, i, x) =>
+        := av, s = eval d env a s
+        := iv, s = eval d env i s
+        := xv, s = eval d env x s
+        := xv, s = box_union xv s
+        Static LUnit, { s ?| binds = BUnit (OSet (av, iv, xv)) :: s::binds }
     | EIntSwitch (x, cases, fallback) =>
         := iv, s = eval d env x s
         ?= iv ?|
@@ -458,6 +646,14 @@
         ?= v ?|
         | Dyn _ => v, s
         | _ => emit (ODyn v) s
+    | EMacro (result, parts) =>
+        := done, s = listm::fold (\ (acc : list value * peval_state) (p : expr) =>
+            := done, s = acc
+            := v, s = eval d env p s
+            v :: done, s) ([], s) parts
+        ?= result ?|
+        | MacroUnit => Static LUnit, { s ?| binds = BUnit (OMacro (listm::rev done)) :: s::binds }
+        | MacroValue => emit (OMacro (listm::rev done)) s
     | ESeq (a, b) =>
         := _, s = eval d env a s
         eval d env b s
@@ -466,6 +662,10 @@
             := done, s = acc
             := v, s = eval d env a s
             v :: done, s) ([], s) args
+        := vals, s = listm::fold (\ (acc : list value * peval_state) (v : value) =>
+            := done, s = acc
+            := b, s = box_union v s
+            b :: done, s) ([], s) (listm::rev vals)
         := vals = listm::rev vals
         := key = name ++# "|" ++# sm'::concat_list ";" (listm::map shape_key vals)
         := dyn_args = listm::rev (listm::fold (\ (acc : list value) (v : value) => dyn_leaves v acc) [] vals)
@@ -493,17 +693,62 @@
                     := outer_cse = s::cse
                     := outer_depth = s::join_depth
                     := r, s =
-                        eval d (bind_all names (listm::rev params_rev) (ordered_map::empty ())) body { s ?|
+                        eval d (bind_all names (listm::rev params_rev) (closures_of env)) body { s ?|
                             binds = []
                             cse = ordered_map::empty ()
                             join_depth = outer_depth + 1i32
                         }
                     := j = { tag = t; name = name; params = ids; body = listm::rev s::binds; result = r }
                     t, { s ?| binds = outer; joins = j :: s::joins; cse = outer_cse; join_depth = outer_depth }
-        emit (OCall (tag, dyn_args)) s
-
+        ?= join_result tag s ?|
+        | Some (Static LUnit) => Static LUnit, { s ?| binds = BUnit (OCall (tag, dyn_args)) :: s::binds }
+        | _ => emit (OCall (tag, dyn_args)) s
+    | EJoinExpr (key, names, body) =>
+        := found_rev = listm::fold (\ (acc : list (string * value)) (n : string) =>
+            := hit = ordered_map::find ordered_map::compare_string n env
+            ?= hit ?|
+            | Some v => (n, v) :: acc
+            | None => acc) [] names
+        := found = listm::rev found_rev
+        := boxed, s = listm::fold (\ (acc : list (string * value) * peval_state) (nv : string * value) =>
+            := done, s = acc
+            := b, s = box_union (snd nv) s
+            (fst nv, b) :: done, s) ([], s) found
+        := present = ranked (listm::rev boxed)
+        := full =
+            "?" ++# key ++# "|"
+            ++# sm'::concat_list ";" (listm::map (\ (nv : string * value) => fst nv ++# "=" ++# shape_key (snd nv)) present)
+        := dyn_args =
+            listm::rev (
+                listm::fold (\ (acc : list value) (nv : string * value) => (? has_closure (snd nv) ?> acc |: dyn_leaves (snd nv) acc)) [] present
+            )
+        := tag, s =
+            ?= ordered_map::find ordered_map::compare_string full s::memo ?|
+            | Some t => t, s
+            | None ?& s::join_depth >= s::join_limit => -1i32, fail_s (RunawayJoin s::join_limit) s
+            | None =>
+                := t = s::next_tag
+                := s =
+                    { s ?| next_tag = t + 1i32; memo = ordered_map::insert ordered_map::compare_string full t s::memo }
+                := outer = s::binds
+                := benv, ids, s = listm::fold (\ (acc : ordered_map::tree string value * list i32 * peval_state) (nv : string * value) =>
+                    := m, ids, s = acc
+                    ? has_closure (snd nv)
+                    ?> (ordered_map::insert ordered_map::compare_string (fst nv) (snd nv) m, ids, s)
+                    |:
+                        := p, i, s = as_params (snd nv) s
+                        ordered_map::insert ordered_map::compare_string (fst nv) p m, listm::append ids i, s) (ordered_map::empty (), [], s) present
+                := outer_cse = s::cse
+                := outer_depth = s::join_depth
+                := r, s =
+                    eval d benv body { s ?| binds = []; cse = ordered_map::empty (); join_depth = outer_depth + 1i32 }
+                := j = { tag = t; name = "?"; params = ids; body = listm::rev s::binds; result = r }
+                t, { s ?| binds = outer; joins = j :: s::joins; cse = outer_cse; join_depth = outer_depth }
+        ?= join_result tag s ?|
+        | Some (Static LUnit) => Static LUnit, { s ?| binds = BUnit (OCall (tag, dyn_args)) :: s::binds }
+        | _ => emit (OCall (tag, dyn_args)) s
 :| outcome =
-    | Residual : value * list bind * list join_def
+    | Residual : value * list bind * list join_def * ordered_map::tree i32 string
     | Faulted : fault
 
 :~ peval_limits (if_limit : i32) (join_limit : i32) (d : defs) (inputs : list string) (e : expr) : outcome =
@@ -511,24 +756,34 @@
         := m, i = acc
         ordered_map::insert ordered_map::compare_string name (Dyn i) m, i + 1i32) (ordered_map::empty (), 0i32) inputs
     := s0 = fresh_state next
-    := v, s = eval d env e { s0 ?| if_limit = if_limit; join_limit = join_limit }
+    := v, s = eval d env e { s0 ?| if_limit = if_limit; join_limit = join_limit; unions = d::unions }
     ?= s::fault ?|
     | Some f => Faulted f
-    | None => Residual (v, listm::rev s::binds, listm::rev s::joins)
+    | None => Residual (v, listm::rev s::binds, listm::rev s::joins, s::tys)
 
 :~ peval_outcome (d : defs) (inputs : list string) (e : expr) : outcome = peval_limits 1000i32 256i32 d inputs e
 
 :~ peval_with (d : defs) (inputs : list string) (e : expr) : value * list bind * list join_def =
     ?= peval_outcome d inputs e ?|
-    | Residual (v, bs, js) => v, bs, js
+    | Residual (v, bs, js, _) => v, bs, js
     | Faulted f => failwith ("peval_core: " ++# fault_text f)
 
-:~ no_defs () : defs = { table = ordered_map::empty () }
+:~ no_defs () : defs = { table = ordered_map::empty (); unions = ordered_map::empty () }
 
 :~ defs_of (l : list (string * list string * expr)) : defs =
     { table = listm::fold (\ (m : ordered_map::tree string (list string * expr)) (x : string * list string * expr) =>
         := name, params, body = x
-        ordered_map::insert ordered_map::compare_string name (params, body) m) (ordered_map::empty ()) l }
+        ordered_map::insert ordered_map::compare_string name (params, body) m) (ordered_map::empty ()) l; unions = ordered_map::empty () }
+
+:~ with_unions (d : defs) (cases : list (string * string)) : defs =
+    { d ?|
+        unions =
+            listm::fold
+                \ (m : ordered_map::tree string string) (c : string * string) =>
+                    ordered_map::insert ordered_map::compare_string (fst c) (snd c) m
+                d::unions
+                cases
+    }
 
 :~ peval (inputs : list string) (e : expr) : value * list bind =
     := v, bs, _ = peval_with (no_defs ()) inputs e
@@ -618,11 +873,43 @@
     := v, bs = peval [ "x" ] (ELet ("r", r, EAdd (EField (EVar "r", "a"), EField (EVar "r", "b"))))
     (v, bind_count bs) |> _assert_eq (Dyn 1i32, 1i32)
 
+:~ hex4 (n : i32) : string =
+    := digit (k : i32) : string = sm'::substring k 1i32 "0123456789abcdef"
+    digit ((n / 4096i32) % 16i32) ++# digit ((n / 256i32) % 16i32) ++# digit ((n / 16i32) % 16i32) ++# digit (n % 16i32)
+
+:~ char_quoted (c : i32) : string =
+    ? c = 34i32
+    ?> "\\\""
+    |? c = 92i32
+    ?> "\\\\"
+    |? c = 10i32
+    ?> "\\n"
+    |? c = 13i32
+    ?> "\\r"
+    |? c = 9i32
+    ?> "\\t"
+    |? c < 32i32
+    ?> "\\u" ++# hex4 c
+    |: unicode::scalar_text c
+
+:~ string_quoted (x : string) : string =
+    x
+    |> sm'::replace "\\" "\\\\"
+    |> sm'::replace "\"" "\\\""
+    |> sm'::replace "\n" "\\n"
+    |> sm'::replace "\r" "\\r"
+    |> sm'::replace "\t" "\\t"
+
 :~ lit_text (l : lit) : string =
     ?= l ?|
     | LInt n => sm'::format n
     | LBool b => ? b ?> "true" |: "false"
-    | LStr x => "\"" ++# x ++# "\""
+    | LStr x => "\"" ++# string_quoted x ++# "\""
+    | LWide (x, _) => sm'::format x
+    | LF64 x => sm'::format_fixed 6i32 x
+    | LF32 x => sm'::format_fixed 6i32 (convert::convert x)
+    | LChar x => "c\"" ++# char_quoted x ++# "\""
+    | LSym x => "." ++# x
     | LUnit => "()"
 
 :~ ^ value_text (v : value) : string =
@@ -644,6 +931,11 @@
     | PLte => "LTE"
     | PEq => "EQ"
     | PConcat => "StringConcat"
+    | PGt => "GT"
+    | PGte => "GTE"
+    | PNeq => "NEQ"
+    | PDiv => "Div"
+    | PMod => "Mod"
 
 :~ op_text (o : op) : string =
     ?= o ?|
@@ -654,8 +946,13 @@
     | OLength _ => "TyArrayLength"
     | OLayoutNew _ => "TyToLayout"
     | OLayoutGet _ => "TyLayoutIndexByKey"
+    | ODyn (VUnion _) => "TyUnionBox"
+    | ODyn (VArray _) => "TyArrayLiteral"
     | ODyn v => "Dyn " ++# value_text v
+    | OCreate _ => "TyArrayCreate"
+    | OSet (a, i, x) => "ArrayIndexSet " ++# value_text a ++# " " ++# value_text i ++# " " ++# value_text x
     | OLayoutSet _ => "TyLayoutMutableSet"
+    | OMacro _ => "TyMacro"
 
 :~ ^ insert_arm
     (a : string * i32 * list bind * value) (xs : list (string * i32 * list bind * value))
@@ -684,48 +981,83 @@
 
 :~ ^ indent (depth : i32) : string = ? depth <= 0i32 ?> "" |: "    " ++# indent (depth - 1i32)
 
-:~ ^ bind_lines (depth : i32) (bs : list bind) : list string =
-    listm::fold (\ (acc : list string) (b : bind) => listm::append acc (one_bind depth b)) [] bs
+:~ arg_text (tys : ordered_map::tree i32 string) (v : value) : string =
+    ?= v ?|
+    | Dyn i =>
+        ?= ordered_map::find ordered_map::compare_i32 i tys ?|
+        | Some ty ?& ty <> "?" => "v" ++# sm'::format i ++# " : " ++# ty
+        | _ => value_text v
+    | _ => value_text v
 
-:& :~ one_bind (depth : i32) (b : bind) : list string =
+:~ op_text_t (tys : ordered_map::tree i32 string) (o : op) : string =
+    ?= o ?|
+    | OCall (tag, args) => "jp" ++# sm'::format tag ++# " " ++# sm'::concat_list ", " (listm::map (arg_text tys) args)
+    | _ => op_text o
+
+:~ ^ bind_lines (tys : ordered_map::tree i32 string) (depth : i32) (bs : list bind) : list string =
+    listm::fold (\ (acc : list string) (b : bind) => listm::append acc (one_bind tys depth b)) [] bs
+
+:& :~ one_bind (tys : ordered_map::tree i32 string) (depth : i32) (b : bind) : list string =
     ?= b ?|
-    | BLet (i, o) => [ indent depth ++# "let v" ++# sm'::format i ++# " = " ++# op_text o ]
+    | BLet (i, o) => [ indent depth ++# "let v" ++# sm'::format i ++# " = " ++# op_text_t tys o ]
+    | BUnit o => [ indent depth ++# "let () = " ++# op_text_t tys o ]
     | BIf (out, c, tb, tv, fb, fv) =>
         listm::append [ indent depth ++# "let v" ++# sm'::format out ++# " = if " ++# value_text c ]
-            (listm::append (block_lines (depth + 1i32) tb tv)
-                (listm::append [ indent depth ++# "else" ] (block_lines (depth + 1i32) fb fv)))
+            (listm::append (block_lines tys (depth + 1i32) tb tv)
+                (listm::append [ indent depth ++# "else" ] (block_lines tys (depth + 1i32) fb fv)))
     | BSwitch (out, scrutinee, cases, fb, fv) =>
-        listm::append [ indent depth ++# "let v" ++# sm'::format out ++# " = switch " ++# value_text scrutinee ]
+        listm::append [ indent depth ++# "let v" ++# sm'::format out ++# " = switch " ++# arg_text tys scrutinee ]
             (listm::append (listm::fold (\ (acc : list string * i32) (cv : list bind * value) =>
                 := lines, i = acc
                 := body, r = cv
-                listm::append lines (listm::append [ indent depth ++# "case " ++# sm'::format i ] (block_lines (depth + 1i32) body r)), i + 1i32) ([], 0i32) cases |> fst)
-                (listm::append [ indent depth ++# "default" ] (block_lines (depth + 1i32) fb fv)))
+                listm::append lines (listm::append [ indent depth ++# "case " ++# sm'::format i ] (block_lines tys (depth + 1i32) body r)), i + 1i32) ([], 0i32) cases |> fst)
+                (listm::append [ indent depth ++# "default" ] (block_lines tys (depth + 1i32) fb fv)))
     | BMatch (out, scrutinee, arms) =>
-        listm::append [ indent depth ++# "let v" ++# sm'::format out ++# " = unbox " ++# value_text scrutinee ]
+        listm::append [ indent depth ++# "let v" ++# sm'::format out ++# " = unbox " ++# arg_text tys scrutinee ]
             (listm::fold (\ (acc : list string) (arm : string * i32 * list bind * value) =>
                 := c, p, body, r = arm
-                listm::append acc (listm::append [ indent depth ++# "| " ++# c ] (block_lines (depth + 1i32) body r))) [] (sorted_arms arms))
+                listm::append acc (listm::append [ indent depth ++# "| " ++# c ] (block_lines tys (depth + 1i32) body r))) [] (sorted_arms arms))
 
-:& :~ block_lines (depth : i32) (bs : list bind) (result : value) : list string =
+:& :~ block_lines (tys : ordered_map::tree i32 string) (depth : i32) (bs : list bind) (result : value) : list string =
     ?= listm::rev bs, result ?|
     | (BLet (i, OCall (tag, args)) :: earlier), (Dyn r) ?& i = r =>
-        listm::append (bind_lines depth (listm::rev earlier)) [
-            indent depth ++# "return " ++# op_text (OCall (tag, args))
+        listm::append (bind_lines tys depth (listm::rev earlier)) [
+            indent depth ++# "return " ++# op_text_t tys (OCall (tag, args))
         ]
     | (BIf (out, c, tb, tv, fb, fv) :: earlier), (Dyn r) ?& out = r =>
-        := head = bind_lines depth (listm::rev earlier)
-        := tail = one_bind depth (BIf (out, c, tb, tv, fb, fv))
+        := head = bind_lines tys depth (listm::rev earlier)
+        := tail = one_bind tys depth (BIf (out, c, tb, tv, fb, fv))
         ?= tail ?|
         | first :: rest => listm::append head ((indent depth ++# "return if " ++# value_text c) :: rest)
         | [] => head
-    | _ => listm::append (bind_lines depth bs) [ indent depth ++# "return " ++# value_text result ]
+    | (BMatch (out, scrutinee, arms) :: earlier), (Dyn r) ?& out = r =>
+        := head = bind_lines tys depth (listm::rev earlier)
+        := tail = one_bind tys depth (BMatch (out, scrutinee, arms))
+        ?= tail ?|
+        | first :: rest => listm::append head ((indent depth ++# "return unbox " ++# arg_text tys scrutinee) :: rest)
+        | [] => head
+    | _ => listm::append (bind_lines tys depth bs) [ indent depth ++# "return " ++# value_text result ]
+
+:~ render_with
+    (typed : bool) (tys : ordered_map::tree i32 string) (result : value) (bs : list bind) (js : list join_def)
+    : string
+    =
+    := main = listm::append [ "main" ] (block_lines tys 1i32 bs result)
+    := head (j : join_def) =
+        "jp"
+        ++# sm'::format j::tag
+        ++# " method "
+        ++# j::name
+        ++# (? typed ?> " -> " ++# value_ty_in tys j::result |: "")
+    := joins = listm::fold (\ (acc : list string) (j : join_def) =>
+        listm::append acc (listm::append [ head j ] (block_lines tys 1i32 j::body j::result))) [] (sorted_joins js)
+    sm'::concat_list "\n" (listm::append main joins) ++# "\n"
 
 :~ render (result : value) (bs : list bind) (js : list join_def) : string =
-    := main = listm::append [ "main" ] (block_lines 1i32 bs result)
-    := joins = listm::fold (\ (acc : list string) (j : join_def) =>
-        listm::append acc (listm::append [ "jp" ++# sm'::format j::tag ++# " method " ++# j::name ] (block_lines 1i32 j::body j::result))) [] (sorted_joins js)
-    sm'::concat_list "\n" (listm::append main joins) ++# "\n"
+    render_with !- (ordered_map::empty ()) result bs js
+
+:~ render_typed (tys : ordered_map::tree i32 string) (result : value) (bs : list bind) (js : list join_def) : string =
+    render_with !+ tys result bs js
 
 ///> rust
 :# the_residual_renders_in_the_core_dump_line_format =
@@ -782,7 +1114,7 @@
 
 :~ outcome_text (o : outcome) : string =
     ?= o ?|
-    | Residual (v, bs, js) => render v bs js
+    | Residual (v, bs, js, tys) => render_typed tys v bs js
     | Faulted f => "fault: " ++# fault_text f
 
 ///> rust

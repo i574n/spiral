@@ -10555,7 +10555,7 @@ module spiral_compiler =
     let cse_add (d: LangEnv) k v = (List.head d.cse).Add(k,v)
 
     /// ### show_ty
-    let show_ty x =
+    let show_ty_marked (marks_heap_unions : bool) x =
         let rec f prec x =
             let p = p prec
             match x with
@@ -10568,7 +10568,9 @@ module spiral_compiler =
             | YForall -> p 0 (sprintf "forall ?. ?")
             | YExists -> p 0 (sprintf "exists ?. ?")
             | YRecord l -> sprintf "{%s}" (l |> Map.toList |> List.map (fun ((_,k),v) -> sprintf "%s : %s" k (f -1 v)) |> String.concat "; ")
-            | YUnion l -> sprintf "{%s}" (l.Item.cases |> Map.toList |> List.map (fun ((_,k),v) -> sprintf "%s : %s" k (f -1 v)) |> String.concat " | ")
+            | YUnion l ->
+                let body = sprintf "{%s}" (l.Item.cases |> Map.toList |> List.map (fun ((_,k),v) -> sprintf "%s : %s" k (f -1 v)) |> String.concat " | ")
+                if marks_heap_unions && l.Item.layout = UHeap then p 30 ("rec " + body) else body
             | YPrim x -> show_primt x
             | YArray a -> p 30 (sprintf "array_base %s" (f 30 a))
             | YFun(a,b,FT_Vanilla) -> p 20 (sprintf "%s -> %s" (f 20 a) (f 19 b))
@@ -10580,6 +10582,7 @@ module spiral_compiler =
             | YNominal x -> x.node.name
             | YMetavar _ -> "?"
         f -1 x
+    let show_ty x = show_ty_marked false x
 
     /// ### show_data
     let show_data x =
@@ -10921,6 +10924,7 @@ module spiral_compiler =
                     tags.[k] <- t
                     pending.Enqueue((k, t))
                     t
+            let show_ty t = show_ty_marked true t
             let tyv (L(i, t) : TyV) = $"v{i} : {show_ty t}"
             let quoted (text : string) =
                 let q = System.Text.StringBuilder "\""
@@ -10944,6 +10948,11 @@ module spiral_compiler =
                 | DNominal(x, _) | DUnion(x, _) -> data x
                 | _ -> show_data d
             let line (depth : int) (s : string) = sb.Append(System.String(' ', depth * 4)).Append(s).Append('\n') |> ignore
+            let names depth (body : TypedBind []) =
+                if detailed then
+                    match bodyVarNames.TryGetValue body with
+                    | true, d when d.Count > 0 -> line depth ("names " + (d |> Seq.sortBy (fun kv -> kv.Key) |> Seq.map (fun kv -> $"{kv.Key}:{kv.Value}") |> String.concat " "))
+                    | _ -> ()
             let caseName (o : TypedOp) = (fst (Microsoft.FSharp.Reflection.FSharpValue.GetUnionFields(o, typeof<TypedOp>))).Name
             let rec binds depth (xs : TypedBind []) = for x in xs do bind depth x
             and bind depth x =
@@ -10995,6 +11004,7 @@ module spiral_compiler =
                 | TyStringLength(t, x) when detailed -> line depth $"{lead}TyStringLength {show_ty t} {data x}"
                 | _ -> line depth $"{lead}{caseName o}"
             line 0 "main"
+            names 1 a
             binds 1 a
             while pending.Count > 0 do
                 let k, t = pending.Dequeue()
@@ -11005,7 +11015,7 @@ module spiral_compiler =
                         match d.TryGetValue c with
                         | true, (body, ret, name) ->
                             line 0 $"""jp{t} method {defaultArg name "?"} -> {ret |> Option.map show_ty |> Option.defaultValue "?"}"""
-                            body |> Option.iter (binds 1)
+                            body |> Option.iter (fun body -> names 1 body; binds 1 body)
                         | _ -> line 0 $"jp{t} method (no body)"
                     | _ -> line 0 $"jp{t} method (no body)"
                 | JPClosure(key, c) ->

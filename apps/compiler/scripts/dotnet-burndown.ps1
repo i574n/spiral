@@ -7,7 +7,9 @@ param(
     [string] $Kit = 'kit',
     [string] $As = 'compiler',
     [switch] $Record,
-    [string] $PlantedRows = ''
+    [string] $PlantedRows = '',
+    [string] $AlertTool = '',
+    [string] $AlertNode = 'workstation'
 )
 $ErrorActionPreference = 'Stop'
 if (-not $Backlog) { throw 'pass -Backlog <backlog root> or set RIG_BACKLOG_ROOT' }
@@ -86,6 +88,10 @@ if ($Record -and -not ($history | Where-Object Day -eq $today)) {
     & $Kit agile note $Backlog $Goal $text --as $As | Select-Object -Last 1
 }
 
-if ($missing.Count) { "VERDICT dotnet-burndown: RED (definition gap: $($missing -join ', ') not in the deps closure of $Goal)"; exit 1 }
-if ($flat) { "VERDICT dotnet-burndown: ALARM (critical path did not fall in $FlatDays days: $($old[0].Cp) h on $($old[0].Day), $([Math]::Round($cp.Hours, 1)) h now)"; exit 2 }
+function Send-Alert([string] $verdict) {
+    if ($AlertTool) { & $AlertTool -Node $AlertNode -Lane $As -Minutes 0 -Status 'dotnet-burndown' -Since $today -Text $verdict }
+}
+
+if ($missing.Count) { $v = "VERDICT dotnet-burndown: RED (definition gap: $($missing -join ', ') not in the deps closure of $Goal)"; $v; Send-Alert $v; exit 1 }
+if ($flat) { $v = "VERDICT dotnet-burndown: ALARM (critical path did not fall in $FlatDays days: $($old[0].Cp) h on $($old[0].Day), $([Math]::Round($cp.Hours, 1)) h now)"; $v; Send-Alert $v; exit 2 }
 'VERDICT dotnet-burndown: GREEN (every required stage in the deps closure; critical path {0:N1} h)' -f $cp.Hours

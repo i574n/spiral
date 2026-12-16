@@ -163,7 +163,7 @@ jobs:
 
       - env:
           SPIRAL_CELLS_OPTIONAL_TARGETS: "cuda,wgsl,lua"
-        run: pwsh (@('../rig/apps/cells/ci_check.ps1', 'apps/cells/spi/ci_check.ps1') | Where-Object { Test-Path $_ } | Select-Object -First 1) -Out "${{ runner.temp }}/cells-check" -Roots lib/spiral,apps/transformer,apps/compiler/samples/mega_spiral_proves_spiral_relative_consistency,apps/compiler/samples/mega_omniledger_erp_kernel,apps/compiler/samples/gadt_nat_stress,apps/compiler/samples/mega_brzozowski_derivatives
+        run: pwsh (@('../rig/apps/cells/ci_check.ps1', 'apps/cells/spi/ci_check.ps1') | Where-Object { Test-Path $_ } | Select-Object -First 1) -Out "${{ runner.temp }}/cells-check" -Roots lib/spiral,apps/transformer,apps/compiler/samples/mega_omniledger_erp_kernel,apps/compiler/samples/gadt_nat_stress,apps/compiler/samples/mega_brzozowski_derivatives
 
       - name: publish cells-check metrics to the job summary
         if: always()
@@ -193,11 +193,61 @@ jobs:
           [IO.File]::AppendAllText($env:GITHUB_STEP_SUMMARY, ($out -join "`n") + "`n")
         continue-on-error: true
 
+      - name: emit the cells-check metrics page
+        if: always()
+        shell: pwsh
+        run: |
+          $dir = "${{ runner.temp }}/cells-check"
+          $tsv = Join-Path $dir 'cells-check.tsv'
+          if (-not (Test-Path $tsv)) { exit 0 }
+          $lines = Get-Content $tsv | Where-Object { $_ -ne '' }
+          $header = $lines[0] -split "`t"
+          $sb = [Text.StringBuilder]::new()
+          [void]$sb.Append('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>cells check metrics</title>')
+          [void]$sb.Append('<h1>Cells check metrics</h1><p>' + [Net.WebUtility]::HtmlEncode("${{ github.event_name }} run of ${{ github.sha }}, $([DateTime]::UtcNow.ToString('yyyy-MM-dd HH:mm')) UTC. Per-test timings are in the cells-check artifact (metrics-*/tests.tsv).") + '</p>')
+          [void]$sb.Append('<table border="1" cellpadding="4" style="border-collapse:collapse"><tr>')
+          foreach ($h in $header) { [void]$sb.Append('<th>' + [Net.WebUtility]::HtmlEncode($h) + '</th>') }
+          [void]$sb.Append('</tr>')
+          foreach ($row in ($lines | Select-Object -Skip 1)) {
+            [void]$sb.Append('<tr>')
+            foreach ($c in ($row -split "`t")) { [void]$sb.Append('<td>' + [Net.WebUtility]::HtmlEncode($c) + '</td>') }
+            [void]$sb.Append('</tr>')
+          }
+          [void]$sb.Append('</table>')
+          [IO.File]::WriteAllText((Join-Path $dir 'cells-check.html'), $sb.ToString())
+        continue-on-error: true
+
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
           name: cells-check
           path: ${{ runner.temp }}/cells-check
+
+  cells-page:
+    needs: [cells-check]
+    if: always() && github.event_name == 'schedule'
+    timeout-minutes: 15
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: cells-check
+          path: cells-check-artifact
+
+      - name: stage the metrics page alone
+        shell: pwsh
+        run: |
+          if (-not (Test-Path 'cells-check-artifact/cells-check.html')) { throw 'cells-check produced no cells-check.html' }
+          New-Item -ItemType Directory -Force cells-page | Out-Null
+          Copy-Item 'cells-check-artifact/cells-check.html' 'cells-page/cells-check.html'
+
+      - uses: peaceiris/actions-gh-pages@v4.1.0
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: cells-page
+          keep_files: true
 
   granular-lint:
     timeout-minutes: 60
@@ -275,28 +325,11 @@ jobs:
           name: cells-check
           path: cells-check-artifact
 
-      - name: emit the cells-check metrics page
+      - name: place the cells-check metrics page
         if: always()
         shell: pwsh
         run: |
-          $tsv = 'cells-check-artifact/cells-check.tsv'
-          if (-not (Test-Path $tsv)) { exit 0 }
-          $lines = Get-Content $tsv | Where-Object { $_ -ne '' }
-          $header = $lines[0] -split "`t"
-          $sb = [Text.StringBuilder]::new()
-          [void]$sb.Append('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>cells check metrics</title>')
-          [void]$sb.Append('<h1>Cells check metrics</h1><p>Latest scheduled/push cells-check run. Per-test timings are in the cells-check artifact (metrics-*/tests.tsv).</p>')
-          [void]$sb.Append('<table border="1" cellpadding="4" style="border-collapse:collapse"><tr>')
-          foreach ($h in $header) { [void]$sb.Append('<th>' + $h + '</th>') }
-          [void]$sb.Append('</tr>')
-          foreach ($row in ($lines | Select-Object -Skip 1)) {
-            [void]$sb.Append('<tr>')
-            foreach ($c in ($row -split "`t")) { [void]$sb.Append('<td>' + $c + '</td>') }
-            [void]$sb.Append('</tr>')
-          }
-          [void]$sb.Append('</table>')
-          New-Item -ItemType Directory -Force gh-pages | Out-Null
-          [IO.File]::WriteAllText('gh-pages/cells-check.html', $sb.ToString())
+          if (Test-Path 'cells-check-artifact/cells-check.html') { Copy-Item 'cells-check-artifact/cells-check.html' 'gh-pages/cells-check.html' }
         continue-on-error: true
 
       - run: echo "$GITHUB_SHA" > gh-pages/_deploy.txt

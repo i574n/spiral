@@ -12,6 +12,7 @@
 :| request =
     | Files : mode * list string
     | Proofs : bool * list string
+    | Corpus : string * list string
     | StandardInput : option string
     | Refused : string
     | Missing : string
@@ -23,6 +24,7 @@
         proving : bool
         applying : bool
         path : option string
+        out : option string
         inputs : list string
     }
 
@@ -33,6 +35,8 @@
         ?> StandardInput o::path
         |? o::proving
         ?> Proofs (o::applying, listm::rev o::inputs)
+        |? (?= o::out ?| | Some _ => !+ | None => !-)
+        ?> Corpus ((?= o::out ?| | Some dir => dir | None => ""), listm::rev o::inputs)
         |: Files (o::mode, listm::rev o::inputs)
     | arg :: rest =>
         ? arg = "--check"
@@ -43,6 +47,10 @@
         ?> parsed rest { o ?| proving = !+ }
         |? arg = "--apply"
         ?> parsed rest { o ?| applying = !+ }
+        |? arg = "--out" ?>
+            ?= rest ?|
+            | dir :: rest => parsed rest { o ?| out = Some dir }
+            | [] => Refused arg
         |? arg = "--path" ?>
             ?= rest ?|
             | path :: rest => parsed rest { o ?| path = Some path }
@@ -52,7 +60,7 @@
         |: parsed rest { o ?| inputs = arg :: o::inputs }
 
 :~ request_of (args : list string) : request =
-    parsed args { mode = Rewrite; stdin = !-; proving = !-; applying = !-; path = None; inputs = [] }
+    parsed args { mode = Rewrite; stdin = !-; proving = !-; applying = !-; path = None; out = None; inputs = [] }
 
 :~ slashed (path : string) : string = sm'::replace "\\" "/" path
 
@@ -186,6 +194,39 @@
             failed = st::failed + (? len unparsed > 0i32 ?> 1i32 |: 0i32)
         }
 
+:== corpus_entry = { corpus : string; edition : string; path : string; rel : string }
+
+:~ corpus_entries (input : string) : list corpus_entry =
+    ? sm'::ends_with ".tsv" input ?>
+        listm'::collect
+            \ (row : string) =>
+                ?= sm'::split_list "\t" row ?|
+                | corpus :: edition :: path :: rel :: _ =>
+                    [ { corpus = corpus; edition = edition; path = path; rel = rel } ]
+                | _ => []
+            (sm'::split_list "\n" (joined_lines (file_system::read_all_text input)))
+    |: [ { corpus = "files"; edition = ""; path = input; rel = file_system::get_file_name input } ]
+
+:~ parent_of (path : string) : string =
+    := p = slashed path
+    := i = (sm'::last_index_of "/" p : i32)
+    ? i > 0i32 ?> sm'::substring 0i32 i p |: "."
+
+:== written = { files : i32; same : i32; differs : i32 }
+
+:~ format_into (t : width::tables) (dir : string) (w : written) (entry : corpus_entry) : written =
+    := text = joined_lines (file_system::read_all_text entry::path)
+    := formatted = reflow::format_text { t ?| top_down = not (sm'::ends_with ".spir" entry::path) } text
+    := target = slashed dir ++# "/" ++# entry::corpus ++# "/" ++# slashed entry::rel
+    file_system::create_dir_all (parent_of target) |> ignore
+    file_system::write_all_text target formatted
+    ?= guard::compare_parses text formatted ?|
+    | guard::SameParse => { w ?| files = w::files + 1i32; same = w::same + 1i32 }
+    | guard::ParseDiffers line =>
+        console::write_line (entry::rel ++# ":" ++# sm'::format line ++# "\tparse-differs")
+        { w ?| files = w::files + 1i32; differs = w::differs + 1i32 }
+    | guard::OriginalHasErrors => { w ?| files = w::files + 1i32 }
+
 :~ exit_code (mode : mode) (st : counts) : i32 =
     ? st::failed > 0i32
     ?> 2i32
@@ -242,6 +283,17 @@
             "format: the option " ++# option ++# " is not known here; use --check, --stdin, --path, --prove or --apply"
         )
         2i32
+    | Corpus (dir, inputs) =>
+        := w =
+            listm::fold
+                (format_into t dir)
+                { files = 0i32; same = 0i32; differs = 0i32 }
+                (listm'::collect corpus_entries inputs)
+        console::write_line "format"
+        console::write_line ("  all\tfiles\t" ++# sm'::format w::files)
+        console::write_line ("  all\tparse-same\t" ++# sm'::format w::same)
+        console::write_line ("  all\tparse-differs\t" ++# sm'::format w::differs)
+        0i32
     | Files (mode, inputs) =>
         exit_code mode (
             listm::fold (format_file t mode) { changed = 0i32; failed = 0i32 } (listm'::collect sources_of inputs)

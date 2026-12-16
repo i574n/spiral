@@ -5,8 +5,9 @@
 [![깃허브 코드스페이스](https://github.com/codespaces/badge.svg)](https://github.com/codespaces/new?hide_repo_select=true&ref=main&repo=812485896)
 
 Spiral is a statically typed functional language with staged compilation: a partial evaluator runs the
-program at compile time and emits only what stays dynamic. This repository holds the compiler, the standard
-library and the applications written in Spiral.
+program at compile time and emits only what stays dynamic. Whatever can be known before the program runs is
+burned away at compile time; only what must stay alive reaches the output. This repository holds the compiler,
+the standard library and the applications built on them.
 
 ## Layout
 

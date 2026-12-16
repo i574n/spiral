@@ -7,6 +7,8 @@ param(
     [string[]]$Backend,
     [int]$TimeoutSec = 0,
     [int]$Parallel = 0,
+    [int]$Shard = -1,
+    [int]$Shards = 1,
     [switch]$Native,
     [switch]$Accept,
     [switch]$AcceptToolchain,
@@ -131,10 +133,11 @@ $runStart = [DateTime]::UtcNow
 if ($Suite -contains 'families') {
     $families = Join-Path $BundleRoot 'tests/families'
     $modules = @((Get-SpiralManifestText $families) -split "`n" | Where-Object { $_ -match '^\s+(\w+_family)\s*$' } | ForEach-Object { "$($Matches[1]).spi" })
+    if ($Shards -gt 1) { if ($Shard -lt 0 -or $Shard -ge $Shards) { throw "-Shard must be 0..$($Shards - 1) when -Shards is $Shards" }; $modules = @(for ($i = $Shard; $i -lt $modules.Count; $i += $Shards) { $modules[$i] }) }
     if ($compilerArgs.Count) { $env:SPIRAL_COMPILER_DLL = $compiler }
     try { pwsh -NoProfile -File (Join-Path $PSScriptRoot 'test-blocks.ps1') -Lib $families -Files ($modules -join ',') -Out $runDir -Compiler process; $failed = $LASTEXITCODE }
     finally { Remove-Item Env:SPIRAL_COMPILER_DLL -ErrorAction SilentlyContinue }
-    Write-Host "families $($modules.Count) files; results: $(Join-Path $runDir 'results.tsv')"
+    Write-Host "families $($modules.Count) files$(if ($Shards -gt 1) { " (shard $Shard of $Shards)" }); results: $(Join-Path $runDir 'results.tsv')"
     if ($lockHeld) { $lock.ReleaseMutex() }
     exit ([int]($failed -ne 0))
 }

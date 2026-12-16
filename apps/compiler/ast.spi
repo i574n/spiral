@@ -251,6 +251,36 @@
     | PatRecordMembersSymbol ((r, _), p) => joined r (range_of_pattern p)
     | PatRecordMembersInjectVar ((r, _), p) => joined r (range_of_pattern p)
 
+:~ syntax_name (e : raw_expr) : string =
+    ?= e ?|
+    | RawType _ => "Type"
+    | RawForall _ => "Forall"
+    | RawExists _ => "Exists"
+    | RawTypecase _ => "Typecase"
+    | RawOpen _ => "Open"
+    | RawTypeIfThenElse _ => "TypeIfThenElse"
+    | RawTypeIfThen _ => "TypeIfThen"
+    | RawHeapMutableSet _ => "HeapMutableSet"
+    | RawMacro _ => "Macro"
+    | RawLayoutIndex _ => "LayoutIndex"
+    | RawMissingBody _ => "MissingBody"
+    | RawFilledForall _ => "FilledForall"
+    | RawMatch _ => "Match"
+    | RawJoinPoint _ => "JoinPoint"
+    | RawOp _ => "Op"
+    | RawFun _ => "Fun"
+    | RawApply _ => "Apply"
+    | RawRecBlock _ => "RecBlock"
+    | RawRecordWith _ => "RecordWith"
+    | RawIfThenElse _ => "IfThenElse"
+    | RawIfThen _ => "IfThen"
+    | RawPair _ => "Pair"
+    | RawSeq _ => "Seq"
+    | RawArray _ => "Array"
+    | RawAnnot _ => "Annot"
+    | RawReal _ => "Real"
+    | _ => "other"
+
 :~ range_of_expr (x : raw_expr) : range =
     ?= x ?|
     | RawB r => r

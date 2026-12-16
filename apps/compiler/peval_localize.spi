@@ -1,0 +1,207 @@
+///- --package .
+:< sm'_operators
+
+:# peval_localize static =
+    :< testing
+
+:~ ^ site_end (text : string) (i : i32) (n : i32) : i32 =
+    ? i >= n
+    ?> i
+    |? sm'::contains (sm'::substring i 1i32 text) "0123456789:"
+    ?> site_end text (i + 1i32) n
+    |: i
+
+:~ lowered_joins (e : peval_core::expr) : list string =
+    ?= sm'::split_list "~~@" (snd (peval_lower::join_scan [] e [])) ?|
+    | _ :: rest => listm::map (\ (p : string) => "@" ++# sm'::substring 0i32 (site_end p 0i32 (sm'::length p)) p) rest
+    | [] => []
+
+:~ ^ shared_table
+    (t : prepass_read::term) (acc : ordered_map::tree string prepass_read::term)
+    : ordered_map::tree string prepass_read::term
+    =
+    := many (xs : list prepass_read::term) (acc : ordered_map::tree string prepass_read::term) =
+        listm::fold
+            \ (a : ordered_map::tree string prepass_read::term) (x : prepass_read::term) => shared_table x a
+            acc
+            xs
+    ?= t ?|
+    | prepass_read::Shared (k, x) => shared_table x (ordered_map::insert ordered_map::compare_string k x acc)
+    | prepass_read::Case (_, xs) => many xs acc
+    | prepass_read::Group (_, _, _, xs) => many xs acc
+    | prepass_read::Fields fs => many (listm::map snd fs) acc
+    | prepass_read::Pair (a, b) => shared_table b (shared_table a acc)
+    | _ => acc
+
+:~ ^ deref (table : ordered_map::tree string prepass_read::term) (t : prepass_read::term) : prepass_read::term =
+    ?= t ?|
+    | prepass_read::Shared (_, x) => deref table x
+    | prepass_read::Ref k =>
+        ?= ordered_map::find ordered_map::compare_string k table ?|
+        | Some x => deref table x
+        | None => t
+    | _ => t
+
+:~ field
+    (table : ordered_map::tree string prepass_read::term) (name : string) (t : prepass_read::term)
+    : option prepass_read::term
+    =
+    ?= deref table t ?|
+    | prepass_read::Fields fs =>
+        listm::fold
+            \ (acc : option prepass_read::term) (f : string * prepass_read::term) =>
+                ? fst f = name
+                ?> Some (deref table (snd f))
+                |: acc
+            None
+            fs
+    | _ => None
+
+:~ atom_text (t : option prepass_read::term) : string =
+    ?= t ?|
+    | Some (prepass_read::Atom x) => x
+    | Some (prepass_read::Text x) => x
+    | _ => ""
+
+:~ source_path (table : ordered_map::tree string prepass_read::term) (src : prepass_read::term) : string =
+    atom_text (field table "path" src)
+
+:~ source_start (table : ordered_map::tree string prepass_read::term) (src : prepass_read::term) : string =
+    ?= field table "range" src ?|
+    | Some (prepass_read::Group (_, _, _, (start :: _))) =>
+        "@" ++# atom_text (field table "line" start) ++# ":" ++# atom_text (field table "character" start)
+    | _ => ""
+
+:~ ^ first_path (table : ordered_map::tree string prepass_read::term) (t : prepass_read::term) : string =
+    := many (xs : list prepass_read::term) =
+        listm::fold (\ (acc : string) (x : prepass_read::term) => ? acc <> "" ?> acc |: first_path table x) "" xs
+    ?= deref table t ?|
+    | prepass_read::Fields fs ?& source_path table (prepass_read::Fields fs) <> "" =>
+        source_path table (prepass_read::Fields fs)
+    | prepass_read::Fields fs => many (listm::map snd fs)
+    | prepass_read::Case (_, xs) => many xs
+    | prepass_read::Group (_, _, _, xs) => many xs
+    | prepass_read::Pair (a, b) => many [ a; b ]
+    | _ => ""
+
+:~ ^ joins_in
+    (table : ordered_map::tree string prepass_read::term) (own : string) (t : prepass_read::term) (acc : list string)
+    : list string
+    =
+    := many (xs : list prepass_read::term) (acc : list string) =
+        listm::fold (\ (a : list string) (x : prepass_read::term) => joins_in table own x a) acc xs
+    ?= t ?|
+    | prepass_read::Case (name, (src :: rest)) ?& name = "EJoinPoint'" || name = "EJoinPoint" =>
+        := acc = ? source_path table src = own ?> source_start table src :: acc |: acc
+        many rest acc
+    | prepass_read::Case (_, xs) => many xs acc
+    | prepass_read::Group (_, _, _, xs) => many xs acc
+    | prepass_read::Fields fs => many (listm::map snd fs) acc
+    | prepass_read::Pair (a, b) => joins_in table own b (joins_in table own a acc)
+    | prepass_read::Shared (_, x) => joins_in table own x acc
+    | _ => acc
+
+:~ dump_joins (row : string) : list string =
+    := t = prepass_read::read row
+    := table = shared_table t (ordered_map::empty ())
+    listm::rev (joins_in table (first_path table t) t [])
+
+:~ dedup (xs : list string) : list string =
+    listm::rev (listm::fold (\ (acc : list string) (x : string) => ? listm'::contains x acc ?> acc |: x :: acc) [] xs)
+
+:~ program_dump_joins (rows : list string) : list string =
+    dedup (listm::fold (\ (acc : list string) (row : string) => listm::append acc (dump_joins row)) [] rows)
+
+:~ program_lowered_joins (d : peval_core::defs) (main : peval_core::expr) : list string =
+    ordered_map::to_list d::table
+    |> listm::fold \ (acc : list string) (kv : string * (list string * peval_core::expr)) =>
+            listm::append acc (lowered_joins (snd (snd kv)))
+        (lowered_joins main)
+    |> dedup
+
+:~ missing_from (have : list string) (want : list string) : list string =
+    listm'::filter (\ (x : string) => not (listm'::contains x have)) want
+
+:~ joins_disagree (dump : list string) (lowered : list string) : string =
+    := only_dump = missing_from lowered dump
+    := only_lowered = missing_from dump lowered
+    ? (listm::length only_dump : i32) = 0i32 && (listm::length only_lowered : i32) = 0i32
+    ?> ""
+    |:
+        "joins only in F# ["
+        ++# sm'::concat_list ", " only_dump
+        ++# "], only in Spiral ["
+        ++# sm'::concat_list ", " only_lowered
+        ++# "]"
+
+:~ ^ first_disagreement (defs : list (string * list string * list string)) : string =
+    ?= defs ?|
+    | [] => "joins agree"
+    | (name, dump, lowered) :: rest =>
+        := why = joins_disagree dump lowered
+        ? why = "" ?> first_disagreement rest |: name ++# ": " ++# why
+
+:~ localize_program (libs : list (string * list string)) (lines : list string) (rows : list string) : string =
+    ?= peval_lower::file_program lines ?|
+    | peval_lower::PartsRefused why => "refused: " ++# why
+    | peval_lower::Parts (_, _, None) => "refused: no main"
+    | peval_lower::Parts (js, ls, Some m) =>
+        := r = ast::range_of_expr m
+        := inlined =
+            listm::fold
+                \ (acc : ast::raw_expr) (d : ast::named * ast::raw_expr) =>
+                    := (r2, n), body = d
+                    ast::RawMatch (r, body, [ (ast::PatVar (r2, n), acc) ])
+                m
+                ls
+        := lib_js, wrapped = peval_lower::with_libs r libs inlined
+        := d, lowered =
+            peval_lower::lower_program (
+                ast::RawRecBlock (r, listm::append (listm::rev lib_js) (listm::rev js), wrapped)
+            )
+        ?= lowered ?|
+        | peval_lower::Refused why => "refused: " ++# why
+        | peval_lower::Lowered e =>
+            := fsharp = program_dump_joins rows
+            := spiral = program_lowered_joins d e
+            := only_fsharp = missing_from spiral fsharp
+            := only_spiral = missing_from fsharp spiral
+            ? (listm::length only_fsharp : i32) = 0i32 && (listm::length only_spiral : i32) = 0i32
+            ?> "joins agree (" ++# sm'::format (listm::length fsharp : i32) ++# ")"
+            |:
+                "joins only in F# ["
+                ++# sm'::concat_list ", " only_fsharp
+                ++# "], only in Spiral, library joins included ["
+                ++# sm'::concat_list ", " only_spiral
+                ++# "]"
+
+///> rust
+:# a_join_marker_is_read_back_from_the_lowered_expr =
+    peval_core::EApp (peval_core::EVar "~~@3:4", peval_core::EVar "x")
+    |> lowered_joins
+    |> _assert_eq [ "@3:4" ]
+
+///> rust
+:# a_join_marker_inside_a_join_key_is_read =
+    peval_core::EJoinExpr ("~~@3:10V~~@7:7Vx", [], peval_core::EVar "x")
+    |> lowered_joins
+    |> _assert_eq [ "@3:10"; "@7:7" ]
+
+///> rust
+:# a_dump_join_in_the_own_file_is_read_and_an_inlined_one_is_not =
+    "EModule (map [TermNameId (\"main\") -> EFun' (#1={ path = \"m.spi\"; range = (#2={ character = 8; line = 4 }, "
+    ^^ "{ character = 16; line = 4 }) }, 0, EJoinPoint' (#3={ path = \"m.spi\"; range = (#4={ character = 14; line = "
+    ^^ "6 }, #2) }, 0, EJoinPoint' ({ path = \"lib.spi\"; range = ({ character = 0; line = 21 }, #2) }, 0, "
+    ^^ "EJoinPoint' ({ path = \"m.spi\"; range = (#4, #2) }, 0))))])"
+    |> dump_joins
+    |> _assert_eq [ "@6:14"; "@6:14" ]
+
+///> rust
+:# the_first_disagreeing_definition_is_named =
+    first_disagreement [ ("a", [ "@1:0" ], [ "@1:0" ]); ("b", [ "@2:4"; "@5:8" ], [ "@2:4" ]) ]
+    |> _assert_eq "b: joins only in F# [@5:8], only in Spiral []"
+
+///> rust
+:# agreeing_joins_say_so =
+    first_disagreement [ ("a", [ "@1:0" ], [ "@1:0" ]) ]
+    |> _assert_eq "joins agree"

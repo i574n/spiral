@@ -69,5 +69,9 @@ foreach ($f in $families) {
     }
 }
 "=== test families: $($families.Count) programs with $(($families.Cases | Measure-Object -Sum).Sum) cases; generated code identical $same, refused by both $refused, changed $($changed.Count) $(($changed | Select-Object -First 12) -join ' ')"
+$mem = @(& pwsh -NoProfile -NonInteractive -File "$c/scripts/memory-check.ps1" -Dll $arms.B -Arms plain -MaxRssMbPerCompile 2.0 -OutDir "$st/memory" 2>&1 | ForEach-Object { "$_" })
+$memCode = $LASTEXITCODE
+[IO.File]::WriteAllLines("$st/memory.log", $mem)
+"=== memory-check arm B exit $memCode $((($mem | Select-String -Pattern 'VERDICT' | Select-Object -Last 1).Line))"
 Remove-Item -Recurse -Force "$cacheRoot/spiral-bin-candidates/regwatch" -ErrorAction Ignore
 "=== REGWATCH-DONE"

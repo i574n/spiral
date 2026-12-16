@@ -1,0 +1,258 @@
+///- --package .
+:< sm'_operators
+
+:# codegen_rust_types static =
+    :< testing
+
+:| ^ rty =
+    | RPrim : string
+    | RArray : rty
+    | RFun : rty * rty
+    | RPair : rty * rty
+    | RUnit
+    | RUnion : bool * string
+    | RLayout : bool * rty
+    | RNamed : string
+
+:== tag_memo =
+    {
+        uh : ordered_map::tree string i32
+        us : ordered_map::tree string i32
+        heaps : ordered_map::tree string i32
+        muts : ordered_map::tree string i32
+    }
+
+:~ empty_memo () : tag_memo =
+    {
+        uh = ordered_map::empty ()
+        us = ordered_map::empty ()
+        heaps = ordered_map::empty ()
+        muts = ordered_map::empty ()
+    }
+
+:~ tag_in (t : ordered_map::tree string i32) (key : string) : i32 * ordered_map::tree string i32 =
+    ?= ordered_map::find ordered_map::compare_string key t ?|
+    | Some n => n, t
+    | None =>
+        := n = ordered_map::size t
+        n, ordered_map::insert ordered_map::compare_string key n t
+
+:~ is_name_char (c : char) : bool =
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c = '_' || c = '\'' || c = '.'
+
+:~ ^ block_end (cs : list char) (depth : i32) (acc : string) : string * list char =
+    ?= cs ?|
+    | [] => acc, []
+    | '}' :: rest ?& depth = 1i32 => acc ++# "}", rest
+    | '}' :: rest => block_end rest (depth - 1i32) (acc ++# "}")
+    | '{' :: rest => block_end rest (depth + 1i32) (acc ++# "{")
+    | c :: rest => block_end rest depth (acc ++# sm'::of_char c)
+
+:~ ^ name_end (cs : list char) (acc : string) : string * list char =
+    ?= cs ?|
+    | c :: rest ?& is_name_char c => name_end rest (acc ++# sm'::of_char c)
+    | _ => acc, cs
+
+:~ ^ tokens_of (cs : list char) (acc : list string) : list string =
+    ?= cs ?|
+    | [] => listm::rev acc
+    | ' ' :: rest => tokens_of rest acc
+    | '-' :: '>' :: rest => tokens_of rest ("->" :: acc)
+    | '(' :: ')' :: rest => tokens_of rest ("()" :: acc)
+    | '(' :: rest => tokens_of rest ("(" :: acc)
+    | ')' :: rest => tokens_of rest (")" :: acc)
+    | '*' :: rest => tokens_of rest ("*" :: acc)
+    | '{' :: rest =>
+        := block, rest = block_end rest 1i32 "{"
+        tokens_of rest (block :: acc)
+    | c :: rest ?& is_name_char c =>
+        := name, rest = name_end rest (sm'::of_char c)
+        tokens_of rest (name :: acc)
+    | _ :: rest => tokens_of rest acc
+
+:~ prim_names () : list string =
+    [ "i8"; "i16"; "i32"; "i64"; "u8"; "u16"; "u32"; "u64"; "f32"; "f64"; "bool"; "string"; "char" ]
+
+:~ is_prim (x : string) : bool = listm::fold (\ (b : bool) (y : string) => b || y = x) !- (prim_names ())
+
+:~ ^ parse_arrow (ts : list string) : rty * list string =
+    := a, rest = parse_product ts
+    ?= rest ?|
+    | "->" :: more =>
+        := b, rest = parse_arrow more
+        RFun (a, b), rest
+    | _ => a, rest
+
+:& :~ parse_product (ts : list string) : rty * list string =
+    := a, rest = parse_apply ts
+    ?= rest ?|
+    | "*" :: more =>
+        := b, rest = parse_product more
+        RPair (a, b), rest
+    | _ => a, rest
+
+:& :~ parse_apply (ts : list string) : rty * list string =
+    ?= ts ?|
+    | "array_base" :: more =>
+        := e, rest = parse_apply more
+        RArray e, rest
+    | "array" :: more =>
+        := e, rest = parse_apply more
+        RArray e, rest
+    | "heap" :: more =>
+        := e, rest = parse_apply more
+        RLayout (!-, e), rest
+    | "mut" :: more =>
+        := e, rest = parse_apply more
+        RLayout (!+, e), rest
+    | "rec" :: more =>
+        ?= parse_apply more ?|
+        | RUnion (_, key), rest => RUnion (!+, key), rest
+        | other => other
+    | _ => parse_atom ts
+
+:& :~ parse_atom (ts : list string) : rty * list string =
+    ?= ts ?|
+    | "()" :: rest => RUnit, rest
+    | "(" :: more =>
+        := t, rest = parse_arrow more
+        ?= rest ?|
+        | ")" :: rest => t, rest
+        | _ => t, rest
+    | x :: rest ?& is_prim x => RPrim x, rest
+    | x :: rest ?& sm'::starts_with "{" x => RUnion (!-, x), rest
+    | x :: rest => RNamed x, rest
+    | [] => RNamed "?", []
+
+:~ parse_ty (text : string) : rty = fst (parse_arrow (tokens_of (sm'::to_char_list text) []))
+
+:~ prim_rust (p : string) : string =
+    ? p = "string"
+    ?> "Rc<str>"
+    |? p = "char"
+    ?> "u8"
+    |: p
+
+:~ cell_element (t : rty) : bool =
+    ?= t ?|
+    | RPrim p => p <> "string" && p <> "i8" && p <> "u8"
+    | _ => !-
+
+:~ ^ flat_types (t : rty) (acc : list rty) : list rty =
+    ?= t ?|
+    | RPair (a, b) => flat_types b (flat_types a acc)
+    | RUnit => acc
+    | _ => t :: acc
+
+:~ ^ key_of (t : rty) : string =
+    ?= t ?|
+    | RPrim p => p
+    | RArray e => "array_base (" ++# key_of e ++# ")"
+    | RFun (a, b) => "(" ++# key_of a ++# " -> " ++# key_of b ++# ")"
+    | RPair (a, b) => "(" ++# key_of a ++# " * " ++# key_of b ++# ")"
+    | RUnit => "()"
+    | RUnion (heap, key) => ? heap ?> "rec " ++# key |: key
+    | RLayout (mutable, e) => ? mutable ?> "mut " ++# key_of e |: "heap " ++# key_of e
+    | RNamed x => x
+
+:~ ^ rust_ty (m : tag_memo) (t : rty) : string * tag_memo =
+    ?= t ?|
+    | RPrim p => prim_rust p, m
+    | RArray e ?& cell_element e =>
+        := s, m = tup_ty m e
+        "Rc<Vec<std::cell::Cell<" ++# s ++# ">>>", m
+    | RArray e =>
+        := s, m = tup_ty m e
+        "Rc<RefCell<Vec<" ++# s ++# ">>>", m
+    | RFun (a, b) =>
+        := ps, m = rust_list m (listm::rev (flat_types a [])) []
+        := r, m = tup_ty m b
+        "Rc<dyn Fn(" ++# sm'::concat_list ", " ps ++# ") -> " ++# r ++# ">", m
+    | RPair _ => tup_ty m t
+    | RUnit => "()", m
+    | RUnion (heap, key) ?& heap =>
+        := n, uh = tag_in m::uh key
+        "Rc<UH" ++# sm'::format n ++# ">", { m ?| uh = uh }
+    | RUnion (_, key) =>
+        := n, us = tag_in m::us key
+        "US" ++# sm'::format n, { m ?| us = us }
+    | RLayout (mutable, e) ?& mutable =>
+        := n, muts = tag_in m::muts (key_of e)
+        "Rc<RefCell<Mut" ++# sm'::format n ++# ">>", { m ?| muts = muts }
+    | RLayout (_, e) =>
+        := n, heaps = tag_in m::heaps (key_of e)
+        "Rc<Heap" ++# sm'::format n ++# ">", { m ?| heaps = heaps }
+    | RNamed x => x, m
+
+:& :~ rust_list (m : tag_memo) (ts : list rty) (acc : list string) : list string * tag_memo =
+    ?= ts ?|
+    | [] => listm::rev acc, m
+    | x :: rest =>
+        := s, m = rust_ty m x
+        rust_list m rest (s :: acc)
+
+:& :~ tup_ty (m : tag_memo) (t : rty) : string * tag_memo =
+    ?= listm::rev (flat_types t []) ?|
+    | [] => "()", m
+    | x :: [] => rust_ty m x
+    | xs =>
+        := ss, m = rust_list m xs []
+        "(" ++# sm'::concat_list ", " ss ++# ")", m
+
+:~ rust_of_in (m : tag_memo) (text : string) : string * tag_memo = tup_ty m (parse_ty text)
+
+:~ rust_of (text : string) : string = fst (rust_of_in (empty_memo ()) text)
+
+///> rust
+///> gleam
+:# scalars_take_their_rust_spelling =
+    (rust_of "i32", rust_of "string", rust_of "char", rust_of "bool", rust_of "f64")
+    |> _assert_eq ("i32", "Rc<str>", "u8", "bool", "f64")
+
+///> rust
+///> gleam
+:# arrays_of_copy_scalars_use_cells_and_the_rest_refcell =
+    (
+        rust_of "array_base i32",
+        rust_of "array_base string",
+        rust_of "array_base u8",
+        rust_of "array_base (array_base i32)"
+    )
+    |> _assert_eq (
+        "Rc<Vec<std::cell::Cell<i32>>>",
+        "Rc<RefCell<Vec<Rc<str>>>>",
+        "Rc<RefCell<Vec<u8>>>",
+        "Rc<RefCell<Vec<Rc<Vec<std::cell::Cell<i32>>>>>>"
+    )
+
+///> rust
+///> gleam
+:# functions_flatten_their_parameter_tuple =
+    (rust_of "i32 -> i32", rust_of "i32 * bool -> string", rust_of "() -> i32")
+    |> _assert_eq ("Rc<dyn Fn(i32) -> i32>", "Rc<dyn Fn(i32, bool) -> Rc<str>>", "Rc<dyn Fn() -> i32>")
+
+///> rust
+///> gleam
+:# a_tuple_is_a_rust_tuple_and_unit_is_empty =
+    (rust_of "i32 * bool", rust_of "()") |> _assert_eq ("(i32, bool)", "()")
+
+///> rust
+///> gleam
+:# unions_and_layouts_number_per_table_in_first_use_order =
+    := a, m = rust_of_in (empty_memo ()) "{A : i32 | B : ()}"
+    := b, m = rust_of_in m "rec {A : i32 | B : ()}"
+    := c, m = rust_of_in m "{X : bool}"
+    := d, m = rust_of_in m "{A : i32 | B : ()}"
+    := e, m = rust_of_in m "heap {a : i32}"
+    := f, m = rust_of_in m "mut {a : i32}"
+    := g, _ = rust_of_in m "array_base ({X : bool}) -> heap {a : i32}"
+    (a, b, c, d, e, f, g)
+    |> _assert_eq (
+        "US0",
+        "Rc<UH0>",
+        "US1",
+        "US0",
+        "Rc<Heap0>",
+        "Rc<RefCell<Mut0>>",
+        "Rc<dyn Fn(Rc<RefCell<Vec<US1>>>) -> Rc<Heap0>>"
+    )

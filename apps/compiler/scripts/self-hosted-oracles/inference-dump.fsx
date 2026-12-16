@@ -69,5 +69,5 @@ let rows =
     worker.Start()
     worker.Join()
     result.Value
-File.WriteAllLines(out, rows)
+File.WriteAllText(out, String.Join("\n", rows) + "\n")
 printfn "inference oracle roots %d rows %d terms %d errors %d" roots.Length rows.Length (rows |> List.filter (fun r -> r.Contains "\tterm.") |> List.length) (rows |> List.filter (fun r -> r.Contains "\terror.") |> List.length)

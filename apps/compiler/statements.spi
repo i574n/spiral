@@ -1,0 +1,135 @@
+///- --package .
+:< sm'_operators
+
+:# statements static =
+    :< testing
+
+:| promise =
+    | Refuses
+    | Compiles
+    | Warns : string
+    | StaysQuiet : string
+
+:== statement = { subject : string; promise : promise }
+
+:~ refusal_statements () : list statement =
+    [
+        { subject = "refusal/cases/actor_message_bad"; promise = Refuses }
+        { subject = "refusal/cases/actor_message_before"; promise = Compiles }
+        { subject = "refusal/cases/actor_message_ok"; promise = Compiles }
+        { subject = "refusal/cases/arena_kind_bad"; promise = Refuses }
+        { subject = "refusal/cases/arena_ok"; promise = Compiles }
+        { subject = "refusal/cases/arena_other_bad"; promise = Refuses }
+        { subject = "refusal/cases/arena_phase_bad"; promise = Refuses }
+        { subject = "refusal/cases/arm_bad"; promise = Refuses }
+        { subject = "refusal/cases/arm_ok"; promise = Compiles }
+        { subject = "refusal/cases/authority_store_bad"; promise = Refuses }
+        { subject = "refusal/cases/authority_store_ok"; promise = Compiles }
+        { subject = "refusal/cases/brand_bad"; promise = Refuses }
+        { subject = "refusal/cases/brand_ok"; promise = Compiles }
+        { subject = "refusal/cases/certificate_existential_forgeable"; promise = Compiles }
+        { subject = "refusal/cases/command_name_before"; promise = Compiles }
+        { subject = "refusal/cases/command_union_bad"; promise = Refuses }
+        { subject = "refusal/cases/command_union_ok"; promise = Compiles }
+        { subject = "refusal/cases/config_map_before"; promise = Compiles }
+        { subject = "refusal/cases/config_record_bad"; promise = Refuses }
+        { subject = "refusal/cases/config_record_ok"; promise = Compiles }
+        { subject = "refusal/cases/dimension_dynamic_ok"; promise = Compiles }
+        { subject = "refusal/cases/dimension_product_bad"; promise = Refuses }
+        { subject = "refusal/cases/dimension_product_ok"; promise = Compiles }
+        { subject = "refusal/cases/dimension_sum_bad"; promise = Refuses }
+        { subject = "refusal/cases/dimension_sum_ok"; promise = Compiles }
+        { subject = "refusal/cases/es_g_schema_total_bad"; promise = Refuses }
+        { subject = "refusal/cases/es_g_schema_total_ok"; promise = Compiles }
+        { subject = "refusal/cases/es_g_version_typed_return_bad"; promise = Refuses }
+        { subject = "refusal/cases/es_g_version_typed_return_ok"; promise = Compiles }
+        { subject = "refusal/cases/es_h_comp_required_bad"; promise = Refuses }
+        { subject = "refusal/cases/es_h_comp_required_ok"; promise = Compiles }
+        { subject = "refusal/cases/es_i_dynamic_count_bad"; promise = Refuses }
+        { subject = "refusal/cases/es_i_dynamic_count_ok"; promise = Compiles }
+        { subject = "refusal/cases/es_i_hetero_comp_bad"; promise = Refuses }
+        { subject = "refusal/cases/es_i_hetero_comp_ok"; promise = Compiles }
+        { subject = "refusal/cases/es_j_counting_bad"; promise = Refuses }
+        { subject = "refusal/cases/es_j_counting_ok"; promise = Compiles }
+        { subject = "refusal/cases/es_j_finite_state_bad"; promise = Refuses }
+        { subject = "refusal/cases/es_j_finite_state_ok"; promise = Compiles }
+        { subject = "refusal/cases/es_j_zero_or_more_bad"; promise = Refuses }
+        { subject = "refusal/cases/es_j_zero_or_more_ok"; promise = Compiles }
+        { subject = "refusal/cases/es_j_zero_or_more_runtime"; promise = Refuses }
+        { subject = "refusal/cases/existential_bad"; promise = Refuses }
+        { subject = "refusal/cases/existential_ok"; promise = Compiles }
+        { subject = "refusal/cases/hkt_bad"; promise = Refuses }
+        { subject = "refusal/cases/hkt_ok"; promise = Compiles }
+        { subject = "refusal/cases/kind_bad"; promise = Refuses }
+        { subject = "refusal/cases/kind_ok"; promise = Compiles }
+        { subject = "refusal/cases/landing_draft_bad"; promise = Refuses }
+        { subject = "refusal/cases/landing_forge_bad"; promise = Refuses }
+        { subject = "refusal/cases/landing_mismatch_bad_run"; promise = Compiles }
+        { subject = "refusal/cases/landing_ok"; promise = Compiles }
+        { subject = "refusal/cases/landing_twice_bad_parteval"; promise = Refuses }
+        { subject = "refusal/cases/lit_bad"; promise = Refuses }
+        { subject = "refusal/cases/phantom_alias_ok"; promise = Compiles }
+        { subject = "refusal/cases/phantom_nominal_bad"; promise = Refuses }
+        { subject = "refusal/cases/prepared_operations_missing_hole_bad"; promise = Refuses }
+        { subject = "refusal/cases/prepared_operations_ok"; promise = Compiles }
+        { subject = "refusal/cases/prepared_operations_wrong_hole_bad"; promise = Refuses }
+        { subject = "refusal/cases/proto_bad"; promise = Refuses }
+        { subject = "refusal/cases/proto_ok"; promise = Compiles }
+        { subject = "refusal/cases/sealed_forge_bad"; promise = Refuses }
+        { subject = "refusal/cases/sealed_forge_ok"; promise = Compiles }
+        { subject = "refusal/cases/selection_is_type_ok"; promise = Compiles }
+        { subject = "refusal/cases/selection_other_entity_bad"; promise = Refuses }
+        { subject = "refusal/cases/selection_unselected_field_bad"; promise = Refuses }
+        { subject = "refusal/cases/static_view_bad"; promise = Refuses }
+        { subject = "refusal/cases/static_view_ok"; promise = Compiles }
+        { subject = "refusal/cases/tag_string_before"; promise = Compiles }
+        { subject = "refusal/cases/tag_union_bad"; promise = Refuses }
+        { subject = "refusal/cases/tag_union_ok"; promise = Compiles }
+        { subject = "refusal/cases/typecase_bad"; promise = Refuses }
+        { subject = "refusal/cases/typecase_ok"; promise = Compiles }
+        { subject = "refusal/cases/unit_phantom_bad"; promise = Refuses }
+        { subject = "refusal/cases/unit_phantom_ok"; promise = Compiles }
+        { subject = "refusal/law/law_bad"; promise = Refuses }
+        { subject = "refusal/law/law_ok"; promise = Compiles }
+    ]
+
+:~ warning_statements () : list statement =
+    [
+        {
+            subject = "samples/linked_rust_lambda_export_warn"
+            promise = Warns "the call to double inlines its body here instead of linking"
+        }
+        { subject = "samples/linked_literal_suffix_redundant"; promise = Warns "WTY-RedundantLiteralSuffix" }
+        { subject = "samples/linked_literal_suffix_needed"; promise = StaysQuiet "WTY-RedundantLiteralSuffix" }
+        {
+            subject = "samples/linked_listm_init_static_warns"
+            promise = Warns "listm::init with a static count above 1024"
+        }
+        { subject = "samples/linked_annotation_redundant"; promise = Warns "WTY-RedundantAnnotation" }
+        { subject = "samples/linked_annotation_needed"; promise = StaysQuiet "WTY-RedundantAnnotation" }
+        { subject = "samples/linked_unused_binding_warns"; promise = Warns "WTY-UnusedBinding: dropped is never read" }
+        { subject = "samples/linked_unused_binding_underscore"; promise = StaysQuiet "WTY-UnusedBinding" }
+        { subject = "samples/linked_arm_unreach_catch_all_first"; promise = Warns "WTY-UnreachableArm" }
+        { subject = "samples/linked_arm_unreach_repeated_case"; promise = Warns "WTY-UnreachableArm" }
+        { subject = "samples/linked_arm_reach_guarded_then_plain"; promise = StaysQuiet "WTY-UnreachableArm" }
+        { subject = "samples/linked_arm_reach_literal_then_var"; promise = StaysQuiet "WTY-UnreachableArm" }
+    ]
+
+:~ all_statements () : list statement = listm::append (refusal_statements ()) (warning_statements ())
+
+:~ promise_text (p : promise) : string =
+    ?= p ?|
+    | Refuses => "refuses"
+    | Compiles => "compiles"
+    | Warns text => "warns " ++# text
+    | StaysQuiet text => "stays quiet on " ++# text
+
+///> rust
+///> gleam
+:# every_statement_names_a_subject_and_the_counts_hold =
+    (
+        (listm::length (refusal_statements ()) : i32),
+        (listm::length (warning_statements ()) : i32),
+        listm::fold (\ (b : bool) (s : statement) => b && s::subject <> "") !+ (all_statements ())
+    )
+    |> _assert_eq (69i32, 12i32, !+)

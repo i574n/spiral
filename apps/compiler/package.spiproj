@@ -46,6 +46,10 @@ modules:
     fuzz_gen
     fuzz_sweep
     green_tree
+    engine
+    codegen_utils
+    codegen_rust_types
+    statements
     peval_core
     peval_lower
     peval_oracle
@@ -53,7 +57,9 @@ modules:
     infer_parity
     binding_rename
     prepass_read
+    peval_localize
     residual_read
+    codegen_rust
     prepass
     laid
     opens

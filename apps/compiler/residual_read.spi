@@ -182,6 +182,38 @@
     | Closure args => "closure " ++# args
     | NoBody text => text
 
+:~ skip_names (lines : list (i32 * string)) : list (i32 * string) =
+    ?= lines ?|
+    | (ld, text) :: rest ?& ld = 1i32 && sm'::starts_with "names " text => rest
+    | _ => lines
+
+:~ name_pairs (text : string) : list (i32 * string) =
+    listm::fold
+        \ (acc : list (i32 * string)) (word : string) =>
+            := at = next_top ":" word 0i32 0i32 !-
+            ? at < 1i32
+            ?> acc
+            |: (?= number_of (until at word) ?| | Some n => (n, from (at + 1i32) word) :: acc | None => acc)
+        []
+        (sm'::split_list " " (from 6i32 text))
+
+:~ ^ names_in
+    (lines : list (i32 * string)) (current : string) (acc : list (string * list (i32 * string)))
+    : list (string * list (i32 * string))
+    =
+    ?= lines ?|
+    | [] => listm::rev acc
+    | (ld, "main") :: rest ?& ld = 0i32 => names_in rest "main" acc
+    | (ld, text) :: rest ?& ld = 0i32 && sm'::starts_with "jp" text =>
+        := at = next_top " " text 0i32 0i32 !-
+        names_in rest (? at > 0i32 ?> until at text |: "") acc
+    | (ld, text) :: rest ?& ld = 1i32 && sm'::starts_with "names " text && current <> "" =>
+        names_in rest "" ((current, name_pairs text) :: acc)
+    | (ld, _) :: rest ?& ld = 0i32 => names_in rest "" acc
+    | _ :: rest => names_in rest current acc
+
+:~ names_of (text : string) : list (string * list (i32 * string)) =
+    names_in (split_lines (sm'::split_list "\n" (sm'::replace "\r\n" "\n" text))) "" []
 :~ ^ sections
     (lines : list (i32 * string)) (main : option (list rline)) (joins : list rjoin) (globals : i32)
     : read_result
@@ -192,7 +224,7 @@
         | Some m => Read { main = m; joins = listm::rev joins; globals = globals }
         | None => ReadRefused "no main section"
     | (ld, "main") :: rest ?& ld = 0i32 =>
-        := body, rest = block 1i32 rest []
+        := body, rest = block 1i32 (skip_names rest) []
         sections rest (Some body) joins globals
     | (ld, text) :: rest ?& ld = 0i32 && sm'::starts_with "globals " text =>
         ?= number_of (from 8i32 text) ?|
@@ -205,7 +237,7 @@
         |:
             ?= number_of (sm'::substring 2i32 (at - 2i32) text) ?|
             | Some tag =>
-                := body, rest = block 1i32 rest []
+                := body, rest = block 1i32 (skip_names rest) []
                 sections rest main
                     ({ tag = model::id tag; head = head_of (from (at + 1i32) text); body = body } :: joins)
                     globals

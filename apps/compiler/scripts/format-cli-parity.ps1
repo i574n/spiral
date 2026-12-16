@@ -81,6 +81,18 @@ foreach ($f in $files | Where-Object { $_.Length -lt 60000 } | Select-Object -Fi
     if ((Get-FileHash "$Out/a.txt").Hash -ne (Get-FileHash "$Out/b.txt").Hash) { $piped++; "    stdin differs: $($f.Name)" }
 }
 "STDIN $piped of 12 files differ"
+$outIn = New-Corpus 'out-in'
+$outFiles = @(Get-ChildItem -LiteralPath $outIn -Recurse -File -Filter $Pattern | Sort-Object FullName | ForEach-Object { $_.FullName -replace '\\', '/' })
+$fsOut = @(& $dotnet $dll format-corpus format --split-literals --out "$Out/out-fsharp" @outFiles 2>&1 | ForEach-Object { "$_" }); $fsOutExit = $LASTEXITCODE
+$spOut = @(& $exe --out "$Out/out-spiral" @outFiles 2>&1 | ForEach-Object { "$_" }); $spOutExit = $LASTEXITCODE
+$written = @(Get-ChildItem -LiteralPath "$Out/out-fsharp" -Recurse -File -ErrorAction SilentlyContinue)
+$outDiffer = @($written | Where-Object { $r = [IO.Path]::GetRelativePath("$Out/out-fsharp", $_.FullName); -not (Test-Path -LiteralPath "$Out/out-spiral/$r") -or (Get-FileHash $_.FullName).Hash -ne (Get-FileHash "$Out/out-spiral/$r").Hash })
+$spWritten = @(Get-ChildItem -LiteralPath "$Out/out-spiral" -Recurse -File -ErrorAction SilentlyContinue).Count
+$fsSame = ($fsOut | Where-Object { $_ -match "`tparse-same`t(\d+)" } | ForEach-Object { [int]$Matches[1] } | Measure-Object -Sum).Sum
+$spSame = ($spOut | Where-Object { $_ -match "`tparse-same`t(\d+)" } | ForEach-Object { [int]$Matches[1] } | Measure-Object -Sum).Sum
+"OUT $($written.Count) files written by F#, $spWritten by Spiral, $($outDiffer.Count) differ; parse-same F# $fsSame, Spiral $spSame; exit F# $fsOutExit, Spiral $spOutExit"
+$outDiffer | Select-Object -First 4 | ForEach-Object { "    out bytes differ: $([IO.Path]::GetRelativePath("$Out/out-fsharp", $_.FullName))" }
+if ($written.Count -eq 0 -or $outDiffer.Count -or $spWritten -ne $written.Count -or $fsSame -ne $spSame -or $fsOutExit -ne $spOutExit) { $bad++ }
 $text = [IO.File]::ReadAllText("$work/format_cli.spi")
 $right = '"would change: "'
 if ([regex]::Matches($text, [regex]::Escape($right)).Count -ne 1) { throw 'format-cli-parity: the planted mistake has no place to go' }

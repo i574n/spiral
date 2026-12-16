@@ -1,0 +1,582 @@
+///- --package .
+:< sm'_operators
+
+:# codegen_rust static =
+    :< testing
+
+:| emitted =
+    | Emitted : string
+    | Refused : string
+
+:~ header () : string =
+    "#![allow(unused_mut, unused_variables, unused_imports, unused_parens, unused_braces, unused_assignments, "
+    ^^ "dead_code, non_snake_case, non_camel_case_types, unreachable_code, while_true)]\nuse std::cell::RefCell;\n"
+    ^^ "use std::rc::Rc;\n"
+
+:~ footer () : string =
+    "fn main() { #[cfg(target_arch = \"wasm32\")] { spiral_main(); return; }\n"
+    ^^ "    let main = std::thread::Builder::new().stack_size(1 << 30).spawn(spiral_main).unwrap();\n"
+    ^^ "    std::process::exit(match main.join() { Ok(code) => code, Err(_) => 1 });\n}\n"
+
+:~ program (body : string) : string = header () ++# "fn spiral_main() -> i32 {\n" ++# body ++# "}\n" ++# footer ()
+
+:~ ^ indent (d : i32) : string = ? d <= 0i32 ?> "" |: "    " ++# indent (d - 1i32)
+
+:~ ends_with (suffix : string) (s : string) : bool =
+    := n = sm'::length s
+    := k = sm'::length suffix
+    n >= k && sm'::substring (n - k) k s = suffix
+
+:~ int_types () : list string = [ "i8"; "i16"; "i32"; "i64"; "u8"; "u16"; "u32"; "u64" ]
+
+:~ is_int (ty : string) : bool = listm::fold (\ (b : bool) (x : string) => b || x = ty) !- (int_types ())
+
+:~ literal_ty (text : string) : string =
+    ? text = "true" || text = "false"
+    ?> "bool"
+    |: listm::fold (\ (found : string) (x : string) => ? found = "" && ends_with x text ?> x |: found) "" (int_types ())
+
+:~ ^ lookup (env : list (i32 * string)) (n : i32) : string =
+    ?= env ?|
+    | [] => ""
+    | (k, t) :: rest => ? k = n ?> t |: lookup rest n
+
+:~ arg_ty (env : list (i32 * string)) (a : residual_read::rarg) : string =
+    ?= a ?|
+    | residual_read::RV (model::tag n, ty) => ? ty <> "" ?> ty |: lookup env n
+    | residual_read::RL text => literal_ty text
+
+:~ reserved_names () : list string =
+    [
+        "as"
+        "break"
+        "const"
+        "continue"
+        "crate"
+        "else"
+        "enum"
+        "extern"
+        "false"
+        "fn"
+        "for"
+        "if"
+        "impl"
+        "in"
+        "let"
+        "loop"
+        "match"
+        "mod"
+        "move"
+        "mut"
+        "pub"
+        "ref"
+        "return"
+        "self"
+        "Self"
+        "static"
+        "struct"
+        "super"
+        "trait"
+        "true"
+        "type"
+        "unsafe"
+        "use"
+        "where"
+        "while"
+        "async"
+        "await"
+        "dyn"
+        "abstract"
+        "become"
+        "box"
+        "do"
+        "final"
+        "macro"
+        "override"
+        "priv"
+        "typeof"
+        "unsized"
+        "virtual"
+        "yield"
+        "try"
+        "union"
+        "gen"
+        "main"
+        "std"
+        "core"
+        "alloc"
+        "Rc"
+        "RefCell"
+        "Cell"
+        "Vec"
+        "String"
+        "Option"
+        "Some"
+        "None"
+        "Ok"
+        "Err"
+        "Box"
+        "i8"
+        "i16"
+        "i32"
+        "i64"
+        "i128"
+        "isize"
+        "u8"
+        "u16"
+        "u32"
+        "u64"
+        "u128"
+        "usize"
+        "f32"
+        "f64"
+        "bool"
+        "char"
+        "str"
+    ]
+
+:~ is_ident_char (c : char) : bool =
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c = '_'
+
+:~ var_stem (name : string) : string =
+    := safe =
+        listm::fold
+            \ (acc : string) (c : char) => acc ++# (? is_ident_char c ?> sm'::of_char c |: "_")
+            ""
+            (sm'::to_char_list name)
+    ?= sm'::to_char_list safe ?|
+    | c :: _ ?& c >= '0' && c <= '9' => "_" ++# safe
+    | [] => "_"
+    | _ => safe
+
+:~ generated_looking (stem : string) : bool =
+    ?= sm'::to_char_list stem ?|
+    | 'v' :: d :: ds => listm::fold (\ (b : bool) (c : char) => b && c >= '0' && c <= '9') !+ (d :: ds)
+    | _ => !-
+
+:~ var_text (vn : list (i32 * string)) (i : i32) : string =
+    := name = listm::fold (\ (acc : string) (e : i32 * string) => ? fst e = i ?> snd e |: acc) "" vn
+    ? name = ""
+    ?> "v" ++# sm'::format i
+    |:
+        := stem = var_stem name
+        := count : i32 =
+            listm::fold (\ (n : i32) (e : i32 * string) => ? var_stem (snd e) = stem ?> n + 1i32 |: n) 0i32 vn
+        := reserved = listm::fold (\ (b : bool) (r : string) => b || r = stem) !- (reserved_names ())
+        ? count = 1i32 && not reserved && not (generated_looking stem) && not (sm'::starts_with "_" stem)
+        ?> stem
+        |: stem ++# "_v" ++# sm'::format i
+
+:~ binder (vn : list (i32 * string)) (i : i32) : string =
+    := text = var_text vn i
+    ? text = "v" ++# sm'::format i || sm'::ends_with ("_v" ++# sm'::format i) text ?> text |: "mut " ++# text
+
+:~ section_names (sections : list (string * list (i32 * string))) (key : string) : list (i32 * string) =
+    listm::fold
+        \ (acc : list (i32 * string)) (s : string * list (i32 * string)) => ? fst s = key ?> snd s |: acc
+        []
+        sections
+
+:~ arg_text (vn : list (i32 * string)) (a : residual_read::rarg) : string =
+    ?= a ?|
+    | residual_read::RV (model::tag n, _) => var_text vn n
+    | residual_read::RL text => text
+
+:~ args_known (env : list (i32 * string)) (xs : list residual_read::rarg) : bool =
+    listm::fold (\ (b : bool) (a : residual_read::rarg) => b && arg_ty env a <> "") !+ xs
+
+:~ is_plain (x : string) : bool =
+    listm::fold
+        \ (b : bool) (c : char) =>
+            b && ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c = '_')
+        !+
+        (sm'::to_char_list x)
+
+:~ receiver (x : string) : string = ? is_plain x ?> x |: "(" ++# x ++# ")"
+
+:~ arith_method (op : string) : string =
+    ? op = "Add"
+    ?> "wrapping_add"
+    |? op = "Sub"
+    ?> "wrapping_sub"
+    |? op = "Mult"
+    ?> "wrapping_mul"
+    |? op = "Div"
+    ?> "wrapping_div"
+    |? op = "Mod"
+    ?> "wrapping_rem"
+    |: ""
+
+:~ compare_symbol (op : string) : string =
+    ? op = "EQ"
+    ?> "=="
+    |? op = "NEQ"
+    ?> "!="
+    |? op = "LT"
+    ?> "<"
+    |? op = "LTE"
+    ?> "<="
+    |? op = "GT"
+    ?> ">"
+    |? op = "GTE"
+    ?> ">="
+    |: ""
+
+
+:~ jp_number ((model::id n) : model::id model::join_point) : i32 = n
+
+:~ ^ name_of (names : list (i32 * string)) (t : i32) : string =
+    ?= names ?|
+    | [] => ""
+    | (k, n) :: rest => ? k = t ?> n |: name_of rest t
+
+:~ call_text
+    (names : list (i32 * string)) (vn : list (i32 * string)) (t : i32) (args : list residual_read::rarg)
+    : option string
+    =
+    := name = name_of names t
+    ? name = "" ?> None |: Some (name ++# "(" ++# sm'::concat_list ", " (listm::map (arg_text vn) args) ++# ")")
+
+:~ op_expr
+    (names : list (i32 * string)) (vn : list (i32 * string)) (env : list (i32 * string)) (o : residual_read::rop)
+    : option string
+    =
+    ?= o ?|
+    | residual_read::RValue a ?& args_known env [ a ] => Some (arg_text vn a)
+    | residual_read::ROp (name, (a :: [])) ?& name = "Dyn" && args_known env [ a ] => Some (arg_text vn a)
+    | residual_read::ROp (name, (a :: b :: [])) ?&
+        arith_method name <> ""
+        && args_known env [ a; b ]
+        && is_int (arg_ty env a)
+        => Some (receiver (arg_text vn a) ++# "." ++# arith_method name ++# "(" ++# arg_text vn b ++# ")")
+    | residual_read::ROp (name, (a :: b :: [])) ?&
+        compare_symbol name <> ""
+        && args_known env [ a; b ]
+        && arg_ty env a <> "string"
+        => Some (arg_text vn a ++# " " ++# compare_symbol name ++# " " ++# arg_text vn b)
+    | residual_read::RCall (t, args) ?& args_known env args => call_text names vn (jp_number t) args
+    | _ => None
+
+:~ ^ changed_slots
+    (vn : list (i32 * string)) (args : list residual_read::rarg) (i : i32) (acc : list (i32 * string))
+    : list (i32 * string)
+    =
+    ?= args ?|
+    | [] => listm::rev acc
+    | (residual_read::RV (model::tag j, _)) :: rest ?& j = i => changed_slots vn rest (i + 1i32) acc
+    | a :: rest => changed_slots vn rest (i + 1i32) ((i, arg_text vn a) :: acc)
+
+:~ self_assign (vn : list (i32 * string)) (d : i32) (args : list residual_read::rarg) : list string =
+    ?= changed_slots vn args 0i32 [] ?|
+    | [] => [ indent d ++# "continue;" ]
+    | (i, a) :: [] => [ indent d ++# var_text vn i ++# " = " ++# a ++# ";"; indent d ++# "continue;" ]
+    | cs =>
+        := slots = sm'::concat_list ", " (listm::map (\ (c : i32 * string) => var_text vn (fst c)) cs)
+        := values = sm'::concat_list ", " (listm::map snd cs)
+        [ indent d ++# "(" ++# slots ++# ") = (" ++# values ++# ");"; indent d ++# "continue;" ]
+
+:~ push_all (xs : list string) (acc : list string) : list string =
+    listm::fold (\ (a : list string) (x : string) => x :: a) acc xs
+
+:~ ^ body_lines
+    (names : list (i32 * string)) (vn : list (i32 * string)) (self : i32) (d : i32) (env : list (i32 * string))
+    (ls : list residual_read::rline) (acc : list string)
+    : option (list string)
+    =
+    ?= ls ?|
+    | [] => Some (listm::rev acc)
+    | residual_read::RLet (residual_read::RV (model::tag n, ty), o) :: rest ?& ty <> "" =>
+        ?= op_expr names vn env o ?|
+        | Some e =>
+            := line =
+                indent d ++# "let " ++# binder vn n ++# ": " ++# codegen_rust_types::rust_of ty ++# " = " ++# e ++# ";"
+            body_lines names vn self d ((n, ty) :: env) rest (line :: acc)
+        | None => None
+    | residual_read::RReturn (residual_read::RIf (c, tr, fl)) :: [] ?& args_known env [ c ] =>
+        ?= body_lines names vn self (d + 1i32) env tr [], body_lines names vn self (d + 1i32) env fl [] ?|
+        | Some t, Some f =>
+            := acc = (indent d ++# "if " ++# arg_text vn c ++# " {") :: acc
+            := acc = (indent d ++# "} else {") :: push_all t acc
+            Some (listm::rev ((indent d ++# "}") :: push_all f acc))
+        | _, _ => None
+    | residual_read::RReturn (residual_read::RCall (t, args)) :: [] ?&
+        self >= 0i32
+        && jp_number t = self
+        && args_known env args
+        => Some (listm::rev (push_all (self_assign vn d args) acc))
+    | residual_read::RReturn o :: [] =>
+        ?= op_expr names vn env o ?|
+        | Some e ?& self >= 0i32 => Some (listm::rev ((indent d ++# "return " ++# e ++# ";") :: acc))
+        | Some e => Some (listm::rev ((indent d ++# e) :: acc))
+        | None => None
+    | _ => None
+
+:~ ^ calls_in
+    (ls : list residual_read::rline) (acc : list (i32 * list residual_read::rarg))
+    : list (i32 * list residual_read::rarg)
+    =
+    := in_op
+        (o : residual_read::rop) (acc : list (i32 * list residual_read::rarg))
+        : list (i32 * list residual_read::rarg)
+        =
+        ?= o ?|
+        | residual_read::RCall (t, args) => (jp_number t, args) :: acc
+        | residual_read::RIf (_, tr, fl) => calls_in fl (calls_in tr acc)
+        | residual_read::RNested (_, body) => calls_in body acc
+        | _ => acc
+    ?= ls ?|
+    | [] => acc
+    | residual_read::RLet (_, o) :: rest => calls_in rest (in_op o acc)
+    | residual_read::RReturn o :: rest => calls_in rest (in_op o acc)
+
+:~ ^ join_of (joins : list residual_read::rjoin) (t : i32) : option residual_read::rjoin =
+    ?= joins ?|
+    | [] => None
+    | j :: rest => ? jp_number j::tag = t ?> Some j |: join_of rest t
+
+:~ ^ visit (joins : list residual_read::rjoin) (seen : list i32) (order : list i32) (t : i32) : list i32 * list i32 =
+    ? listm::fold (\ (b : bool) (x : i32) => b || x = t) !- seen
+    ?> seen, order
+    |:
+        := seen = t :: seen
+        := body = ?= join_of joins t ?| | Some j => j::body | None => []
+        := seen, order =
+            listm::fold
+                \ (acc : list i32 * list i32) (c : i32 * list residual_read::rarg) =>
+                    := s, o = acc
+                    visit joins s o (fst c)
+                (seen, order)
+                (listm::rev (calls_in body []))
+        seen, t :: order
+
+:~ param_types (calls : list (i32 * list residual_read::rarg)) (t : i32) : option (list string) =
+    listm::fold
+        \ (found : option (list string)) (c : i32 * list residual_read::rarg) =>
+            ?= found ?|
+            | Some _ => found
+            | None ?& fst c = t =>
+                := tys =
+                    listm::map
+                        \ (a : residual_read::rarg) =>
+                            ?= a ?|
+                            | residual_read::RV (_, ty) => ty
+                            | residual_read::RL _ => ""
+                        (snd c)
+                ? listm::fold (\ (b : bool) (x : string) => b && x <> "") !+ tys ?> Some tys |: None
+            | None => None
+        None
+        calls
+
+:~ ^ numbered (tys : list string) (i : i32) (acc : list (i32 * string)) : list (i32 * string) =
+    ?= tys ?|
+    | [] => listm::rev acc
+    | t :: rest => numbered rest (i + 1i32) ((i, t) :: acc)
+
+:~ ^ let_calls (t : i32) (ls : list residual_read::rline) : bool =
+    ?= ls ?|
+    | [] => !-
+    | residual_read::RLet (_, residual_read::RCall (c, _)) :: _ ?& jp_number c = t => !+
+    | residual_read::RLet (_, residual_read::RIf (_, tr, fl)) :: rest =>
+        let_calls t tr || let_calls t fl || let_calls t rest
+    | residual_read::RReturn (residual_read::RIf (_, tr, fl)) :: rest =>
+        let_calls t tr || let_calls t fl || let_calls t rest
+    | _ :: rest => let_calls t rest
+
+:~ method_text
+    (names : list (i32 * string)) (sections : list (string * list (i32 * string)))
+    (calls : list (i32 * list residual_read::rarg)) (j : residual_read::rjoin)
+    : option string
+    =
+    := t = jp_number j::tag
+    := vn = section_names sections ("jp" ++# sm'::format t)
+    := recursive =
+        listm::fold (\ (b : bool) (c : i32 * list residual_read::rarg) => b || fst c = t) !- (calls_in j::body [])
+    ?= j::head, param_types calls t ?|
+    | (residual_read::Method (_, ret)), (Some tys) ?& ret <> "?" && not (let_calls t j::body) =>
+        := params = numbered tys 0i32 []
+        ?= body_lines names vn (? recursive ?> t |: -1i32) (? recursive ?> 2i32 |: 1i32) params j::body [] ?|
+        | Some ls =>
+            := inner = sm'::concat_list "\n" ls
+            := body = ? recursive ?> "    loop {\n" ++# inner ++# "\n    }" |: inner
+            Some (
+                "fn " ++# name_of names t ++# "("
+                ++# sm'::concat_list ", " (listm::map (\ (p : i32 * string) => "mut " ++# var_text vn (fst p) ++# ": " ++# codegen_rust_types::rust_of (snd p)) params)
+                ++# ") -> " ++# codegen_rust_types::rust_of ret ++# " {\n" ++# body ++# "\n}\n"
+            )
+        | None => None
+    | _, _ => None
+
+:~ identifier (name : string) : bool =
+    ?= sm'::to_char_list name ?|
+    | [] => !-
+    | c :: _ ?& c >= '0' && c <= '9' => !-
+    | cs => listm::fold (\ (b : bool) (c : char) => b && is_ident_char c) !+ cs
+
+:~ method_names (joins : list residual_read::rjoin) : list (i32 * string) =
+    listm::map
+        \ (j : residual_read::rjoin) =>
+            := t = jp_number j::tag
+            ?= j::head ?|
+            | residual_read::Method (name, _) ?& name = "?" || not (identifier name) => t, "method" ++# sm'::format t
+            | residual_read::Method (name, _) => t, name ++# "_" ++# sm'::format t
+            | _ => t, ""
+        joins
+
+:~ emit_named (sections : list (string * list (i32 * string))) (p : residual_read::rprogram) : emitted =
+    := names = method_names p::joins
+    := calls =
+        listm::fold
+            \ (acc : list (i32 * list residual_read::rarg)) (j : residual_read::rjoin) => calls_in j::body acc
+            (calls_in p::main [])
+            p::joins
+    := _, order =
+        listm::fold
+            \ (acc : list i32 * list i32) (c : i32 * list residual_read::rarg) =>
+                := s, o = acc
+                visit p::joins s o (fst c)
+            ([], [])
+            (listm::rev (calls_in p::main []))
+    := methods =
+        listm::fold
+            \ (acc : option string) (t : i32) =>
+                ?= acc, join_of p::joins t ?|
+                | (Some text), (Some j) =>
+                    ?= method_text names sections calls j ?|
+                    | Some m => Some (text ++# m)
+                    | None => None
+                | _, _ => None
+            (Some "")
+            (listm::rev order)
+    ?= methods, body_lines names (section_names sections "main") (-1i32) 1i32 [] p::main [] ?|
+    | (Some ms), (Some ls) =>
+        Emitted (
+            header () ++# ms ++# "fn spiral_main() -> i32 {\n" ++# sm'::concat_list "\n" ls ++# "\n}\n" ++# footer ()
+        )
+    | None, _ =>
+        Refused "slice 3: a join point that is self-recursive, a closure, or has an untyped parameter or return"
+    | _, None =>
+        Refused "slice 3: main of typed Dyn / integer arithmetic / comparison / call lets, returning a value or an if"
+
+:~ emit (p : residual_read::rprogram) : emitted = emit_named [] p
+
+:~ v (n : i32) (ty : string) : residual_read::rarg = residual_read::RV ((model::tag n : model::tag model::residual), ty)
+
+:~ jp (n : i32) : model::id model::join_point = model::id n
+
+///> rust
+///> gleam
+:# a_literal_main_has_the_rust_skeleton =
+    ?=
+        emit {
+            main = [ residual_read::RReturn (residual_read::RValue (residual_read::RL "0i32")) ]
+            joins = []
+            globals = 0i32
+        }
+    ?|
+    | Emitted text =>
+        (sm'::contains "fn spiral_main() -> i32 {\n    0i32\n}\n" text, sm'::starts_with "#![allow(" text)
+        |> _assert_eq (!+, !+)
+    | Refused _ => !- |> _assert_eq !+
+
+///> rust
+///> gleam
+:# typed_lets_wrap_integer_arithmetic_and_branch_on_a_comparison =
+    := main =
+        [
+            residual_read::RLet (v 0i32 "i32", residual_read::ROp ("Dyn", [ residual_read::RL "6i32" ]))
+            residual_read::RLet (v 1i32 "i32", residual_read::ROp ("Dyn", [ residual_read::RL "7i32" ]))
+            residual_read::RLet (v 2i32 "i32", residual_read::ROp ("Mult", [ v 0i32 ""; v 1i32 "" ]))
+            residual_read::RLet (v 3i32 "bool", residual_read::ROp ("EQ", [ v 2i32 ""; residual_read::RL "42i32" ]))
+            residual_read::RReturn (
+                residual_read::RIf (
+                    v 3i32 "",
+                    [ residual_read::RReturn (residual_read::RValue (residual_read::RL "0i32")) ],
+                    [ residual_read::RReturn (residual_read::RValue (residual_read::RL "1i32")) ]
+                )
+            )
+        ]
+    ?= emit { main = main; joins = []; globals = 0i32 } ?|
+    | Emitted text =>
+        sm'::contains
+            (
+                "fn spiral_main() -> i32 {\n    let v0: i32 = 6i32;\n    let v1: i32 = 7i32;\n"
+                ^^ "    let v2: i32 = v0.wrapping_mul(v1);\n    let v3: bool = v2 == 42i32;\n    if v3 {\n"
+                ^^ "        0i32\n    } else {\n        1i32\n    }\n}\n"
+            )
+            text
+        |> _assert_eq !+
+    | Refused why => why |> _assert_eq ""
+
+///> rust
+///> gleam
+:# a_named_join_point_is_a_method_emitted_before_its_caller =
+    := f =
+        {
+            tag = jp 0i32
+            head = residual_read::Method ("f", "i32")
+            body = [ residual_read::RReturn (residual_read::ROp ("Add", [ v 0i32 ""; residual_read::RL "1i32" ])) ]
+        }
+    := main =
+        [
+            residual_read::RLet (v 0i32 "i32", residual_read::ROp ("Dyn", [ residual_read::RL "1i32" ]))
+            residual_read::RReturn (residual_read::RCall (jp 0i32, [ v 0i32 "i32" ]))
+        ]
+    ?= emit { main = main; joins = [ f ]; globals = 0i32 } ?|
+    | Emitted text =>
+        sm'::contains
+            (
+                "fn f_0(mut v0: i32) -> i32 {\n    v0.wrapping_add(1i32)\n}\nfn spiral_main() -> i32 {\n"
+                ^^ "    let v0: i32 = 1i32;\n    f_0(v0)\n}\n"
+            )
+            text
+        |> _assert_eq !+
+    | Refused why => why |> _assert_eq ""
+
+///> rust
+///> gleam
+:# a_self_tail_call_becomes_a_loop_that_reassigns_the_changed_slots =
+    := m =
+        {
+            tag = jp 0i32
+            head = residual_read::Method ("?", "i32")
+            body =
+                [
+                    residual_read::RLet (
+                        v 2i32 "i32",
+                        residual_read::ROp ("Sub", [ v 0i32 ""; residual_read::RL "1i32" ])
+                    )
+                    residual_read::RLet (
+                        v 3i32 "i32",
+                        residual_read::ROp ("Add", [ v 1i32 ""; residual_read::RL "3i32" ])
+                    )
+                    residual_read::RLet (
+                        v 4i32 "bool",
+                        residual_read::ROp ("EQ", [ v 2i32 ""; residual_read::RL "0i32" ])
+                    )
+                    residual_read::RReturn (
+                        residual_read::RIf (
+                            v 4i32 "",
+                            [ residual_read::RReturn (residual_read::RValue (v 3i32 "")) ],
+                            [ residual_read::RReturn (residual_read::RCall (jp 0i32, [ v 2i32 ""; v 3i32 "" ])) ]
+                        )
+                    )
+                ]
+        }
+    := main =
+        [
+            residual_read::RLet (v 0i32 "i32", residual_read::ROp ("Dyn", [ residual_read::RL "5i32" ]))
+            residual_read::RLet (v 1i32 "i32", residual_read::ROp ("Dyn", [ residual_read::RL "0i32" ]))
+            residual_read::RReturn (residual_read::RCall (jp 0i32, [ v 0i32 "i32"; v 1i32 "i32" ]))
+        ]
+    ?= emit { main = main; joins = [ m ]; globals = 0i32 } ?|
+    | Emitted text =>
+        sm'::contains
+            (
+                "fn method0(mut v0: i32, mut v1: i32) -> i32 {\n    loop {\n"
+                ^^ "        let v2: i32 = v0.wrapping_sub(1i32);\n        let v3: i32 = v1.wrapping_add(3i32);\n"
+                ^^ "        let v4: bool = v2 == 0i32;\n        if v4 {\n            return v3;\n        } else {\n"
+                ^^ "            (v0, v1) = (v2, v3);\n            continue;\n        }\n    }\n}\n"
+            )
+            text
+        |> _assert_eq !+
+    | Refused why => why |> _assert_eq ""

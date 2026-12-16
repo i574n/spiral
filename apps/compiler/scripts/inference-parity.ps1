@@ -83,6 +83,20 @@ $driver = @'
 
 :~ rows_text (text : string) : string = sm'::concat_list "\n" (infer_core::rows_of_lines (sm'::split_list "\n" text))
 
+:~ first_word (x : string) : string =
+    ?= sm'::split_list " " (sm'::trim x) ?|
+    | w :: _ => w
+    | [] => ""
+
+:~ module_of (text : string) : string =
+    listm::fold (\ (acc : string) (x : string) => (? acc = "" && sm'::length x > 3i32 && sm'::substring 0i32 3i32 x = ":# " ?> first_word (sm'::substring 3i32 (sm'::length x - 3i32) x) |: acc)) "" (sm'::split_list "\n" text)
+
+:~ opens_of (text : string) : list string =
+    listm'::collect (\ (x : string) => (? sm'::length x > 3i32 && sm'::substring 0i32 3i32 x = ":< " ?> [ first_word (sm'::substring 3i32 (sm'::length x - 3i32) x) ] |: [])) (sm'::split_list "\n" text)
+
+:~ opened_aliases (known : ordered_map::tree string infer_core::ty) (named : list (string * string)) (text : string) : ordered_map::tree string infer_core::ty =
+    listm::fold (\ (k : ordered_map::tree string infer_core::ty) (m : string) => listm::fold (\ (k2 : ordered_map::tree string infer_core::ty) (nt : string * string) => (? fst nt = m ?> infer_core::aliases_over k2 (sm'::split_list "\n" (snd nt)) |: k2)) k named) known (opens_of text)
+
 := main () : i32 =
     ?= env::command_line_arguments () ?|
     | flag :: oracle :: port :: out :: _ ?& flag = "--compare" => divergence::compare_tsv "infer" oracle port out
@@ -90,8 +104,9 @@ $driver = @'
         := cored = signature::opened (infer_core::prelude ()) (sm'::split_list "\n" (file_system::read_all_text core))
         := imported = signature::imported cored (sm'::split_list "\n" (file_system::read_all_text lib))
         := texts = sm'::split_list "\n=====\n" (file_system::read_all_text input)
-        := known = listm::fold (\ (k : ordered_map::tree string infer_core::ty) (text : string) => infer_core::aliases_in k (sm'::split_list "\n" text)) imported texts
-        file_system::write_all_text output (sm'::concat_list "\n=====\n" (listm::map (\ (text : string) => sm'::concat_list "\n" (infer_core::rows_of_lines_in known (sm'::split_list "\n" text))) texts))
+        := known = listm::fold (\ (k : ordered_map::tree string infer_core::ty) (text : string) => := lines = sm'::split_list "\n" text ;; infer_core::aliases_qualified (module_of text) (infer_core::aliases_in k lines) lines) imported texts
+        := named = listm::map (\ (text : string) => module_of text, text) texts
+        file_system::write_all_text output (sm'::concat_list "\n=====\n" (listm::map (\ (text : string) => sm'::concat_list "\n" (infer_core::rows_of_lines_in (opened_aliases known named text) (sm'::split_list "\n" text))) texts))
         0i32
     | input :: output :: core :: lib :: _ =>
         := cored = signature::opened (infer_core::prelude ()) (sm'::split_list "\n" (file_system::read_all_text core))

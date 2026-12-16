@@ -1,17 +1,2 @@
 packageDir = '../../lib'
 packages = ['|core-', 'spiral-']
-modules = '''
-packages_model
-packages_provenance
-packages_witness
-packages_api
-packages_planner
-packages_unit
-packages_canonical
-packages_lock
-packages_publish
-packages_manifest
-packages_dry_run
-packages_cli
-packages_main
-'''

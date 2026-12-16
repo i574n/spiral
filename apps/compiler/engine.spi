@@ -1,0 +1,92 @@
+///- --package .
+:< sm'_operators
+
+:# engine static =
+    :< testing
+
+:| cell_state a =
+    | Pending
+    | Filled : a
+
+:== cell a = mut { state : cell_state a }
+
+:== token = mut { cancelled : bool }
+
+:= spawn (job : () -> ()) : () = job ()
+
+:= new_cell \* a. () : cell a = mut { state = Pending }
+
+:= fill \* a. (c : cell a) (x : a) : () =
+    ?= c::state ?|
+    | Pending => c <- { state = Filled x }
+    | Filled _ => failwith "engine: a fill-once cell was filled twice"
+
+:= read \* a. (c : cell a) : option a =
+    ?= c::state ?|
+    | Filled x => Some x
+    | Pending => None
+
+:= request \* q r. (server : q -> r) (x : q) : r = server x
+
+:= ^ choose \* a. (cells : list (cell a)) : option a =
+    ?= cells ?|
+    | [] => None
+    | c :: rest =>
+        ?= read c ?|
+        | Some x => Some x
+        | None => choose rest
+
+:= new_token () : token = mut { cancelled = !- }
+
+:= cancel (t : token) : () = t <- { cancelled = !+ }
+
+:= is_cancelled (t : token) : bool = t::cancelled
+
+///> rust
+///> gleam
+:# a_filled_cell_reads_back_its_value =
+    := c : cell i32 = new_cell ()
+    fill c 7i32
+    read c |> _assert_eq (Some 7i32)
+
+///> rust
+///> gleam
+:# a_pending_cell_reads_none =
+    := c : cell i32 = new_cell ()
+    read c |> _assert_eq None
+
+///> rust
+///> gleam
+:# a_spawned_job_runs_before_spawn_returns =
+    := c : cell i32 = new_cell ()
+    spawn (\ () => fill c 3i32)
+    read c |> _assert_eq (Some 3i32)
+
+///> rust
+///> gleam
+:# choice_is_left_biased_over_filled_cells =
+    := a : cell i32 = new_cell ()
+    := b : cell i32 = new_cell ()
+    := z : cell i32 = new_cell ()
+    fill b 2i32
+    fill z 9i32
+    choose [ a; b; z ] |> _assert_eq (Some 2i32)
+
+///> rust
+///> gleam
+:# choice_over_pending_cells_is_none =
+    := a : cell i32 = new_cell ()
+    choose [ a ] |> _assert_eq None
+
+///> rust
+///> gleam
+:# a_request_is_answered_by_its_server =
+    request (\ (x : i32) => x * 2i32) 21i32 |> _assert_eq 42i32
+
+///> rust
+///> gleam
+:# a_cancelled_token_reads_cancelled =
+    := t = new_token ()
+    := before = is_cancelled t
+    cancel t
+    (before, is_cancelled t) |> _assert_eq (!-, !+)

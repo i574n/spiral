@@ -1,5 +1,2 @@
 packageDir = '../../lib'
 packages = ['|core-', 'spiral-']
-modules = '''
-charts
-'''

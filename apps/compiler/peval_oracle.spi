@@ -34,7 +34,7 @@
     ?> "v"
     |: ""
 
-:== renamer = { names : ordered_map::tree string string; vars : i32; joins : i32; section : i32 }
+:== renamer = { names : ordered_map::tree string string; vars : i32; joins : i32; section : i32; typed : bool }
 
 :~ rename (token : string) (prefix : string) (r : renamer) : string * renamer =
     := key = ? prefix = "v" ?> sm'::format r::section ++# ":" ++# token |: token
@@ -82,7 +82,7 @@
         ?> := stop = digits_end text i n
            := skip = suffix_after text stop n
            scan text (stop + skip) n r (sm'::substring i (stop - i) text :: acc)
-        |? p = "" && i + 4i32 <= n && sm'::substring i 4i32 text = " -> "
+        |? p = "" && not r::typed && i + 4i32 <= n && sm'::substring i 4i32 text = " -> "
         ?> scan text (line_end text i n) n r acc
         |? p = "" && char_at i text = "\n" && i + 3i32 < n && sm'::substring (i + 1i32) 2i32 text = "jp" && is_digit (char_at (i + 3i32) text)
         ?> scan text (i + 1i32) n { r ?| section = r::section + 1i32; vars = 0i32 } ("\n" :: acc)
@@ -91,14 +91,30 @@
         |:
             := stop = digits_end text (i + sm'::length p) n
             := name, r = rename (sm'::substring i (stop - i) text) p r
-            := next = ? p = "v" && stop + 3i32 <= n && sm'::substring stop 3i32 text = " : " ?> type_end text stop n |: stop
+            := next = ? p = "v" && not r::typed && stop + 3i32 <= n && sm'::substring stop 3i32 text = " : " ?> type_end text stop n |: stop
             scan text next n r (name :: acc)
+
+:~ canonical_with (typed : bool) (text : string) : string =
+    := t = sm'::replace "\r\n" "\n" text
+    sm'::concat_list
+        ""
+        (
+            scan t 0i32
+                (sm'::length t)
+                { names = ordered_map::empty (); vars = 0i32; joins = 0i32; section = 0i32; typed = typed }
+                []
+        )
 
 :~ canonical (text : string) : string =
     := t = sm'::replace "\r\n" "\n" text
     sm'::concat_list
         ""
-        (scan t 0i32 (sm'::length t) { names = ordered_map::empty (); vars = 0i32; joins = 0i32; section = 0i32 } [])
+        (
+            scan t 0i32
+                (sm'::length t)
+                { names = ordered_map::empty (); vars = 0i32; joins = 0i32; section = 0i32; typed = !- }
+                []
+        )
 
 :~ ^ rtrim (s : string) : string = ? sm'::ends_with " " s ?> rtrim (sm'::substring 0i32 (sm'::length s - 1i32) s) |: s
 
@@ -113,11 +129,13 @@
     | (x :: xs), (y :: ys) => ? x = y ?> first_diff xs ys (line + 1i32) |: FirstDiff (line, x, y)
     | _ => LengthDiff (line + (listm::length a : i32), line + (listm::length b : i32))
 
-:~ compare_dumps (expected : string) (actual : string) : verdict =
+:~ compare_dumps_with (typed : bool) (expected : string) (actual : string) : verdict =
     := lines (t : string) =
         trimmed_lines (listm'::filter (\ (x : string) => not (sm'::starts_with "globals " x)) (listm::map rtrim (
-            sm'::split_list "\n" (canonical t))))
+            sm'::split_list "\n" (canonical_with typed t))))
     first_diff (lines expected) (lines actual) 1i32
+
+:~ compare_dumps (expected : string) (actual : string) : verdict = compare_dumps_with !- expected actual
 
 :~ verdict_text (v : verdict) : string =
     ?= v ?|

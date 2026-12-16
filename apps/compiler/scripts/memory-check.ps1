@@ -35,6 +35,17 @@ if (-not (Test-Path $gcdump)) { throw "could not install dotnet-gcdump into $too
 $counters = Join-Path $tools ('dotnet-counters' + $(if ($IsWindows) { '.exe' } else { '' }))
 if (-not (Test-Path $counters)) { & $dotnet tool install dotnet-counters --tool-path $tools | Out-Null }
 
+function Get-SharedLineCount([string] $path) {
+    try {
+        $stream = [IO.FileStream]::new($path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
+        try {
+            $reader = [IO.StreamReader]::new($stream)
+            $n = 0
+            while ($null -ne $reader.ReadLine()) { $n++ }
+            $n
+        } finally { $stream.Dispose() }
+    } catch [IO.IOException] { -1 }
+}
 function Get-ProcessDetail([Diagnostics.Process]$p, [string]$dir, [int]$cycle) {
     $anon = $null; $file = $null
     $status = "/proc/$($p.Id)/status"
@@ -146,8 +157,10 @@ function Invoke-Arm([string]$arm, [bool]$planted) {
         $deadline = [DateTime]::UtcNow.AddSeconds($jobs.Count * $TimeoutSec + 600)
         $restarts = 0
         $maxRss = 0.0
+        $done = 0
         while ([DateTime]::UtcNow -lt $deadline) {
-            $done = if (Test-Path $resultsPath) { [IO.File]::ReadAllLines($resultsPath).Count } else { 0 }
+            $count = if (Test-Path $resultsPath) { Get-SharedLineCount $resultsPath } else { 0 }
+            $done = if ($count -ge 0) { $count } else { $done }
             if ($process.HasExited) {
                 $process.WaitForExit()
                 if ($process.ExitCode -eq 4 -and $done -lt $jobs.Count) {

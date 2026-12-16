@@ -1,0 +1,323 @@
+///- --package .
+:< sm'_operators
+
+:# codegen_utils static =
+    :< testing
+
+:~ is_word_char (c : char) : bool =
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c = '_'
+
+:~ is_word_start (c : char) : bool = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c = '_'
+
+:~ words (text : string) : list string =
+    := done, cur =
+        listm::fold
+            \ (acc : list string * string) (c : char) =>
+                := done, cur = acc
+                ? is_word_char c
+                ?> done, cur ++# sm'::of_char c
+                |? cur = ""
+                ?> done, ""
+                |: cur :: done, ""
+            ([], "")
+            (sm'::to_char_list text)
+    listm::rev (? cur = "" ?> done |: cur :: done)
+
+:~ mentions (name : string) (text : string) : i32 =
+    listm::fold (\ (n : i32) (w : string) => ? w = name ?> n + 1i32 |: n) 0i32 (words text)
+
+:~ modifiers () : list string = [ "private"; "inline"; "local"; "static"; "async" ]
+
+:~ keywords () : list string =
+    [
+        "fn"
+        "func"
+        "fun"
+        "function"
+        "def"
+        "const"
+        "let"
+        "var"
+        "type"
+        "struct"
+        "class"
+        "enum"
+        "interface"
+        "module"
+    ]
+
+:~ is_in (xs : list string) (x : string) : bool = listm::fold (\ (b : bool) (y : string) => b || y = x) !- xs
+
+:~ ^ declared_after (ws : list string) : option string =
+    ?= ws ?|
+    | m :: rest ?& is_in (modifiers ()) m => declared_after rest
+    | "extern" :: _ :: rest => declared_after rest
+    | k :: name :: _ ?& is_in (keywords ()) k && is_word_start (sm'::index 0i32 name) => Some name
+    | _ => None
+
+:~ declared_name (text : string) : option string =
+    ? text = "" || not (is_word_start (sm'::index 0i32 text))
+    ?> None
+    |: declared_after (words (?= sm'::split_list "\n" text ?| | first :: _ => first | [] => ""))
+
+:~ is_fragment (text : string) : bool =
+    ? text = ""
+    ?> !+
+    |:
+        := c = sm'::index 0i32 text
+        c = ' ' || c = '\t' || c = '\n' || c = '\r' || c = '}'
+
+:~ exported (text : string) : bool =
+    listm::fold (\ (b : bool) (w : string) => b || w = "pub" || w = "export") !- (words text)
+
+:~ top_line (line : string) : bool =
+    := l = sm'::trim_end [ '\r' ] line
+    l <> "" && not (is_fragment l) && sm'::trim_end [ ';'; ')'; ']' ] l <> "}"
+
+:~ single_item (text : string) : bool =
+    (listm::length (listm'::filter top_line (sm'::split_list "\n" text)) : i32) = 1i32 && not (exported text)
+
+:~ remove_once (code : string) (text : string) : string =
+    := line = text ++# "\n"
+    := at : i32 = sm'::index_of line code
+    ? at < 0i32
+    ?> code
+    |:
+        := tail : i32 = at + sm'::length line
+        sm'::substring 0i32 at code ++# sm'::substring tail ((sm'::length code : i32) - tail) code
+
+:~ ^ with_next (xs : list string) : list (string * option string) =
+    ?= xs ?|
+    | [] => []
+    | x :: [] => [ x, None ]
+    | x :: ((y :: _) &= rest) => (x, Some y) :: with_next rest
+
+:~ candidate (code : string) (entry : string * option string) : list (string * string) =
+    := text, next = entry
+    := heads = ?= next ?| | Some y => is_fragment y | None => !-
+    ?= declared_name text ?|
+    | Some name ?& not (is_fragment text) && not heads && single_item text && sm'::contains text code => [ text, name ]
+    | _ => []
+
+:~ ^ settle (code : string) (left : list (string * string)) : string =
+    := unused = listm'::filter (\ (e : string * string) => mentions (snd e) code <= mentions (snd e) (fst e)) left
+    ?= unused ?|
+    | [] => code
+    | _ =>
+        := code = listm::fold (\ (c : string) (e : string * string) => remove_once c (fst e)) code unused
+        settle code (
+            listm'::filter
+                \ (e : string * string) =>
+                    not (listm::fold (\ (b : bool) (u : string * string) => b || fst u = fst e) !- unused)
+                left
+        )
+
+:~ prune (globals : list string) (code : string) : string =
+    := candidates = listm'::collect (candidate code) (with_next globals)
+    ?= candidates ?| | [] => code | _ => settle code candidates
+
+///> rust
+///> gleam
+:# declared_names_follow_the_declaration_shape =
+    (
+        declared_name "fn helper() -> i32 { 1 }",
+        declared_name "static inline fn f() {}",
+        declared_name "pub fn x() {}",
+        declared_name "  fn indented() {}",
+        declared_name "const LIMIT: i32 = 3;"
+    )
+    |> _assert_eq (Some "helper", Some "f", None, None, Some "LIMIT")
+
+///> rust
+///> gleam
+:# an_unused_global_is_removed =
+    prune [ "fn helper() -> i32 { 1 }" ] "fn helper() -> i32 { 1 }\nfn main() {}\n"
+    |> _assert_eq "fn main() {}\n"
+
+///> rust
+///> gleam
+:# a_used_global_is_kept =
+    := code = "fn helper() -> i32 { 1 }\nfn main() { helper(); }\n"
+    prune [ "fn helper() -> i32 { 1 }" ] code |> _assert_eq code
+
+///> rust
+///> gleam
+:# removing_one_global_frees_the_one_it_used =
+    prune [ "fn b() {}"; "fn a() { b(); }" ] "fn b() {}\nfn a() { b(); }\nfn main() {}\n"
+    |> _assert_eq "fn main() {}\n"
+
+///> rust
+///> gleam
+:# an_exported_global_is_never_a_candidate =
+    := code = "pub fn x() {}\nfn main() {}\n"
+    prune [ "pub fn x() {}" ] code |> _assert_eq code
+
+:~ array_trait_text () : string =
+    "trait SpiralArray<T> { fn sa_len(&self) -> usize; fn sa_get(&self, i: usize) -> T; fn sa_set(&self, i: usize, "
+    ^^ "v: T); fn sa_to_vec(&self) -> Vec<T>; fn sa_with_slice<R>(&self, f: impl FnOnce(&[T]) -> R) -> R; fn "
+    ^^ "sa_from_vec(v: Vec<T>) -> Self; }\n"
+    ^^ "impl<T: Clone> SpiralArray<T> for Rc<RefCell<Vec<T>>> { fn sa_len(&self) -> usize { self.borrow().len() } fn "
+    ^^ "sa_get(&self, i: usize) -> T { self.borrow()[i].clone() } fn sa_set(&self, i: usize, v: T) { "
+    ^^ "self.borrow_mut()[i] = v; } fn sa_to_vec(&self) -> Vec<T> { self.borrow().clone() } fn "
+    ^^ "sa_with_slice<R>(&self, f: impl FnOnce(&[T]) -> R) -> R { f(&self.borrow()) } fn sa_from_vec(v: Vec<T>) -> "
+    ^^ "Self { Rc::new(RefCell::new(v)) } }\n"
+    ^^ "impl<T: Copy> SpiralArray<T> for Rc<Vec<std::cell::Cell<T>>> { fn sa_len(&self) -> usize { self.len() } fn "
+    ^^ "sa_get(&self, i: usize) -> T { self[i].get() } fn sa_set(&self, i: usize, v: T) { self[i].set(v) } fn "
+    ^^ "sa_to_vec(&self) -> Vec<T> { self.iter().map(std::cell::Cell::get).collect() } fn sa_with_slice<R>(&self, f: "
+    ^^ "impl FnOnce(&[T]) -> R) -> R { let copy: Vec<T> = self.iter().map(std::cell::Cell::get).collect(); f(&copy) } "
+    ^^ "fn sa_from_vec(v: Vec<T>) -> Self { Rc::new(v.into_iter().map(std::cell::Cell::new).collect()) } }"
+
+:~ grow_trait_text () : string =
+    "trait SpiralGrowArray<T> { fn sa_push(&self, v: T); }\n"
+    ^^ "impl<T> SpiralGrowArray<T> for Rc<RefCell<Vec<T>>> { fn sa_push(&self, v: T) { self.borrow_mut().push(v); } }"
+
+:~ uses_array_trait (g : string) : bool =
+    listm::fold
+        \ (b : bool) (x : string) => b || sm'::contains x g
+        !-
+        [
+            ".sa_len("
+            ".sa_get("
+            ".sa_set("
+            ".sa_to_vec("
+            ".sa_with_slice("
+            ".sa_push("
+            "SpiralArray::sa_from_vec"
+            "SpiralGrowArray::"
+        ]
+
+:~ grows (g : string) : bool = sm'::contains ".sa_push(" g || sm'::contains "SpiralGrowArray::" g
+
+:| trait_insert =
+    | Inserted : string
+    | NoAnchor : string
+
+:~ array_trait_on_demand (g : string) : trait_insert =
+    ? not (uses_array_trait g) || sm'::contains "trait SpiralArray<T>" g
+    ?> Inserted g
+    |:
+        := anchor = "use std::rc::Rc;"
+        := at : i32 = sm'::index_of anchor g
+        ? at < 0i32 ?>
+            NoAnchor (
+                "The generated Rust calls SpiralArray methods (sa_len, sa_get, sa_to_vec, ...) but has no 'use "
+                ^^ "std::rc::Rc;' line, so the SpiralArray trait has no place to be inserted and rustc would report "
+                ^^ "E0599 on every sa_ call."
+            )
+        |:
+            := cut : i32 = at + sm'::length anchor
+            := traits = array_trait_text () ++# (? grows g ?> "\n" ++# grow_trait_text () |: "")
+            Inserted (
+                sm'::substring 0i32 cut g ++# "\n" ++# traits ++# sm'::substring cut ((sm'::length g : i32) - cut) g
+            )
+
+///> rust
+///> gleam
+:# rust_without_array_calls_is_left_alone =
+    array_trait_on_demand "use std::rc::Rc;\nfn main() {}\n" |> _assert_eq (Inserted "use std::rc::Rc;\nfn main() {}\n")
+
+///> rust
+///> gleam
+:# the_array_trait_goes_after_the_rc_anchor =
+    ?= array_trait_on_demand "use std::rc::Rc;\nfn main() { a.sa_len(); }\n" ?|
+    | Inserted g =>
+        (sm'::starts_with ("use std::rc::Rc;\n" ++# array_trait_text ()) g, sm'::contains (grow_trait_text ()) g)
+        |> _assert_eq (!+, !-)
+    | NoAnchor _ => !- |> _assert_eq !+
+
+///> rust
+///> gleam
+:# a_push_also_brings_the_grow_trait =
+    ?= array_trait_on_demand "use std::rc::Rc;\nfn main() { a.sa_push(1); }\n" ?|
+    | Inserted g => sm'::contains (grow_trait_text ()) g |> _assert_eq !+
+    | NoAnchor _ => !- |> _assert_eq !+
+
+///> rust
+///> gleam
+:# an_existing_trait_is_not_inserted_twice =
+    := g = "use std::rc::Rc;\ntrait SpiralArray<T> {}\nfn main() { a.sa_len(); }\n"
+    array_trait_on_demand g |> _assert_eq (Inserted g)
+
+///> rust
+///> gleam
+:# array_calls_without_the_anchor_are_a_loud_error =
+    ?= array_trait_on_demand "fn main() { a.sa_get(0); }\n" ?|
+    | NoAnchor m => sm'::contains "E0599" m |> _assert_eq !+
+    | Inserted _ => !- |> _assert_eq !+
+
+:~ ^ drop_blanks (cs : list char) : list char =
+    ?= cs ?|
+    | ' ' :: rest => drop_blanks rest
+    | '\t' :: rest => drop_blanks rest
+    | _ => cs
+
+:~ is_inner_attribute (x : string) : bool =
+    ?= drop_blanks (sm'::to_char_list x) ?|
+    | '#' :: '!' :: '[' :: _ => !+
+    | _ => !-
+
+:~ ^ first_seen (xs : list string) (acc : list string) : list string =
+    ?= xs ?|
+    | [] => listm::rev acc
+    | x :: rest =>
+        ? listm::fold (\ (b : bool) (y : string) => b || y = x) !- acc
+        ?> first_seen rest acc
+        |: first_seen rest (x :: acc)
+
+:~ ^ recursion_limit (closures : i32) (limit : i32) : i32 =
+    ? limit < 4i32 * closures + 64i32 ?> recursion_limit closures (limit * 2i32) |: limit
+
+:~ lines_of (xs : list string) : string = listm::fold (\ (s : string) (x : string) => s ++# x ++# "\n") "" xs
+
+:~ rust_prelude (globals : list string) (static_closures : i32) : string =
+    := globals = first_seen globals []
+    := inner = listm'::filter is_inner_attribute globals
+    := rest = listm'::filter (\ (x : string) => not (is_inner_attribute x)) globals
+    := limited = listm::fold (\ (b : bool) (x : string) => b || sm'::contains "recursion_limit" x) !- inner
+    := limit =
+        ? static_closures > 16i32 && not limited
+        ?> " #![recursion_limit = \"" ++# sm'::format (recursion_limit static_closures 256i32) ++# "\"]"
+        |: ""
+    "#![allow(unused_mut, unused_variables, unused_imports, unused_parens, unused_braces, unused_assignments, dead_code, "
+    ^^ "non_snake_case, non_camel_case_types, unreachable_code, while_true)]"
+    ++# limit
+    ++# "\n"
+    ++# lines_of inner
+    ++# "use std::cell::RefCell;\nuse std::rc::Rc;\n"
+    ++# lines_of rest
+
+///> rust
+///> gleam
+:# a_program_without_globals_gets_the_allow_line_and_the_two_uses =
+    rust_prelude [] 0i32
+    |> _assert_eq (
+        "#![allow(unused_mut, unused_variables, unused_imports, unused_parens, unused_braces, "
+        ^^ "unused_assignments, dead_code, non_snake_case, non_camel_case_types, unreachable_code, while_true)]\n"
+        ^^ "use std::cell::RefCell;\nuse std::rc::Rc;\n"
+    )
+
+///> rust
+///> gleam
+:# inner_attributes_go_above_the_uses_and_repeats_keep_their_first_place =
+    := text = rust_prelude [ "const A: i32 = 1;"; "  #![feature(x)]"; "const B: i32 = 2;"; "const A: i32 = 1;" ] 0i32
+    (
+        sm'::contains
+            (
+                "while_true)]\n  #![feature(x)]\nuse std::cell::RefCell;\nuse std::rc::Rc;\nconst A: i32 = 1;\n"
+                ^^ "const B: i32 = 2;\n"
+            )
+            text,
+        sm'::contains "const B: i32 = 2;\nconst A" text
+    )
+    |> _assert_eq (!+, !-)
+
+///> rust
+///> gleam
+:# many_static_closures_raise_the_recursion_limit_unless_a_global_set_it =
+    (
+        sm'::contains "while_true)] #![recursion_limit = \"256\"]\n" (rust_prelude [] 17i32),
+        sm'::contains "#![recursion_limit = \"512\"]" (rust_prelude [] 60i32),
+        sm'::contains "while_true)]\n#![recursion_limit = \"9\"]\n" (rust_prelude [ "#![recursion_limit = \"9\"]" ] 60i32),
+        sm'::contains "recursion_limit" (rust_prelude [] 16i32)
+    )
+    |> _assert_eq (!+, !+, !+, !-)

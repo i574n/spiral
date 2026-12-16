@@ -10,10 +10,14 @@ $Files = @($Files | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
 New-Item -ItemType Directory -Force $Out | Out-Null
 if ($Files.Count) {
     if (-not $Lib) { throw '-Files needs -Lib, the package directory that holds them' }
+    $cellsCheck = @(@($env:SPIRAL_CELLS_ROOT, (Join-Path $PSScriptRoot '../../../../rig/apps/cells'), (Join-Path $PSScriptRoot '../../cells')) | Where-Object { $_ } | ForEach-Object { $root = $_; @('', 'spi/') | ForEach-Object { Join-Path $root "${_}lib_check.ps1" } } | Where-Object { Test-Path $_ } | Select-Object -First 1)
+    if (-not $cellsCheck) { throw 'test-blocks: the Cells lib_check.ps1 was not found (set SPIRAL_CELLS_ROOT, or keep rig/apps/cells beside spiral), so no block could run' }
     foreach ($file in $Files) {
+        $fileWatch = [Diagnostics.Stopwatch]::StartNew()
         $raw = Join-Path $Out "$($file.Replace("'", '')).check.txt"
         & (@(@($env:SPIRAL_CELLS_ROOT, (Join-Path $PSScriptRoot '../../../../rig/apps/cells'), (Join-Path $PSScriptRoot '../../cells')) | Where-Object { $_ } | ForEach-Object { $root = $_; @('', 'spi/') | ForEach-Object { Join-Path $root "${_}lib_check.ps1" } } | Where-Object { Test-Path $_ } | Select-Object -First 1 -OutVariable cellsRunner)[0]) -Lib $Lib -File $file -RawOut $raw -Show 0 -Compiler $Compiler 2>&1 | Out-Null
         $Reports += "$raw.tests.tsv"
+        [Console]::Out.WriteLine("test-blocks: $file $([int]$fileWatch.Elapsed.TotalSeconds) s")
     }
 }
 if (-not $Reports.Count) { throw 'nothing to convert: pass -Lib with -Files, or -Reports <*.tests.tsv>' }

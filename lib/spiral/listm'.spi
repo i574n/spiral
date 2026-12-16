@@ -128,6 +128,11 @@
 := item_ i =
     try_item_ i >> optionm::value
 
+///> rust
+///> gleam
+:# try_item_reads_a_runtime_list_through_its_join_point =
+    := ~xs = [ 10i32; 20; 30 ]
+    (try_item_ 1i32 xs, try_item_ 3i32 xs, item_ 2i32 xs) |> _assert_eq (Some 20i32, None, 30i32)
 := sum list =
     list |> listm::fold (+) 0
 

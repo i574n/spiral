@@ -1,2 +1,0 @@
-packageDir = '../../lib'
-packages = ['|core-', 'spiral-']
